@@ -43,7 +43,7 @@ files in the LF test corpus (all targets), with round trip and idempotence.
   ignores positions. Target code `{= ... =}` is `Code`, compared by normalized text. Comments are
   kept (`Comment(text, trailing)`) so the formatter does not lose them.
 - `Formatter.format(model)`: canonical layout; `format(parse(format(x))) == format(x)`.
-- Tests (abstract in `lfsyntax/test`, run by each parser module): `ParserSuite` (42),
+- Tests (abstract in `modules/lfsyntax/test`, run by each parser module): `ParserSuite` (42),
   `FormatterSuite` (17), `CorpusSuite` (20 vendored files; set
   `LF_CORPUS=<lingua-franca>/test` to run the full corpus), plus `ParserPropertySuite` (random AST
   round trip) and `ParserFuzzSuite` (mutated corpus) — see

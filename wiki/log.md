@@ -293,3 +293,9 @@
 
 ## [2026-12-02] lint | 0 issues found, 0 fixed
 - After README rewrite (modules table, two runtimes and parsers, tools with `--parser` / `--runtime`) and AGENTS.md module list. Script: 0 errors.
+
+## [2026-12-02] lint | 2 issues found, 2 fixed
+- Script: `python3 scripts/wiki-lint.py` → 53 articles, 0 errors; backticked-path check over wiki/.
+- Checked 5 upstream commits (zio-blocks runtime and parser, crosscheck): ZIO Blocks article indexed, linked, raw headers and version 0.0.56 match `build.mill`; the earlier "planned" note on `runtime-zioblocks` was already replaced; conformance count 86 still matches.
+- Fixed stale path: LF Tools said `lfsyntax/test`; it is `modules/lfsyntax/test`.
+- Fixed incomplete: Scala Project Setup module table did not show that both parser test modules depend on `lfsyntax.test` (the shared abstract suites).

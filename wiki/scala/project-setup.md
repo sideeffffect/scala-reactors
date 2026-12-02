@@ -18,8 +18,8 @@ munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.
 | `runtime-typelevel` | core, cats-effect, fs2 (test: + core.test) | engine driver on `IO`, `Running`, `LfMain` |
 | `runtime-zioblocks` | core, zio-blocks-next async/scope/streams; `-experimental` (test: + core.test) | engine driver on `Async` ([ZIO Blocks](zio-blocks.md)) |
 | `lfsyntax` | none | LF AST, formatter, `LfParser` trait, keywords; abstract test suites |
-| `lfparser-typelevel` | lfsyntax, cats-parse | cats-parse `LfParser` (`reactors.lf.typelevel.Parser`) |
-| `lfparser-zioblocks` | lfsyntax (test: + lfparser-typelevel as reference) | hand-written `LfParser` (`reactors.lf.zioblocks.Parser`) |
+| `lfparser-typelevel` | lfsyntax, cats-parse (test: + lfsyntax.test) | cats-parse `LfParser` (`reactors.lf.typelevel.Parser`) |
+| `lfparser-zioblocks` | lfsyntax (test: + lfsyntax.test, lfparser-typelevel as reference) | hand-written `LfParser` (`reactors.lf.zioblocks.Parser`) |
 | `lf` | core, lfsyntax (test: + core.test, lfparser-typelevel) | validator, elaborator, generators, diagrams ([LF Tools](../project/lf-tools.md)) |
 | `cli` | lf, lfparser-typelevel, lfparser-zioblocks | `lfs` command-line tool, `mainClass = reactors.cli.Main` |
 | `examples` | runtime-typelevel (test: + lf, lfparser-typelevel) | LF examples, generated Scala (golden files), run tests |
