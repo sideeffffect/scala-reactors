@@ -32,7 +32,7 @@ Do not go back to sbt or Scala CLI.
 ## Rejected
 
 - sbt: the project started on sbt 1.13.1 (commit `bbe6ebd`). The owner chose a smaller tool.
-- Scala CLI: one module only; replaced by Mill when the second module came (commit `a805e48`).
+- Scala CLI: one module only; replaced by Mill when the second module came (commit `b35ad1b`).
 
 ## See Also
 

@@ -84,3 +84,10 @@
 - Fixed outdated: JVM Reactor Landscape said no JVM LF runtime exists, now annotated; Scala CLI claims in Build Tool Decision and Scala Project Setup replaced by Mill.
 - Fixed missing cross-links: Lingua Franca, Precedence Graph → new project articles.
 - Checked: all 4 new articles have inbound links; index matches files.
+
+## [2026-12-02] lint | 4 issues found, 4 fixed
+- Script: `python3 scripts/wiki-lint.py` → 50 articles, 0 errors.
+- Checked new articles (Runtime Implementation, LF Tools, Project Setup) against the code: symbols, paths, test counts, `RunConfig` fields and versions match.
+- Fixed wrong commit hash: Mill switch is `b35ad1b`, not `a805e48` (rewritten, on no branch), in Build Tool Decision and Scala Project Setup.
+- Fixed outdated: Scala Design Options constraints still said Scala CLI and munit-only.
+- Fixed format: blank line inside the Research Plan See Also list.

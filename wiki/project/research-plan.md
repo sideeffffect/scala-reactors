@@ -85,7 +85,6 @@ Scala Native, federation, mutations, capture-checked handles, performance target
 
 - [Runtime Implementation](runtime-implementation.md)
 - [LF Tools](lf-tools.md)
-
 - [Scala Project Setup](../scala/project-setup.md)
 - [How to Ingest a YouTube Talk](../skills/ingest-youtube-talk.md)
 - [Build Tool Decision](build-tool-decision.md)

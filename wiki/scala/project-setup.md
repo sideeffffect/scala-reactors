@@ -53,7 +53,7 @@ Shared settings are in two traits: `Common` (Scala version, flags, `ScalafmtModu
 ## History
 
 - Created on sbt 1.13.1 (commit `bbe6ebd`), migrated to Scala CLI, then to Mill on 2026-12-02
-  (commit `a805e48`).
+  (commit `b35ad1b`).
 
 ## Gotchas
 

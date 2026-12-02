@@ -16,12 +16,13 @@ questions for the project owner are at the end.
 
 ## Constraints from This Repository
 
-- Scala 3.10.1, Scala CLI, flags `-deprecation -feature -unchecked -Wunused:all -Werror`. Only
-  dependency today: munit (test). See [project setup](../scala/project-setup.md).
+- Scala 3.10.1, flags `-deprecation -feature -unchecked -Wunused:all -Werror`. When this
+  article was written: Scala CLI, munit only. Now: Mill, cats-effect, fs2, cats-parse
+  ([project setup](../scala/project-setup.md)).
 - AGENTS.md: pure functional style preferred; follow nrinaudo's Scala best practices.
 - Capture checking needs `-experimental`, which marks **all** top-level definitions
   `@experimental`; dependents must be experimental too. So it must live in a separate
-  module, not in the core. Scala CLI has no modules: this is the trigger to switch to Mill
+  module, not in the core. Scala CLI had no modules; the build is now Mill
   ([build tool decision](build-tool-decision.md)).
 - No existing JVM LF runtime to reuse ([landscape](../scala/jvm-reactor-landscape.md)).
 
