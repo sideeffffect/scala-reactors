@@ -349,3 +349,7 @@
 
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors.
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors; backticked-path check clean; every article has a `> Raw:` line.
+- Checked 2 upstream commits (zio-blocks parser options, PR CI evidence): new raw `2026-12-02-zio-parser-and-zio-blocks-parsers.md` supports the Parser options section (zio-parser depends on `zio` and `zio-streams`; zio-blocks `combinators` is type-level); no contradiction with LF Tools ("zio-blocks has no parser library").
