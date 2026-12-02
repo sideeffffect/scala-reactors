@@ -81,9 +81,9 @@ needed.
   nested drivers and gave no result in 390 s (81 s with the pool hop, 42 s on cats-effect). So
   the driver still completes every `Completer` in a new pool task (`later` in
   `modules/runtime-zioblocks/src/reactors/zioblocks/Runtime.scala`).
-- **Upstream: issue [zio/zio-blocks#2039](https://github.com/zio/zio-blocks/issues/2039), draft
-  PRs [zio/zio-blocks#2041](https://github.com/zio/zio-blocks/pull/2041) and
-  [zio/zio-blocks#2040](https://github.com/zio/zio-blocks/pull/2040)** (filed 2026-12-02).
+- **Upstream: issue [zio/zio-blocks#2039](https://github.com/zio/zio-blocks/issues/2039), PRs
+  [zio/zio-blocks#2041](https://github.com/zio/zio-blocks/pull/2041) (merged 2026-12-02) and
+  [zio/zio-blocks#2040](https://github.com/zio/zio-blocks/pull/2040) (open)** (filed 2026-12-02).
   #2041 only changes `Completer.settle` and `runWaker` to catch `NonFatal`; its test makes a
   `Completer` waker throw a `StackOverflowError` and expects `succeed` to rethrow it. #2040 is
   stacked on it. A fork PR cannot use another fork branch as its base, so #2040 targets `main`
