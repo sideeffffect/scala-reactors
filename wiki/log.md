@@ -190,3 +190,10 @@
 ## [2026-12-02] lint | Open question update
 
 - Script: `python3 scripts/wiki-lint.py` → 0 errors. Heuristic: Actions and Timers rule 3 ("no min_spacing: pile up") agrees with the raw source; open question listed once.
+
+## [2026-12-02] lint | 3 issues found, 3 fixed
+- Script: `python3 scripts/wiki-lint.py` → 51 articles, 0 errors.
+- Checked 12 upstream commits (watchdogs, conformance suite, property tests): watchdog claims against `raw/runtimes/2026-12-02-reactor-c-watchdog.md`, `min_spacing` open question against `raw/lingua-franca/reactor-c-schedule-trigger.md`, symbols and test files against the code.
+- Fixed broken text: in Actions and Timers the new start-instant bullet split the fast-mode sentence from the bullet it belongs to.
+- Fixed outdated: LF Tools conformance status said 68 programs; with the 5 watchdog ports there are 73.
+- Fixed missing note: Runtime Implementation now states that the runtime runs the watchdog handler before queueing the trigger (reactor-c: the other order) and why the difference is not observable.

@@ -76,6 +76,9 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
     (reactions of a reactor with watchdogs also take it), then the expiry is queued at
     `(expiration, 0)`, or the next microstep if that tag has passed. So the handler detects a slow
     reaction elsewhere, but the trigger tag is still logical.
+    Order differs from reactor-c, which queues the trigger first and then runs the handler. Both
+    happen under the owner's lock, and reactions of that reactor take the same lock, so no
+    reaction can observe the difference.
     The fiber sleeps on `Runtime.watchdogTimer` (a daemon thread outside the compute pool), so a
     blocking reaction body cannot delay the expiry
     ([Implementation Gotchas](../scala/implementation-gotchas.md)). An armed watchdog is no event:
