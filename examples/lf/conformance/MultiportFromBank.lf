@@ -1,0 +1,31 @@
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Source(check_override: Int = 0, bank_index: Int = 0) {
+  output out: Int
+
+  reaction(startup) -> out {= out.set(bank_index * check_override) =}
+}
+
+reactor Destination(port_width: Int = 3) {
+  input[port_width] in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    for i <- 0 until in.width do
+      if in(i).get != i then throw AssertionError(s"Expected $i, got ${in(i).get}.")
+    received.set(true)
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("Destination received no input!")
+  =}
+}
+
+main reactor MultiportFromBank(width: Int = 4) {
+  a = new[width] Source(check_override = 1)
+  b = new Destination(port_width = width)
+  a.out -> b.in
+}

@@ -1,0 +1,42 @@
+// Port of MultiPort_MultiBankTest_UnconnectedOutput_Test. The adder is not generic here: a Scala
+// generic sum needs a Numeric bound, which LF type parameters cannot express.
+target Scala {
+  workers: 1
+}
+
+reactor adder(n_ports: Int = 1) {
+  input[n_ports] add_request: Int
+  output add_response: Int
+  output[n_ports] unconnected: Int
+
+  reaction(add_request) -> add_response {=
+    add_response.set(add_request.values.flatten.sum)
+  =}
+}
+
+reactor testing_adder(bank_index: Int = 0, bank_width: Int = 1) {
+  output add_req: Int
+  output result_req: Int
+  input add_resp: Int
+  input unconnected: Int
+  state received: Boolean = false
+
+  reaction(startup) -> add_req {= add_req.set(42) =}
+
+  reaction(add_resp) {=
+    if add_resp.get != bank_width * 42 then
+      throw AssertionError(s"Expected ${bank_width * 42}, got ${add_resp.get}.")
+    received.set(true)
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("No response.")
+  =}
+}
+
+main reactor MultiPortMultiBankUnconnectedOutput {
+  test = new[2] testing_adder(bank_width = 2)
+  a = new adder(n_ports = 2)
+  test.add_req -> a.add_request
+  (a.add_response)+ -> test.add_resp
+}

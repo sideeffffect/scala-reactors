@@ -1,0 +1,48 @@
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Source {
+  timer t(0, 200 msec)
+  output[4] out: Int
+  state s: Int = 0
+
+  reaction(t) -> out {=
+    for i <- 0 until 4 do out(i).set(s.get)
+    s.set(s.get + 1)
+  =}
+}
+
+reactor Computation {
+  input in: Int
+  output out: Int
+
+  reaction(in) -> out {= out.set(in.get) =}
+}
+
+reactor Destination {
+  state s: Int = 0
+  input[4] in: Int
+
+  reaction(in) {=
+    val sum = in.values.flatten.sum
+    if sum != s.get then throw AssertionError(s"Expected ${s.get}, got $sum.")
+    s.set(s.get + 4)
+  =}
+
+  reaction(shutdown) {=
+    if s.get == 0 then throw AssertionError("Destination received no input!")
+  =}
+}
+
+main reactor {
+  a = new Source()
+  t1 = new Computation()
+  t2 = new Computation()
+  t3 = new Computation()
+  t4 = new Computation()
+  b = new Destination()
+  a.out -> t1.in, t2.in, t3.in, t4.in
+  t1.out, t2.out, t3.out, t4.out -> b.in
+}
