@@ -72,5 +72,5 @@
 - Updated: Models of Computation and Deterministic Concurrency (table rows link the new page); See Also in Classic Determinacy Theory, Deterministic Concurrency, Determinate vs Deterministic, Models of Computation, Deterministic Parallel Programming, Tagged Signal Model.
 
 ## [2026-12-02] lint | 0 issues found
-- Checked: new article indexed, 8 inbound links, all Raw links resolve; Parks claim reduced to what the raw source states.
+- Checked: new article indexed, linked from 6 articles, all Raw links resolve; Parks claim reduced to what the raw source states.
 - Still open from the previous lint: Enclaves and Xronos have no dedicated page.
