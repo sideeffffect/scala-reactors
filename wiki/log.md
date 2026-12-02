@@ -353,3 +353,9 @@
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors; backticked-path check clean; every article has a `> Raw:` line.
 - Checked 2 upstream commits (zio-blocks parser options, PR CI evidence): new raw `2026-12-02-zio-parser-and-zio-blocks-parsers.md` supports the Parser options section (zio-parser depends on `zio` and `zio-streams`; zio-blocks `combinators` is type-level); no contradiction with LF Tools ("zio-blocks has no parser library").
+
+## [2026-12-02] learn | zio-blocks #2040 CI timeouts are flaky
+- Updated: zio-blocks (JVM and JS jobs timed out on `96e52dee`; JS code unchanged by the fix; close/reopen does not re-trigger CI)
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → clean; no contradictions with the earlier #2040 notes.

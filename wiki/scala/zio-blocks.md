@@ -98,6 +98,10 @@ needed.
   test hooks call `reader.close().start` and then `.block` inside a driver. 3 new tests in `AsyncConcurrencySpec`; 2 of them fail without the
   fix. Checks run: `asyncJVM/test`, `asyncJS/test`, `streamsJVM/test`, `scaladoc-check/test` on
   Scala 3.9.0, `asyncJVM/test` on 3.10.0. JMH benchmarks not run.
+  CI on the fix commit `96e52dee`: `testJVM (17, JVM, 3.10.x)` (40 min) and `testJS (17, JS, 3.9.x)`
+  (55 min) hit their time limits; all other checks green. The fix changes only JVM code (plus
+  Scaladoc), so the JS hang cannot come from it: zio-blocks CI has flaky hangs. A fork author
+  cannot rerun jobs (needs admin), and close/reopen of the PR did not start a new `CI` run.
   Until a release has it, user code must not complete a `Completer` while it holds a lock or
   breaks an invariant on a commonPool worker.
 - `zio-blocks-async_3` (no `next-`) 0.0.56 is built on Scala 3.3.8 (LTS) and has the same
