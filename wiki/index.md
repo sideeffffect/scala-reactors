@@ -6,7 +6,70 @@ Research plan, decisions, open questions and status.
 
 | Article | Summary | Updated |
 |---------|---------|---------|
-| [Research Plan](project/research-plan.md) | Goal, seed talks, status and next steps | 2026-12-02 |
+| [Research Plan](project/research-plan.md) | Goal, seed talks, status, key findings, open decisions, next steps | 2026-12-02 |
+| [Scala 3 Reactor Runtime: Design Options](project/scala-design-options.md) | Four architecture options with API sketches, trade-offs, recommendation (conjecture), open questions | 2026-12-02 |
+
+## reactors
+
+The Reactor model, Lingua Franca, reactions, ports, actions, timers.
+
+| Article | Summary | Updated |
+|---------|---------|---------|
+| [Reactor Model](reactors/reactor-model.md) | Core model: components, reaction triggers/sources/effects, tags, one-tag execution, ports, startup/shutdown/termination | 2026-12-02 |
+| [Actions and Timers](reactors/actions-and-timers.md) | Timers, logical and physical actions, exact tag rules: min_delay, min_spacing, defer/drop/replace/update policies | 2026-12-02 |
+| [Precedence Graph](reactors/precedence-graph.md) | Reaction precedence edges, levels (Kahn), causality-loop detection and fixes, deadline inference | 2026-12-02 |
+| [Lingua Franca](reactors/lingua-franca.md) | LF language and tools: grammar, target status (no JVM target), lfc/lfd/lff, VS Code, examples | 2026-12-02 |
+| [LF Advanced Features](reactors/lf-advanced-features.md) | after/physical connections, deadlines, modes, multiports/banks, generics, maxwait/tardy, watchdogs, enclaves, lf_async/lf_await, mutations | 2026-12-02 |
+| [Reactors as a Deterministic Coordination Layer](reactors/deterministic-coordination-layer.md) | Lohstroh 2020 dissertation talk: semantics, deadlines/EDF, level + chain ID, Savina vs Akka, federation, mutations | 2026-12-02 |
+
+## determinism
+
+Deterministic concurrency, logical vs physical time, causality, formal semantics.
+
+| Article | Summary | Updated |
+|---------|---------|---------|
+| [Deterministic Concurrency](determinism/deterministic-concurrency.md) | Lee's definition of determinism, why threads and actors are nondeterministic, reactor rules, proofs, conditions, critique | 2026-12-02 |
+| [Determinism as a Property of Models](determinism/determinism-as-model-property.md) | Lee ICFP 2026 talk: determinism is a model property; Reflex Game demo; performance claims; CAL/Spanner Q&A | 2026-12-02 |
+| [Logical Time, Tags and Superdense Time](determinism/logical-time.md) | Logical vs physical time, tags (t, m), microsteps, multiple timelines, LET generalization, Zeno | 2026-12-02 |
+| [Fixed-Point Semantics of Reactors](determinism/fixed-point-semantics.md) | Reactor network as one function on signals; Cantor metric, generalized ultrametric, causality-loop rejection | 2026-12-02 |
+| [Reactor Formalization](determinism/reactor-formalization.md) | Formal reactor/reaction/action tuples, set/schedule/next algorithms; CyPhy 2019 vs thesis vs Lean | 2026-12-02 |
+| [Formal Verification of Reactors](determinism/formal-verification-of-reactors.md) | Lean semantics with progress and determinism theorems; LF Verifier (UCLID5, Safety MTL) | 2026-12-02 |
+| [CAL Theorem](determinism/cal-theorem.md) | Consistency, availability, latency: A = max(O, max(L − C)) in max-plus form, design method, LF mapping | 2026-12-02 |
+| [Reactor and LF Papers](determinism/reactor-papers.md) | Annotated bibliography of reactor/LF papers by category, reading order, access notes | 2026-12-02 |
+
+## concurrency
+
+Actors, CSP, Kahn process networks, other models and their comparison.
+
+| Article | Summary | Updated |
+|---------|---------|---------|
+| [Models of Computation Compared with Reactors](concurrency/models-of-computation.md) | Table of 13 models vs reactors; reactors are DE across tags and SR within a tag | 2026-12-02 |
+| [Actors vs Reactors](concurrency/actors-vs-reactors.md) | Hewitt/Agha actors, Pekko and Erlang guarantees, Rebeca/Timed Rebeca vs LF, concept mapping | 2026-12-02 |
+| [Synchronous Languages](concurrency/synchronous-languages.md) | Esterel, Lustre, Signal semantics and relation to reactors | 2026-12-02 |
+| [Logical Execution Time (LET) and Giotto](concurrency/logical-execution-time.md) | Giotto, the LET principle, and how LF generalizes LET | 2026-12-02 |
+| [Tagged Signal Model](concurrency/tagged-signal-model.md) | Lee/Sangiovanni-Vincentelli meta model, origin of the LF term "tag" | 2026-12-02 |
+| [Reactors.IO (Prokopec) and Other "Reactors"](concurrency/reactors-io-prokopec.md) | Prokopec's Reactors.IO (typed channels, no logical time, nondeterministic); name clashes | 2026-12-02 |
+| [Deterministic Simulation Testing](concurrency/deterministic-simulation-testing.md) | FoundationDB, TigerBeetle VOPR, Antithesis, madsim, turmoil vs reactor determinism | 2026-12-02 |
+
+## scheduling
+
+Runtime schedulers, deadlines, real-time, distributed execution.
+
+| Article | Summary | Updated |
+|---------|---------|---------|
+| [Reactor Runtimes Overview](scheduling/reactor-runtimes.md) | Architecture of all LF runtimes, comparison table, Python target, status 2026 | 2026-12-02 |
+| [reactor-c Runtime](scheduling/reactor-c-runtime.md) | Data structures, main loop, packed deadline+level index, lf_async/lf_await, Python via GIL | 2026-12-02 |
+| [reactor-cpp Runtime](scheduling/reactor-cpp-runtime.md) | C++ library: object model, assembly and levels, lock-free level scheduler | 2026-12-02 |
+| [reactor-rs Runtime](scheduling/reactor-rs-runtime.md) | Typed borrowed ports, reaction plans, per-level fork/merge of context with rayon | 2026-12-02 |
+| [reactor-ts Runtime](scheduling/reactor-ts-runtime.md) | addReaction with typed argument tuples, mutations, priorities, Node event loop | 2026-12-02 |
+| [reactor-uc Runtime](scheduling/reactor-uc-runtime.md) | micro-LF: static memory, bitmap level queue, C-macro API, static-schedule interpreter | 2026-12-02 |
+| [Embedded Reactor APIs](scheduling/embedded-reactor-apis.md) | Reactors without a code generator (reactor-cpp, Xronos, reactor-ts, reactor-rs, reactor-uc); lessons for Scala | 2026-12-02 |
+| [LF Schedulers](scheduling/lf-schedulers.md) | Reference algorithm, levels, EDF, NP/GEDF_NP/adaptive schedulers, chain IDs, PretVM | 2026-12-02 |
+| [LF Performance](scheduling/lf-performance.md) | Menard et al. Savina setup and results vs Akka/CAF; runtime optimizations; PretVM lag | 2026-12-02 |
+| [Federated Execution](scheduling/federated-execution.md) | Federates, RTI, centralized (LTC/NET/TAG/PTAG) and decentralized (maxwait, tardy) coordination, clock sync, Xronos | 2026-12-02 |
+| [Maxwait Coordination Patterns](scheduling/maxwait-patterns.md) | maxwait/absent_after/after expressing Chandy-Misra, CRDTs, optimistic execution, LET, pub/sub, RPC | 2026-12-02 |
+| [PTIDES and Spanner](scheduling/ptides.md) | PTIDES safe-to-process rule, Spanner TrueTime and commit wait, mapping to LF | 2026-12-02 |
+| [Parallel Discrete-Event Simulation](scheduling/parallel-discrete-event-simulation.md) | Lamport clocks, Chandy-Misra-Bryant, Time Warp, HLA, where LF sits | 2026-12-02 |
 
 ## scala
 
@@ -15,3 +78,14 @@ Scala 3 skills, library APIs, idioms and gotchas.
 | Article | Summary | Updated |
 |---------|---------|---------|
 | [Scala Project Setup](scala/project-setup.md) | sbt project versions, compiler flags, CI | 2026-12-02 |
+| [JVM Reactor Landscape](scala/jvm-reactor-landscape.md) | No JVM LF runtime/target exists; Akka/Pekko, cats-effect, fs2, ZIO, Gears and their test kits | 2026-12-02 |
+| [Cats Effect TestControl](scala/cats-effect-testcontrol.md) | Virtual time, seeded random fiber order, API, gotchas, use for a reactor runtime | 2026-12-02 |
+| [Scala 3 Features for a Reactor DSL](scala/scala3-features-for-reactor-dsl.md) | Opaque types, match types/Tuple.Map, named tuples, context functions, capture checking, macros; tested on 3.10.1 | 2026-12-02 |
+
+## skills
+
+Repeatable procedures.
+
+| Article | Summary | Updated |
+|---------|---------|---------|
+| [Skill: Ingest a YouTube Talk](skills/ingest-youtube-talk.md) | yt-dlp json3 procedure and scripts to get a clean timestamped transcript; gotchas | 2026-12-02 |

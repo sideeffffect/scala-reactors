@@ -1,0 +1,102 @@
+# Precedence Graph
+
+> Sources: lf-lang/lingua-franca ReactionInstanceGraph.java and DelayedConnectionTransformation.java, commit f98cfbe, 2026-11-25; Lingua Franca handbook (Causality Loops, Reactions, Deadlines, C target), snapshot 2026-11-13
+> Raw: [lfc ReactionInstanceGraph](../../raw/lingua-franca/lfc-reaction-instance-graph.md); [Causality loops](../../raw/lingua-franca/lf-handbook-causality-loops.md); [Reactions](../../raw/lingua-franca/lf-handbook-reactions.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [C target details](../../raw/lingua-franca/lf-handbook-target-language-details.md)
+
+## Overview
+
+The precedence graph (in LF code: `ReactionInstanceGraph`, a "reaction graph" or APG, acyclic
+precedence graph) is a directed graph over runtime reaction instances. An edge r1 → r2 means: if
+both run at the same tag, r1 must finish before r2 starts. The compiler builds it from reaction
+declaration order and from port connections. It must be acyclic. A cycle is a **causality loop**
+and the compiler refuses to generate code. From the graph the compiler computes a **level** for
+every reaction (longest path from a root) and an **inferred deadline**. The runtime uses levels to
+order and parallelize reactions at each tag. Logical delays (`after`, actions) do not create edges,
+so they break cycles.
+
+## Edges
+
+Built in `addNodesAndEdges` and `addDownstreamReactions`:
+
+1. **Declaration order**: within one reactor instance, reaction i → reaction i+1. A chain is
+   enough; transitivity gives the full order. With inheritance, base-class reactions come first.
+2. **Data dependency**: if reaction r has port p as an effect, then r → every reaction that has
+   an *eventual destination* of p as a trigger **or as a source (uses)**. Eventual destination
+   follows connections through hierarchy levels (output → parent output → sibling input ...).
+3. **Modes**: edges are omitted between reactions in different modes of the same reactor.
+   Modes are mutually exclusive, so this lets modes break apparent cycles.
+4. **Banks and multiports**: edges are per runtime instance and per channel. The compiler walks
+   the channel ranges with mixed-radix counters (`MixedRadixInt`, `RuntimeRange`), so a bank of
+   1000 reactors does not create a quadratic number of AST nodes.
+5. Federation-specific "TPO levels" (total port order) add extra edges in federated programs.
+
+No edge is created by:
+
+- actions (logical or physical), timers, `startup`/`shutdown`: their events are at a later tag
+  or come from the event queue;
+- connections with `after d` (including `after 0`): the AST transformation
+  `DelayedConnectionTransformation` replaces them with a generated delay reactor that uses a
+  logical action;
+- physical connections `~>`: also transformed into an action-based delay;
+- enclave connections (`@enclave`): enclaves have their own scheduler and time.
+
+## Levels
+
+`assignLevels` is Kahn's topological sort, used to compute a partial order:
+
+- roots get level 0;
+- each node gets level = max(level of upstream nodes) + 1 (longest path);
+- each processed node and its outgoing edges are removed;
+- the number of reactions per level is recorded per enclave (used to size runtime queues).
+
+At run time, all triggered reactions with the same level are independent at that tag and can run
+in parallel. The C schedulers execute level by level. The handbook notes that this barrier is
+stricter than the semantics requires. A finer scheme would start a reaction when all of its own
+upstream reactions are done ("dominating reaction" info is computed for that purpose).
+See [LF Schedulers](../scheduling/lf-schedulers.md).
+
+## Causality loops
+
+- Nodes that remain after Kahn's algorithm are exactly those on cycles. The graph object then
+  contains only the cycles. The IDE diagram highlights them in red.
+- Typical loop: A.reaction(x) → y; B has reaction(x) declared before reaction(startup) → y;
+  connections a.y → b.x and b.y → a.x. Declaration order gives B.r1 → B.r2, data gives
+  B.r2 → A.r → B.r1. Cycle.
+- Two fixes:
+  1. add a logical delay on one connection: `a.y -> b.x after 0` (one microstep), or a positive
+     delay;
+  2. reorder reactions in B so the startup reaction comes first. Then no cycle exists.
+- A cycle through a reaction's *source* (uses) list is still a cycle. Removing an unnecessary
+  `uses` declaration can fix a loop.
+
+## Deadline inference
+
+- A reaction with a deadline passes it upstream: every reaction it depends on (without logical
+  delay) gets the minimum of its own and the downstream deadline.
+- `assignInferredDeadlines` walks from leaf nodes upstream without destroying the graph.
+- GEDF_NP uses the inferred deadline to prioritize reactions within a level.
+  See [LF Advanced Features](lf-advanced-features.md) for deadline semantics.
+
+## Notes for a Scala 3 embedded DSL
+
+Design observations, not LF facts.
+
+- An embedded DSL can build this graph at assembly time, from reaction declarations that list
+  triggers, sources and effects as values. Kahn's algorithm with level assignment is about 30
+  lines of Scala. Cycle reporting should list the cycle path, as LF's diagram does.
+- Doing this at Scala compile time would need macros or match types over the whole topology.
+  Assumption: a runtime check at assembly (before the first tag) is enough and much simpler; it
+  still fails before any reaction runs. See [Scala Design Options](../project/scala-design-options.md).
+- If effects are declared but a body does not write them, the graph is conservative. That is
+  allowed; it only reduces parallelism.
+- Level-based execution is a simple first scheduler. A later version can use per-reaction
+  dependency counters for finer parallelism.
+
+## See Also
+
+- [Reactor Model](reactor-model.md)
+- [Actions and Timers](actions-and-timers.md)
+- [LF Advanced Features](lf-advanced-features.md)
+- [LF Schedulers](../scheduling/lf-schedulers.md)
+- [Reactor Runtimes](../scheduling/reactor-runtimes.md)
+- [Deterministic Concurrency](../determinism/deterministic-concurrency.md)
