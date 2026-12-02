@@ -379,6 +379,7 @@ abstract class Reactor:
   private var parentRef: Option[Reactor] = None
   private var parentModeRef: Option[Mode] = None
   private var bankIdx: Option[Int] = None
+  private var enclaveFlag = false
   private var currentMode: Option[Mode] = None
   private var sealedFlag = false
   private val declBuf = ArrayBuffer.empty[Decl]
@@ -397,6 +398,9 @@ abstract class Reactor:
   /** Mode of the parent that contains this instance. */
   def parentMode: Option[Mode] = parentModeRef
   def bankIndex: Option[Int] = bankIdx
+
+  /** True if this instance runs as an enclave: its own event queue and logical clock. */
+  def isEnclave: Boolean = enclaveFlag
   def fqn: String = parentRef.fold(instName)(p => s"${p.fqn}.$instName")
   def decls: Vector[Decl] = declBuf.toVector
   override def toString: String = fqn
@@ -546,6 +550,21 @@ abstract class Reactor:
       r
     }
     add(Decl.ChildDecl(name, currentMode, ms, bank = true), Bank(name, ms))
+
+  /** LF `@enclave c = new R()`: the child runs in its own enclave. */
+  protected def enclave[R <: Reactor](r: R)(using n: ValName): R = enclaveNamed(n.value, r)
+
+  protected def enclaveNamed[R <: Reactor](name: String, r: R): R =
+    r.enclaveFlag = true
+    childNamed(name, r)
+
+  /** LF `@enclave b = new[n] R()`: every member is an enclave. */
+  protected def enclaveBankNamed[R <: Reactor](name: String, width: Int)(make: Int => R): Bank[R] =
+    bankNamed(name, width) { i =>
+      val r = make(i)
+      r.enclaveFlag = true
+      r
+    }
 
   private def adopt(p: Reactor, n: String, m: Option[Mode], idx: Option[Int]): Unit =
     if parentRef.isDefined then throw ReactorError(s"$fqn already has a parent")

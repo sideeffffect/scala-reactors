@@ -186,6 +186,9 @@ reaction(watch) -> watch {= /* logical reaction at the expiry tag */ =}
   [reactor-c Runtime](../scheduling/reactor-c-runtime.md#core-data-structures),
   [Federated Execution](../scheduling/federated-execution.md)). Paper: "Timing Enclaves for
   Performance in Lingua Franca", FDL 2024 ([Reactor Papers](../determinism/reactor-papers.md)).
+- `lf_request_stop()` in any enclave stops all enclaves at the max current tag over all
+  environments plus one microstep ([raw](../../raw/runtimes/2026-12-02-reactor-c-enclave-stop.md)).
+- The Scala runtime implements enclaves; see [Runtime Implementation](../project/runtime-implementation.md#enclaves-2026-12-02).
 
 ## lf_async and lf_await (C and Python, 2026)
 

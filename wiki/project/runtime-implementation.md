@@ -91,6 +91,41 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
     conformance suite. Removing the lock makes the mutual-exclusion test fail.
 - `RunResult.valuesOf("main.x.out")` gives `(elapsed tag, value)` pairs from the trace.
 
+## Enclaves (2026-12-02)
+
+- DSL: `enclave(r)`, `enclaveBankNamed(name, width)(make)`. Assembly gives each reactor an
+  enclave id (0 = main, then enclave roots in instance order) and lists `crossEdges`. Errors:
+  an enclave inside a mode, a reaction that uses a port of another enclave, a cross-enclave
+  connection inside a mode, and a cycle between enclaves without delay (`after 0`, one microstep,
+  is a delay).
+- Runtime: one `Scheduler` per enclave, each on its own fiber; traces merge by tag. A
+  `Coordinator` (local RTI) keeps per enclave: `net` (next event tag), `ltc` (last completed),
+  `granted` (started), `done`, and the stop tag.
+- Rule: enclave `me` may process `t` if, for each logical upstream `(u, d)`: `u` is done, or
+  `ltc(u) + d >= t`, or `t < EOT(u) + d`. EOT is a fixed point of `min(net(u), EOT(up) + d)`.
+  Enclaves with physical sources (physical actions, watchdogs, physical connections in) get the
+  floor `Tag(now, 0)` in real time.
+- Values cross at the end of the sender's tag (`flushRemote`, `coord.send`), before
+  `completed`. A connection without `after` keeps the tag (microstep 0, C `ConnectionNoDelay`).
+- Stop, as reactor-c `lf_request_stop`: the max started tag over all enclaves, plus one
+  microstep, and not earlier than the requested tag
+  ([raw](../../raw/runtimes/2026-12-02-reactor-c-enclave-stop.md)). In fast mode a free-running
+  enclave can be far ahead, so this stop tag depends on timing; in real time it matches C
+  `EnclaveRequestStop` (stop at `(50 ms, 1)`).
+- Races found with a parallel stress test (300 runs, 8 at a time) and fixed:
+  1. `net` started as `None` ("no events"), so a receiver ran the start tag before its sender
+     published a tag. Fix: every `net` starts at the start tag.
+  2. The receiver's `current` starts at the start tag before it is processed; a message for that
+     tag was treated as late (moved to microstep 1). Fix: a `begun` flag.
+  3. Drain, then `canProcess`: a message that came between them was missed, or `canProcess`
+     published a queue head later than that message and so overstated `net`; the other enclave
+     then ran to the final tag and finished. Fix: `canProcess`, `begin` and `noMoreInput` refuse
+     while the receiver's `remote` queue is not empty (`send` holds the same lock).
+  4. `granted` was set before the physical wait, so a sleeping enclave pushed the stop tag
+     forward. Fix: `begin(me, t)` after the wait sets it.
+- Tests: `core/test/src/reactors/EnclaveSuite.scala` (same tags as without enclaves, delays,
+  cycle with delay, rejected zero-delay cycle, port access, real-time stop, 100 parallel repeats).
+
 ## Determinism notes
 
 - Reaction order inside a level does not change results: effects commit in a fixed order.
@@ -99,6 +134,8 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
   same trace as fast mode, for random scheduler seeds and 1/2/4 workers (property test).
 - Delayed connections pile up: an event that meets an event of the same edge at the same tag moves
   to the next free microstep (`pileUp` in `flushDelayed`), as the handbook says for actions.
+- Enclaves in fast mode give the same trace as one enclave (stress test), except the tag of a
+  `requestStop()` when another enclave runs ahead (same as reactor-c).
 - Physical actions and real-time waits are the only source of nondeterminism, as in LF
   ([Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md)).
 
@@ -114,6 +151,7 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
   `min_spacing 0` with `defer` landing on the previous event at `(T, 0)`. The handbook says tags
   "still increase monotonically", which supports our rule. Owner decision needed; the
   `ActionPropertySuite` models assume our rule.
+- Enclaves: no LF generator support yet (`@enclave`); fast-mode stop tag depends on timing.
 
 ## See Also
 

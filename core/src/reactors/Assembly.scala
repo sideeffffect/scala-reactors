@@ -58,7 +58,8 @@ final class Assembly private (
     actionIds: Map[Action[?], Int],
     watchdogIds: Map[Watchdog, Int],
     stateIds: Map[State[?], Int],
-    reactorIds: Map[Reactor, Int]
+    reactorIds: Map[Reactor, Int],
+    enclaveIds: Vector[Int]
 ):
   def portId(p: Port[?]): Int = portIds(p)
   def timerId(t: Timer): Int = timerIds(t)
@@ -67,6 +68,17 @@ final class Assembly private (
   def stateId(s: State[?]): Int = stateIds(s)
   def reactorId(r: Reactor): Int = reactorIds(r)
   def hasPort(p: Port[?]): Boolean = portIds.contains(p)
+
+  /** Enclave of a reactor: 0 is the main enclave, then enclave roots in instance order. */
+  def enclaveOf(r: Reactor): Int = enclaveIds(reactorIds(r))
+  val enclaveCount: Int = enclaveIds.maxOption.getOrElse(0) + 1
+
+  /** Edges between enclaves: (source enclave, destination enclave, edge). */
+  val crossEdges: Vector[(Int, Int, ChannelEdge)] = edges.flatMap { e =>
+    val s = enclaveOf(ports(e.src).owner)
+    val d = enclaveOf(ports(e.dst).owner)
+    Option.when(s != d)((s, d, e))
+  }
 
   /** Number of levels. */
   val levels: Int = reactions.map(_.level + 1).maxOption.getOrElse(0)
@@ -130,6 +142,18 @@ object Assembly:
     val rs = reactors.result()
     rs.foreach(_.seal())
     val reactorIds = rs.zipWithIndex.toMap
+
+    // Enclaves: an enclave root and its descendants, up to nested enclave roots.
+    val roots = rs.filter(r => r.isEnclave && (r ne main))
+    val enclaveIds = rs.map { r =>
+      def find(x: Reactor): Int =
+        if x.isEnclave && (x ne main) then roots.indexWhere(_ eq x) + 1
+        else x.parent.fold(0)(find)
+      find(r)
+    }
+    roots.foreach { r =>
+      if reactorChain(r).nonEmpty then errors += s"enclave $r cannot be inside a mode"
+    }
 
     def collect[A](f: PartialFunction[Decl, Vector[A]]): Vector[A] =
       rs.flatMap(_.decls.flatMap(d => f.lift(d).getOrElse(Vector.empty)))
@@ -317,6 +341,42 @@ object Assembly:
       if sources > 1 then errors += s"port ${ports(i)} has $sources sources; at most one is allowed"
     }
 
+    // Enclaves: reactions only touch ports of their own enclave; connections between enclaves
+    // are outside modes and have no zero-delay cycle.
+    def encl(r: Reactor): Int = enclaveIds(reactorIds(r))
+    pres.foreach { p =>
+      val e = encl(p.reaction.owner)
+      (p.readPorts ++ p.writePorts).foreach { q =>
+        if encl(ports(q).owner) != e then
+          errors += s"${p.reaction}: port ${ports(q)} is in another enclave; use a connection"
+      }
+    }
+    val zeroDelay = mutable.Map.empty[Int, Set[Int]].withDefaultValue(Set.empty)
+    edges.foreach { e =>
+      val (s, d) = (encl(ports(e.src).owner), encl(ports(e.dst).owner))
+      if s != d then
+        if e.chain.nonEmpty then
+          errors += s"connection ${ports(e.src)} -> ${ports(e.dst)} " +
+            "between enclaves cannot be inside a mode"
+        if e.delay.isEmpty && !e.physical then zeroDelay(s) += d
+    }
+    def reaches(from: Int, to: Int): Boolean =
+      val seen = mutable.Set(from)
+      val stack = mutable.Stack(from)
+      var found = false
+      while stack.nonEmpty && !found do
+        zeroDelay(stack.pop()).foreach { n =>
+          if n == to then found = true
+          if seen.add(n) then stack.push(n)
+        }
+      found
+    zeroDelay.keys.toVector.sorted.foreach { s =>
+      if reaches(s, s) then
+        errors += s"zero-delay cycle between enclaves through ${
+            if s == 0 then main else roots(s - 1)
+          }; add `after`"
+    }
+
     val errs = errors.result()
     if errs.nonEmpty then throw AssemblyError(errs)
 
@@ -430,7 +490,8 @@ object Assembly:
       actionIds,
       watchdogIds,
       stateIds,
-      reactorIds
+      reactorIds,
+      enclaveIds
     )
 
   /** Every node left after Kahn has a left predecessor, so walking backwards finds a cycle. */

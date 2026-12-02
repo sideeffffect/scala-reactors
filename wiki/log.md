@@ -197,3 +197,14 @@
 - Fixed broken text: in Actions and Timers the new start-instant bullet split the fast-mode sentence from the bullet it belongs to.
 - Fixed outdated: LF Tools conformance status said 68 programs; with the 5 watchdog ports there are 73.
 - Fixed missing note: Runtime Implementation now states that the runtime runs the watchdog handler before queueing the trigger (reactor-c: the other order) and why the difference is not observable.
+
+## [2026-12-02] ingest | reactor-c lf_request_stop and C enclave tests
+- Raw: `raw/runtimes/2026-12-02-reactor-c-enclave-stop.md` (reactor-c main abbf0aaf468a; LF tests ConnectionNoDelay, EnclaveRequestStop).
+- Updated: LF Advanced Features (enclave stop rule).
+
+## [2026-12-02] learn | enclave runtime and watchdog timers
+- Updated: Runtime Implementation (enclave section: coordinator rule, stop, four races and fixes); Scala Implementation Gotchas (testOnly path; race hunting).
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py`.
+- Checked: no article says enclaves are unimplemented in the Scala runtime; index summaries mention enclaves; new raw file is linked from two articles.

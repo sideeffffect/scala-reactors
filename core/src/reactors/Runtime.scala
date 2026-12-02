@@ -76,14 +76,155 @@ object Runtime:
     for
       dispatcher <- Dispatcher.parallel[IO](await = false)
       startTime <- Resource.eval(IO.realTime.map(_.toNanos))
-      first <- Resource.eval(Deferred[IO, Unit])
-      run = Scheduler(asm, cfg, startTime, dispatcher, AtomicReference(first))
-      fiber <- run.loop.background
+      coord = Coordinator(asm, cfg, startTime)
+      runs <- Resource.eval((0 until asm.enclaveCount).toVector.traverse { i =>
+        Deferred[IO, Unit].map { d =>
+          Scheduler(asm, cfg, startTime, dispatcher, AtomicReference(d), i, coord)
+        }
+      })
+      _ = coord.attach(runs)
+      fiber <- runs.parTraverse(_.loop).map(merge(startTime, _)).background
     yield new Running:
       def schedule[T](a: Action[T], v: T, extra: Duration): IO[Unit] =
-        run.schedulePhysical(a, v, extra)
-      def stop: IO[Unit] = IO(run.externalStop.set(true)) *> run.wake
+        runs(asm.enclaveOf(a.owner)).schedulePhysical(a, v, extra)
+      def stop: IO[Unit] = IO(coord.requestStop(Tag(0, 0)))
       def join: IO[RunResult] = fiber.flatMap(_.embed(IO.raiseError(ReactorError("run cancelled"))))
+
+  /** One trace for all enclaves: by tag, then enclave, then execution order. */
+  private def merge(startTime: Long, rs: Vector[RunResult]): RunResult =
+    if rs.size == 1 then rs.head
+    else
+      RunResult(
+        startTime,
+        rs.map(_.finalTag).max,
+        rs.flatMap(_.trace).sortBy(_.tag)
+      )
+
+  /** A message on a connection between enclaves. `tag` is None on a physical connection. */
+  private final case class Remote(edge: Int, value: Any, tag: Option[Tag])
+
+  /** Local coordinator of enclaves (a local RTI). An enclave may process tag `t` only when every
+    * upstream enclave has completed `t` minus the connection delay, or cannot send anything before
+    * `t`. All methods are synchronized; tags `None` mean "none".
+    */
+  private final class Coordinator(asm: Assembly, cfg: RunConfig, startTime: Long):
+    private val n = asm.enclaveCount
+
+    /** Logical upstream links of each enclave: (source enclave, delay; None = same tag). */
+    private val upstream: Vector[Vector[(Int, Option[Duration])]] =
+      val b = Vector.fill(n)(Vector.newBuilder[(Int, Option[Duration])])
+      asm.crossEdges.foreach((s, d, e) => if !e.physical then b(d) += ((s, e.delay)))
+      b.map(_.result().distinct)
+
+    /** Enclaves that can receive events from outside logical time. */
+    private val physicalSources: Vector[Boolean] =
+      val owners = asm.actions.filter(_.physical).map(_.owner) ++ asm.watchdogs.map(_.owner)
+      val ids = owners.map(asm.enclaveOf).toSet ++
+        asm.crossEdges.collect { case (_, d, e) if e.physical => d }
+      Vector.tabulate(n)(ids.contains)
+
+    // Every enclave starts at the start tag (startup) until it publishes its own next tag.
+    private val net = Array.fill[Option[Tag]](n)(Some(Tag(startTime, 0)))
+    private val ltc = Array.fill[Option[Tag]](n)(None)
+    private val done = Array.fill(n)(false)
+    private val granted = Array.fill[Option[Tag]](n)(None)
+    private var stop: Option[Tag] = None
+    private var runs: Vector[Scheduler] = Vector.empty
+
+    def attach(rs: Vector[Scheduler]): Unit = runs = rs
+
+    private def plus(t: Tag, d: Option[Duration]): Tag = d.fold(t)(t.delay)
+    private def minT(a: Option[Tag], b: Option[Tag]): Option[Tag] = (a ++ b).minOption
+    private def wakeAll(): Unit = runs.foreach(_.wakeUnsafe())
+
+    /** Earliest tag at which each enclave may still send: a fixed point over upstream links. */
+    private def eot(now: Long): Array[Option[Tag]] =
+      val floor = Option.when(!cfg.fast)(Tag(now, 0))
+      val e = Array.tabulate(n) { i =>
+        if done(i) then None
+        else if physicalSources(i) then minT(net(i), floor)
+        else net(i)
+      }
+      var changed = true
+      var rounds = 0
+      while changed && rounds <= n do
+        changed = false
+        rounds += 1
+        for
+          i <- 0 until n
+          if !done(i)
+          (u, d) <- upstream(i)
+        do
+          val c = minT(e(i), e(u).map(plus(_, d)))
+          if c != e(i) then
+            e(i) = c
+            changed = true
+      e
+
+    /** Publishes `t` as the next tag of `me`; true if `me` may process it now. */
+    def canProcess(me: Int, t: Tag, now: Long): Boolean = synchronized {
+      // An undrained message may be earlier than `t`: publishing `t` would overstate `net(me)`.
+      runs(me).remote.isEmpty && {
+        if net(me) != Some(t) then
+          net(me) = Some(t)
+          if n > 1 then wakeAll()
+        upstream(me).isEmpty || {
+          val e = eot(now)
+          upstream(me).forall { (u, d) =>
+            done(u) || ltc(u).exists(l => Ordering[Tag].lteq(t, plus(l, d))) ||
+            e(u).forall(x => Ordering[Tag].lt(t, plus(x, d)))
+          }
+        }
+      }
+    }
+
+    /** Called after the physical wait: `me` starts `t` unless a message or a stop came first. */
+    def begin(me: Int, t: Tag): Boolean = synchronized {
+      val ok = runs(me).remote.isEmpty && net(me).contains(t) &&
+        stop.forall(Ordering[Tag].lteq(t, _))
+      if ok then granted(me) = Some(t)
+      ok
+    }
+
+    /** True if no upstream enclave can send to `me` any more. */
+    def noMoreInput(me: Int, now: Long): Boolean = synchronized {
+      // An undrained message is input; `send` holds this lock, so the check is atomic.
+      runs(me).remote.isEmpty && {
+        net(me) = None
+        upstream(me).isEmpty || {
+          val e = eot(now)
+          upstream(me).forall((u, _) => done(u) || e(u).isEmpty)
+        }
+      }
+    }
+
+    def completed(me: Int, t: Tag): Unit = synchronized {
+      ltc(me) = Some(t)
+      if n > 1 then wakeAll()
+    }
+
+    def finished(me: Int): Unit = synchronized {
+      done(me) = true
+      net(me) = None
+      if n > 1 then wakeAll()
+    }
+
+    /** Delivers a message and lowers the receiver's next tag before the sender completes. */
+    def send(to: Int, m: Remote): Unit = synchronized {
+      runs(to).remote.add(m)
+      m.tag.foreach(t => net(to) = minT(net(to), Some(t)))
+      runs(to).wakeUnsafe()
+    }
+
+    /** Stop at `t`, but not before a tag that an enclave has already started. */
+    def requestStop(t: Tag): Unit = synchronized {
+      val floor = (0 until n).filterNot(done).map(i => granted(i).getOrElse(Tag(startTime, 0)))
+      val cand = (t +: floor.map(_.nextMicrostep)).max
+      stop = Some(stop.fold(cand)(Ordering[Tag].min(_, cand)))
+      wakeAll()
+    }
+
+    def stopTag: Option[Tag] = synchronized(stop)
 
   /** Mode-entry kinds. */
   private enum Entry:
@@ -116,10 +257,17 @@ object Runtime:
       cfg: RunConfig,
       startTime: Long,
       dispatcher: Dispatcher[IO],
-      signal: AtomicReference[Deferred[IO, Unit]]
+      signal: AtomicReference[Deferred[IO, Unit]],
+      me: Int,
+      coord: Coordinator
   ):
+    private def mine(r: Reactor): Boolean = asm.enclaveOf(r) == me
+
+    /** Messages from other enclaves. */
+    val remote = ConcurrentLinkedQueue[Remote]()
     private val startTag = Tag(startTime, 0)
     private var current = startTag
+    private var begun = false // `current` has been processed
     private var epoch = 0L
     private val portVal = Array.fill[Any](asm.ports.size)(null)
     private val portEpoch = Array.fill(asm.ports.size)(-1L)
@@ -148,8 +296,7 @@ object Runtime:
     private val locks: Map[Reactor, AnyRef] =
       asm.watchdogs.map(_.owner).distinct.map(r => r -> new Object).toMap
     private val trace = Vector.newBuilder[TraceEntry]
-    private var stopTag: Option[Tag] = None
-    val externalStop = java.util.concurrent.atomic.AtomicBoolean(false)
+    private def stopTag: Option[Tag] = coord.stopTag
     private val timeoutTag = cfg.timeout.map(d => Tag(startTime + d.toNanos, 0))
     private val levelEnd: Array[Int] =
       val ends = Array.fill(asm.levels)(0)
@@ -161,7 +308,7 @@ object Runtime:
     markEverActive()
     insert(startTag, Key.Startup, ())
     asm.timers.indices.foreach { i =>
-      if active(asm.timerChains(i)) then
+      if active(asm.timerChains(i)) && mine(asm.timers(i).owner) then
         insert(Tag(startTime + asm.timers(i).offset.toNanos, 0), Key.TimerK(i), ())
     }
 
@@ -240,8 +387,19 @@ object Runtime:
         } *> wake
 
     def wake: IO[Unit] = IO(signal.get).flatMap(_.complete(())).void
+    def wakeUnsafe(): Unit = dispatcher.unsafeRunAndForget(wake)
 
-    private def drainInbox(): Unit =
+    private def drainInbox(now: Long): Unit =
+      var m = remote.poll()
+      while m != null do
+        val e = asm.edges(m.edge)
+        val key = Key.EdgeK(m.edge)
+        // A logical message is never late unless physical events raced with coordination.
+        val t0 = m.tag.getOrElse(Tag(now + e.delay.getOrElse(Duration.Zero).toNanos, 0))
+        val late = Ordering[Tag].lt(t0, current) || (begun && t0 == current)
+        val t = pileUp(if late then current.nextMicrostep else t0, key)
+        if !afterStop(t) then insert(t, key, m.value)
+        m = remote.poll()
       var p = inbox.poll()
       while p != null do
         scheduleAction(p.action, p.value, Duration.Zero, Some(p.time))
@@ -352,7 +510,7 @@ object Runtime:
       def timerPresent(t: Timer): Boolean = false
       def builtinPresent(b: Builtin): Boolean = false
       def setMode(m: Mode): Unit = no(s"set mode $m")
-      def requestStop(): Unit = externalStop.set(true)
+      def requestStop(): Unit = coord.requestStop(Tag(0, 0))
       def physicalHandle[T](a: Action[T]): PhysicalHandle[T] =
         if !a.physical then no(s"use $a, which is not a physical action")
         new PhysicalHandle[T]:
@@ -375,12 +533,24 @@ object Runtime:
       asm.portReaders(pid).foreach(trigger)
       asm.outEdges(pid).foreach { e =>
         if active(e.chain) then
-          if !e.isDelayed then setPort(e.dst, v, physNow)
+          if !mine(asm.ports(e.dst).owner) then remoteOut += e.id
+          else if !e.isDelayed then setPort(e.dst, v, physNow)
           else delayedOut(e.id) = physNow
       }
 
     /** Delayed connections carry the final value of the source port at the end of the tag. */
     private val delayedOut = mutable.LinkedHashMap.empty[Int, Long]
+
+    /** Connections to other enclaves carry the final value of the source port at the tag. */
+    private val remoteOut = mutable.LinkedHashSet.empty[Int]
+
+    private def flushRemote(): Unit =
+      remoteOut.foreach { id =>
+        val e = asm.edges(id)
+        val tag = Option.unless(e.physical)(e.delay.fold(current)(current.delay))
+        coord.send(asm.enclaveOf(asm.ports(e.dst).owner), Remote(id, portVal(e.src), tag))
+      }
+      remoteOut.clear()
 
     private def flushDelayed(): Unit =
       delayedOut.foreach { (id, physNow) =>
@@ -462,7 +632,9 @@ object Runtime:
 
       def watchdogStop(w: Watchdog): Unit =
         val i = ownWatchdog(w, "stop")
-        if cfg.fast then buf.watchdogs += ((i, None)) else { val _ = wdGen.incrementAndGet(i) }
+        if cfg.fast then buf.watchdogs += ((i, None))
+        else
+          val _ = wdGen.incrementAndGet(i)
 
       def watchdogPresent(w: Watchdog): Boolean = wdEpoch(asm.watchdogId(w)) == epoch
 
@@ -548,7 +720,7 @@ object Runtime:
         buf.ports.foreach((p, v) => setPort(p, v, physNow))
         buf.schedules.foreach((a, v, d) => scheduleAction(a, v, d, None))
         buf.mode.foreach(t => modeRequests(ri.reaction.owner) = t)
-        if buf.stop then stopTag = Some(stopTag.getOrElse(current.nextMicrostep))
+        if buf.stop then coord.requestStop(current.nextMicrostep)
         buf.watchdogs.foreach {
           case (i, Some(extra)) => startWatchdogLogical(i, extra)
           case (i, None)        => stopWatchdogLogical(i)
@@ -566,6 +738,7 @@ object Runtime:
 
     private def processTag(g: Tag, last: Boolean): IO[Unit] = IO.defer {
       current = g
+      begun = true
       epoch += 1
       builtins.clear()
       val events = queue.remove(g).getOrElse(mutable.LinkedHashMap.empty)
@@ -610,7 +783,9 @@ object Runtime:
     private def triggerBuiltin(kind: BuiltinKind, extra: ReactionInfo => Boolean): Unit =
       asm.reactions.foreach { ri =>
         val once = kind != BuiltinKind.Startup || !startupDone(ri.rid)
-        if ri.triggerBuiltins.contains(kind) && once && active(ri.chain) && extra(ri) then
+        if ri.triggerBuiltins.contains(kind) && once && active(ri.chain) && extra(ri) &&
+          mine(ri.reaction.owner)
+        then
           if kind == BuiltinKind.Startup then startupDone(ri.rid) = true
           builtins += ri.reaction.owner -> kind
           triggered.set(ri.rid)
@@ -618,10 +793,11 @@ object Runtime:
 
     private def endOfTag(g: Tag): Unit =
       flushDelayed()
+      flushRemote()
       val requests = modeRequests.toVector
       modeRequests.clear()
       requests.foreach((r, tr) => transition(r, tr, g))
-      if externalStop.get() && stopTag.isEmpty then stopTag = Some(g.nextMicrostep)
+      coord.completed(me, g)
 
     private def inRegion(chain: List[Mode], m: Mode): Boolean = chain.exists(_ eq m)
 
@@ -701,22 +877,38 @@ object Runtime:
     private def finish(t: Tag): IO[RunResult] =
       processTag(t, last = true) *>
         IO(asm.watchdogs.indices.foreach(i => wdGen.incrementAndGet(i))) *>
+        IO(coord.finished(me)) *>
         IO(RunResult(startTime, t.relativeTo(startTime), trace.result()))
+
+    /** Events already produced but not drained: watchdog expiries, enclave messages. */
+    private def pending: Boolean = !wdInbox.isEmpty || !remote.isEmpty
+
+    /** Processes `t` when the coordinator allows it and physical time has reached it. */
+    private def step(t: Tag, now: Long, last: Boolean): IO[RunResult] =
+      if !coord.canProcess(me, t, now) then awaitSignal *> loop
+      else
+        waitUntil(t.time).flatMap { early =>
+          if early || !coord.begin(me, t) then loop
+          else if last then finish(t)
+          else processTag(t, last = false) *> loop
+        }
 
     def loop: IO[RunResult] =
       resetSignal *> IO(asyncError.get).flatMap(_.fold(IO.unit)(IO.raiseError)) *>
-        IO(drainInbox()) *> IO {
-          if externalStop.get() && stopTag.isEmpty then stopTag = Some(current.nextMicrostep)
-          (queue.headOption.map(_._1), finalTag)
-        }.flatMap {
-          case (Some(t), fin) if fin.forall(Ordering[Tag].lteq(t, _)) =>
-            waitUntil(t.time).flatMap { early =>
-              if early then loop
-              else if fin.contains(t) then finish(t)
-              else processTag(t, last = false) *> loop
+        IO.realTime
+          .flatMap { now =>
+            IO {
+              drainInbox(now.toNanos)
+              (queue.headOption.map(_._1), finalTag, now.toNanos)
             }
-          case (_, Some(fin)) if cfg.keepalive || queue.nonEmpty =>
-            waitUntil(fin.time).flatMap(early => if early then loop else finish(fin))
-          case (_, _) if cfg.keepalive => awaitSignal *> loop
-          case (_, _)                  => finish(current.nextMicrostep)
-        }
+          }
+          .flatMap {
+            case (Some(t), fin, now) if fin.forall(Ordering[Tag].lteq(t, _)) =>
+              step(t, now, last = fin.contains(t))
+            case (_, Some(fin), now)
+                if cfg.keepalive || queue.nonEmpty || pending || !coord.noMoreInput(me, now) =>
+              step(fin, now, last = true)
+            case (_, _, now) if cfg.keepalive || pending || !coord.noMoreInput(me, now) =>
+              awaitSignal *> loop
+            case (_, _, _) => finish(current.nextMicrostep)
+          }
