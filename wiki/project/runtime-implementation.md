@@ -9,11 +9,11 @@ The Scala 3 Reactor runtime lives in module `core` (package `reactors`). It is a
 with run-time graph analysis (option A of [Design Options](scala-design-options.md)), with the
 pure reaction form (option C) as the primary API. A program is a tree of `Reactor` objects.
 `Assembly.of(main)` checks it and computes levels. `Runtime.run` executes it on cats-effect.
-Tests: `core/test/src/reactors/RuntimeSuite.scala` (18), `StructureSuite.scala` (9) and the
+Tests: `modules/core/test/src/reactors/RuntimeSuite.scala` (18), `StructureSuite.scala` (9) and the
 property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `TimePropertySuite.scala`
 ([Property-Based Testing](../skills/property-based-testing.md)).
 
-## DSL (`core/src/reactors/Model.scala`)
+## DSL (`modules/core/src/reactors/Model.scala`)
 
 - `abstract class Reactor`. Members are created by protected builders in the class body:
   `input/output/multiInput/multiOutput`, `timer`, `logicalAction/physicalAction`, `state`,
@@ -29,7 +29,7 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
 - `Duration` is an opaque `Long` (ns) with `10.ms`, `1.sec`, ...; `Tag(time, microstep)`.
 - After construction the reactor is **sealed**; builders then throw `ReactorError`.
 
-## Assembly (`core/src/reactors/Assembly.scala`)
+## Assembly (`modules/core/src/reactors/Assembly.scala`)
 
 - Checks: one initial mode per modal reactor, port directions, connection widths (banks and
   multiports; mismatch is a warning, as in LF), at most one source per port, reaction refs.
@@ -45,7 +45,7 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
   Delayed and physical connections break edges. Deadlines are inferred backwards
   ([Precedence Graph](../reactors/precedence-graph.md)).
 
-## Scheduler (`core/src/reactors/Runtime.scala`)
+## Scheduler (`modules/core/src/reactors/Runtime.scala`)
 
 - `RunConfig(fast, timeout, keepalive, workers, trace)`. `fast = true` skips waits for physical
   time. `workers > 1` runs the reactions of one level in parallel (`IO.parTraverseN`), then
@@ -89,7 +89,7 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
     stop replaces. The handler runs in the loop at the expiry tag. Deterministic.
   - The handler may read and write its reactor's state, schedule actions in its effects (logical
     ones relative to the expiry tag) and request stop; ports and modes are refused.
-  - Tests: `core/test/src/reactors/WatchdogSuite.scala`; LF ports `Watchdog*.lf` in the
+  - Tests: `modules/core/test/src/reactors/WatchdogSuite.scala`; LF ports `Watchdog*.lf` in the
     conformance suite. Removing the lock makes the mutual-exclusion test fail.
 - `RunResult.valuesOf("main.x.out")` gives `(elapsed tag, value)` pairs from the trace.
 
@@ -132,7 +132,7 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
   print it once (harmless: `finish` voids its generation).
 - LF: `@enclave` on an instance or a bank ([LF Tools](lf-tools.md)); 13 C enclave tests are in
   the conformance suite.
-- Tests: `core/test/src/reactors/EnclaveSuite.scala` (same tags as without enclaves, delays,
+- Tests: `modules/core/test/src/reactors/EnclaveSuite.scala` (same tags as without enclaves, delays,
   cycle with delay, rejected zero-delay cycle, port access, real-time stop, 100 parallel repeats).
 
 ## Determinism notes

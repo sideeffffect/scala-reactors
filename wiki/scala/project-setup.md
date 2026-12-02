@@ -37,7 +37,7 @@ Shared settings are in two traits: `Common` (Scala version, flags, `ScalafmtModu
 
 - `build.mill` starts with `//| mill-version: 1.4.0`. Dependencies: `def mvnDeps =
   Seq(mvn"org::name:ver")` (Mill 1.x names; not `ivyDeps`/`ivy"..."`).
-- Sources are in `<module>/src/`, tests in `<module>/test/src/`, resources in
+- Sources are in `modules/<module>/src/` (`Common.moduleDir` override), tests in `<module>/test/src/`, resources in
   `<module>/test/resources/`.
 - Tests run in a **sandbox working directory**, not the repository root. Pass paths in with
   `def forkEnv = Map("REPO_ROOT" -> mill.api.BuildCtx.workspaceRoot.toString)`. Test resources

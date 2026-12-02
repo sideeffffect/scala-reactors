@@ -12,8 +12,8 @@ import scala.jdk.CollectionConverters.*
 class ExamplesSuite extends CatsEffectSuite:
 
   private val root = Path.of(sys.env.getOrElse("REPO_ROOT", "."))
-  private val lfDir = root.resolve("examples/lf")
-  private val genDir = root.resolve("examples/src/examples/gen")
+  private val lfDir = root.resolve("modules/examples/lf")
+  private val genDir = root.resolve("modules/examples/src/examples/gen")
   private def ms(n: Long) = Tag(n * 1000000L, 0)
 
   private val lfFiles: Vector[Path] =

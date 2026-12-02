@@ -3,6 +3,7 @@
 package build
 
 import mill.*
+import mill.api.BuildCtx
 import mill.scalalib.*
 import mill.scalalib.scalafmt.ScalafmtModule
 
@@ -16,7 +17,9 @@ object Versions:
   val munitScalacheck = "1.3.1"
   val scalacheckEffect = "2.1.0"
 
+/** Modules live under `modules/<name>`. */
 trait Common extends ScalaModule with ScalafmtModule:
+  override def moduleDir = BuildCtx.workspaceRoot / "modules" / moduleSegments.parts.last
   def scalaVersion = Versions.scala
   def scalacOptions = Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Werror")
 
@@ -62,5 +65,5 @@ object examples extends Common:
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(lf)
     def forkEnv = Task {
-      super.forkEnv() ++ Map("REPO_ROOT" -> mill.api.BuildCtx.workspaceRoot.toString)
+      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
     }

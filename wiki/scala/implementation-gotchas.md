@@ -9,7 +9,7 @@ Compiler errors, macro tricks and cats-effect pitfalls met while building the
 [runtime](../project/runtime-implementation.md) and [LF tools](../project/lf-tools.md). Each item
 has the symptom and the fix.
 
-## Scala 3 macros (`core/src/reactors/Meta.scala`)
+## Scala 3 macros (`modules/core/src/reactors/Meta.scala`)
 
 - **Enclosing val name** (`ValName`): walk `Symbol.spliceOwner` up to the first `val`.
   `Expr(ValName(name))` fails ("no given ToExpr"); build it with a quote:
@@ -69,7 +69,7 @@ has the symptom and the fix.
   worker (`Thread.sleep` in a reaction body) delays the wake-up. Found as a flaky watchdog test
   (about 1 in 10 runs); `evalOn` to a separate thread did not help. Fix: a dedicated
   `ScheduledExecutorService` and `IO.async_` (`Runtime.watchdogTimer` in
-  `core/src/reactors/Runtime.scala`). Cost: that timer follows the real clock under `TestControl`.
+  `modules/core/src/reactors/Runtime.scala`). Cost: that timer follows the real clock under `TestControl`.
 - `Dispatcher.parallel(await = false)` drops tasks still queued at release and reports
   `IllegalStateException: supervisor already shutdown`. For a wake-up from any thread, keep the
   callback of an `IO.async` and call it directly; no dispatcher needed.

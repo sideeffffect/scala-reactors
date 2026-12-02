@@ -236,3 +236,12 @@
 - Checked 3 upstream commits (enclaves, action collisions): Action Collision Semantics is indexed and linked from 6 articles; its raw sources exist; enclave stop rule matches `raw/runtimes/2026-12-02-reactor-c-enclave-stop.md`; conformance count 86 = 68 + 5 + 13 matches `examples/lf/conformance/*.lf`.
 - Fixed contradiction: Runtime Implementation (Scheduler) said actions follow the reactor-c rules without exception; for same-tag collisions the runtime follows the thesis (Action Collision Semantics).
 - Fixed outdated: the same bullet said physical actions wake the loop through a `Deferred`; the code now uses a flag plus an `IO.async` callback (`wakeUnsafe`, `awaitSignal`).
+
+## [2026-12-02] learn | modules moved under modules/
+- All Mill modules moved to `modules/<name>/`. `Common` overrides `moduleDir` to
+  `BuildCtx.workspaceRoot / "modules" / moduleSegments.parts.last`; task names stay short
+  (`./mill core.test`), `out/` paths unchanged (`out/cli/launcher.dest/run`).
+- Example tests resolve `modules/examples/...` from `REPO_ROOT`. Article code paths updated.
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → 52 articles, 0 errors. Checked code paths in articles point to `modules/`.

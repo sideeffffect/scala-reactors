@@ -83,7 +83,7 @@ Each article that has an implementation links to the Scala code, as
 
 - Scala 3, **Mill** (`./mill`, version pinned in `build.mill`). Never sbt.
   See `wiki/project/build-tool-decision.md` and `wiki/scala/project-setup.md`.
-  Generated example code in `examples/src/examples/gen/` is not formatted (golden files);
+  Generated example code in `modules/examples/src/examples/gen/` is not formatted (golden files);
   regenerate with `UPDATE_GOLDEN=1 ./mill examples.test`.
 - Follow <https://nrinaudo.github.io/scala-best-practices/>. Pure functional style is preferred.
 - Compiler flags include `-Werror`: warnings fail the build.

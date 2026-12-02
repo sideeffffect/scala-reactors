@@ -9,7 +9,7 @@ Seed talks:
 
 ## Layout
 
-- Scala 3 code in Mill modules (`build.mill`): `core` (Reactor runtime), `lfsyntax` (Lingua Franca parser and formatter), `lf` (validator, LF→Scala and Scala→LF generators, diagrams), `cli` (`lfs` command-line tool), `examples`.
+- Scala 3 code in Mill modules (`build.mill`): `core` (Reactor runtime), `lfsyntax` (Lingua Franca parser and formatter), `lf` (validator, LF→Scala and Scala→LF generators, diagrams), `cli` (`lfs` command-line tool), `examples`; all under `modules/`.
 - `raw/` + `wiki/`: LLM wiki, the long-term memory of the project. Start at `wiki/index.md`.
 - `AGENTS.md`: rules for agents (and humans). `CLAUDE.md` is a symlink to it.
 
@@ -26,10 +26,10 @@ python3 scripts/wiki-lint.py
 ```sh
 ./mill cli.launcher                       # builds out/cli/launcher.dest/run
 L=out/cli/launcher.dest/run
-$L check examples/lf/Pipeline.lf          # validate (names, widths, causality)
-$L levels examples/lf/Pipeline.lf         # reactions with their levels
-$L diagram --mermaid examples/lf/Modes.lf # Graphviz (default) or Mermaid
-$L fmt --write examples/lf/*.lf           # format LF
-$L gen-scala examples/lf/Pipeline.lf --package my.pkg --out gen/
+$L check modules/examples/lf/Pipeline.lf          # validate (names, widths, causality)
+$L levels modules/examples/lf/Pipeline.lf         # reactions with their levels
+$L diagram --mermaid modules/examples/lf/Modes.lf # Graphviz (default) or Mermaid
+$L fmt --write modules/examples/lf/*.lf           # format LF
+$L gen-scala modules/examples/lf/Pipeline.lf --package my.pkg --out gen/
 $L gen-lf examples.gen.PipelineMain       # Scala reactor program -> LF
 ```

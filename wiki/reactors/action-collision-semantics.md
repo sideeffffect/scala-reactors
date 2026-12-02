@@ -78,7 +78,7 @@ same as pile-up.
 | reactor-cpp | overwrite (`events_[tag] = value`) | lfc rejects min_spacing on logical actions | `action_impl.hh` |
 | reactor-ts | overwrite (`updateIfDuplicateOf`) | min_spacing accepted, never stored (`defaultMIT` 1 ns, "FIXME") | `event.ts`, `action.ts` |
 | reactor-rs | overwrite ("Value overwritten in an action for tag") | min_spacing accepted, ignored | `actions.rs` |
-| This project | pile-up | policy, then pile-up | `core/src/reactors/Runtime.scala`, `scheduleAction` |
+| This project | pile-up | policy, then pile-up | `modules/core/src/reactors/Runtime.scala`, `scheduleAction` |
 
 ## Experiment (lfc 0.13.0, reactor-uc a189629)
 

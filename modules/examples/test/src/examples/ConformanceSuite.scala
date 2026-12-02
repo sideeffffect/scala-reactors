@@ -7,15 +7,15 @@ import reactors.tools.*
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 
-/** LF tests ported from the C target (`examples/lf/conformance/`). Each program checks itself and
-  * throws on a wrong result. Generated Scala lives in `examples/src/examples/conformance/`, one
-  * package per LF file.
+/** LF tests ported from the C target (`modules/examples/lf/conformance/`). Each program checks
+  * itself and throws on a wrong result. Generated Scala lives in
+  * `modules/examples/src/examples/conformance/`, one package per LF file.
   */
 class ConformanceSuite extends CatsEffectSuite:
 
   private val root = Path.of(sys.env.getOrElse("REPO_ROOT", ".")).toAbsolutePath.normalize
-  private val lfDir = root.resolve("examples/lf/conformance")
-  private val genDir = root.resolve("examples/src/examples/conformance")
+  private val lfDir = root.resolve("modules/examples/lf/conformance")
+  private val genDir = root.resolve("modules/examples/src/examples/conformance")
 
   private def relOf(file: String): Path = lfDir.relativize(Path.of(file))
 

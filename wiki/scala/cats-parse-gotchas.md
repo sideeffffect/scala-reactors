@@ -1,6 +1,6 @@
 # cats-parse Gotchas
 
-> Sources: First-hand work on the LF parser (`lfsyntax/src/reactors/lf/Parser.scala`), cats-parse 1.1.0, 2026-12-02
+> Sources: First-hand work on the LF parser (`modules/lfsyntax/src/reactors/lf/Parser.scala`), cats-parse 1.1.0, 2026-12-02
 > Raw: none (first-hand experience)
 
 ## Overview

@@ -1,7 +1,7 @@
 # LF Tools
 
 > Sources: First-hand implementation and tests, 2026-12-02; Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02
-> Raw: none (first-hand experience; corpus files vendored in `lfsyntax/test/resources/corpus/`)
+> Raw: none (first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`)
 
 ## Overview
 
@@ -12,7 +12,7 @@ generator, Scala→LF exporter and diagram export on top of the runtime (module 
 [Scala runtime](runtime-implementation.md). The parser and formatter accept all 1304 `.lf`
 files in the LF test corpus (all targets), with round trip and idempotence.
 
-## Parser and formatter (`lfsyntax/src/reactors/lf/`)
+## Parser and formatter (`modules/lfsyntax/src/reactors/lf/`)
 
 - `Parser.parse(text): Either[ParseError, Model]`, written with cats-parse
   ([cats-parse gotchas](../scala/cats-parse-gotchas.md)). `ParseError` has line, column, message
@@ -27,7 +27,7 @@ files in the LF test corpus (all targets), with round trip and idempotence.
   [Property-Based Testing](../skills/property-based-testing.md). These found two formatter bugs
   (empty parameter list on a long header; `@attr` before an iterated connection), now fixed.
 
-## Validator and elaborator (`lf/src/reactors/tools/`)
+## Validator and elaborator (`modules/lf/src/reactors/tools/`)
 
 - `LfProgram.load(path)` parses a file and its `import`s (`LfProgram.resolve`).
 - `Elaborator` evaluates parameters, instantiates classes into dynamic `Reactor` objects
@@ -39,7 +39,7 @@ files in the LF test corpus (all targets), with round trip and idempotence.
 
 ## LF → Scala (`ScalaGenerator.generate`)
 
-Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/examples/gen/`):
+Conventions of the Scala target (see `modules/examples/lf/*.lf` and `modules/examples/src/examples/gen/`):
 
 - `target Scala`; other targets are **rejected** (owner decision).
 - Types and target code are Scala. Parameters become `val` constructor parameters.
@@ -73,11 +73,11 @@ Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/exampl
   The conformance suite uses one package per LF file, so test files can reuse class names.
 - A `<Main>Main` object holds `config` (from target properties: `fast`, `timeout`, `keepalive`,
   `workers`) and `program()`.
-- Golden files in `examples/src/examples/gen/`; `ExamplesSuite` compares them and runs them.
-- **Conformance suite** (`examples/test/src/examples/ConformanceSuite.scala`): LF tests of the C
-  target ported to `target Scala` in `examples/lf/conformance/` (multiports and banks,
+- Golden files in `modules/examples/src/examples/gen/`; `ExamplesSuite` compares them and runs them.
+- **Conformance suite** (`modules/examples/test/src/examples/ConformanceSuite.scala`): LF tests of the C
+  target ported to `target Scala` in `modules/examples/lf/conformance/` (multiports and banks,
   inheritance, generics, watchdogs, enclaves). Each program checks itself (`throw AssertionError`); the suite
-  regenerates and compares the Scala in `examples/src/examples/conformance/` and runs every
+  regenerates and compares the Scala in `modules/examples/src/examples/conformance/` and runs every
   program in fast mode. Status 2026-12-02: 86 programs pass: 68 from multiports, banks,
   inheritance and generics (all 57 C `multiport/` tests except `BankInitialization`, which tests
   the C helper `initialize_from_file`), 5 watchdog ports and 13 enclave ports (`Enclave*.lf`,
@@ -85,7 +85,7 @@ Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/exampl
   `EnclaveSuite` has it), `NonCommunicating`, `EnclaveBlockingReaction` (real-time stall checks),
   physical-connection, token, tracing and worker-count tests, and the `failing/` directory. A deliberately wrong expected
   value makes the suite fail, so the checks are live. Bug found: `Code.dedent`
-  (`core/src/reactors/Meta.scala`) flattened nested lines of a body that starts on its own line.
+  (`modules/core/src/reactors/Meta.scala`) flattened nested lines of a body that starts on its own line.
   No C test uses inferred widths `[]`; they are still unsupported.
 
 ## Scala → LF (`LfExporter.toLf`)
@@ -109,7 +109,7 @@ Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/exampl
 - `lfs` commands: `parse`, `fmt [--check|--write]`, `check`, `levels`, `diagram [--mermaid]
   [--precedence]`, `gen-scala [--package p] [--out dir]`, `gen-lf <class>` (a no-arg
   `Reactor` class or a generated `...Main` object on the classpath). Usage in `README.md`.
-  Tests: `cli/test/src/reactors/cli/CliSuite.scala`.
+  Tests: `modules/cli/test/src/reactors/cli/CliSuite.scala`.
 
 ## Open questions
 
