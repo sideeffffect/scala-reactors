@@ -1,0 +1,33 @@
+// Two reactions write different channels of a contained multiport.
+target Scala {
+  timeout: 1 sec
+}
+
+reactor T(expected: Int = 0) {
+  input z: Int
+  state received: Boolean = false
+
+  reaction(z) {=
+    received.set(true)
+    if z.get != expected then throw AssertionError(s"Expected $expected, got ${z.get}.")
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("No input received")
+  =}
+}
+
+reactor D {
+  input[2] y: Int
+  t1 = new T(expected = 42)
+  t2 = new T(expected = 43)
+  y -> t1.z, t2.z
+}
+
+main reactor {
+  d = new D()
+
+  reaction(startup) -> d.y {= d.y(0).set(42) =}
+
+  reaction(startup) -> d.y {= d.y(1).set(43) =}
+}

@@ -1,0 +1,33 @@
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Source {
+  output[2] out: Int
+
+  reaction(startup) -> out {=
+    for i <- 0 until out.width do out(i).set(i)
+  =}
+}
+
+reactor Destination(expected: Int = 0) {
+  input in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    received.set(true)
+    if in.get != expected then throw AssertionError(s"Expected $expected, got ${in.get}.")
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("Destination received no input!")
+  =}
+}
+
+main reactor MultiportToPort {
+  a = new Source()
+  b1 = new Destination()
+  b2 = new Destination(expected = 1)
+  a.out -> b1.in, b2.in
+}

@@ -1,0 +1,31 @@
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Source(width: Int = 1) {
+  timer t(0, 200 msec)
+  state s: Int = 0
+  output[width] out: Int
+
+  reaction(t) -> out {=
+    for i <- 0 until out.width do
+      out(i).set(s.get)
+      s.set(s.get + 1)
+  =}
+}
+
+main reactor MultiportToReaction {
+  state s: Int = 6
+  b = new Source(width = 4)
+
+  reaction(b.out) {=
+    val sum = (0 until b.out.width).flatMap(i => if b.out(i).isPresent then Some(b.out(i).get) else None).sum
+    if sum != s.get then throw AssertionError(s"Expected ${s.get}, got $sum.")
+    s.set(s.get + 16)
+  =}
+
+  reaction(shutdown) {=
+    if s.get <= 6 then throw AssertionError("No input received!")
+  =}
+}

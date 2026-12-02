@@ -1,0 +1,24 @@
+// Two instances of a reactor that sends to its contained bank.
+target Scala {
+  timeout: 1 sec,
+  fast: true
+}
+
+import TestCount from "lib/TestCount.lf"
+
+reactor ReactionToContainedBank(width: Int = 2) {
+  timer t(0, 100 msec)
+  state count: Int = 1
+
+  test = new[width] TestCount(num_inputs = 11)
+
+  reaction(t) -> test.in {=
+    for i <- 0 until width do test(i).in.set(count.get)
+    count.set(count.get + 1)
+  =}
+}
+
+main reactor(width: Int = 2) {
+  a = new ReactionToContainedBank(width = width)
+  b = new ReactionToContainedBank(width = 4)
+}

@@ -1,0 +1,38 @@
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Source(width: Int = 2) {
+  output[width] out: Int
+
+  reaction(startup) -> out {=
+    for i <- 0 until out.width do out(i).set(i)
+  =}
+}
+
+reactor Destination(bank_index: Int = 0) {
+  input in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    if in.get != bank_index then throw AssertionError(s"Expected $bank_index, got ${in.get}.")
+    received.set(true)
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError(s"Destination $bank_index received no input!")
+  =}
+}
+
+reactor Container(width: Int = 2) {
+  input[width] in: Int
+  c = new[width] Destination()
+  in -> c.in
+}
+
+main reactor MultiportToBankHierarchy(width: Int = 3) {
+  a = new Source(width = width)
+  b = new Container(width = width)
+  a.out -> b.in
+}

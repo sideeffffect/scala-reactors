@@ -1,0 +1,38 @@
+// Two reactions write the same multiport; the later one wins.
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Source {
+  output[3] out: Int
+
+  reaction(startup) -> out {=
+    for i <- 0 until out.width do out(i).set(i)
+  =}
+
+  reaction(startup) -> out {=
+    for i <- 0 until out.width do out(i).set(i * 2)
+  =}
+}
+
+reactor Destination(bank_index: Int = 0) {
+  input in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    if in.get != bank_index * 2 then
+      throw AssertionError(s"Expected ${bank_index * 2}, got ${in.get}.")
+    received.set(true)
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError(s"Destination $bank_index received no input!")
+  =}
+}
+
+main reactor {
+  a = new Source()
+  b = new[3] Destination()
+  a.out -> b.in
+}
