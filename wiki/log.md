@@ -182,3 +182,11 @@
 ## [2026-12-02] lint | Watchdog fix
 
 - Script: `python3 scripts/wiki-lint.py` → 0 errors. Heuristic: watchdog text in Runtime Implementation and LF Advanced Features agree (handler under owner lock, logical trigger tag); no other article claims `IO.sleep` is safe with blocking bodies.
+
+## [2026-12-02] query | min_spacing collisions in reactor-c
+
+- Read `raw/lingua-franca/reactor-c-schedule-trigger.md`: pile-up only when no min_spacing; with min_spacing a same-tag duplicate is inserted (one firing). Our runtime piles up. Recorded as an open question with both cases in Runtime Implementation.
+
+## [2026-12-02] lint | Open question update
+
+- Script: `python3 scripts/wiki-lint.py` → 0 errors. Heuristic: Actions and Timers rule 3 ("no min_spacing: pile up") agrees with the raw source; open question listed once.
