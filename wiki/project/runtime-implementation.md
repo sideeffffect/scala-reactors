@@ -10,7 +10,7 @@ with run-time graph analysis (option A of [Design Options](scala-design-options.
 pure reaction form (option C) as the primary API. A program is a tree of `Reactor` objects.
 `Assembly.of(main)` checks it and computes levels. `Runtime.run` executes it on cats-effect.
 Tests: `core/test/src/reactors/RuntimeSuite.scala` (18), `StructureSuite.scala` (9) and the
-property suites `NetworkPropertySuite.scala`, `TimePropertySuite.scala`
+property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `TimePropertySuite.scala`
 ([Property-Based Testing](../skills/property-based-testing.md)).
 
 ## DSL (`core/src/reactors/Model.scala`)
@@ -73,7 +73,7 @@ property suites `NetworkPropertySuite.scala`, `TimePropertySuite.scala`
 - Reaction order inside a level does not change results: effects commit in a fixed order.
   A property checks that `workers = 1` and `workers = 2/4/8` give equal traces on random networks.
 - Logical results do not depend on physical time: real-time mode under `TestControl` gives the
-  same trace as fast mode (property test).
+  same trace as fast mode, for random scheduler seeds and 1/2/4 workers (property test).
 - Delayed connections pile up: an event that meets an event of the same edge at the same tag moves
   to the next free microstep (`pileUp` in `flushDelayed`), as the handbook says for actions.
 - Physical actions and real-time waits are the only source of nondeterminism, as in LF

@@ -1,6 +1,7 @@
 # Skill: Property-Based Testing
 
-> Sources: First-hand implementation and test runs, 2026-12-02
+> Sources: First-hand implementation and test runs, 2026-12-02 (extended the same day: multi-reaction
+> networks, actions, banks, modes, shrinking, scheduler seeds)
 > Raw: none (first-hand work; code is the source)
 
 ## Overview
@@ -9,8 +10,9 @@ The example tests check hand-picked programs. Property tests check laws over **r
 networks and random LF syntax trees. Three strategies give the most value: **model-based** tests
 (runtime vs. an independent reference simulator), **metamorphic** tests (same program, different
 execution settings, same trace) and **differential** tests (two pipelines that must agree). On the
-first run they found three real bugs (self-loop causality, two formatter bugs) and one wrong
-assumption in the reference model (same-tag pile-up).
+first run they found three real bugs (self-loop causality, two formatter bugs). Every other
+failure was a wrong assumption in a test model (pile-up, `update`/`replace`, start tag); each is
+listed below, because the next agent will make the same assumption.
 
 ## Libraries (Mill, all test modules, `build.mill` `CommonTests`)
 
@@ -29,8 +31,10 @@ Mix: `class S extends CatsEffectSuite with ScalaCheckEffectSuite`, then
 |-------|----------|----------------|
 | `core/test/src/reactors/TimePropertySuite.scala` | algebraic laws | `Tag` order = lexicographic `(time, microstep)`, total, transitive; `delay` strictly increasing and monotone in tag and duration; `delay(0)` = next microstep; `Duration.show` ↔ `Duration.of` round trip, largest unit; literals; unit aliases; `Forever` absorbs `+` |
 | `core/test/src/reactors/NetworkPropertySuite.scala` | model-based | runtime output of a random network = `RandomNetworks.simulate` (reference simulator written from LF semantics) |
-| same | metamorphic | `workers = 1` vs `2/4/8` give equal traces; real-time mode under `TestControl` = fast mode |
-| same | graph oracle | causality loop iff the undelayed edge graph has a cycle; levels = longest undelayed path; precedence = undelayed edges |
+| same | metamorphic | `workers = 1` vs `2/4/8` give equal traces; real-time mode under `TestControl` with a random scheduler seed and 1/2/4 workers = fast mode; each member of a bank of 1–3 copies = the network alone; modes: a copy in the initial mode stops at the switch, a copy in the reset target starts fresh at `(switch, 1)` |
+| same | graph oracle | causality loop iff the reaction graph has a cycle; levels = longest path; precedence = declaration order inside a reactor + every reaction of the source before every reaction of the target of an undelayed edge |
+| same | shrinker | `Shrink[NetSpec]` keeps every generator invariant (`RandomNetworks.valid`) |
+| `core/test/src/reactors/ActionPropertySuite.scala` | model-based | physical action fed from outside under `TestControl`: tag = physical call time + min delay, same instant piles up; logical action `min_spacing` with all four policies = a model of the `lf_schedule_trigger` rules |
 | `lfsyntax/test/src/reactors/lf/ParserPropertySuite.scala` | round trip | random ASTs (`AstGen.scala`, almost the whole grammar, with a `Shrink[Model]`): `parse(format(m)) == m`, `format` idempotent, each member alone round-trips |
 | `lfsyntax/test/src/reactors/lf/ParserFuzzSuite.scala` | mutation fuzzing | corpus files with 1–4 edits (delete, insert LF token, duplicate, swap, delete line), token soup, random ASCII: parser never throws (incl. `StackOverflowError`), error positions point at real lines, accepted input round-trips |
 | `lf/test/src/reactors/tools/DifferentialPropertySuite.scala` | differential | same network as Scala DSL (`Assembly.of`) and as LF text (`RandomNetworks.toLf` → parser → `Validator` / `Elaborator`): same loops, levels, precedence, edges; `LfExporter` output validates and elaborates to the same levels |
@@ -41,9 +45,14 @@ the reference simulator, the graph oracle and the LF printer. `lf.test` depends 
 
 ## The random network
 
-- Nodes `0 until n` (n ≤ 8), each with an optional timer, inputs `in0..ink` (one per incoming
-  edge), one output, a counter state, and one reaction (imperative or pure, chosen at random).
-  Output = hash of node index, fire count, timer presence and every input (absent inputs count).
+- Nodes `0 until n` (n ≤ 8), each with an optional timer, an optional logical action (min delay 0
+  or 1–8 ms), inputs `in0..ink` (one per incoming edge), one output, a counter state, and 1–3
+  reactions. Each reaction has its own triggers (a subset of inputs, timer, action), reads every
+  input (`uses` for the rest), writes the output, and is imperative or pure at random.
+  Output = hash of node, reaction, fire count, timer presence, action value and every input.
+- A reaction that does not trigger on the action may schedule it (value = its output) when the
+  count is a multiple of 3. A reaction triggered by the action never schedules it, so `after 0`
+  action chains stay finite.
 - Forward edges (`i < j`) may be undelayed, `after 0` or `after d`. Backward edges and self loops
   always have a **positive** delay: a cycle of `after 0` edges is Zeno and never reaches the
   timeout. With `genNet(loops = true)` backward edges may be undelayed (causality loops).
@@ -66,6 +75,16 @@ the reference simulator, the graph oracle and the LF printer. `lf.test` depends 
 4. **Formatter bug, fixed**: `@icon` before an iterated connection `(a, b)+ -> c` is re-read with
    `(a, b)` as the attribute's arguments. Now the formatter writes `@icon()` in that case.
    Regression tests for 3 and 4 are at the end of `FormatterSuite.scala`.
+5. **Test model wrong, runtime right**: a physical action called at the start instant (time 0,
+   min delay 0) gets `(0, 1)`, not `(0, 0)`: the start tag has already run, and an event tag must
+   be after the current tag (rule 5 in [Actions and Timers](../reactors/actions-and-timers.md)).
+6. **Test model wrong, runtime right**: `replace` overwrites the payload of the pending event and
+   `update` removes it, so both can lose the first value; `update` does not keep call order or
+   spacing against older events. Ad-hoc invariants failed three times in a row; a direct model of
+   the seven `lf_schedule_trigger` rules passed at once. Lesson: for a rule list, model the rules.
+7. **Mode entry, confirmed**: after a reset transition at `(S, 0)`, the new mode's contents behave
+   like a fresh run started at `(S, 1)`: a relative tag `(0, m)` maps to `(S, 1 + m)`, `(t, m)`
+   with t > 0 maps to `(S + t, m)`.
 
 ## AST generator constraints (what LF source cannot express)
 
@@ -80,8 +99,15 @@ constraint has a comment in `AstGen.scala`. Never add one without such a reason.
 - `Gen.choose(1, 6)` shrinks **outside** its range (to 0). Use `Prop.forAllNoShrink` or a guard.
 - munit truncates large `Map` diffs to `...`. Compare per node as multi-line strings to get a
   readable line diff.
-- Print the spec (`NetSpec.toString`) as the assertion clue; there is no `Shrink` for it, so the
-  failing case is the raw generated one.
+- Print the spec (`NetSpec.toString`) as the assertion clue. `Shrink[NetSpec]` (a `given` in
+  `RandomNetworks`; import `RandomNetworks.given`) removes nodes, edges, reactions, timers and
+  actions, then normalizes (renumbers channels, drops trigger-less reactions).
+- Any other generated argument that must stay in range: wrap it in a case class without a
+  `Shrink` (`Fixed[A]`, `Sched`, `Feed`, `Calls`). A shrunk `workers = 0` or seed `""` gives a
+  confusing second failure that hides the first.
+- `TestControl.executeEmbed(io, seed = Some(s))`: `s` is **Base64 of the decimal text of a
+  `Long`** (`TestContext.apply(String)` decodes, then `toLong`). Random bytes give
+  `NumberFormatException`. The seed permutes tasks that are ready at the same virtual time.
 - A property that passes on the first run may be vacuous: check it by mutation (break the code,
   see it fail), and prefer an **independent** oracle over comparing a component with itself (the
   LF validator uses `Assembly`, so validator-vs-assembly alone cannot find assembly bugs).
@@ -89,7 +115,7 @@ constraint has a comment in `AstGen.scala`. Never add one without such a reason.
 ## How to run
 
 ```sh
-./mill core.test.testOnly reactors.NetworkPropertySuite
+./mill core.test.testOnly reactors.NetworkPropertySuite reactors.ActionPropertySuite
 ./mill lf.test.testOnly reactors.tools.DifferentialPropertySuite
 ./mill lfsyntax.test.testOnly reactors.lf.ParserPropertySuite reactors.lf.ParserFuzzSuite
 ```

@@ -5,11 +5,14 @@ import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import munit.{CatsEffectSuite, ScalaCheckEffectSuite}
 import org.scalacheck.effect.PropF
-import org.scalacheck.{Gen, Prop}
-import reactors.RandomNetworks.*
+import org.scalacheck.{Gen, Prop, Shrink}
+import reactors.RandomNetworks.{*, given}
+
+import java.util.Base64
 
 /** Properties of random reactor networks: model-based (runtime vs. reference simulator),
-  * determinism under parallel workers, and independence of logical results from physical time.
+  * metamorphic (workers, virtual clock and scheduler seeds, banks, hierarchy, modes), and a graph
+  * oracle for assembly.
   */
 class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
 
@@ -19,36 +22,115 @@ class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
   private val timeout = 40.ms
   private val fast = RunConfig(fast = true, timeout = Some(timeout))
 
-  private def outputs(r: RunResult, spec: NetSpec): Map[Int, Vector[(Tag, Int)]] =
-    spec.nodes.indices
-      .map(j => j -> r.valuesOf(s"main.n$j.out").map((t, v) => t -> v.asInstanceOf[Int]))
-      .filter(_._2.nonEmpty)
-      .toMap
+  /** A value without `Shrink`: shrinking a plain `Int` leaves its generator's range. */
+  private final case class Fixed[A](value: A)
+  private def fixed[A](g: Gen[A]): Gen[Fixed[A]] = g.map(Fixed(_))
 
-  test("runtime output equals the reference simulator"):
+  /** Executions of node `j` as lines `tag rN value`, from a trace whose node prefix is `prefix`. */
+  private def fired(trace: Vector[TraceEntry], prefix: String, spec: NetSpec): Map[Int, String] =
+    spec.nodes.indices.map { j =>
+      val p = s"$prefix.n$j."
+      j -> trace
+        .filter(_.reaction.startsWith(p))
+        .map { e =>
+          val r = e.reaction.stripPrefix(p).stripPrefix("reaction_").toInt - 1
+          val v = e.writes.collectFirst { case (port, v) if port == p + "out" => v }
+          s"${e.tag} r$r ${v.getOrElse("-")}"
+        }
+        .mkString("\n")
+    }.toMap
+
+  private def expected(spec: NetSpec, timeoutNs: Long): Map[Int, String] =
+    val m = simulate(spec, timeoutNs)
+    spec.nodes.indices.map(j => j -> m.getOrElse(j, Vector.empty).mkString("\n")).toMap
+
+  private def assertNodes(got: Map[Int, String], exp: Map[Int, String], spec: NetSpec): Unit =
+    exp.keys.toVector.sorted.foreach(j => assertEquals(got(j), exp(j), s"n$j in $spec"))
+
+  test("runtime executions equal the reference simulator"):
     PropF.forAllF(genNet()) { spec =>
       Runtime.run(RNet(spec), fast).map { r =>
-        val (got, exp) = (outputs(r, spec), simulate(spec, timeout.toNanos))
-        def show(m: Map[Int, Vector[(Tag, Int)]], j: Int) =
-          m.getOrElse(j, Vector.empty).map((t, v) => s"$t $v").mkString("\n")
-        spec.nodes.indices.foreach(j => assertEquals(show(got, j), show(exp, j), s"n$j in $spec"))
+        assertNodes(fired(r.trace, "main", spec), expected(spec, timeout.toNanos), spec)
       }
     }
 
   test("parallel workers give the same trace as one worker"):
-    PropF.forAllF(genNet(), Gen.oneOf(2, 4, 8)) { (spec, workers) =>
+    PropF.forAllF(genNet(), fixed(Gen.oneOf(2, 4, 8))) { (spec, w) =>
+      val workers = w.value
       (Runtime.run(RNet(spec), fast), Runtime.run(RNet(spec), fast.copy(workers = workers)))
         .parMapN((seq, par) => assertEquals(par.trace, seq.trace, spec.toString))
     }
 
-  test("real-time mode under a virtual clock gives the same trace as fast mode"):
-    PropF.forAllF(genNet(maxNodes = 5)) { spec =>
+  /** Scheduler settings; no `Shrink`, so a failure keeps them as generated. */
+  private final case class Sched(workers: Int, seed: String)
+
+  /** `TestControl` seeds are Base64 of a decimal `Long`; the seed permutes tasks that are ready at
+    * the same virtual time.
+    */
+  private val genSched: Gen[Sched] =
+    for
+      w <- Gen.oneOf(1, 2, 4)
+      l <- Gen.long
+    yield Sched(w, Base64.getEncoder.encodeToString(l.toString.getBytes))
+
+  test("real time under a virtual clock: same trace as fast mode, for any scheduler seed"):
+    PropF.forAllF(genNet(maxNodes = 5), genSched) { (spec, sched) =>
+      val rtCfg = RunConfig(timeout = Some(timeout), workers = sched.workers)
       for
         f <- Runtime.run(RNet(spec), fast)
-        rt <- TestControl.executeEmbed(Runtime.run(RNet(spec), RunConfig(timeout = Some(timeout))))
+        rt <- TestControl.executeEmbed(Runtime.run(RNet(spec), rtCfg), seed = Some(sched.seed))
       yield
-        assertEquals(rt.trace, f.trace, spec.toString)
+        assertEquals(rt.trace, f.trace, s"$sched\n$spec")
         assertEquals(rt.finalTag, f.finalTag)
+    }
+
+  /** `k` copies of the network in a bank, one level deeper. */
+  private final class Banked(spec: NetSpec, k: Int) extends Reactor:
+    val b: Bank[RNet] = bankNamed("b", k)(_ => RNet(spec))
+
+  test("each member of a bank runs exactly like the network alone"):
+    PropF.forAllF(genNet(maxNodes = 5), fixed(Gen.choose(1, 3))) { (spec, width) =>
+      val k = width.value
+      val top = Banked(spec, k)
+      (Runtime.run(RNet(spec), fast), Runtime.run(top, fast)).mapN { (alone, banked) =>
+        val exp = fired(alone.trace, "main", spec)
+        top.b.members.foreach(m => assertEquals(fired(banked.trace, m.fqn, spec), exp, m.fqn))
+      }
+    }
+
+  /** Two copies of the network in modes `a` (initial) and `b`; a reset transition at `switch`. */
+  private final class Switched(spec: NetSpec, switch: Duration) extends Reactor:
+    val a: Mode = modeNamed("a", initial = true)
+    val b: Mode = modeNamed("b", initial = false)
+    inMode(a) {
+      childNamed("x", RNet(spec))
+      val t = timerNamed("go", switch, None)
+      reaction(t).effects(b.reset)(setMode(b))
+    }
+    inMode(b)(childNamed("y", RNet(spec)))
+
+  /** Tag of an event that happens `rel` after entering a mode at `entry`: time adds; at the entry
+    * time, microsteps also add.
+    */
+  private def shift(rel: Tag, entry: Tag): Tag =
+    if rel.time == 0 then Tag(entry.time, entry.microstep + rel.microstep)
+    else Tag(entry.time + rel.time, rel.microstep)
+
+  test("modes: the old mode stops at the switch, the new one starts fresh at the next microstep"):
+    PropF.forAllF(genNet(maxNodes = 5), fixed(Gen.choose(1L, 30L))) { (spec, s) =>
+      val switch = s.value.ms
+      val entry = Tag(switch.toNanos, 1)
+      val before = Ordering[Tag].lt(_, entry)
+      (Runtime.run(RNet(spec), fast), Runtime.run(Switched(spec, switch), fast)).mapN {
+        (alone, modal) =>
+          val prefix = alone.trace.filter(e => before(e.tag))
+          assertEquals(fired(modal.trace, "main.x", spec), fired(prefix, "main", spec), "mode a")
+          val rest = simulate(spec, timeout.toNanos - switch.toNanos).map((j, fs) =>
+            j -> fs.map(f => f.copy(tag = shift(f.tag, entry))).mkString("\n")
+          )
+          val exp = spec.nodes.indices.map(j => j -> rest.getOrElse(j, "")).toMap
+          assertNodes(fired(modal.trace, "main.y", spec), exp, spec)
+      }
     }
 
   property("levels respect every precedence edge, reactions are sorted by level"):
@@ -69,15 +151,27 @@ class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
           assert(msg.contains("causality loop"), s"$msg\n$spec")
         case Some(lv) =>
           val asm = got.fold(e => fail(s"${e.getMessage}\n$spec"), identity)
-          val node = asm.reactions.map(_.reaction.owner.name.drop(1).toInt)
-          assertEquals(asm.reactions.map(r => r.level), node.map(lv), spec.toString)
-          assertEquals(asm.precedence.map((a, b) => node(a) -> node(b)).toSet, undelayed(spec))
+          val id = asm.reactions.map(r => r.reaction.owner.name.drop(1).toInt -> r.reaction.index)
+          assertEquals(asm.reactions.map(_.level), id.map(lv), spec.toString)
+          assertEquals(asm.precedence.map((a, b) => id(a) -> id(b)).toSet, precedence(spec))
+    }
+
+  property("the shrinker keeps every generator invariant and makes the spec smaller"):
+    def size(s: NetSpec) = s.nodes.size + s.edges.size + s.nodes.map(_.reactions.size).sum
+    val gen = Gen.prob(0.5).flatMap(loops => genNet(loops = loops).map(loops -> _))
+    Prop.forAllNoShrink(gen) { (loops, spec) =>
+      assert(valid(spec, loops), spec.toString)
+      Shrink.shrink(spec).take(40).foreach { s =>
+        assert(valid(s, loops), s"$s\nfrom $spec")
+        assert(s != spec && size(s) <= size(spec), s"$s\nfrom $spec")
+        if !loops then Assembly.of(RNet(s)): Unit
+      }
     }
 
   property("a cycle of undelayed connections is a causality loop"):
     Prop.forAllNoShrink(Gen.choose(1, 6)) { n =>
       val ring = (0 until n).map(i => Edge(i, (i + 1) % n, None)).toVector
-      val spec = NetSpec(Vector.tabulate(n)(_ => NodeSpec(None, pure = false)), ring)
+      val spec = NetSpec(Vector.tabulate(n)(_ => ringNode), ring)
       val e = intercept[AssemblyError](Assembly.of(RNet(spec)))
       assert(e.getMessage.contains("causality loop"), e.getMessage)
     }
@@ -85,6 +179,9 @@ class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
   property("the same cycle with one delayed edge assembles"):
     Prop.forAllNoShrink(Gen.choose(1, 6), Gen.choose(0L, 5L)) { (n, d) =>
       val ring = (0 until n).map(i => Edge(i, (i + 1) % n, Option.when(i == n - 1)(d))).toVector
-      val spec = NetSpec(Vector.tabulate(n)(_ => NodeSpec(None, pure = false)), ring)
+      val spec = NetSpec(Vector.tabulate(n)(_ => ringNode), ring)
       assertEquals(Assembly.of(RNet(spec)).reactions.size, n)
     }
+
+  private def ringNode =
+    NodeSpec(None, None, Vector(RSpec(Vector(0), timer = false, false, pure = false, false)))

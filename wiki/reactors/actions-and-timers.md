@@ -89,6 +89,8 @@ main reactor {
 - Event time = T + min_delay + d, where T is the **physical** time at the `schedule` call.
   Microstep 0. If the result equals the current tag, the microstep is incremented.
 - Since logical time normally lags physical time (t < T), the event is in the logical future.
+- Edge case (verified by `ActionPropertySuite`): a call at the start instant with min delay 0
+  gives `(start, 1)`, because the start tag `(start, 0)` has already run (rule 5 above).
   In fast mode this is not true. Then reactor-c clamps a too-early time to the current time only
   in debug builds. Assumption: treat fast mode plus physical actions as unsupported.
 - The tag of a physical action event is a measurement of when the external event happened. This

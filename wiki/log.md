@@ -112,3 +112,17 @@
 - Fixed contradiction: index said "4 bugs found"; the article lists 3 bugs and 1 reference-model error.
 - Fixed outdated: Scala Project Setup did not list munit-scalacheck and scalacheck-effect-munit, nor the `lf.test` → `core.test` dependency.
 - Fixed format: blank line split the Findings list in Skill: Property-Based Testing.
+
+## [2026-12-02] learn | Property tests: multi-reaction networks, actions, banks, modes, shrinking
+
+- Random networks now have 1–3 reactions per node and an optional logical action; the reference simulator, graph oracle (reaction level) and LF printer follow. Added `Shrink[NetSpec]`.
+- New properties: bank members = network alone; mode switch (old mode stops, reset target starts fresh at `(S, 1)`); `TestControl` scheduler seeds × workers; physical actions under virtual time; `min_spacing` policies vs a model of `lf_schedule_trigger`.
+- Test-model errors (runtime right): physical call at start instant gets microstep 1; `replace`/`update` lose the first value, `update` breaks call order and spacing.
+- Gotchas: `TestControl` seed = Base64 of decimal `Long`; wrap range-bound generated values in a case class without `Shrink`.
+- Mutation checks: model without action scheduling, mode entry microstep 0, reversed reaction order, runtime `update` without removal: each fails at least one property.
+- Updated: Skill: Property-Based Testing, Runtime Implementation, Actions and Timers, index.
+
+## [2026-12-02] lint | After property-test extension
+
+- Script: `python3 scripts/wiki-lint.py` → 51 articles, 0 errors.
+- Heuristic: searched for stale claims ("no Shrink", "one reaction per node"): none left outside the log. Inventory, Findings and How-to-run in Skill: Property-Based Testing match the suites. Physical-action edge case in Actions and Timers agrees with rule 5 there.
