@@ -311,3 +311,7 @@
 ## [2026-12-02] lint | 1 issue found, 1 fixed
 - Fixed outdated claim: Runtime Implementation and ZIO Blocks said inline completion caused the livelock; the engine busy-wait was the cause.
 - Script: 0 errors.
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → 53 articles, 0 errors; backticked-path check clean.
+- Checked 2 upstream commits (enclave busy-wait fix, zio-blocks wake analysis): new raw `2026-10-05-zio-blocks-async-runner-source.md` supports the claims (`requestDrive` runs inline on `isSchedulerThread`, `catch { case _: Throwable => () }`); `Coordinator.locked`/`others` exist in `Engine.scala`; no article still names inline completion as the root cause of the livelock.
