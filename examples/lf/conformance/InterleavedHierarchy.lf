@@ -1,0 +1,40 @@
+// Bank-major output channels connected to port-major (interleaved) input channels.
+target Scala {
+  timeout: 20 ms
+}
+
+reactor A {
+  output[2] out: Int
+  state count: Int = 0
+  timer t(0, 10 ms)
+
+  reaction(t) -> out {=
+    for i <- 0 until 2 do
+      out(i).set(count.get)
+      count.set(count.get + 1)
+  =}
+}
+
+reactor B(bank_index: Int = 0) {
+  input[3] in: Int
+  state received: Int = 0
+
+  reaction(in) {=
+    // a[k].out[p] goes to b[p].in[k], and a[k].out[p] = 2 * step + p.
+    val step = received.get
+    for i <- 0 until 3 do
+      if in(i).get != 2 * step + bank_index then
+        throw AssertionError(s"b[$bank_index].in[$i]: expected ${2 * step + bank_index}, got ${in(i).get}.")
+    received.set(step + 1)
+  =}
+
+  reaction(shutdown) {=
+    if received.get != 3 then throw AssertionError(s"Expected 3 inputs, got ${received.get}.")
+  =}
+}
+
+main reactor {
+  a = new[3] A()
+  b = new[2] B()
+  a.out -> interleaved(b.in)
+}

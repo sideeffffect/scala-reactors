@@ -1,0 +1,37 @@
+// Check bank of reactors sending to bank of reactors.
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Source(bank_index: Int = 0) {
+  timer t(0, 200 msec)
+  output out: Int
+  state s: Int = 0
+
+  reaction(t) -> out {=
+    out.set(s.get)
+    s.set(s.get + bank_index)
+  =}
+}
+
+reactor Destination(bank_index: Int = 0) {
+  state s: Int = 0
+  input in: Int
+
+  reaction(in) {=
+    if in.get != s.get then throw AssertionError(s"Expected ${s.get}, got ${in.get}.")
+    s.set(s.get + bank_index)
+  =}
+
+  reaction(shutdown) {=
+    if s.get == 0 && bank_index != 0 then
+      throw AssertionError(s"Destination $bank_index received no input!")
+  =}
+}
+
+main reactor BankToBank(width: Int = 4) {
+  a = new[width] Source()
+  b = new[width] Destination()
+  a.out -> b.in
+}

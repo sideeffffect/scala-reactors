@@ -73,7 +73,11 @@ Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/exampl
   target ported to `target Scala` in `examples/lf/conformance/` (multiports and banks,
   inheritance, generics). Each program checks itself (`throw AssertionError`); the suite
   regenerates and compares the Scala in `examples/src/examples/conformance/` and runs every
-  program in fast mode.
+  program in fast mode. Status 2026-12-02: 68 programs pass, all 57 C `multiport/` tests except
+  `BankInitialization` (tests the C helper `initialize_from_file`). A deliberately wrong expected
+  value makes the suite fail, so the checks are live. Bug found: `Code.dedent`
+  (`core/src/reactors/Meta.scala`) flattened nested lines of a body that starts on its own line.
+  No C test uses inferred widths `[]`; they are still unsupported.
 
 ## Scala → LF (`LfExporter.toLf`)
 

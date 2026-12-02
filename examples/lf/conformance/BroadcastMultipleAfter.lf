@@ -1,0 +1,34 @@
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Source(value: Int = 42) {
+  output out: Int
+
+  reaction(startup) -> out {= out.set(value) =}
+}
+
+reactor Destination(bank_index: Int = 0) {
+  input in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    val expected = bank_index % 3 + 1
+    if in.get != expected then throw AssertionError(s"Expected $expected, got ${in.get}.")
+    if elapsed != 1.sec then throw AssertionError(s"Expected input after 1 s, got $elapsed.")
+    received.set(true)
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError(s"Destination $bank_index received no input!")
+  =}
+}
+
+main reactor {
+  a1 = new Source(value = 1)
+  a2 = new Source(value = 2)
+  a3 = new Source(value = 3)
+  b = new[9] Destination()
+  (a1.out, a2.out, a3.out)+ -> b.in after 1 sec
+}

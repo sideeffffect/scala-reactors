@@ -1,0 +1,33 @@
+// Two multiports of widths 3 and 2 feed one multiport of width 5.
+target Scala
+
+reactor Source(width: Int = 2) {
+  output[width] out: Int
+
+  reaction(startup) -> out {=
+    for i <- 0 until out.width do out(i).set(i)
+  =}
+}
+
+reactor Destination(width: Int = 2) {
+  input[width] in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    for i <- 0 until in.width do
+      if in(i).isPresent then
+        received.set(true)
+        if in(i).get != i % 3 then throw AssertionError(s"Expected ${i % 3}, got ${in(i).get}.")
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("No input.")
+  =}
+}
+
+main reactor MultiportToMultiport2(width1: Int = 3, width2: Int = 2, width3: Int = 5) {
+  a1 = new Source(width = width1)
+  a2 = new Source(width = width2)
+  b = new Destination(width = width3)
+  a1.out, a2.out -> b.in
+}

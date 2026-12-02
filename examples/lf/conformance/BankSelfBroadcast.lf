@@ -1,0 +1,29 @@
+/**
+ * A bank broadcasts a single output back to a multiport input of the same bank, so each member
+ * receives the output of itself and of every other member.
+ */
+target Scala
+
+reactor A(bank_index: Int = 0) {
+  input[4] in: Int
+  output out: Int
+  state received: Boolean = false
+
+  reaction(startup) -> out {= out.set(bank_index) =}
+
+  reaction(in) {=
+    for i <- 0 until in.width do
+      if !in(i).isPresent then throw AssertionError(s"Reactor $bank_index channel $i is absent.")
+      if in(i).get != i then throw AssertionError(s"Expected $i, got ${in(i).get}.")
+      received.set(true)
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("No inputs received.")
+  =}
+}
+
+main reactor {
+  a = new[4] A()
+  (a.out)+ -> a.in
+}

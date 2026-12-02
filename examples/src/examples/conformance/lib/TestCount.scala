@@ -23,5 +23,5 @@ object TestCount:
     }
     reaction(shutdown) {
       if inputs_received.get != num_inputs then
-      throw AssertionError(s"Expected $num_inputs inputs, got ${inputs_received.get}.")
+        throw AssertionError(s"Expected $num_inputs inputs, got ${inputs_received.get}.")
     }

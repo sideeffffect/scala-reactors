@@ -1,0 +1,37 @@
+target Scala
+
+reactor Base(bank_index: Int = 0) {
+  input[2] I: Int
+  state received: Boolean = false
+
+  reaction(shutdown) {=
+    if !received.get then
+      throw AssertionError(s"Bank member $bank_index did not receive all inputs.")
+  =}
+}
+
+reactor Hello extends Base {
+  reaction(I) {=
+    if I(0).isPresent && I(1).isPresent then received.set(true)
+  =}
+}
+
+reactor World extends Base {
+  reaction(I) {=
+    if I(0).isPresent && I(1).isPresent then received.set(true)
+  =}
+}
+
+main reactor {
+  hellos = new[3] Hello()
+  worlds = new[3] World()
+
+  reaction(startup) -> hellos.I, worlds.I {=
+    for i <- 0 until hellos.width do
+      hellos(i).I(0).set(1)
+      hellos(i).I(1).set(1)
+    for i <- 0 until worlds.width do
+      worlds(i).I(0).set(1)
+      worlds(i).I(1).set(1)
+  =}
+}

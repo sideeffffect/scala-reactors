@@ -133,3 +133,9 @@
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py`.
 - Checked: index summaries of LF Tools and Scala Implementation Gotchas match the new sections; no other article claims that inheritance or code type parameters are unsupported.
+
+## [2026-12-02] learn | Multiport and bank conformance tests
+- Updated: LF Tools (68 conformance programs, `BankInitialization` skipped, dedent bug, `[]` still unsupported); Scala Implementation Gotchas (dedent of body text).
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py`.

@@ -1,0 +1,35 @@
+// Test bank of reactors to multiport input with a bank_index-dependent parameter.
+target Scala
+
+preamble {=
+  val table: Vector[Int] = Vector(4, 3, 2, 1)
+=}
+
+reactor Source(bank_index: Int = 0, value: Int = 0) {
+  output out: Int
+
+  reaction(startup) -> out {= out.set(value) =}
+}
+
+reactor Sink(width: Int = 4) {
+  input[width] in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    for idx <- 0 until in.width do
+      if in(idx).isPresent then
+        received.set(true)
+        if in(idx).get != 4 - idx then
+          throw AssertionError(s"Expected ${4 - idx}, got ${in(idx).get}.")
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("Sink received no data.")
+  =}
+}
+
+main reactor(width: Int = 4) {
+  source = new[width] Source(value = {= table(bank_index) =})
+  sink = new Sink(width = width)
+  source.out -> sink.in
+}

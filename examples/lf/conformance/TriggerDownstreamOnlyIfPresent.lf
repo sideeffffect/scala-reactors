@@ -1,0 +1,45 @@
+// A reaction is triggered only by present inputs, also across banks.
+target Scala {
+  timeout: 1 sec,
+  fast: true
+}
+
+reactor Source {
+  output a: Int
+  output b: Int
+  state count: Int = 0
+  timer t(0, 200 msec)
+
+  reaction(t) -> a, b {=
+    val c = count.get
+    count.set(c + 1)
+    if c % 2 == 0 then a.set(c + 1) else b.set(c + 1)
+  =}
+}
+
+reactor Destination {
+  input a: Int
+  input b: Int
+  state seen: Int = 0
+
+  reaction(a) {=
+    if !a.isPresent then throw AssertionError("a triggered but absent.")
+    seen.set(seen.get + 1)
+  =}
+
+  reaction(b) {=
+    if !b.isPresent then throw AssertionError("b triggered but absent.")
+    seen.set(seen.get + 1)
+  =}
+
+  reaction(shutdown) {=
+    if seen.get != 6 then throw AssertionError(s"Expected 6 inputs, got ${seen.get}.")
+  =}
+}
+
+main reactor TriggerDownstreamOnlyIfPresent {
+  s = new[2] Source()
+  d = new[2] Destination()
+  s.a -> d.a
+  s.b -> d.b
+}

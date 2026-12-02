@@ -1,0 +1,34 @@
+// Two multiports of widths 3 and 2 feed one multiport of width 5, with an after delay.
+target Scala
+
+reactor Source(width: Int = 2) {
+  output[width] out: Int
+
+  reaction(startup) -> out {=
+    for i <- 0 until out.width do out(i).set(i)
+  =}
+}
+
+reactor Destination(width: Int = 2) {
+  input[width] in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    for i <- 0 until in.width do
+      if in(i).isPresent then
+        received.set(true)
+        if in(i).get != i % 3 then throw AssertionError(s"Expected ${i % 3}, got ${in(i).get}.")
+    if elapsed != 1.sec then throw AssertionError(s"Expected input after 1 s, got $elapsed.")
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("No input.")
+  =}
+}
+
+main reactor MultiportToMultiport2After {
+  a1 = new Source(width = 3)
+  a2 = new Source(width = 2)
+  b = new Destination(width = 5)
+  a1.out, a2.out -> b.in after 1 sec
+}

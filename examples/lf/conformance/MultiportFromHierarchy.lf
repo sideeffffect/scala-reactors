@@ -1,0 +1,49 @@
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Source(width: Int = 3) {
+  timer t(0, 200 msec)
+  output[width] out: Int
+  state s: Int = 0
+
+  reaction(t) -> out {=
+    for i <- 0 until out.width do
+      out(i).set(s.get)
+      s.set(s.get + 1)
+  =}
+}
+
+reactor Destination(width: Int = 3) {
+  state s: Int = 6
+  input[width] in: Int
+
+  reaction(in) {=
+    val sum = in.values.flatten.sum
+    if sum != s.get then throw AssertionError(s"Expected ${s.get}, got $sum.")
+    s.set(s.get + 16)
+  =}
+
+  reaction(shutdown) {=
+    if s.get <= 6 then throw AssertionError("Destination received no input!")
+  =}
+}
+
+reactor Container(width: Int = 3) {
+  output[width] out: Int
+  src = new InsideContainer(width = width)
+  src.out -> out
+}
+
+reactor InsideContainer(width: Int = 3) {
+  output[width] out: Int
+  src = new Source(width = width)
+  src.out -> out
+}
+
+main reactor MultiportFromHierarchy(width: Int = 4) {
+  a = new Container(width = width)
+  b = new Destination(width = width)
+  a.out -> b.in
+}

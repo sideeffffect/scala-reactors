@@ -1,0 +1,33 @@
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Source(width: Int = 2) {
+  output[width] out: Int
+
+  reaction(startup) -> out {=
+    for i <- 0 until out.width do out(i).set(i)
+  =}
+}
+
+reactor Destination(bank_index: Int = 0) {
+  input in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    if in.get != bank_index then throw AssertionError(s"Expected $bank_index, got ${in.get}.")
+    if elapsed != 1.sec then throw AssertionError(s"Expected input after 1 s, got $elapsed.")
+    received.set(true)
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError(s"Destination $bank_index received no input!")
+  =}
+}
+
+main reactor(width: Int = 3) {
+  a = new Source(width = width)
+  b = new[width] Destination()
+  a.out -> b.in after 1 sec
+}

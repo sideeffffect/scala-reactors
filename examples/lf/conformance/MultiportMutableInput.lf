@@ -1,0 +1,45 @@
+// A `mutable` multiport input. Scala values are immutable, so Scale sends scaled copies.
+target Scala
+
+reactor Source {
+  output[2] out: Int
+
+  reaction(startup) -> out {=
+    out(0).set(21)
+    out(1).set(42)
+  =}
+}
+
+reactor Print(scale: Int = 1) {
+  input[2] in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    var expected = 42
+    for j <- 0 until 2 do
+      if in(j).get != expected then throw AssertionError(s"Expected $expected, got ${in(j).get}.")
+      expected *= 2
+    received.set(true)
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("No input.")
+  =}
+}
+
+reactor Scale(scale: Int = 2) {
+  mutable input[2] in: Int
+  output[2] out: Int
+
+  reaction(in) -> out {=
+    for j <- 0 until 2 do out(j).set(in(j).get * scale)
+  =}
+}
+
+main reactor {
+  s = new Source()
+  c = new Scale()
+  p = new Print(scale = 2)
+  s.out -> c.in
+  c.out -> p.in
+}

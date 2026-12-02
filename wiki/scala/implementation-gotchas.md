@@ -23,6 +23,9 @@ has the symptom and the fix.
     Without it the compiler applies the function to a context first.
   - A constant (inlined literal) has no source position; fall back to
     `tree.show(using Printer.TreeShortCode)`.
+- Dedent of captured or LF body text: when the first line starts on its own line, its
+  indentation counts too. Before 2026-12-02 `Code.dedent` ignored it and flattened code nested
+  under `for ... do` / `if ... then`; often a compile error, sometimes silently wrong.
 - An `inline` method that captures source must stay `inline` in every forwarder, or the text is
   that of the forwarder's parameter.
 

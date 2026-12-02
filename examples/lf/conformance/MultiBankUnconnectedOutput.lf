@@ -1,0 +1,37 @@
+// Port of MultiBank_UnconnectedOutput_Test: a bank with an unconnected output.
+target Scala {
+  workers: 1
+}
+
+reactor echo<entry_T>(bank_index: Int = 0) {
+  input request: entry_T
+  output response: entry_T
+  output unconnected: entry_T
+
+  reaction(request) -> response {= response.set(request.get) =}
+}
+
+reactor testing_echo(bank_index: Int = 0) {
+  output req: Int
+  input resp: Int
+  state received: Boolean = false
+
+  reaction(startup) -> req {= req.set(42 + bank_index) =}
+
+  reaction(resp) {=
+    if resp.get != 42 + bank_index then
+      throw AssertionError(s"Expected ${42 + bank_index}, got ${resp.get}.")
+    received.set(true)
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("No response.")
+  =}
+}
+
+main reactor MultiBankUnconnectedOutput {
+  test = new[2] testing_echo()
+  e = new[2] echo<Int>()
+  test.req -> e.request
+  e.response -> test.resp
+}

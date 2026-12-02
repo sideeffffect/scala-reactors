@@ -1,0 +1,30 @@
+// Test bank of reactors to multiport input with id parameter in the bank.
+target Scala
+
+reactor Source(bank_index: Int = 0) {
+  output out: Int
+
+  reaction(startup) -> out {= out.set(bank_index) =}
+}
+
+reactor Sink(width: Int = 4) {
+  input[width] in: Int
+  state received: Boolean = false
+
+  reaction(in) {=
+    for i <- 0 until in.width do
+      if in(i).isPresent then
+        received.set(true)
+        if in(i).get != i then throw AssertionError(s"Expected $i, got ${in(i).get}.")
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("Sink received no data.")
+  =}
+}
+
+main reactor BankToMultiport(width: Int = 5) {
+  source = new[width] Source()
+  sink = new Sink(width = width)
+  source.out -> sink.in
+}
