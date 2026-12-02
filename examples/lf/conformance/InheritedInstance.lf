@@ -1,0 +1,31 @@
+target Scala
+
+reactor Foo {
+  input in: Int
+  output out: Int
+
+  reaction(in) -> out {= out.set(in.get) =}
+}
+
+reactor Parent {
+  input in: Int
+  output out: Int
+  f = new Foo()
+}
+
+reactor Child extends Parent {
+  state got: Boolean = false
+
+  reaction(startup) -> f.in {= f.in.set(42) =}
+
+  reaction(f.out) {=
+    if f.out.get != 42 then throw AssertionError(s"Expected 42, got ${f.out.get}.")
+    got.set(true)
+  =}
+
+  reaction(shutdown) {= if !got.get then throw AssertionError("No output received.") =}
+}
+
+main reactor {
+  c = new Child()
+}

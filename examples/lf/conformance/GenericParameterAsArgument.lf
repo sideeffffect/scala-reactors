@@ -1,0 +1,24 @@
+target Scala
+
+reactor Child<T1, In, Out>(f: {= In => Out =}) {
+  input in: In
+  output out: Out
+
+  reaction(in) -> out {= out.set(f(in.get)) =}
+}
+
+reactor Super<T1, T2, T3, In, Out>(f: {= In => Out =}) {
+  input in: In
+  output out: Out
+  c = new Child<T3, In, Out>(f = f)
+  in -> c.in
+  c.out -> out
+}
+
+main reactor {
+  cc = new Super<Long, Double, Char, Int, String>(f = {= (i: Int) => s"<$i>" =})
+
+  reaction(startup) -> cc.in {= cc.in.set(42) =}
+
+  reaction(cc.out) {= if cc.out.get != "<42>" then throw AssertionError(s"Got ${cc.out.get}.") =}
+}

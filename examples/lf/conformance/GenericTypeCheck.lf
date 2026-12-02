@@ -1,0 +1,39 @@
+/** Check that two reactors that use generics can be connected together. */
+target Scala {
+  timeout: 3 sec,
+  fast: true
+}
+
+reactor Count(offset: time = 0, period: time = 1 sec) {
+  state count: Int = 1
+  output out: Int
+  timer t(offset, period)
+
+  reaction(t) -> out {=
+    out.set(count.get)
+    count.set(count.get + 1)
+  =}
+}
+
+reactor TestCount<T>(start: Int = 1, num_inputs: Int = 1) {
+  state count: Int = start
+  state inputs_received: Int = 0
+  input in: T
+
+  reaction(in) {=
+    if in.get != count.get then throw AssertionError(s"Expected ${count.get}, got ${in.get}.")
+    count.set(count.get + 1)
+    inputs_received.set(inputs_received.get + 1)
+  =}
+
+  reaction(shutdown) {=
+    if inputs_received.get != num_inputs then
+      throw AssertionError(s"Expected $num_inputs inputs, got ${inputs_received.get}.")
+  =}
+}
+
+main reactor {
+  count = new Count()
+  testcount = new TestCount<Int>(num_inputs = 4)
+  count.out -> testcount.in
+}

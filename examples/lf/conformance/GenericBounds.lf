@@ -1,0 +1,24 @@
+// Type parameters given as target code (a context bound), and a generic base class.
+target Scala
+
+reactor Base<{= T: Numeric =}> {
+  input a: T
+  input b: T
+}
+
+reactor Adder<{= T: Numeric =}> extends Base {
+  output sum: T
+
+  reaction(a, b) -> sum {= sum.set(summon[Numeric[T]].plus(a.get, b.get)) =}
+}
+
+main reactor {
+  add = new Adder<Long>()
+
+  reaction(startup) -> add.a, add.b {=
+    add.a.set(40L)
+    add.b.set(2L)
+  =}
+
+  reaction(add.sum) {= if add.sum.get != 42L then throw AssertionError(s"Got ${add.sum.get}.") =}
+}

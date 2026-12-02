@@ -1,0 +1,16 @@
+target Scala
+
+reactor Hello<T>(zero: T) {
+  state count: T = zero
+  output out: T
+
+  reaction(startup) -> out {= out.set(count.get) =}
+}
+
+main reactor GenericTemplate {
+  hello = new Hello<Double>(zero = 0.5)
+
+  reaction(hello.out) {=
+    if hello.out.get != 0.5 then throw AssertionError(s"Expected 0.5, got ${hello.out.get}.")
+  =}
+}

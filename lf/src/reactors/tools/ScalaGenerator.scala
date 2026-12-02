@@ -297,8 +297,45 @@ object ScalaGenerator:
         case Some(c)               => s"${ident(c)}.${ident(ref.variable)}"
       if ref.interleaved then s"interleaved($base)" else base
 
-    private def classOf(name: String): Option[ast.Reactor] =
-      prog.classesOf(file).get(name).map(_.cls)
+    private def classOf(name: String): Option[ast.Reactor] = classRef(name).map(_.cls)
+
+    private def classRef(name: String): Option[ClassRef] = prog.classesOf(file).get(name)
+
+    /** Text of a type parameter: `T` or target code such as `{= T: Ordering =}`. */
+    private def typeParamText(t: ast.TypeParam): String = t match
+      case ast.TypeParam.Ids(ids)     => ids.mkString(".")
+      case ast.TypeParam.CodeParam(c) => c.raw.trim
+
+    /** The name of a type parameter: its first identifier. */
+    private def typeParamName(t: String): String = t.takeWhile(c => c.isLetterOrDigit || c == '_')
+
+    private def typeParamName(t: ast.TypeParam): String = typeParamName(typeParamText(t))
+
+    /** Direct base classes of a class declared in file `f`. */
+    private def directBases(r: ast.Reactor, f: String): List[ClassRef] =
+      r.superClasses.flatMap { s =>
+        val found = prog.classesOf(f).get(s)
+        if found.isEmpty then err(s"unknown base class $s", r.pos)
+        found
+      }
+
+    /** Parameters with bases first; a redeclared parameter keeps its first position and takes the
+      * last declaration (its type and default).
+      */
+    private def allParams(
+        r: ast.Reactor,
+        f: String,
+        seen: Set[String] = Set.empty
+    ): List[ast.Parameter] =
+      val name = r.name.getOrElse("")
+      if seen(name) then
+        err(s"cyclic inheritance through $name", r.pos)
+        Nil
+      else
+        val inherited = directBases(r, f).flatMap(b => allParams(b.cls, b.file, seen + name))
+        val merged = scala.collection.mutable.LinkedHashMap.empty[String, ast.Parameter]
+        (inherited ++ r.params).foreach(p => merged(p.name) = p)
+        merged.values.toList
 
     private def reactor(r: ast.Reactor): Unit =
       val name = className(r)
@@ -316,39 +353,56 @@ object ScalaGenerator:
       if r.kind == ast.ReactorKind.Federated then
         warn("federated reactor: runs as a single program in Scala", r.pos)
       r.host.foreach(_ => warn("`at host` is ignored", r.pos))
-      val tparams = r.typeParams.map {
-        case ast.TypeParam.Ids(ids)     => ids.head
-        case ast.TypeParam.CodeParam(c) =>
-          err("type parameter in target code is not supported", r.pos)
-          c.raw.trim
-      }
+      val tparams = r.typeParams.map(typeParamText)
+      val tnames = tparams.map(typeParamName)
       val tp = if tparams.isEmpty then "" else tparams.mkString("[", ", ", "]")
-      val params = r.params.map { p =>
+      val tn = if tnames.isEmpty then "" else tnames.mkString("[", ", ", "]")
+      val baseRefs = directBases(r, file)
+      val inherited = baseRefs.flatMap(b => allParams(b.cls, b.file)).map(_.name).toSet
+      val params = allParams(r, file).map { p =>
         val t = p.tpe.map(tpe(_, r.pos))
         val d = p.init.map(i => " = " + init(i, isTime(p.tpe)))
         if t.isEmpty then err(s"parameter ${p.name} needs a type in Scala", r.pos)
         s"val ${ident(p.name)}: ${t.getOrElse("Any")}${d.getOrElse("")}"
       }
-      val base = r.superClasses match
-        case Nil      => "Reactor"
-        case b :: Nil => s"$b()"
-        case _        =>
-          err("multiple base classes are not supported in Scala", r.pos)
-          "Reactor"
+      val mixins = baseRefs.map { b =>
+        val names = b.cls.typeParams.map(typeParamName)
+        names.filterNot(tnames.contains).foreach { n =>
+          err(s"base class ${b.name} has type parameter $n; declare it in ${name} too", r.pos)
+        }
+        val targs = if names.isEmpty then "" else names.mkString("[", ", ", "]")
+        s"${ident(b.name)}.Body$targs"
+      }
       line(0, "")
       r.comments.foreach(c => line(0, s"// ${c.text}"))
-      line(0, s"class ${ident(name)}$tp(${params.mkString(", ")}) extends $base:")
+      line(
+        0,
+        s"class ${ident(name)}$tp(${params.mkString(", ")}) extends Reactor, ${ident(name)}.Body$tn" +
+          (if tparams.isEmpty then "" else ":")
+      )
       if tparams.nonEmpty then
         line(
           1,
-          s"override def typeParams: Vector[String] = Vector(${tparams.map(lit).mkString(", ")})"
+          s"override def typeParams: Vector[String] = Vector(${tnames.map(lit).mkString(", ")})"
         )
-      r.params.foreach { p =>
+      line(0, "")
+      line(0, s"object ${ident(name)}:")
+      line(1, s"trait Body$tp extends ${("Reactor" +: mixins).mkString(", ")}:")
+      val header = out.length
+      r.params.foreach(p => checkName(p.name, r.pos))
+      val own = r.params.filterNot(p => inherited(p.name))
+      own.foreach { p =>
+        line(2, s"val ${ident(p.name)}: ${p.tpe.fold("Any")(tpe(_, r.pos))}")
+      }
+      own.foreach { p =>
         val src = p.init.fold("")(initSource)
         val lfType = p.tpe.fold("")(TypeText.of)
-        line(1, s"paramNamed(${lit(p.name)}, ${lit(lfType)}, ${ident(p.name)}, ${lit(src)})")
+        line(2, s"paramNamed(${lit(p.name)}, ${lit(lfType)}, ${ident(p.name)}, ${lit(src)})")
       }
-      body(1, all, scope, inMode = false)
+      body(2, all, scope, inMode = false)
+      if out.length == header then // empty body: drop the ":"
+        out.setLength(header - 2)
+        out ++= "\n"
 
     /** Members of a reactor or mode body. Declarations first, then statements in order. */
     private def body(ind: Int, ms: List[ast.Member], s: Scope, inMode: Boolean): Unit =
@@ -469,9 +523,14 @@ object ScalaGenerator:
       checkName(i.name, i.pos)
       i.host.foreach(_ => warn("`at host` is ignored", i.pos))
       val cls = classOf(i.reactorClass)
+      val generic = cls.forall(_.typeParams.nonEmpty)
+      if !generic && i.typeArgs.nonEmpty then
+        warn(s"${i.reactorClass} is not generic; type arguments are ignored", i.pos)
       val targs =
-        if i.typeArgs.isEmpty then "" else i.typeArgs.map(tpe(_, i.pos)).mkString("[", ", ", "]")
-      val paramTypes = cls.toList.flatMap(_.params).map(p => p.name -> isTime(p.tpe)).toMap
+        if i.typeArgs.isEmpty || !generic then ""
+        else i.typeArgs.map(tpe(_, i.pos)).mkString("[", ", ", "]")
+      val clsParams = classRef(i.reactorClass).toList.flatMap(c => allParams(c.cls, c.file))
+      val paramTypes = clsParams.map(p => p.name -> isTime(p.tpe)).toMap
       val args = i.args.map(a =>
         s"${ident(a.param)} = ${init(a.init, paramTypes.getOrElse(a.param, false))}"
       )
@@ -487,7 +546,7 @@ object ScalaGenerator:
           sources(ind, ident(i.name), argSources*)
         case Some(w) =>
           val (e, _) = widthExpr(w, i.pos, Scope(Set.empty, Set.empty, Set.empty))
-          val hasIndex = cls.exists(_.params.exists(_.name == "bank_index"))
+          val hasIndex = clsParams.exists(_.name == "bank_index")
           val all = (if hasIndex then List("bank_index = bank_index") else Nil) ++ args
           // In target code, `bank_index` is the member's index (as in C).
           val usesIndex = hasIndex || args.exists(a =>

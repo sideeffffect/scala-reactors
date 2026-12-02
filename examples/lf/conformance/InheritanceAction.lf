@@ -1,0 +1,32 @@
+target Scala {
+  fast: true
+}
+
+reactor Source {
+  logical action foo: Int
+  output y: Int
+
+  reaction(foo) -> y {= y.set(foo.get) =}
+}
+
+reactor SourceExtended extends Source {
+  reaction(startup) -> foo {= foo.schedule(42) =}
+}
+
+reactor Test {
+  input x: Int
+  state count: Int = 0
+
+  reaction(x) {=
+    count.set(count.get + 1)
+    if x.get != 42 then throw AssertionError(s"Expected 42, got ${x.get}.")
+  =}
+
+  reaction(shutdown) {= if count.get == 0 then throw AssertionError("No data received.") =}
+}
+
+main reactor {
+  s = new SourceExtended()
+  d = new Test()
+  s.y -> d.x
+}

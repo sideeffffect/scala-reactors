@@ -126,3 +126,10 @@
 
 - Script: `python3 scripts/wiki-lint.py` → 51 articles, 0 errors.
 - Heuristic: searched for stale claims ("no Shrink", "one reaction per node"): none left outside the log. Inventory, Findings and How-to-run in Skill: Property-Based Testing match the suites. Physical-action edge case in Actions and Timers agrees with rule 5 there.
+
+## [2026-12-02] learn | Conformance suite, inheritance and generics in the Scala target
+- Updated: LF Tools (classes as traits, multiple inheritance, generics with code type parameters, bank_index scoping, `packageOf`, conformance suite); Scala Implementation Gotchas (trait initialization order, unused context bound, shadowed lambda parameter).
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py`.
+- Checked: index summaries of LF Tools and Scala Implementation Gotchas match the new sections; no other article claims that inheritance or code type parameters are unsupported.

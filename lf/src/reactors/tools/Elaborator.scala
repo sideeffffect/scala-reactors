@@ -142,8 +142,11 @@ final class Elaborator(prog: LfProgram):
 
   // Classes
 
-  /** Base classes first, then the class itself. */
-  def linearize(c: ClassRef, file: String, seen: Set[String] = Set.empty): Vector[ClassRef] =
+  /** Base classes first, then the class itself. A repeated base (diamond) appears once. */
+  def linearize(c: ClassRef, file: String): Vector[ClassRef] =
+    linearizeAll(c, file, Set.empty).distinctBy(k => (k.file, k.name))
+
+  private def linearizeAll(c: ClassRef, file: String, seen: Set[String]): Vector[ClassRef] =
     if seen.contains(c.name) then
       err(s"cyclic inheritance through ${c.name}", file, c.cls.pos)
       Vector.empty
@@ -151,7 +154,7 @@ final class Elaborator(prog: LfProgram):
       val visible = prog.classesOf(c.file)
       c.cls.superClasses.toVector.flatMap { s =>
         visible.get(s) match
-          case Some(b) => linearize(b, c.file, seen + c.name)
+          case Some(b) => linearizeAll(b, c.file, seen + c.name)
           case None    =>
             err(s"unknown base class $s", c.file, c.cls.pos)
             Vector.empty

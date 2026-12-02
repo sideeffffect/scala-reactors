@@ -33,6 +33,22 @@ has the symptom and the fix.
 - A case class field named like a method (`source`) clashes with a `def source`; rename the field.
 - Wildcard types in `bank.ports(_.ports(...))` need an explicit cast to `[Any]`.
 
+## Traits and initialization
+
+- Class constructor `val` parameters are assigned **before** the superclass and trait
+  constructors run. So a trait can read an abstract `val p: Int` in its body, if a class parameter
+  implements it. Checked with Scala 3.10.1 (scala-cli): `class A(val x: Int) extends R, B, C` with
+  `B, C extends D` prints `D x=5, B, C, A`. The LF generator relies on this
+  ([LF Tools](../project/lf-tools.md)).
+- A class parameter named like an inherited `def` (`Reactor.name`) needs `override` and then
+  clashes with a trait's abstract `val`; the generator rejects such LF parameter names.
+- A context bound on a trait that its body does not use gives "unused implicit parameter"
+  under `-Wunused:all`. An `@nowarn` on a trait that does use it gives "@nowarn annotation does
+  not suppress any warnings". Fix: `-Wconf:msg=unused implicit parameter:s` in the module that
+  compiles generated code.
+- A lambda parameter that shadows a class member (`bank_index => B(x = bank_index)`) silently
+  changes meaning; use `this.x` for the member.
+
 ## cats-effect
 
 - **Eager construction:** code that builds an `IO` from mutable state must be inside

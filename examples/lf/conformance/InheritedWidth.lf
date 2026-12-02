@@ -1,0 +1,16 @@
+target Scala
+
+reactor Parent(n_triggers: Int = 1) {
+}
+
+reactor Child extends Parent {
+  input[n_triggers] in: Int
+
+  reaction(in) {= if in(0).get != 42 then throw AssertionError(s"Expected 42, got ${in(0).get}.") =}
+}
+
+main reactor {
+  c = new Child()
+
+  reaction(startup) -> c.in {= c.in(0).set(42) =}
+}

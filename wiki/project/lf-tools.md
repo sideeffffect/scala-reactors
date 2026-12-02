@@ -50,9 +50,30 @@ Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/exampl
 - Declarations use named builders (`outputNamed[Int]("y", "Int")`) that keep the LF name and
   type text, and `lfSource(...)` records LF expressions (parameter references, widths, delays),
   so the exporter can reproduce the LF.
+- **Classes as traits** (2026-12-02): each LF class `X` becomes `class X(all params) extends
+  Reactor, X.Body` plus `object X { trait Body extends Reactor, <bases>.Body }`. The trait holds
+  the members; own parameters are abstract `val`s in the trait. So LF inheritance, including
+  multiple inheritance and diamonds, maps to Scala trait linearization: a shared base initializes
+  once, bases before subclasses (D, B, C, A for `A extends B, C`). The class constructor lists the
+  parameters of all bases; a redeclared parameter takes the subclass default (`ParameterOverride`).
+- **Generics:** `reactor R<T>` → `class R[T]`; a type parameter in target code
+  (`<{= T: Numeric =}>`) is copied as Scala text and its name is the first identifier. A generic
+  base must be extended by a class with the same type parameter names. Type arguments on a
+  non-generic class are dropped with a warning (C accepts `new Count<int>()`).
+- **Banks:** the member lambda's parameter is `bank_index` (the member index, as in C target
+  code); an LF parameter reference `bank_index` in an argument means the **parent's** parameter
+  and is generated as `this.bank_index`. The lambda parameter is `_` when unused (`-Werror`).
+- An LF parameter must not be named like a `Reactor` member (`name`, `parent`, ...): error.
+- `Options.packageOf` maps an LF file to its Scala package; imports then refer to that package.
+  The conformance suite uses one package per LF file, so test files can reuse class names.
 - A `<Main>Main` object holds `config` (from target properties: `fast`, `timeout`, `keepalive`,
   `workers`) and `program()`.
 - Golden files in `examples/src/examples/gen/`; `ExamplesSuite` compares them and runs them.
+- **Conformance suite** (`examples/test/src/examples/ConformanceSuite.scala`): LF tests of the C
+  target ported to `target Scala` in `examples/lf/conformance/` (multiports and banks,
+  inheritance, generics). Each program checks itself (`throw AssertionError`); the suite
+  regenerates and compares the Scala in `examples/src/examples/conformance/` and runs every
+  program in fast mode.
 
 ## Scala → LF (`LfExporter.toLf`)
 
@@ -61,7 +82,8 @@ Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/exampl
 - Expressions: recorded `lfSource` text first; else the value (`Duration` → LF time). A plain
   identifier becomes a parameter reference (`period`), not `{= period =}`.
 - Instance arguments equal to the parameter default are left out.
-- Limits: one class per Scala class (instances that differ in structure are not separate
+- Limits: inheritance is flattened (a subclass exports all inherited members, no `extends`);
+  one class per Scala class (instances that differ in structure are not separate
   classes); a reference to one bank member is an error.
 - `ExamplesSuite` checks the round trip LF → Scala → LF on 5 programs after normalization
   (times in ns, member order ignored except reactions, default arguments dropped, comments

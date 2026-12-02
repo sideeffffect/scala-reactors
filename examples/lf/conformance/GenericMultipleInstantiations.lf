@@ -1,0 +1,25 @@
+target Scala
+
+reactor R<T>(expected: T) {
+  input in: T
+  state got: Boolean = false
+
+  reaction(in) {=
+    if in.get != expected then throw AssertionError(s"Expected $expected, got ${in.get}.")
+    got.set(true)
+  =}
+
+  reaction(shutdown) {= if !got.get then throw AssertionError("No input.") =}
+}
+
+main reactor {
+  r1 = new R<Int>(expected = 1)
+  r2 = new R<Int>(expected = 2)
+  r3 = new R<String>(expected = "test")
+
+  reaction(startup) -> r1.in, r2.in, r3.in {=
+    r1.in.set(1)
+    r2.in.set(2)
+    r3.in.set("test")
+  =}
+}

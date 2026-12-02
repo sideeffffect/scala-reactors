@@ -57,6 +57,8 @@ object cli extends Common:
 /** Example programs: hand-written Scala DSL and Scala generated from LF. */
 object examples extends Common:
   def moduleDeps = Seq(core)
+  // Generated code may leave a context bound of a base trait unused.
+  def scalacOptions = super.scalacOptions() ++ Seq("-Wconf:msg=unused implicit parameter:s")
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(lf)
     def forkEnv = Task {

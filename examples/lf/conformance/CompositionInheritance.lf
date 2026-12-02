@@ -1,0 +1,41 @@
+target Scala {
+  fast: true,
+  timeout: 10 sec
+}
+
+reactor Source(period: time = 2 sec) {
+  input foo: Int
+  output y: Int
+  timer t(1 sec, period)
+  state count: Int = 0
+
+  reaction(t) -> y {= y.set(count.get) =}
+}
+
+reactor SourceExtended extends Source {
+  output y2: Int
+  timer t2(1 sec, 3 sec)
+
+  reaction(t2) -> y2 {=
+    count.set(count.get + 1)
+    y2.set(count.get)
+  =}
+}
+
+reactor Test {
+  input x: Int
+  state count: Int = 0
+
+  reaction(x) {=
+    count.set(count.get + 1)
+    if x.get != count.get then throw AssertionError(s"Expected ${count.get}, got ${x.get}.")
+  =}
+
+  reaction(shutdown) {= if count.get == 0 then throw AssertionError("No data received.") =}
+}
+
+main reactor CompositionInheritance {
+  s = new SourceExtended(period = 2 sec)
+  d = new Test()
+  s.y2 -> d.x
+}

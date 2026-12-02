@@ -1,0 +1,35 @@
+// A diamond: A extends B, C; both extend D. D's input exists once.
+target Scala {
+  timeout: 5 sec,
+  fast: true
+}
+
+import Count from "lib/Count.lf"
+import TestCount from "lib/TestCount.lf"
+
+reactor D {
+  input d: Int
+}
+
+reactor C extends D {
+  input c: Int
+}
+
+reactor B extends D {
+  input b: Int
+}
+
+reactor A extends B, C {
+  input a: Int
+  output out: Int
+
+  reaction(a, b, c, d) -> out {= out.set(a.get + b.get + c.get + d.get) =}
+}
+
+main reactor {
+  c = new Count()
+  a = new A()
+  t = new TestCount(start = 4, stride = 4, num_inputs = 6)
+  (c.out)+ -> a.a, a.b, a.c, a.d
+  a.out -> t.in
+}
