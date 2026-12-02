@@ -408,7 +408,7 @@ object Runtime:
                 case Key.TimerK(i) =>
                   timerEpoch(i) = epoch
                   asm.timerReaders(i).foreach(trigger)
-                  asm.timers(i).period.foreach { p =>
+                  asm.timers(i).period.filter(_.isPositive).foreach { p =>
                     val next = Tag(g.time + p.toNanos, 0)
                     if !afterStop(next) then insert(next, k, ())
                   }

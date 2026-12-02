@@ -21,8 +21,6 @@ final class Sink extends Reactor:
   val seen = state(Vector.empty[(Tag, Int)])
   reaction(in)(seen.update(_ :+ (elapsedTag, in.get)))
 
-def elapsedTag(using ctx: ReactionContext): Tag = ctx.tag.relativeTo(ctx.startTime)
-
 final class Pipeline(delay: Option[Duration]) extends Reactor:
   val c = child(Counter())
   val d = child(Doubler())

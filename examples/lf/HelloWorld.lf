@@ -1,0 +1,15 @@
+target Scala {
+  timeout: 3 sec,
+  fast: true
+}
+
+main reactor HelloWorld {
+  output greeting: String
+  timer t(0, 1 sec)
+  state count: Int = 0
+
+  reaction(t) -> greeting {=
+    count.set(count.get + 1)
+    greeting.set(s"Hello World #${count.get} at ${elapsed.show}")
+  =}
+}

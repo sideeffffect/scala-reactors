@@ -54,3 +54,6 @@ object examples extends Common:
   def moduleDeps = Seq(core)
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(lf)
+    def forkEnv = Task {
+      super.forkEnv() ++ Map("REPO_ROOT" -> mill.api.BuildCtx.workspaceRoot.toString)
+    }

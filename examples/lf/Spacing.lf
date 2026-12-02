@@ -1,0 +1,26 @@
+target Scala {
+  fast: true,
+  timeout: 1 sec
+}
+
+main reactor Spacing {
+  logical action a(0, 10 ms): Int
+  output out: Int
+  output late: String
+
+  reaction(startup) -> a {=
+    a.schedule(1, 100.ms)
+    a.schedule(2, 99.ms)
+    a.schedule(3, 101.ms)
+  =}
+
+  reaction(a) -> out {=
+    out.set(a.get)
+  =} deadline(1 h) {=
+    late.set("late")
+  =}
+
+  reaction(shutdown) -> late {=
+    late.set(s"done at ${elapsed.show}")
+  =}
+}

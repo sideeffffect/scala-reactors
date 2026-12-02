@@ -69,3 +69,7 @@ def elapsed(using ctx: ReactionContext): Duration = ctx.elapsed
 def physicalTime(using ctx: ReactionContext): Long = ctx.physicalTime
 def setMode(m: Mode)(using ctx: ReactionContext): Unit = ctx.setMode(m)
 def requestStop()(using ctx: ReactionContext): Unit = ctx.requestStop()
+def startTime(using ctx: ReactionContext): Long = ctx.startTime
+
+/** Current tag relative to the start time. */
+def elapsedTag(using ctx: ReactionContext): Tag = ctx.tag.relativeTo(ctx.startTime)

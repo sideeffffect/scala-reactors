@@ -1,0 +1,583 @@
+package reactors.tools
+
+import reactors.lf as ast
+
+/** LF (`target Scala`) to Scala source, on top of the `reactors` runtime DSL.
+  *
+  * Conventions for target code: bodies are Scala; ports, actions, timers and state variables are in
+  * scope by their LF names; use `x.get`, `x.isPresent`, `y.set(v)`, `a.schedule(v, d)`,
+  * `s.get`/`s.set(v)`, `setMode(M)`, `requestStop()`. A reaction with `@pure` has a pure body: a
+  * lambda `v => effects`.
+  */
+object ScalaGenerator:
+
+  final case class Options(pkg: String = "generated")
+
+  private val scalaKeywords = Set(
+    "abstract",
+    "case",
+    "catch",
+    "class",
+    "def",
+    "do",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "false",
+    "final",
+    "finally",
+    "for",
+    "given",
+    "if",
+    "implicit",
+    "import",
+    "lazy",
+    "match",
+    "new",
+    "null",
+    "object",
+    "override",
+    "package",
+    "private",
+    "protected",
+    "return",
+    "sealed",
+    "super",
+    "then",
+    "throw",
+    "trait",
+    "true",
+    "try",
+    "type",
+    "val",
+    "var",
+    "while",
+    "with",
+    "yield"
+  )
+
+  /** Names of `Reactor` members that a declaration must not shadow. */
+  private val reserved = Set(
+    "startup",
+    "shutdown",
+    "reset",
+    "name",
+    "parent",
+    "fqn",
+    "decls",
+    "className",
+    "typeParams",
+    "bankIndex",
+    "parentMode",
+    "toString",
+    "hashCode",
+    "equals",
+    "getClass"
+  )
+
+  def ident(n: String): String = if scalaKeywords(n) then s"`$n`" else n
+
+  def lit(s: String): String =
+    val e = s.flatMap {
+      case '\\' => "\\\\"
+      case '"'  => "\\\""
+      case '\n' => "\\n"
+      case '\r' => "\\r"
+      case '\t' => "\\t"
+      case c    => c.toString
+    }
+    "\"" + e + "\""
+
+  private val unitMap = Map(
+    "ns" -> "ns",
+    "nsec" -> "ns",
+    "nsecs" -> "ns",
+    "us" -> "us",
+    "usec" -> "us",
+    "usecs" -> "us",
+    "ms" -> "ms",
+    "msec" -> "ms",
+    "msecs" -> "ms",
+    "s" -> "sec",
+    "sec" -> "sec",
+    "secs" -> "sec",
+    "second" -> "sec",
+    "seconds" -> "sec",
+    "min" -> "minutes",
+    "mins" -> "minutes",
+    "minute" -> "minutes",
+    "minutes" -> "minutes",
+    "h" -> "hours",
+    "hour" -> "hours",
+    "hours" -> "hours",
+    "d" -> "days",
+    "day" -> "days",
+    "days" -> "days",
+    "week" -> "weeks",
+    "weeks" -> "weeks"
+  )
+
+  /** Generates one Scala file for one LF file. */
+  def generate(prog: LfProgram, o: Options = Options()): Either[Vector[Diagnostic], String] =
+    Gen(prog, o).run()
+
+  private final class Gen(prog: LfProgram, o: Options):
+    private val file = prog.file
+    private val diags = Vector.newBuilder[Diagnostic]
+    private val out = StringBuilder()
+    private def err(m: String, p: ast.Pos) = diags += Diagnostic(Severity.Error, m, file, p)
+    private def warn(m: String, p: ast.Pos) = diags += Diagnostic(Severity.Warning, m, file, p)
+    private def line(indent: Int, s: String): Unit =
+      if s.isEmpty then out ++= "\n" else out ++= ("  " * indent) + s + "\n"
+    private def block(indent: Int, code: String): Unit =
+      reactors.Code.dedent(code).split("\n", -1).foreach(l => line(indent, l))
+
+    def run(): Either[Vector[Diagnostic], String] =
+      val m = prog.model
+      m.target match
+        case Some(t) if t.name == "Scala" => ()
+        case Some(t)                      =>
+          err(s"target ${t.name} is not Scala; only `target Scala` can be generated", t.pos)
+        case None => err("missing `target Scala`", ast.Pos.none)
+      val ds = diags.result()
+      if ds.exists(_.isError) then Left(ds)
+      else
+        header(m)
+        m.reactors.foreach(reactor)
+        m.reactors.find(_.kind != ast.ReactorKind.Plain).foreach(mainObject(m, _))
+        val all = diags.result()
+        if all.exists(_.isError) then Left(all) else Right(out.result())
+
+    private def fileClassName: String =
+      java.nio.file.Path.of(file).getFileName.toString.stripSuffix(".lf")
+
+    private def className(r: ast.Reactor): String = r.name.getOrElse(fileClassName)
+
+    private def header(m: ast.Model): Unit =
+      line(
+        0,
+        s"// Generated from ${java.nio.file.Path.of(file).getFileName} by reactors-lf. Do not edit."
+      )
+      line(0, s"package ${o.pkg}")
+      line(0, "")
+      line(0, "import reactors.*")
+      m.imports.foreach { imp =>
+        imp.reactors.foreach { ir =>
+          ir.alias.foreach(a => line(0, s"import ${o.pkg}.{${ir.name} as $a}"))
+        }
+        imp.source match
+          case ast.ImportSource.Package(p) =>
+            warn(s"package import <$p>: classes must exist in ${o.pkg}", imp.pos)
+          case _ => ()
+      }
+      m.preambles.foreach { p =>
+        line(0, "")
+        block(0, p.code.raw)
+      }
+
+    // Expressions and types
+
+    def time(t: ast.Time): String = t match
+      case ast.Time.Interval(v, u) =>
+        unitMap.get(u) match
+          case Some(su) => s"$v.$su"
+          case None     =>
+            err(s"invalid time unit $u", ast.Pos.none)
+            "Duration.Zero"
+      case ast.Time.Forever => "Duration.Forever"
+      case ast.Time.Never   => "Duration.Never"
+
+    def expr(e: ast.Expr, asTime: Boolean = false): String = e match
+      case ast.Expr.Lit(ast.Literal.Int(v)) =>
+        if asTime && v == 0 then "Duration.Zero"
+        else if v.isValidInt then v.toString
+        else s"${v}L"
+      case ast.Expr.Lit(ast.Literal.Str(s))   => s
+      case ast.Expr.Lit(ast.Literal.Char(s))  => s
+      case ast.Expr.Lit(ast.Literal.Float(s)) =>
+        if s.startsWith(".") then "0" + s else if s.startsWith("-.") then "-0" + s.drop(1) else s
+      case ast.Expr.Lit(b: ast.Literal.Bool) => b.raw.toLowerCase
+      case ast.Expr.TimeExpr(t)              => time(t)
+      case ast.Expr.ParamRef(n)              => ident(n)
+      case ast.Expr.CodeExpr(c)              => c.raw.trim
+      case ast.Expr.Braced(xs)               => xs.map(expr(_)).mkString("Vector(", ", ", ")")
+      case ast.Expr.Bracket(xs)              => xs.map(expr(_)).mkString("Vector(", ", ", ")")
+      case ast.Expr.Paren(xs)                => xs.map(expr(_)).mkString("(", ", ", ")")
+
+    def init(i: ast.Initializer, asTime: Boolean = false): String = i match
+      case ast.Initializer.Assign(e)  => expr(e, asTime)
+      case ast.Initializer.Braced(xs) => xs.map(expr(_)).mkString("Vector(", ", ", ")")
+      case ast.Initializer.Paren(xs)  => xs.map(expr(_)).mkString("(", ", ", ")")
+
+    def tpe(t: ast.Type, pos: ast.Pos): String = t match
+      case ast.Type.TimeType                   => "Duration"
+      case ast.Type.Named(n, args, stars, arr) =>
+        if stars > 0 || arr.isDefined then
+          err(s"C pointer or array type ${TypeText.of(t)} in Scala", pos)
+        val a = if args.isEmpty then "" else args.map(tpe(_, pos)).mkString("[", ", ", "]")
+        n.replace("::", ".") + a
+      case ast.Type.CodeType(c) => c.raw.trim
+
+    private def literal(e: ast.Expr): Boolean = e match
+      case ast.Expr.TimeExpr(_) | ast.Expr.Lit(_) => true
+      case _                                      => false
+
+    /** `lfSource(...)` lines for non-literal expressions, so LF export keeps them. */
+    private def sources(ind: Int, target: String, fields: (String, Option[ast.Expr])*): Unit =
+      fields.foreach {
+        case (f, Some(e)) if !literal(e) =>
+          line(ind, s"lfSource($target, ${lit(f)}, ${lit(exprSource(e))})")
+        case _ => ()
+      }
+
+    private def isTime(t: Option[ast.Type]): Boolean = t.contains(ast.Type.TimeType)
+
+    private def initSource(i: ast.Initializer): String = i match
+      case ast.Initializer.Assign(e)  => exprSource(e)
+      case ast.Initializer.Braced(xs) => xs.map(exprSource).mkString("{", ", ", "}")
+      case ast.Initializer.Paren(xs)  => xs.map(exprSource).mkString("(", ", ", ")")
+
+    /** LF source of an expression, for metadata. */
+    private def exprSource(e: ast.Expr): String = e match
+      case ast.Expr.Lit(ast.Literal.Int(v))           => v.toString
+      case ast.Expr.Lit(ast.Literal.Str(s))           => s
+      case ast.Expr.Lit(ast.Literal.Char(s))          => s
+      case ast.Expr.Lit(ast.Literal.Float(s))         => s
+      case ast.Expr.Lit(b: ast.Literal.Bool)          => b.raw
+      case ast.Expr.TimeExpr(ast.Time.Interval(v, u)) => s"$v $u"
+      case ast.Expr.TimeExpr(ast.Time.Forever)        => "forever"
+      case ast.Expr.TimeExpr(ast.Time.Never)          => "never"
+      case ast.Expr.ParamRef(n)                       => n
+      case ast.Expr.CodeExpr(c)                       => s"{= ${c.raw.trim} =}"
+      case ast.Expr.Braced(xs)                        => xs.map(exprSource).mkString("{", ", ", "}")
+      case ast.Expr.Bracket(xs)                       => xs.map(exprSource).mkString("[", ", ", "]")
+      case ast.Expr.Paren(xs)                         => xs.map(exprSource).mkString("(", ", ", ")")
+
+    private def widthExpr(w: ast.WidthSpec, pos: ast.Pos, ctx: Scope): (String, String) = w match
+      case ast.WidthSpec.Variable =>
+        err("inferred widths `[]` are not supported in Scala", pos)
+        ("1", "")
+      case ast.WidthSpec.Terms(ts) =>
+        val parts = ts.map {
+          case ast.WidthTerm.Width(n)     => (n.toString, n.toString)
+          case ast.WidthTerm.Param(p)     => (ident(p), p)
+          case ast.WidthTerm.WidthOf(ref) =>
+            (s"${portRef(ref, ctx)}.width", s"widthof(${show(ref)})")
+          case ast.WidthTerm.CodeTerm(c) => (c.raw.trim, s"{= ${c.raw.trim} =}")
+        }
+        (parts.map(_._1).mkString(" + "), parts.map(_._2).mkString(" + "))
+
+    private def show(r: ast.VarRef): String = r.container.fold(r.variable)(c => s"$c.${r.variable}")
+
+    // Scopes
+
+    /** Names visible in one reactor body: which instances are banks, which names are modes. */
+    private final case class Scope(
+        banks: Set[String],
+        modes: Set[String],
+        timersActions: Set[String]
+    )
+
+    private def portRef(ref: ast.VarRef, s: Scope): String =
+      val base = ref.container match
+        case None                  => ident(ref.variable)
+        case Some(c) if s.banks(c) => s"${ident(c)}.ports(_.${ident(ref.variable)})"
+        case Some(c)               => s"${ident(c)}.${ident(ref.variable)}"
+      if ref.interleaved then s"interleaved($base)" else base
+
+    private def classOf(name: String): Option[ast.Reactor] =
+      prog.classesOf(file).get(name).map(_.cls)
+
+    private def reactor(r: ast.Reactor): Unit =
+      val name = className(r)
+      val all = r.members
+      val modes = all.collect { case m: ast.Mode => m }
+      val memberAll = all ++ modes.flatMap(_.members)
+      val scope = Scope(
+        memberAll.collect { case i: ast.Instantiation if i.width.isDefined => i.name }.toSet,
+        modes.flatMap(_.name).toSet,
+        memberAll.collect {
+          case t: ast.Timer  => t.name
+          case a: ast.Action => a.name
+        }.toSet
+      )
+      if r.kind == ast.ReactorKind.Federated then
+        warn("federated reactor: runs as a single program in Scala", r.pos)
+      r.host.foreach(_ => warn("`at host` is ignored", r.pos))
+      val tparams = r.typeParams.map {
+        case ast.TypeParam.Ids(ids)     => ids.head
+        case ast.TypeParam.CodeParam(c) =>
+          err("type parameter in target code is not supported", r.pos)
+          c.raw.trim
+      }
+      val tp = if tparams.isEmpty then "" else tparams.mkString("[", ", ", "]")
+      val params = r.params.map { p =>
+        val t = p.tpe.map(tpe(_, r.pos))
+        val d = p.init.map(i => " = " + init(i, isTime(p.tpe)))
+        if t.isEmpty then err(s"parameter ${p.name} needs a type in Scala", r.pos)
+        s"val ${ident(p.name)}: ${t.getOrElse("Any")}${d.getOrElse("")}"
+      }
+      val base = r.superClasses match
+        case Nil      => "Reactor"
+        case b :: Nil => s"$b()"
+        case _        =>
+          err("multiple base classes are not supported in Scala", r.pos)
+          "Reactor"
+      line(0, "")
+      r.comments.foreach(c => line(0, s"// ${c.text}"))
+      line(0, s"class ${ident(name)}$tp(${params.mkString(", ")}) extends $base:")
+      if tparams.nonEmpty then
+        line(
+          1,
+          s"override def typeParams: Vector[String] = Vector(${tparams.map(lit).mkString(", ")})"
+        )
+      r.params.foreach { p =>
+        val src = p.init.fold("")(initSource)
+        val lfType = p.tpe.fold("")(TypeText.of)
+        line(1, s"paramNamed(${lit(p.name)}, ${lit(lfType)}, ${ident(p.name)}, ${lit(src)})")
+      }
+      body(1, all, scope, inMode = false)
+
+    /** Members of a reactor or mode body. Declarations first, then statements in order. */
+    private def body(ind: Int, ms: List[ast.Member], s: Scope, inMode: Boolean): Unit =
+      ms.foreach {
+        case p: ast.Preamble =>
+          block(ind, p.code.raw)
+          line(ind, s"preamble(${lit(p.code.raw)})")
+        case m: ast.Method =>
+          val args = m.args.map(a => s"${ident(a.name)}: ${a.tpe.fold("Any")(tpe(_, m.pos))}")
+          val ret = m.returnType.fold("")(t => s": ${tpe(t, m.pos)}")
+          line(ind, s"def ${ident(m.name)}(${args.mkString(", ")})$ret =")
+          block(ind + 1, m.code.raw)
+          val meta = m.args.map(a => s"${lit(a.name)} -> ${lit(a.tpe.fold("")(TypeText.of))}")
+          line(
+            ind,
+            s"method(${lit(m.name)}, Vector(${meta.mkString(", ")}), ${m.returnType
+                .fold("None")(t => s"Some(${lit(TypeText.of(t))})")}, ${lit(m.code.raw)}, ${m.const})"
+          )
+        case _ => ()
+      }
+      ms.foreach {
+        case m: ast.Mode =>
+          val n = m.name.getOrElse("")
+          if reserved(n) then err(s"mode name $n clashes with a Reactor member", m.pos)
+          line(ind, s"val ${ident(n)} = modeNamed(${lit(n)}, initial = ${m.initial})")
+        case _ => ()
+      }
+      ms.foreach {
+        case p: ast.Input  => port(ind, p.name, p.tpe, p.width, isInput = true, p.pos, s)
+        case p: ast.Output => port(ind, p.name, p.tpe, p.width, isInput = false, p.pos, s)
+        case t: ast.Timer  =>
+          checkName(t.name, t.pos)
+          val off = t.offset.fold("Duration.Zero")(expr(_, asTime = true))
+          val per = t.period.fold("None")(e => s"Some(${expr(e, asTime = true)})")
+          line(ind, s"val ${ident(t.name)} = timerNamed(${lit(t.name)}, $off, $per)")
+          sources(ind, ident(t.name), "offset" -> t.offset, "period" -> t.period)
+        case a: ast.Action =>
+          checkName(a.name, a.pos)
+          val t = a.tpe.fold("Unit")(tpe(_, a.pos))
+          val physical = a.origin.contains(ast.ActionOrigin.Physical)
+          val md = a.minDelay.fold("Duration.Zero")(expr(_, asTime = true))
+          val msp = a.minSpacing.fold("None")(e => s"Some(${expr(e, asTime = true)})")
+          val pol =
+            a.policy.map(_.stripPrefix("\"").stripSuffix("\"")).getOrElse("defer").capitalize
+          line(
+            ind,
+            s"val ${ident(a.name)} = actionNamed[$t](${lit(a.name)}, $physical, $md, $msp, Policy.$pol, ${lit(a.tpe.fold("")(TypeText.of))})"
+          )
+          sources(ind, ident(a.name), "minDelay" -> a.minDelay, "minSpacing" -> a.minSpacing)
+        case st: ast.StateVar =>
+          checkName(st.name, st.pos)
+          val t = st.tpe.map(tpe(_, st.pos))
+          val i = st.init match
+            case Some(x) => init(x, isTime(st.tpe))
+            case None    =>
+              err(s"state ${st.name} needs an initial value in Scala", st.pos)
+              "???"
+          val targ = t.fold("")(x => s"[$x]")
+          val src = st.init.fold("")(initSource)
+          line(
+            ind,
+            s"val ${ident(st.name)} = stateNamed$targ(${lit(st.name)}, () => $i, ${st.reset}, ${lit(st.tpe.fold("")(TypeText.of))}, ${lit(src)})"
+          )
+        case w: ast.Watchdog => err("watchdogs are not supported in Scala", w.pos)
+        case _               => ()
+      }
+      ms.foreach {
+        case i: ast.Instantiation => instance(ind, i)
+        case _                    => ()
+      }
+      ms.foreach {
+        case c: ast.Connection => connection(ind, c, s)
+        case r: ast.Reaction   => reaction(ind, r, s)
+        case m: ast.Mode       =>
+          if inMode then err("modes cannot nest", m.pos)
+          val inner = m.members
+          val s2 = s.copy(
+            banks =
+              s.banks ++ inner.collect { case i: ast.Instantiation if i.width.isDefined => i.name },
+            timersActions = s.timersActions ++ inner.collect {
+              case t: ast.Timer  => t.name
+              case a: ast.Action => a.name
+            }
+          )
+          line(ind, s"inMode(${ident(m.name.getOrElse(""))}) {")
+          body(ind + 1, inner, s2, inMode = true)
+          line(ind, "}")
+        case _ => ()
+      }
+
+    private def checkName(n: String, pos: ast.Pos): Unit =
+      if reserved(n) then err(s"name $n clashes with a Reactor member", pos)
+
+    private def port(
+        ind: Int,
+        n: String,
+        t: Option[ast.Type],
+        w: Option[ast.WidthSpec],
+        isInput: Boolean,
+        pos: ast.Pos,
+        s: Scope
+    ): Unit =
+      checkName(n, pos)
+      val st = t.fold("Unit")(tpe(_, pos))
+      val lfT = lit(t.fold("")(TypeText.of))
+      w match
+        case None =>
+          val f = if isInput then "inputNamed" else "outputNamed"
+          line(ind, s"val ${ident(n)} = $f[$st](${lit(n)}, $lfT)")
+        case Some(ws) =>
+          val (e, src) = widthExpr(ws, pos, s)
+          line(
+            ind,
+            s"val ${ident(n)} = multiportNamed[$st](${lit(n)}, $lfT, $isInput, $e, ${lit(src)})"
+          )
+
+    private def instance(ind: Int, i: ast.Instantiation): Unit =
+      checkName(i.name, i.pos)
+      i.host.foreach(_ => warn("`at host` is ignored", i.pos))
+      val cls = classOf(i.reactorClass)
+      val targs =
+        if i.typeArgs.isEmpty then "" else i.typeArgs.map(tpe(_, i.pos)).mkString("[", ", ", "]")
+      val paramTypes = cls.toList.flatMap(_.params).map(p => p.name -> isTime(p.tpe)).toMap
+      val args = i.args.map(a =>
+        s"${ident(a.param)} = ${init(a.init, paramTypes.getOrElse(a.param, false))}"
+      )
+      val argSources = i.args.collect { case ast.Assignment(p, ast.Initializer.Assign(e)) =>
+        s"arg:$p" -> Some(e)
+      }
+      i.width match
+        case None =>
+          line(
+            ind,
+            s"val ${ident(i.name)} = childNamed(${lit(i.name)}, ${ident(i.reactorClass)}$targs(${args.mkString(", ")}))"
+          )
+          sources(ind, ident(i.name), argSources*)
+        case Some(w) =>
+          val (e, _) = widthExpr(w, i.pos, Scope(Set.empty, Set.empty, Set.empty))
+          val hasIndex = cls.exists(_.params.exists(_.name == "bank_index"))
+          val all = (if hasIndex then List("bank_index = bank_index") else Nil) ++ args
+          line(
+            ind,
+            s"val ${ident(i.name)} = bankNamed(${lit(i.name)}, $e)(bank_index => ${ident(i.reactorClass)}$targs(${all.mkString(", ")}))"
+          )
+          val widthSrc = w match
+            case ast.WidthSpec.Terms(List(ast.WidthTerm.Width(_))) => None
+            case _ => Some(widthExpr(w, i.pos, Scope(Set.empty, Set.empty, Set.empty))._2)
+          widthSrc.foreach(src =>
+            line(ind, s"lfSource(${ident(i.name)}.members, \"width\", ${lit(src)})")
+          )
+          sources(ind, s"${ident(i.name)}.members", argSources*)
+
+    private def connection(ind: Int, c: ast.Connection, s: Scope): Unit =
+      c.serializer.foreach(_ => warn("serializers are ignored", c.pos))
+      val l = c.left.map(portRef(_, s))
+      val r = c.right.map(portRef(_, s))
+      val after = c.delay.map(expr(_, asTime = true))
+      val delaySrc = c.delay.filterNot(literal).map(exprSource)
+      val start = out.length
+      (l, r) match
+        case (List(a), List(b)) if !c.iterated && !c.physical =>
+          after match
+            case Some(d) => line(ind, s"connect($a, $b, $d)")
+            case None    => line(ind, s"connect($a, $b)")
+        case (List(a), List(b)) if c.physical && after.isEmpty =>
+          line(ind, s"connectPhysical($a, $b)")
+        case (List(a), List(b)) if c.iterated && !c.physical && after.isEmpty =>
+          line(ind, s"broadcast($a, $b)")
+        case _ =>
+          line(
+            ind,
+            s"connectAll(Vector(${l.mkString(", ")}), Vector(${r.mkString(", ")}), ${c.iterated}, ${after
+                .fold("None")(d => s"Some($d)")}, ${c.physical})"
+          )
+      delaySrc.foreach { src =>
+        val stmt = out.substring(start).trim
+        out.setLength(start)
+        line(ind, s"lfSource($stmt, \"delay\", ${lit(src)})")
+      }
+
+    private def reaction(ind: Int, r: ast.Reaction, s: Scope): Unit =
+      if r.mutation then err("mutations are not supported in Scala", r.pos)
+      r.lateness.foreach(_ => warn("tardy/STP handlers are ignored (federated only)", r.pos))
+      val trig = r.triggers.map {
+        case ast.Trigger.Startup  => "startup"
+        case ast.Trigger.Shutdown => "shutdown"
+        case ast.Trigger.Reset    => "reset"
+        case ast.Trigger.Ref(ref) => portRef(ref, s)
+      }
+      val src = r.sources.map(portRef(_, s))
+      val eff = r.effects.map {
+        case ast.Effect.Ref(ref) if ref.container.isEmpty && s.modes(ref.variable) =>
+          s"${ident(ref.variable)}.reset"
+        case ast.Effect.Ref(ref)                                  => portRef(ref, s)
+        case ast.Effect.Transition(ast.TransitionKind.Reset, m)   => s"${ident(m)}.reset"
+        case ast.Effect.Transition(ast.TransitionKind.History, m) => s"${ident(m)}.history"
+      }
+      val head = StringBuilder(s"reaction(${trig.mkString(", ")})")
+      if src.nonEmpty then head ++= s".uses(${src.mkString(", ")})"
+      if eff.nonEmpty then head ++= s".effects(${eff.mkString(", ")})"
+      r.name.foreach(n => head ++= s".named(${lit(n)})")
+      val pure = r.attributes.exists(_.name == "pure")
+      val dl = r.deadline.map(d => (expr(d.delay, asTime = true), d.code))
+      val dlSrc = r.deadline
+        .map(_.delay)
+        .filterNot(literal)
+        .map(e => s".withLfSource(\"deadline\", ${lit(exprSource(e))})")
+        .getOrElse("")
+      r.code match
+        case None =>
+          line(ind, s"$head.declared" + dl.fold("")((d, _) => s".deadlineHint($d)") + dlSrc)
+          dl.flatMap(_._2).foreach(_ => err("deadline handler on a reaction without a body", r.pos))
+        case Some(code) =>
+          line(ind, s"$head${if pure then ".pure" else ""} {")
+          block(ind + 1, code.raw)
+          dl match
+            case None               => line(ind, "}")
+            case Some((d, None))    => line(ind, s"}.deadlineHint($d)$dlSrc")
+            case Some((d, Some(h))) =>
+              line(ind, s"}.deadline($d) {")
+              block(ind + 1, h.raw)
+              line(ind, s"}$dlSrc")
+
+    private def mainObject(m: ast.Model, r: ast.Reactor): Unit =
+      val name = className(r)
+      val props = m.target.flatMap(_.config).map(_.pairs).getOrElse(Nil)
+      val cfg = props.flatMap { kv =>
+        (kv.key, kv.value) match
+          case ("timeout", ast.Element.TimeValue(t))          => Some(s"timeout = Some(${time(t)})")
+          case ("fast", ast.Element.Lit(b: ast.Literal.Bool)) =>
+            Some(s"fast = ${b.raw.toLowerCase}")
+          case ("keepalive", ast.Element.Lit(b: ast.Literal.Bool)) =>
+            Some(s"keepalive = ${b.raw.toLowerCase}")
+          case ("workers", ast.Element.Lit(ast.Literal.Int(n))) => Some(s"workers = $n")
+          case (k, _)                                           =>
+            warn(s"target property $k is ignored", m.target.get.pos)
+            None
+      }
+      line(0, "")
+      line(0, s"object ${name}Main:")
+      line(1, s"val config: RunConfig = RunConfig(${cfg.mkString(", ")})")
+      line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
+      line(1, "def main(args: Array[String]): Unit = LfMain.run(program(), config, args)")

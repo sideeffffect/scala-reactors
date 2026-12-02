@@ -1,0 +1,32 @@
+target Scala {
+  timeout: 1 sec,
+  fast: true
+}
+
+import Count from "Count.lf"
+
+reactor Scale(factor: Int = 2) {
+  input x: Int
+  output y: Int
+
+  reaction(x) -> y {=
+    y.set(x.get * factor)
+  =}
+}
+
+reactor Print {
+  input x: Int
+  output log: String
+
+  reaction(x) -> log {=
+    log.set(s"${tag.relativeTo(startTime)} ${x.get}")
+  =}
+}
+
+main reactor Pipeline {
+  c = new Count(period = 100 ms)
+  s = new Scale(factor = 3)
+  p = new Print()
+  c.y -> s.x after 10 ms
+  s.y -> p.x
+}

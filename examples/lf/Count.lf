@@ -1,0 +1,12 @@
+target Scala
+
+reactor Count(period: time = 1 sec) {
+  output y: Int
+  timer t(0, period)
+  state n: Int = 0
+
+  reaction(t) -> y {=
+    n.set(n.get + 1)
+    y.set(n.get)
+  =}
+}

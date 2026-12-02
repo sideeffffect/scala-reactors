@@ -245,6 +245,11 @@ final class Reaction private[reactors] (
   /** LF `deadline(d)` without a handler: a scheduling hint only. */
   def deadlineHint(d: Duration): Reaction = setDeadline(Deadline(d, None))
 
+  /** Records the LF source of a field, for LF export (see [[Reactor.lfSource]]). */
+  def withLfSource(field: String, source: String): Reaction =
+    owner.recordSource(this, field, source)
+    this
+
   private[reactors] def setDeadline(d: Deadline): Reaction =
     owner.checkOpen()
     dl = Some(d)
@@ -313,12 +318,21 @@ enum Decl:
   case TimerDecl(timer: Timer)
   case ActionDecl(action: Action[?])
   case StateDecl(state: State[?])
-  case ParamDecl(name: String, typeName: String, valueSource: String, value: Any)
+
+  /** `defaultSource`: LF source of the class default (or of the value, if unknown). */
+  case ParamDecl(name: String, typeName: String, defaultSource: String, value: Any)
   case ChildDecl(name: String, mode: Option[Mode], members: Vector[Reactor], bank: Boolean)
   case ConnectionDecl(connection: Connection)
   case ReactionDecl(reaction: Reaction)
   case ModeDecl(mode: Mode)
-  case MethodDecl(mode: Option[Mode], signature: String, body: String)
+  case MethodDecl(
+      mode: Option[Mode],
+      name: String,
+      args: Vector[(String, String)],
+      returnType: Option[String],
+      body: String,
+      const: Boolean
+  )
   case PreambleDecl(code: String)
 
 final case class ReactorError(msg: String) extends RuntimeException(msg)
@@ -332,6 +346,7 @@ abstract class Reactor:
   private var currentMode: Option[Mode] = None
   private var sealedFlag = false
   private val declBuf = ArrayBuffer.empty[Decl]
+  private val sources = java.util.IdentityHashMap[AnyRef, Map[String, String]]()
   private var reactionCount = 0
 
   /** LF class name; defaults to the Scala class name. */
@@ -447,8 +462,8 @@ abstract class Reactor:
   protected inline def param[T](inline value: T)(using t: TypeName[T]): T =
     paramNamed(SourceText.of(value), t.value, value, ShowValue(value))
 
-  protected def paramNamed[T](name: String, typeName: String, value: T, valueSource: String): T =
-    add(Decl.ParamDecl(name, typeName, valueSource, value), value)
+  protected def paramNamed[T](name: String, typeName: String, value: T, defaultSource: String): T =
+    add(Decl.ParamDecl(name, typeName, defaultSource, value), value)
 
   // Hierarchy
 
@@ -538,10 +553,30 @@ abstract class Reactor:
 
   // Target code kept only for LF export.
 
-  protected def method(signature: String, body: String): Unit =
-    add(Decl.MethodDecl(currentMode, signature, body), ())
+  /** Records an LF method (`def` in Scala) so that LF export can emit it. */
+  protected def method(
+      name: String,
+      args: Vector[(String, String)],
+      returnType: Option[String],
+      body: String,
+      const: Boolean = false
+  ): Unit = add(Decl.MethodDecl(currentMode, name, args, returnType, body, const), ())
 
   protected def preamble(code: String): Unit = add(Decl.PreambleDecl(code), ())
+
+  /** Records the LF source of one field of a declared element (for example the period of a timer
+    * that is a parameter reference), so that LF export can reproduce it.
+    */
+  protected def lfSource(element: AnyRef, field: String, source: String): Unit =
+    recordSource(element, field, source)
+
+  private[reactors] def recordSource(element: AnyRef, field: String, source: String): Unit =
+    val old = Option(sources.get(element)).getOrElse(Map.empty)
+    val _ = sources.put(element, old + (field -> source))
+
+  /** LF source recorded with [[lfSource]]. */
+  def lfSourceOf(element: AnyRef, field: String): Option[String] =
+    Option(sources.get(element)).flatMap(_.get(field))
 
 /** Literal form of a parameter value, for LF export. */
 object ShowValue:

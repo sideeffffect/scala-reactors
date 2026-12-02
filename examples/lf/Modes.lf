@@ -1,0 +1,28 @@
+target Scala {
+  timeout: 800 ms,
+  fast: true
+}
+
+reactor Modal {
+  input next: Unit
+  output out: String
+
+  initial mode One {
+    timer t(0, 100 ms)
+    reaction(t) -> out {= out.set("one") =}
+    reaction(next) -> reset(Two) {= setMode(Two) =}
+  }
+
+  mode Two {
+    timer t(0, 100 ms)
+    reaction(t) -> out {= out.set("two") =}
+    reaction(next) -> history(One) {= setMode(One) =}
+  }
+}
+
+main reactor Modes {
+  m = new Modal()
+  timer t(250 ms, 250 ms)
+
+  reaction(t) -> m.next {= m.next.set(()) =}
+}

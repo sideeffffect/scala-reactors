@@ -1,0 +1,41 @@
+target Scala {
+  fast: true
+}
+
+reactor Node(bank_index: Int = 0, n: Int = 2) {
+  input[n] in: Int
+  output[n] out: Int
+  output got: String
+
+  reaction(startup) -> out {=
+    (0 until n).foreach(j => out(j).set(10 * bank_index + j))
+  =}
+
+  reaction(in) -> got {=
+    got.set(in.values.flatten.mkString(","))
+  =}
+}
+
+reactor Sum(n: Int = 3) {
+  input[n] in: Int
+  output total: Int
+
+  @pure
+  reaction(in) -> total {=
+    v => total := v.values(in).flatten.sum
+  =}
+}
+
+reactor Source(value: Int = 1) {
+  output out: Int
+
+  reaction(startup) -> out {= out.set(value) =}
+}
+
+main reactor BankMesh {
+  nodes = new[3] Node(n = 3)
+  src = new Source(value = 7)
+  sum = new Sum(n = 3)
+  nodes.out -> interleaved(nodes.in)
+  (src.out)+ -> sum.in
+}
