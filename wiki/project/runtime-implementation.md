@@ -9,9 +9,10 @@ The Scala 3 Reactor runtime is an embedded DSL with run-time graph analysis (opt
 [Design Options](scala-design-options.md)), with the pure reaction form (option C) as the primary
 API. A program is a tree of `Reactor` objects. `Assembly.of(main)` checks it and computes levels.
 Module `core` (package `reactors`, no dependencies) holds the DSL, assembly and the effect-free
-**engine**; two runtime modules drive the engine (see Engine and drivers below):
-`runtime-typelevel` (`reactors.typelevel.Runtime`, cats-effect + fs2) and `runtime-zioblocks`
-(`reactors.zioblocks.Runtime`, zio-blocks).
+**engine**; runtime modules drive the engine (see Engine and drivers below):
+`runtime-typelevel` (`reactors.typelevel.Runtime`, cats-effect + fs2). A second driver,
+`runtime-zioblocks` (`reactors.zioblocks.Runtime`, zio-blocks), is planned; it is not on `main`
+yet (checked 2026-12-02 at `d06cd2a`).
 Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `StructureSuite.scala`
 (10) and the property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, and
 `modules/core/test/src/reactors/TimePropertySuite.scala`
@@ -103,7 +104,7 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
     Order differs from reactor-c, which queues the trigger first and then runs the handler. Both
     happen under the owner's lock, and reactions of that reactor take the same lock, so no
     reaction can observe the difference.
-    The fiber sleeps on `Runtime.watchdogTimer` (a daemon thread outside the compute pool), so a
+    The fiber sleeps on `Engine.watchdogTimer` (a daemon thread outside the compute pool), so a
     blocking reaction body cannot delay the expiry
     ([Implementation Gotchas](../scala/implementation-gotchas.md)). An armed watchdog is no event:
     without `keepalive` the program may starve and stop before the expiry, as in reactor-c.

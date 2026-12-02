@@ -270,3 +270,10 @@
 
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → 0 errors. Checked moved test paths in Property-Based Testing and Runtime Implementation.
+
+## [2026-12-02] lint | 4 issues found, 4 fixed
+- Script: `python3 scripts/wiki-lint.py` → 52 articles, 0 errors.
+- Checked 3 upstream commits (modules moved under `modules/`, parser split, effect-free engine): every backticked repository path in the wiki checked for existence by script.
+- Fixed stale paths: Action Collision Semantics (`scheduleAction` is in `Engine.scala`, not `Runtime.scala`); cats-parse Gotchas (parser is in `modules/lfparser-typelevel/.../typelevel/Parser.scala`).
+- Fixed stale symbol: Runtime Implementation said `Runtime.watchdogTimer`; it is `Engine.watchdogTimer`.
+- Fixed claim ahead of the code: Runtime Implementation listed a `runtime-zioblocks` module that is not on `main`; now marked as planned.
