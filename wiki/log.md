@@ -150,3 +150,12 @@
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py`.
 - Checked: no article still says watchdogs are unsupported or elaborate to physical actions; index summary of Runtime Implementation mentions watchdogs.
+
+## [2026-12-02] learn | Physical actions with min_spacing
+
+- `ActionPropertySuite`: physical calls under `TestControl` with min spacing and all four policies match the `lf_schedule_trigger` model. A previous event due at the exact call instant makes `replace`/`update` racy (queued or already run), so the model skips those cases.
+- Mutation check: runtime ignoring min spacing for physical actions fails the property.
+
+## [2026-12-02] lint | Physical min_spacing
+
+- Script: `python3 scripts/wiki-lint.py` → 0 errors. Heuristic: inventory row in Skill: Property-Based Testing matches the suite.

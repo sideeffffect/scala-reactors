@@ -53,6 +53,76 @@ class ActionPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
       }
     }
 
+  private final class SpacedPhys(minDelay: Duration, spacing: Duration, policy: Policy)
+      extends Reactor:
+    val a: Action[Int] = actionNamed[Int]("a", true, minDelay, Some(spacing), policy, "Int")
+    val out: Output[Int] = outputNamed[Int]("out", "Int")
+    reaction(a).effects(out)(out.set(a.get))
+
+  private final case class PhysCalls(feed: Feed, spacingMs: Long, policy: Policy)
+
+  private val genPhysCalls: Gen[PhysCalls] =
+    for
+      f <- genFeed
+      s <- Gen.choose(1L, 10L)
+      p <- Gen.oneOf(Policy.values.toSeq)
+    yield PhysCalls(f, s, p)
+
+  /** Expected events for physical calls, from the `lf_schedule_trigger` rules. `None` when the
+    * result depends on a race: `replace`/`update` ask whether the previous event is still queued,
+    * and an event due at the instant of the call may or may not have run yet.
+    */
+  private def physModel(c: PhysCalls): Option[Vector[(Tag, Int)]] =
+    val ms = 1000000L
+    val calls = c.feed.gapsMs.scanLeft(0L)(_ + _).tail.map(_ * ms)
+    val queue = scala.collection.mutable.TreeMap.empty[Tag, Int](using Ordering[Tag])
+    var last: Option[Tag] = None
+    var racy = false
+    calls.zipWithIndex.foreach { (now, i) =>
+      var t: Option[Tag] = Some(Tag(now + c.feed.minDelayMs * ms, 0))
+      last.foreach { l =>
+        val earliest = l.time + c.spacingMs * ms
+        val queued = l.time > now
+        if earliest > t.get.time then
+          if l.time == now && (c.policy == Policy.Replace || c.policy == Policy.Update) then
+            racy = true
+          c.policy match
+            case Policy.Defer   => t = Some(Tag(earliest, 0))
+            case Policy.Drop    => t = None
+            case Policy.Replace =>
+              if queued then
+                queue(l) = i
+                t = None
+              else t = Some(Tag(earliest, 0))
+            case Policy.Update => if queued then queue.remove(l)
+      }
+      t.foreach { t0 =>
+        // The start tag (0, 0) has already run; a tag that has run moves to the next free one.
+        val t1 = if t0 == Tag(0, 0) then Tag(0, 1) else t0
+        val t2 = Iterator.iterate(t1)(_.nextMicrostep).find(!queue.contains(_)).get
+        last = Some(t2)
+        queue(t2) = i
+      }
+    }
+    Option.when(!racy)(queue.toVector)
+
+  test("physical action with min spacing follows the lf_schedule_trigger rules"):
+    PropF.forAllF(genPhysCalls) { c =>
+      val p = SpacedPhys(c.feed.minDelayMs.ms, c.spacingMs.ms, c.policy)
+      val cfg = RunConfig(keepalive = true, timeout = Some(1.sec))
+      val prog = Runtime.start(p, cfg).use { run =>
+        c.feed.gapsMs.zipWithIndex.traverse_ { (g, i) =>
+          IO.sleep(FiniteDuration(g, "ms")) *> run.schedule(p.a, i)
+        } *> run.join
+      }
+      physModel(c) match
+        case None      => IO.unit
+        case Some(exp) =>
+          TestControl
+            .executeEmbed(prog)
+            .map(r => assertEquals(r.valuesOf("main.out"), exp, c.toString))
+    }
+
   /** Calls `schedule(i, extras(i))` for every `i` at startup. */
   private final class Spaced(spacing: Duration, policy: Policy, extras: Vector[Long])
       extends Reactor:
