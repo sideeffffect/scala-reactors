@@ -99,7 +99,7 @@ object lf extends Common:
 
 /** Command-line tool `lfs`. */
 object cli extends Common:
-  def moduleDeps = Seq(lf, `lfparser-typelevel`)
+  def moduleDeps = Seq(lf, `lfparser-typelevel`, `lfparser-zioblocks`)
   def mainClass = Some("reactors.cli.Main")
   object test extends CommonTests
 
@@ -110,6 +110,23 @@ object examples extends Common:
   def scalacOptions = super.scalacOptions() ++ Seq("-Wconf:msg=unused implicit parameter:s")
   object test extends TypelevelTests:
     def moduleDeps = super.moduleDeps ++ Seq(lf, `lfparser-typelevel`)
+    def forkEnv = Task {
+      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
+    }
+
+/** Test-only: the two runtimes and the two parsers against each other on the LF conformance
+  * programs and examples.
+  */
+object crosscheck extends Common:
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(
+      examples,
+      `runtime-zioblocks`,
+      lf,
+      `lfparser-typelevel`,
+      `lfparser-zioblocks`
+    )
+    def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
     def forkEnv = Task {
       super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
     }

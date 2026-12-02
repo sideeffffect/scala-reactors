@@ -12,10 +12,10 @@ final case class Outcome(code: Int, out: String, err: String)
 /** `lfs`: tools for Lingua Franca and the Scala reactor runtime. */
 object Cli:
 
-  given ast.LfParser = reactors.lf.typelevel.Parser
-
   val usage: String =
-    """usage: lfs <command> [options]
+    """usage: lfs [--parser typelevel|zio-blocks] <command> [options]
+      |
+      |  --parser: LF parser (default typelevel: cats-parse; zio-blocks: hand-written)
       |
       |  parse <file.lf>                      parse; print `ok` or the error
       |  fmt [--check] [--write] <file.lf>... format (print, check, or rewrite in place)
@@ -30,6 +30,21 @@ object Cli:
       |                                       <class> is a Reactor with a no-arg constructor or a
       |                                       generated `...Main` object
       |""".stripMargin
+
+  private val parsers: Map[String, ast.LfParser] = Map(
+    "typelevel" -> reactors.lf.typelevel.Parser,
+    "zio-blocks" -> reactors.lf.zioblocks.Parser
+  )
+
+  def run(args: List[String]): Outcome = args match
+    case "--parser" :: name :: rest =>
+      parsers.get(name) match
+        case Some(p) => Commands(using p).run(rest)
+        case None    => Outcome(2, "", s"unknown parser $name\n$usage")
+    case _ => Commands(using reactors.lf.typelevel.Parser).run(args)
+
+/** The commands, with one LF parser. */
+private final class Commands(using ast.LfParser):
 
   private def flag(args: List[String], f: String): Boolean = args.contains(f)
   private def opt(args: List[String], o: String): Option[String] =
@@ -54,15 +69,15 @@ object Cli:
     case "diagram" :: rest               => diagram(rest)
     case "gen-scala" :: rest             => genScala(rest)
     case "gen-lf" :: rest                => genLf(rest)
-    case ("-h" | "--help" | "help") :: _ => Outcome(0, usage, "")
-    case _                               => Outcome(2, "", usage)
+    case ("-h" | "--help" | "help") :: _ => Outcome(0, Cli.usage, "")
+    case _                               => Outcome(2, "", Cli.usage)
 
   private def one(rest: List[String], withValue: Set[String] = Set.empty)(
       f: Path => Outcome
   ): Outcome =
     positional(rest, withValue) match
       case List(p) => f(Path.of(p))
-      case _       => Outcome(2, "", usage)
+      case _       => Outcome(2, "", Cli.usage)
 
   private def parse(rest: List[String]): Outcome = one(rest) { p =>
     LfProgram.parse(Files.readString(p), p.toString) match
@@ -72,7 +87,7 @@ object Cli:
 
   private def fmt(rest: List[String]): Outcome =
     val files = positional(rest, Set.empty).map(Path.of(_))
-    if files.isEmpty then Outcome(2, "", usage)
+    if files.isEmpty then Outcome(2, "", Cli.usage)
     else
       val results = files.map { p =>
         val text = Files.readString(p)
@@ -138,8 +153,9 @@ object Cli:
     val runtime = opt(rest, "--runtime").fold(Option(ScalaGenerator.Runtime.Typelevel))(
       ScalaGenerator.Runtime.named
     )
-    runtime.fold(Outcome(2, "", s"unknown runtime; use typelevel or zio-blocks\n$usage")) { rt =>
-      genScalaWith(rest, rt)
+    runtime.fold(Outcome(2, "", s"unknown runtime; use typelevel or zio-blocks\n$Cli.usage")) {
+      rt =>
+        genScalaWith(rest, rt)
     }
 
   private def genScalaWith(rest: List[String], rt: ScalaGenerator.Runtime): Outcome =
@@ -200,7 +216,7 @@ object Cli:
                 Files.writeString(Path.of(f), text)
                 Outcome(0, f + "\n", "")
               case None => Outcome(0, text, "")
-      case _ => Outcome(2, "", usage)
+      case _ => Outcome(2, "", Cli.usage)
 
 object Main:
   def main(args: Array[String]): Unit =
