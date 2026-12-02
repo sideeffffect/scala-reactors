@@ -98,4 +98,4 @@ Repeatable procedures.
 | Article | Summary | Updated |
 |---------|---------|---------|
 | [Skill: Ingest a YouTube Talk](skills/ingest-youtube-talk.md) | yt-dlp json3 procedure and scripts to get a clean timestamped transcript; gotchas | 2026-12-02 |
-| [Skill: Property-Based Testing](skills/property-based-testing.md) | Model-based, metamorphic, differential and fuzz tests (ScalaCheck): random networks vs reference simulator, AST round trip, 4 bugs found, gotchas | 2026-12-02 |
+| [Skill: Property-Based Testing](skills/property-based-testing.md) | Model-based, metamorphic, differential and fuzz tests (ScalaCheck): random networks vs reference simulator, AST round trip, 3 bugs and 1 model error found, gotchas | 2026-12-02 |

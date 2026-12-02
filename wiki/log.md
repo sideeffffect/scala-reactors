@@ -105,3 +105,10 @@
 
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` after the AGENTS.md commit-cadence change.
+
+## [2026-12-02] lint | 3 issues found, 3 fixed
+- Script: `python3 scripts/wiki-lint.py` → 51 articles, 0 errors.
+- Checked Skill: Property-Based Testing against the code: suite files, library versions, `pileUp`, self-edge fix, `lf.test` → `core.test` dependency all match; pile-up rule matches Actions and Timers.
+- Fixed contradiction: index said "4 bugs found"; the article lists 3 bugs and 1 reference-model error.
+- Fixed outdated: Scala Project Setup did not list munit-scalacheck and scalacheck-effect-munit, nor the `lf.test` → `core.test` dependency.
+- Fixed format: blank line split the Findings list in Skill: Property-Based Testing.

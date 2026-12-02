@@ -60,7 +60,6 @@ the reference simulator, the graph oracle and the LF printer. `lf.test` depends 
    `(14 ms, 1)` both map to `(24 ms, 0)` (positive delay resets the microstep). The runtime moves
    the second to `(24 ms, 1)` (pile-up, handbook rule; see
    [Actions and Timers](../reactors/actions-and-timers.md)). The model overwrote. Fixed the model.
-
 3. **Formatter bug, fixed**: a reactor with no parameters but a header over 100 characters (or a
    multi-line code type parameter) was written as `(\n\n)`, which does not parse. Now an empty
    parameter list always gives the one-line header (`Formatter.scala`, reactor header).

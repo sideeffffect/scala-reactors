@@ -8,7 +8,7 @@
 The build uses **Mill 1.4.0** (see [build tool decision](../project/build-tool-decision.md)).
 All config is in `build.mill`; the launcher script `./mill` is committed. Versions: Scala
 `3.10.1`, JVM `21`, cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`,
-munit-cats-effect `2.2.1`, scalafmt `3.11.5`.
+munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.1.0`, scalafmt `3.11.5`.
 
 ## Modules
 
@@ -16,7 +16,7 @@ munit-cats-effect `2.2.1`, scalafmt `3.11.5`.
 |---|---|---|
 | `core` | cats-effect, fs2 | Reactor DSL, assembly, runtime ([Runtime Implementation](../project/runtime-implementation.md)) |
 | `lfsyntax` | cats-parse | LF AST, parser, formatter |
-| `lf` | core, lfsyntax | validator, elaborator, generators, diagrams ([LF Tools](../project/lf-tools.md)) |
+| `lf` | core, lfsyntax (test: + core.test) | validator, elaborator, generators, diagrams ([LF Tools](../project/lf-tools.md)) |
 | `cli` | lf | `lfs` command-line tool, `mainClass = reactors.cli.Main` |
 | `examples` | core (test: + lf) | LF examples, generated Scala (golden files), run tests |
 
