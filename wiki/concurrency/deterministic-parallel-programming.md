@@ -71,3 +71,4 @@ My analysis. Confidence 0.75.
 - [Deterministic Simulation Testing](deterministic-simulation-testing.md)
 - [Models of Computation Compared with Reactors](models-of-computation.md)
 - [LF Schedulers](../scheduling/lf-schedulers.md)
+- [Kahn Process Networks](kahn-process-networks.md)

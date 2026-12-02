@@ -66,3 +66,11 @@
 - Fixed code sketches: `Tag` ordering (no `.nanos`), `reactionN` comment.
 - Added See Also / cross-links in 16 articles; added Matsikoudis–Lee 2015 and Lee 2026 rows to Reactor Papers.
 - Reported, not fixed (need new articles): Kahn Process Networks, Enclaves, Xronos have no dedicated page.
+
+## [2026-12-02] learn | Kahn Process Networks
+- Created from existing raw sources (Kahn 1974, Kahn & MacQueen 1976, Brock 1983, Lee 1994 memo, Edwards & Tardieu 2005, Wikipedia KPN); no new raw files.
+- Updated: Models of Computation and Deterministic Concurrency (table rows link the new page); See Also in Classic Determinacy Theory, Deterministic Concurrency, Determinate vs Deterministic, Models of Computation, Deterministic Parallel Programming, Tagged Signal Model.
+
+## [2026-12-02] lint | 0 issues found
+- Checked: new article indexed, 8 inbound links, all Raw links resolve; Parks claim reduced to what the raw source states.
+- Still open from the previous lint: Enclaves and Xronos have no dedicated page.

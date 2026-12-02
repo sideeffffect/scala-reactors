@@ -174,3 +174,4 @@ My analysis, not from one source. Confidence 0.75.
 - [Synchronous Languages](../concurrency/synchronous-languages.md)
 - [Deterministic Simulation Testing](../concurrency/deterministic-simulation-testing.md)
 - [Cats Effect TestControl](../scala/cats-effect-testcontrol.md)
+- [Kahn Process Networks](../concurrency/kahn-process-networks.md)

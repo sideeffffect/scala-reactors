@@ -98,7 +98,7 @@ From thesis §1.2 and TECS 2021 §2.2. Detail and comparison: [Models of Computa
 
 | Approach | Mechanism | Determinism basis | Drawback named by the authors |
 |----------|-----------|-------------------|-------------------------------|
-| Kahn process networks (1974/77) | Blocking reads on FIFO channels | Scott-continuous functions on sequences | Conditions must be replicated across processes; a filtering `Relay` makes `X` block forever; poor modularity |
+| [Kahn process networks](../concurrency/kahn-process-networks.md) (1974/77) | Blocking reads on FIFO channels | Scott-continuous functions on sequences | Conditions must be replicated across processes; a filtering `Relay` makes `X` block forever; poor modularity |
 | Dataflow (firing rules, SDF, scenario-aware) | Preconditions for firing | Same family | Switching conditions must be shared; mostly untimed; no message handlers |
 | Synchronous-reactive (Esterel, Lustre, SCADE) | Global logical clock ticks; fixed point per tick | Monotonic functions on a CPO | Global tick; centralized control |
 | Discrete-event (DE) | Timestamped messages processed in order | Generalized ultrametric spaces | Classic DE simulators are centralized; distributed DE is hard |
@@ -230,3 +230,4 @@ Collected from the sources. Determinism is relative to these assumptions:
 - [Reactors as a Deterministic Coordination Layer](../reactors/deterministic-coordination-layer.md)
 - [JVM Reactor Landscape](../scala/jvm-reactor-landscape.md)
 - [Reactor Papers (bibliography)](reactor-papers.md)
+- [Kahn Process Networks](../concurrency/kahn-process-networks.md)

@@ -41,3 +41,4 @@ pair, or an element of a partial order).
 - [Synchronous languages](synchronous-languages.md)
 - [CAL theorem](../determinism/cal-theorem.md)
 - [Determinism as a model property](../determinism/determinism-as-model-property.md)
+- [Kahn Process Networks](kahn-process-networks.md)

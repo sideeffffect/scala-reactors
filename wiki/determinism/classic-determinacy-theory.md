@@ -67,3 +67,4 @@ the terminology synthesis.
 - [Models of Computation Compared with Reactors](../concurrency/models-of-computation.md)
 - [Tagged Signal Model](../concurrency/tagged-signal-model.md)
 - [Actors vs Reactors](../concurrency/actors-vs-reactors.md)
+- [Kahn Process Networks](../concurrency/kahn-process-networks.md)
