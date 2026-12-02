@@ -232,3 +232,16 @@ class FormatterSuite extends LfTesting:
       "target Python\nreactor R {\n  reaction(x) {=\n        if a:\n            b()\n        c()\n  =}\n}"
     )
     assert(out.contains("  reaction(x) {=\n    if a:\n        b()\n    c()\n  =}"), out)
+
+  // Found by ParserPropertySuite.
+  test("long header without parameters does not get an empty parameter list"):
+    val name = "R" + "x" * 110
+    val out = roundTrip(s"reactor $name {}\nreactor G<{=\n  a\n  b\n=}> {}")
+    assert(out.contains(s"reactor $name {}"), out)
+    assert(!out.contains("(\n"), out)
+
+  // Found by ParserPropertySuite: `@a` followed by `(x)+ -> y` read `(x)` as attribute arguments.
+  test("attribute without arguments before an iterated connection gets ()"):
+    val out = roundTripBody("@icon() (a.x, b.y)+ -> c.z\n@label(\"l\") (a.x)+ -> c.z")
+    assert(out.contains("  @icon()\n  (a.x, b.y)+ -> c.z"), out)
+    assert(out.contains("  @label(\"l\")\n  (a.x)+ -> c.z"), out)

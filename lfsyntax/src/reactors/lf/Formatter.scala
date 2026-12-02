@@ -75,7 +75,7 @@ object Formatter:
     val ps = r.params.map(parameter(_, 0))
     val oneLine = head + (if ps.isEmpty then "" else ps.mkString("(", ", ", ")")) + tail
     val header =
-      if oneLine.length <= maxLine && !oneLine.contains('\n') then oneLine
+      if ps.isEmpty || oneLine.length <= maxLine && !oneLine.contains('\n') then oneLine
       else head + ps.map("    " + _).mkString("(\n", ",\n", "\n)") + tail
     val lines = r.attributes.map(attribute) :+ header
     withComments(r.comments, 0, lines.mkString("\n") + block(r.members, r.trailingComments, 0))
@@ -135,8 +135,14 @@ object Formatter:
 
   // ------------------------------------------------------------ members
 
-  private def attrLines(as: List[Attribute], level: Int): List[String] =
-    as.map(a => ind(level) + attribute(a))
+  /** `parenLast`: write `@a()` for a last attribute without parameters, so that a following `(` (an
+    * iterated connection) is not read as its parameter list.
+    */
+  private def attrLines(as: List[Attribute], level: Int, parenLast: Boolean): List[String] =
+    as.zipWithIndex.map { (a, k) =>
+      val empty = parenLast && k == as.size - 1 && a.params.isEmpty
+      ind(level) + attribute(a) + (if empty then "()" else "")
+    }
 
   private def member(m: Member, level: Int, semi: Boolean): String =
     val i = ind(level)
@@ -210,7 +216,11 @@ object Formatter:
       case m: Mode =>
         val head = (if m.initial then "initial " else "") + "mode" + m.name.fold("")(n => s" $n")
         (Nil, head + block(m.members, m.trailingComments, level))
-    withComments(m.comments, level, (attrLines(attrs, level) :+ (i + text)).mkString("\n"), semi)
+    val parenLast = m match
+      case c: Connection => c.iterated
+      case _             => false
+    val lines = attrLines(attrs, level, parenLast) :+ (i + text)
+    withComments(m.comments, level, lines.mkString("\n"), semi)
 
   private def visibility(v: Visibility): String = v match
     case Visibility.Private => "private"

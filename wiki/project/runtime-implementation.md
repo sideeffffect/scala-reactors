@@ -9,7 +9,9 @@ The Scala 3 Reactor runtime lives in module `core` (package `reactors`). It is a
 with run-time graph analysis (option A of [Design Options](scala-design-options.md)), with the
 pure reaction form (option C) as the primary API. A program is a tree of `Reactor` objects.
 `Assembly.of(main)` checks it and computes levels. `Runtime.run` executes it on cats-effect.
-Tests: `core/test/src/reactors/RuntimeSuite.scala` (17) and `StructureSuite.scala` (9).
+Tests: `core/test/src/reactors/RuntimeSuite.scala` (18), `StructureSuite.scala` (9) and the
+property suites `NetworkPropertySuite.scala`, `TimePropertySuite.scala`
+([Property-Based Testing](../skills/property-based-testing.md)).
 
 ## DSL (`core/src/reactors/Model.scala`)
 
@@ -35,6 +37,10 @@ Tests: `core/test/src/reactors/RuntimeSuite.scala` (17) and `StructureSuite.scal
   different modes); data edges from a writer to the readers of the connected port.
   Data edges use only **triggers and sources** (`depPorts`). Counting effects as reads gave a
   false causality loop between two reactions that write the same output.
+- A reaction that reaches **its own** trigger through an undelayed connection (parent connects
+  `e.out -> e.in`, reaction `(in) -> out`) is a causality loop. Before 2026-12-02 the code skipped
+  all self edges and accepted it; the property tests found this. Only reading a port the reaction
+  writes itself is exempt.
 - Levels: Kahn's algorithm; on a cycle `findCycle` reports the loop path.
   Delayed and physical connections break edges. Deadlines are inferred backwards
   ([Precedence Graph](../reactors/precedence-graph.md)).
@@ -65,19 +71,24 @@ Tests: `core/test/src/reactors/RuntimeSuite.scala` (17) and `StructureSuite.scal
 ## Determinism notes
 
 - Reaction order inside a level does not change results: effects commit in a fixed order.
-  A test checks that `workers = 1` and `workers = 4` give equal traces.
+  A property checks that `workers = 1` and `workers = 2/4/8` give equal traces on random networks.
+- Logical results do not depend on physical time: real-time mode under `TestControl` gives the
+  same trace as fast mode (property test).
+- Delayed connections pile up: an event that meets an event of the same edge at the same tag moves
+  to the next free microstep (`pileUp` in `flushDelayed`), as the handbook says for actions.
 - Physical actions and real-time waits are the only source of nondeterminism, as in LF
   ([Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md)).
 
 ## Open questions
 
-- No seed-based `TestControl` determinism test yet ([TestControl](../scala/cats-effect-testcontrol.md)).
+- `TestControl` is used with its default seed only ([TestControl](../scala/cats-effect-testcontrol.md)).
 - No benchmarks yet. Effects are boxed (`Any` values in maps); performance unknown.
 - No federation, no mutations, no watchdog runtime support (watchdogs elaborate to physical actions).
 
 ## See Also
 
 - [LF Tools](lf-tools.md)
+- [Property-Based Testing](../skills/property-based-testing.md)
 - [Reactor Model](../reactors/reactor-model.md)
 - [reactor-cpp Runtime](../scheduling/reactor-cpp-runtime.md)
 - [Embedded Reactor APIs](../scheduling/embedded-reactor-apis.md)

@@ -13,6 +13,8 @@ object Versions:
   val catsParse = "1.1.0"
   val munit = "1.3.6"
   val munitCatsEffect = "2.2.1"
+  val munitScalacheck = "1.3.1"
+  val scalacheckEffect = "2.1.0"
 
 trait Common extends ScalaModule with ScalafmtModule:
   def scalaVersion = Versions.scala
@@ -22,7 +24,9 @@ trait Common extends ScalaModule with ScalafmtModule:
     def mvnDeps = Seq(
       mvn"org.scalameta::munit:${Versions.munit}",
       mvn"org.typelevel::munit-cats-effect:${Versions.munitCatsEffect}",
-      mvn"org.typelevel::cats-effect-testkit:${Versions.catsEffect}"
+      mvn"org.typelevel::cats-effect-testkit:${Versions.catsEffect}",
+      mvn"org.scalameta::munit-scalacheck:${Versions.munitScalacheck}",
+      mvn"org.typelevel::scalacheck-effect-munit:${Versions.scalacheckEffect}"
     )
 
 /** Reactor runtime: model, assembly, schedulers. */
@@ -41,7 +45,8 @@ object lfsyntax extends Common:
 /** Lingua Franca tools on top of the runtime: elaboration, validator, diagrams, generators. */
 object lf extends Common:
   def moduleDeps = Seq(core, lfsyntax)
-  object test extends CommonTests
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(core.test)
 
 /** Command-line tool `lfs`. */
 object cli extends Common:

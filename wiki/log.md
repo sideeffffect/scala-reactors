@@ -91,3 +91,11 @@
 - Fixed wrong commit hash: Mill switch is `b35ad1b`, not `a805e48` (rewritten, on no branch), in Build Tool Decision and Scala Project Setup.
 - Fixed outdated: Scala Design Options constraints still said Scala CLI and munit-only.
 - Fixed format: blank line inside the Research Plan See Also list.
+
+## [2026-12-02] learn | Property-based test suite
+- Created: Skill: Property-Based Testing
+- Updated: Runtime Implementation (self-loop causality fix, pile-up of delayed edges, property tests); LF Tools (property and fuzz suites, two formatter fixes)
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → 51 articles, 0 errors.
+- Checked: new article indexed and linked from Runtime Implementation and LF Tools; outdated "no seed-based TestControl test" note in Runtime Implementation replaced.

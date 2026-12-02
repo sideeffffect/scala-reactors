@@ -319,7 +319,11 @@ object Assembly:
       b.map(_.result().distinct)
     pres.foreach { p =>
       p.writePorts.foreach { w =>
-        reach(w).foreach(q => readersOf(q).foreach(r => if r != p.order then succ(p.order) += r))
+        // Reading a port it writes itself is no dependency; reaching itself through a
+        // connection is a causality loop.
+        reach(w).foreach(q =>
+          readersOf(q).foreach(r => if r != p.order || q != w then succ(p.order) += r)
+        )
       }
     }
 

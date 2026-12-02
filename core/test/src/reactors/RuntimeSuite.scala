@@ -79,6 +79,17 @@ class RuntimeSuite extends CatsEffectSuite:
     assert(e.getMessage.contains("causality loop"), e.getMessage)
     assert(e.getMessage.contains("main.a.reaction_1"), e.getMessage)
 
+  test("a reaction that feeds its own trigger through a connection is a causality loop"):
+    final class Echo extends Reactor:
+      val in = input[Int]
+      val out = output[Int]
+      reaction(in).effects(out)(out.set(in.get))
+    final class Top extends Reactor:
+      val e = child(Echo())
+      connect(e.out, e.in)
+    val e = intercept[AssemblyError](Assembly.of(Top()))
+    assert(e.getMessage.contains("causality loop: main.e.reaction_1"), e.getMessage)
+
   test("a logical delay breaks the loop"):
     final class Loop extends Reactor:
       val in = input[Int]
