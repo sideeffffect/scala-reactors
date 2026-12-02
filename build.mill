@@ -84,6 +84,13 @@ object `lfparser-typelevel` extends Common:
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(lfsyntax.test)
 
+/** LF parser, hand-written recursive descent; no dependencies. */
+object `lfparser-zioblocks` extends Common:
+  def moduleDeps = Seq(lfsyntax)
+  object test extends CommonTests:
+    // The cats-parse parser is the reference of the differential tests.
+    def moduleDeps = super.moduleDeps ++ Seq(lfsyntax.test, `lfparser-typelevel`)
+
 /** Lingua Franca tools on top of the runtime: elaboration, validator, diagrams, generators. */
 object lf extends Common:
   def moduleDeps = Seq(core, lfsyntax)
