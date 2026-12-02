@@ -106,6 +106,9 @@ needed.
   `Completer` Scaladoc; fixed by merging `main` into the branch (no force-push), so the PR diff
   shows only #2040's changes. An empty commit re-triggers CI on a fork PR, but not during a
   GitHub Actions outage (githubstatus.com showed `major_outage`; no runs were created).
+  `testJS (17, JS, 3.9.x)` then timed out on `d502dc8f` too (logs of timed-out jobs are not
+  kept: `BlobNotFound`), but `asyncJS/test` + `streamsJS/test` on 3.9.0 passed locally in 4 min,
+  and a second empty commit (`144f5342`) made all CI checks green. So the timeouts were flaky.
   Until a release has it, user code must not complete a `Completer` while it holds a lock or
   breaks an invariant on a commonPool worker.
 - `zio-blocks-async_3` (no `next-`) 0.0.56 is built on Scala 3.3.8 (LTS) and has the same

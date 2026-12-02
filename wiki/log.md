@@ -369,3 +369,9 @@
 ## [2026-12-02] lint | 1 issue found, 1 fixed
 - Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors; backticked-path check clean; every article has a `> Raw:` line.
 - Fixed outdated: ZIO Blocks heading and its index row still called #2041 a draft PR; it is merged (per the same article). #2040 marked open.
+
+## [2026-12-02] learn | zio-blocks #2040 CI green after re-run
+- Updated: zio-blocks (testJS 3.9 timeout was flaky; all checks green on `144f5342`)
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → clean.
