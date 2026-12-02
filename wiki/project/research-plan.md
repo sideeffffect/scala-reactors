@@ -44,6 +44,11 @@ and [LF Tools](lf-tools.md).
   Build switched to Mill. Implemented: runtime (`core`), LF parser and formatter (`lfsyntax`),
   validator, LF→Scala and Scala→LF generators, diagrams (`lf`), CLI `lfs` (`cli`), examples.
   The parser and formatter pass all 1304 files of the LF test corpus.
+- 2026-12-02: modules moved under `modules/` and split by stack (owner request): shared `core`
+  (effect-free engine) and `lfsyntax`; `runtime-typelevel` + `lfparser-typelevel` (cats-effect,
+  fs2, cats-parse); `runtime-zioblocks` + `lfparser-zioblocks` (zio-blocks, hand-written parser);
+  `crosscheck` compares them ([Runtime Implementation](runtime-implementation.md),
+  [LF Tools](lf-tools.md), [ZIO Blocks](../scala/zio-blocks.md)).
 
 ## Key findings (2026-12-02)
 

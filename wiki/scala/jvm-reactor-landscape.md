@@ -84,6 +84,7 @@ FoundationDB-style DST framework exists on the JVM (search 2026-12-02).
 - [Scala design options](../project/scala-design-options.md)
 - [Scala 3 features for a reactor DSL](scala3-features-for-reactor-dsl.md)
 - [Cats Effect TestControl](cats-effect-testcontrol.md)
+- [ZIO Blocks](zio-blocks.md): effect-system-free building blocks; the second runtime uses them
 - [Reactor runtimes](../scheduling/reactor-runtimes.md)
 - [LF performance](../scheduling/lf-performance.md)
 - [Lingua Franca](../reactors/lingua-franca.md)

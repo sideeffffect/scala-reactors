@@ -277,3 +277,16 @@
 - Fixed stale paths: Action Collision Semantics (`scheduleAction` is in `Engine.scala`, not `Runtime.scala`); cats-parse Gotchas (parser is in `modules/lfparser-typelevel/.../typelevel/Parser.scala`).
 - Fixed stale symbol: Runtime Implementation said `Runtime.watchdogTimer`; it is `Engine.watchdogTimer`.
 - Fixed claim ahead of the code: Runtime Implementation listed a `runtime-zioblocks` module that is not on `main`; now marked as planned.
+
+## [2026-12-02] ingest | ZIO Blocks
+- Raw: `raw/scala/zio-blocks-async-reference.md`, `zio-blocks-installation.md`, `zio-blocks-resource-reference.md`.
+- Updated: Runtime Implementation (zio-blocks driver, Typelevel driver, RuntimeContract, crosscheck; replaced "zioblocks not on main")
+- Updated: LF Tools (two parsers, differential results, intended differences, commit rules, `--parser`, `--runtime`)
+- Updated: Scala Project Setup (modules table, versions)
+- Updated: Scala Implementation Gotchas (java.lang.Runtime shadowing, heredoc backticks, pkill, jstack)
+- Updated: Research Plan (status line), JVM Reactor Landscape (See Also)
+
+## [2026-12-02] lint | 1 issue found, 1 fixed
+- Script: `python3 scripts/wiki-lint.py` → 0 errors.
+- Fixed outdated claim: Runtime Implementation said `runtime-zioblocks` is not on main (it is, `03355f9`).
+- Checked: test counts (contract 6 per runtime, crosscheck 92 = 1 + 86 conformance + 5 examples, CLI 7 + 2), module table matches `build.mill`.

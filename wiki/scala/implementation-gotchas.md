@@ -79,6 +79,13 @@ has the symptom and the fix.
 
 ## Workflow
 
+- In package `reactors`, a `Runtime` object that moved to another package resolves to
+  `java.lang.Runtime` (auto-imported); import `reactors.typelevel.Runtime` explicitly.
+- Shell: an unquoted heredoc (`<<EOF`) runs backtick text as a command. A Scala comment with
+  `` `import x.given` `` started ImageMagick `import`, which waits for a mouse click: the tool call
+  hung. Use `<<'EOF'` or the file-edit tool.
+- Killing test JVMs: `pkill -f MillTestRunnerMain` also matches (and kills) the shell that runs
+  it; kill the PIDs from `jps -l` instead. A hung test: `jstack <pid>` shows the waiting thread.
 - After `scalafmt` changes a file, text-based patches made from the old text do not apply.
   Re-read the file first; make patch scripts assert that each replacement matched.
 
@@ -87,3 +94,4 @@ has the symptom and the fix.
 - [Scala 3 Features for a Reactor DSL](scala3-features-for-reactor-dsl.md)
 - [cats-parse Gotchas](cats-parse-gotchas.md)
 - [Scala Project Setup](project-setup.md)
+- [ZIO Blocks](zio-blocks.md)

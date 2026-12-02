@@ -7,7 +7,7 @@
 
 The build uses **Mill 1.4.0** (see [build tool decision](../project/build-tool-decision.md)).
 All config is in `build.mill`; the launcher script `./mill` is committed. Versions: Scala
-`3.10.1`, JVM `21`, cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`,
+`3.10.1`, JVM `21`, zio-blocks `0.0.56`, cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`,
 munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.1.0`, scalafmt `3.11.5`.
 
 ## Modules
@@ -16,11 +16,14 @@ munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.
 |---|---|---|
 | `core` | none | Reactor DSL, assembly, effect-free engine ([Runtime Implementation](../project/runtime-implementation.md)) |
 | `runtime-typelevel` | core, cats-effect, fs2 (test: + core.test) | engine driver on `IO`, `Running`, `LfMain` |
+| `runtime-zioblocks` | core, zio-blocks-next async/scope/streams; `-experimental` (test: + core.test) | engine driver on `Async` ([ZIO Blocks](zio-blocks.md)) |
 | `lfsyntax` | none | LF AST, formatter, `LfParser` trait, keywords; abstract test suites |
 | `lfparser-typelevel` | lfsyntax, cats-parse | cats-parse `LfParser` (`reactors.lf.typelevel.Parser`) |
+| `lfparser-zioblocks` | lfsyntax (test: + lfparser-typelevel as reference) | hand-written `LfParser` (`reactors.lf.zioblocks.Parser`) |
 | `lf` | core, lfsyntax (test: + core.test, lfparser-typelevel) | validator, elaborator, generators, diagrams ([LF Tools](../project/lf-tools.md)) |
-| `cli` | lf, lfparser-typelevel | `lfs` command-line tool, `mainClass = reactors.cli.Main` |
+| `cli` | lf, lfparser-typelevel, lfparser-zioblocks | `lfs` command-line tool, `mainClass = reactors.cli.Main` |
 | `examples` | runtime-typelevel (test: + lf, lfparser-typelevel) | LF examples, generated Scala (golden files), run tests |
+| `crosscheck` | test only: examples, runtime-zioblocks, lf, both parsers | both runtimes and both parsers against each other |
 
 Shared settings are in traits: `Common` (Scala version, flags, `ScalafmtModule`, `moduleDir`),
 `CommonTests` (munit, munit-scalacheck) and `TypelevelTests` (+ munit-cats-effect, cats-effect

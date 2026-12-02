@@ -12,16 +12,39 @@ generator, Scala→LF exporter and diagram export on top of the runtime (module 
 [Scala runtime](runtime-implementation.md). The parser and formatter accept all 1304 `.lf`
 files in the LF test corpus (all targets), with round trip and idempotence.
 
-## Parser and formatter (`modules/lfsyntax/src/reactors/lf/`)
+## Parsers and formatter (`modules/lfsyntax/`, `modules/lfparser-*/`)
 
-- `Parser.parse(text): Either[ParseError, Model]`, written with cats-parse
-  ([cats-parse gotchas](../scala/cats-parse-gotchas.md)). `ParseError` has line, column, message
-  and the line text.
+- Two parsers behind one trait `LfParser` (`parse(text): Either[ParseError, Model]`; in
+  `lfsyntax`, with `LfParser.keywords`). Decision (2026-12-02, owner): two parsers, one per stack.
+  `ParseError` has line, column, message and the line text. Tools take a `using LfParser`
+  (`LfProgram.load/parse/fromString`); `lfs --parser typelevel|zio-blocks` picks one.
+  - `lfparser-typelevel`: `reactors.lf.typelevel.Parser`, cats-parse
+    ([cats-parse gotchas](../scala/cats-parse-gotchas.md)). The reference.
+  - `lfparser-zioblocks`: `reactors.lf.zioblocks.Parser`, hand-written recursive descent without
+    dependencies (zio-blocks has no parser library): `Cursor.scala` (scanners, errors,
+    choice/commit), `Grammar.scala` (one method per cats-parse rule), ~840 lines. Failure via
+    `scala.util.boundary`; each helper that can fail takes its own `(using Fail)`, or it captures
+    the label of the enclosing method and a soft failure jumps to the wrong place.
+  - Equality: `DifferentialSuite` compares AST, every `Pos` and exact `Code.raw` text on the
+    vendored corpus, the 1304-file LF corpus (1304/1304 agree), 500 formatted `AstGen` models and
+    randomly edited corpus files (a one-off run of 30,000 edits: no disagreement on accept/reject
+    or AST). `crosscheck.CrossParserSuite`: same AST and same generated Scala for the example LF.
+  - Intended differences: the hand-written parser returns a parse error where cats-parse throws
+    (`NumberFormatException` on a time beyond `Long` or a width beyond `Int`;
+    `StackOverflowError` at ~1000–1500 nesting levels); it stops at 256 levels
+    (`Cursor.MaxDepth`, `LimitsSuite`). Error positions: it reports the furthest failing token,
+    cats-parse the commit point (98.1% equal on 15,759 failing edited files; otherwise later).
+  - To accept exactly the same language, the hand-written parser copies cats-parse commit rules:
+    a failure is soft only if no input was consumed. Inputs both reject because of this:
+    `reactor R() {}` (a parameter list needs a parameter), `a = Foo()` (`=` commits to `new`),
+    `at host` without `;`, a config key `a-:`, `1.5e` (and `5e3` is time `5` with unit `e3`).
+    `#` starts a line comment inside `{= =}`, so `{= #x =} =}` has no end.
 - AST (`Ast.scala`): positions are in a **second parameter list** (`Foo(...)(pos)`), so equality
   ignores positions. Target code `{= ... =}` is `Code`, compared by normalized text. Comments are
   kept (`Comment(text, trailing)`) so the formatter does not lose them.
 - `Formatter.format(model)`: canonical layout; `format(parse(format(x))) == format(x)`.
-- Tests: `ParserSuite` (42), `FormatterSuite` (15), `CorpusSuite` (20 vendored files; set
+- Tests (abstract in `lfsyntax/test`, run by each parser module): `ParserSuite` (42),
+  `FormatterSuite` (17), `CorpusSuite` (20 vendored files; set
   `LF_CORPUS=<lingua-franca>/test` to run the full corpus), plus `ParserPropertySuite` (random AST
   round trip) and `ParserFuzzSuite` (mutated corpus) — see
   [Property-Based Testing](../skills/property-based-testing.md). These found two formatter bugs
@@ -107,9 +130,11 @@ Conventions of the Scala target (see `modules/examples/lf/*.lf` and `modules/exa
 - `Diagram.dot(asm)` (Graphviz) and `Diagram.mermaid(asm)`: reactors as clusters, ports,
   reactions with levels; `--precedence` adds precedence edges.
 - `lfs` commands: `parse`, `fmt [--check|--write]`, `check`, `levels`, `diagram [--mermaid]
-  [--precedence]`, `gen-scala [--package p] [--out dir]`, `gen-lf <class>` (a no-arg
+  [--precedence]`, `gen-scala [--package p] [--out dir] [--runtime typelevel|zio-blocks]`
+  (the runtime of the generated `main`; default typelevel), `gen-lf <class>` (a no-arg
   `Reactor` class or a generated `...Main` object on the classpath). Usage in `README.md`.
-  Tests: `modules/cli/test/src/reactors/cli/CliSuite.scala`.
+  Global flag `--parser typelevel|zio-blocks`.
+  Tests: `modules/cli/test/src/reactors/cli/CliSuite.scala` (`CliSuite`, `CliParserSuite`).
 
 ## Open questions
 
