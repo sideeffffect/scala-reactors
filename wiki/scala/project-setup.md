@@ -5,42 +5,64 @@
 
 ## Overview
 
-The build uses **Scala CLI** (see [build tool decision](../project/build-tool-decision.md)).
-All config is in `project.scala`. Versions: Scala `3.10.1`, JVM `21`, munit `1.3.6`,
-scalafmt `3.11.5` (from `.scalafmt.conf`), Scala CLI `1.17.1` (local).
+The build uses **Mill 1.4.0** (see [build tool decision](../project/build-tool-decision.md)).
+All config is in `build.mill`; the launcher script `./mill` is committed. Versions: Scala
+`3.10.1`, JVM `21`, cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`,
+munit-cats-effect `2.2.1`, scalafmt `3.11.5`.
 
-## Details
+## Modules
 
-- `project.scala` directives: `using scala`, `using jvm 21`, `using options`, `using test.dep`.
-- Compiler flags: `-deprecation -feature -unchecked -Wunused:all -Werror`. Verified: an unused
-  import fails `scala-cli compile .`.
-- Layout stays `src/main/scala` and `src/test/scala`. Scala CLI puts a file in **test scope** when
-  its path has a directory named `test` (or the name ends in `.test.scala`). So
-  `src/test/scala/...` is test code with no extra config.
-- Commands:
-  - format: `scala-cli fmt .`; check: `scala-cli fmt --check .` (reads `.scalafmt.conf`);
-  - compile: `scala-cli compile .`; test: `scala-cli test .`;
-  - IDE: `scala-cli setup-ide .` writes `.bsp/` for Metals.
-- `scala-cli ... .` only picks `.scala`/`.sc`/`.java` files, so `raw/`, `wiki/` and `scripts/` do
-  not interfere.
-- `using jvm 21` makes Scala CLI fetch JDK 21 with coursier, even if the system JDK is 17.
-- CI (`.github/workflows/ci.yml`): `coursier/cache-action@v6`, `VirtusLab/scala-cli-setup@v1`,
-  then `scala-cli fmt --check .`, `scala-cli test .`, `python3 scripts/wiki-lint.py`.
-- Versions were found with `cs complete-dep <org>:<artifact>:`.
+| Module | Depends on | Content |
+|---|---|---|
+| `core` | cats-effect, fs2 | Reactor DSL, assembly, runtime ([Runtime Implementation](../project/runtime-implementation.md)) |
+| `lfsyntax` | cats-parse | LF AST, parser, formatter |
+| `lf` | core, lfsyntax | validator, elaborator, generators, diagrams ([LF Tools](../project/lf-tools.md)) |
+| `cli` | lf | `lfs` command-line tool, `mainClass = reactors.cli.Main` |
+| `examples` | core (test: + lf) | LF examples, generated Scala (golden files), run tests |
+
+Shared settings are in two traits: `Common` (Scala version, flags, `ScalafmtModule`) and
+`CommonTests` (munit). Flags: `-deprecation -feature -unchecked -Wunused:all -Werror`.
+
+## Commands
+
+- format: `./mill __.reformat`; check: `./mill __.checkFormat`;
+- test all: `./mill __.test`; one module: `./mill core.test`;
+- one suite: `./mill core.test.testOnly reactors.RuntimeSuite`;
+- CLI binary: `./mill cli.launcher`, then `out/cli/launcher.dest/run <command>`;
+- regenerate golden files: `UPDATE_GOLDEN=1 ./mill examples.test`.
+- CI (`.github/workflows/ci.yml`): `actions/setup-java@v4` (Temurin 21),
+  `coursier/cache-action@v6`, `./mill __.checkFormat`, `./mill __.test`, wiki lint.
+
+## Mill skills and gotchas
+
+- `build.mill` starts with `//| mill-version: 1.4.0`. Dependencies: `def mvnDeps =
+  Seq(mvn"org::name:ver")` (Mill 1.x names; not `ivyDeps`/`ivy"..."`).
+- Sources are in `<module>/src/`, tests in `<module>/test/src/`, resources in
+  `<module>/test/resources/`.
+- Tests run in a **sandbox working directory**, not the repository root. Pass paths in with
+  `def forkEnv = Map("REPO_ROOT" -> mill.api.BuildCtx.workspaceRoot.toString)`. Test resources
+  are found through `MILL_TEST_RESOURCE_DIR`.
+- Mill has no `-q` flag. Filter `settings.xml` noise with `grep -v`.
+- `./mill __.reformat` formats all modules, including files another agent works on. Use
+  `./mill <module>.reformat` when several agents share a checkout.
+- Generated golden files must not be formatted, or the golden test fails. `.scalafmt.conf` has
+  `project.excludePaths = ["glob:**/examples/src/examples/gen/**"]`.
+- After scalafmt reformats a file, re-read it before a text replacement; old snippets no longer
+  match.
 
 ## History
 
-- Created on sbt 1.13.1 with sbt-scalafmt 2.6.2 (commit `bbe6ebd`). Migrated to Scala CLI on
-  2026-12-02.
+- Created on sbt 1.13.1 (commit `bbe6ebd`), migrated to Scala CLI, then to Mill on 2026-12-02
+  (commit `a805e48`).
 
 ## Gotchas
 
-- A source file with only a `package` clause (no class, trait or object) gave the Zinc warning
-  "No class, trait or object is defined in the compilation unit" under sbt. Under `-Werror` this
-  fails the build. Do not add placeholder package-only files; use `.gitkeep` for empty source
-  directories.
+- A source file with only a `package` clause gave the Zinc warning "No class, trait or object is
+  defined in the compilation unit" under sbt. Under `-Werror` this fails the build. Do not add
+  placeholder package-only files.
 
 ## See Also
 
 - [Build Tool Decision](../project/build-tool-decision.md)
+- [Scala Implementation Gotchas](implementation-gotchas.md)
 - [Research Plan](../project/research-plan.md)

@@ -76,6 +76,7 @@ It does not give logical time; the reactor runtime must add that.
 
 ## See Also
 
+- [Scala Implementation Gotchas](implementation-gotchas.md)
 - [JVM reactor landscape](jvm-reactor-landscape.md)
 - [Deterministic simulation testing](../concurrency/deterministic-simulation-testing.md)
 - [Logical time](../determinism/logical-time.md)

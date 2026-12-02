@@ -202,6 +202,23 @@ reactor Doubler {
 7. Are federated (distributed) execution and mutations in scope?
 8. What performance target: compare against Akka/Pekko on Savina, or against reactor-cpp?
 
+## Owner Answers (2026-12-02)
+
+Answers given in the implementation interview. The result is in
+[Runtime Implementation](runtime-implementation.md) and [LF Tools](lf-tools.md).
+
+- Reactions: **both** forms; the pure form (C) is primary, the imperative form (A) is allowed.
+- Dependencies: **cats-effect + fs2** in the core, **cats-parse** for the LF parser.
+- LF scope: the **full LF grammar** (parse and format), and an LF→Scala generator.
+- Scala→LF input: the **assembled DSL graph**, with reaction bodies captured by a macro.
+- Non-Scala targets: the LF→Scala generator **rejects** them.
+- Runtime extras: parallel level scheduler, real-time mode with physical actions,
+  banks/multiports, modes.
+- Tools: LF formatter, diagram export, validator, CLI.
+- Build: switch to **Mill** now (see [Build Tool Decision](build-tool-decision.md)).
+- Not answered yet: Scala.js/Native, federation, mutations, capture checking (B), performance
+  target.
+
 ## See Also
 
 - [Reactor model](../reactors/reactor-model.md)

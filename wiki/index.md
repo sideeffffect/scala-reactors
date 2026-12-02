@@ -6,9 +6,11 @@ Research plan, decisions, open questions and status.
 
 | Article | Summary | Updated |
 |---------|---------|---------|
-| [Research Plan](project/research-plan.md) | Goal, seed talks, status, key findings, open decisions, next steps | 2026-12-02 |
-| [Scala 3 Reactor Runtime: Design Options](project/scala-design-options.md) | Four architecture options with API sketches, trade-offs, recommendation (conjecture), open questions | 2026-12-02 |
-| [Build Tool Decision](project/build-tool-decision.md) | Scala CLI now; switch to Mill (not sbt) when it is not enough; triggers | 2026-12-02 |
+| [Research Plan](project/research-plan.md) | Goal, seed talks, status (phase 2 implemented), key findings, open decisions, next steps | 2026-12-02 |
+| [Scala 3 Reactor Runtime: Design Options](project/scala-design-options.md) | Four architecture options with API sketches, trade-offs, recommendation, owner answers | 2026-12-02 |
+| [Build Tool Decision](project/build-tool-decision.md) | sbt → Scala CLI → Mill 1.4.0 (current); never sbt; why | 2026-12-02 |
+| [Runtime Implementation](project/runtime-implementation.md) | The Scala 3 runtime as built: DSL, pure/imperative reactions, assembly, scheduler, actions, modes, parallel levels | 2026-12-02 |
+| [LF Tools](project/lf-tools.md) | LF parser/formatter (full grammar, 1304-file corpus), validator, LF→Scala and Scala→LF generators, diagrams, `lfs` CLI, Scala target conventions | 2026-12-02 |
 
 ## reactors
 
@@ -82,7 +84,9 @@ Scala 3 skills, library APIs, idioms and gotchas.
 
 | Article | Summary | Updated |
 |---------|---------|---------|
-| [Scala Project Setup](scala/project-setup.md) | Scala CLI config (project.scala), versions, flags, test scope, CI | 2026-12-02 |
+| [Scala Project Setup](scala/project-setup.md) | Mill modules, versions, flags, commands, CI, Mill skills and gotchas | 2026-12-02 |
+| [cats-parse Gotchas](scala/cats-parse-gotchas.md) | Backtracking, `~` vs `*>` precedence, error offsets, LF time ambiguity, corpus testing skill | 2026-12-02 |
+| [Scala Implementation Gotchas](scala/implementation-gotchas.md) | Macros (val names, source capture of closures/constants), name clashes, eager IO and other cats-effect pitfalls | 2026-12-02 |
 | [JVM Reactor Landscape](scala/jvm-reactor-landscape.md) | No JVM LF runtime/target exists; Akka/Pekko, cats-effect, fs2, ZIO, Gears and their test kits | 2026-12-02 |
 | [Cats Effect TestControl](scala/cats-effect-testcontrol.md) | Virtual time, seeded random fiber order, API, gotchas, use for a reactor runtime | 2026-12-02 |
 | [Scala 3 Features for a Reactor DSL](scala/scala3-features-for-reactor-dsl.md) | Opaque types, match types/Tuple.Map, named tuples, context functions, capture checking, macros; tested on 3.10.1 | 2026-12-02 |

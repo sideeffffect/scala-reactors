@@ -6,8 +6,9 @@
 ## Overview
 
 Goal: study concurrency with the Reactor model and deterministic systems, and implement it in
-Scala 3. Phase 1 (literature and code research) is done. Phase 2 (first Scala 3 prototype) waits
-for decisions by the project owner.
+Scala 3. Phase 1 (literature and code research) is done. Phase 2 (first Scala 3 implementation:
+runtime plus Lingua Franca tools) is done; see [Runtime Implementation](runtime-implementation.md)
+and [LF Tools](lf-tools.md).
 
 ## Seed sources
 
@@ -39,6 +40,10 @@ for decisions by the project owner.
   [Classic Determinacy Theory](../determinism/classic-determinacy-theory.md),
   [Deterministic Parallel Programming](../concurrency/deterministic-parallel-programming.md)).
   Total: 45 articles, 166 raw sources.
+- 2026-12-02: owner answered the design questions ([Owner Answers](scala-design-options.md)).
+  Build switched to Mill. Implemented: runtime (`core`), LF parser and formatter (`lfsyntax`),
+  validator, LF→Scala and Scala→LF generators, diagrams (`lf`), CLI `lfs` (`cli`), examples.
+  The parser and formatter pass all 1304 files of the LF test corpus.
 
 ## Key findings (2026-12-02)
 
@@ -65,20 +70,21 @@ for decisions by the project owner.
 
 ## Open decisions for the project owner
 
-Listed in full in [Scala Design Options](scala-design-options.md). The most important:
-
-1. Must reaction bodies be pure, or is mutable reactor state allowed?
-2. Is cats-effect allowed in the core, or only at the physical-time boundary?
-3. Are federated execution and mutations in scope for the first prototype?
-4. Is the target JVM only, or also Scala.js and Scala Native?
+Answered on 2026-12-02 (see [Owner Answers](scala-design-options.md)). Still open: Scala.js and
+Scala Native, federation, mutations, capture-checked handles, performance target.
 
 ## Next steps
 
-1. Owner answers the open decisions.
-2. Build a single-threaded reference scheduler in Scala 3 (tags, event queue, levels).
-3. Add a pure reference interpreter as a test oracle and a seed-based determinism test.
+1. Seed-based determinism test: run examples under many `TestControl` seeds with `workers > 1`
+   and require the same trace.
+2. Run the validator over the Scala-relevant part of the LF corpus; port C tests to `target Scala`.
+3. Benchmarks (Savina subset) against reactor-cpp numbers in [LF Performance](../scheduling/lf-performance.md).
+4. Open questions in [LF Tools](lf-tools.md) and [Runtime Implementation](runtime-implementation.md).
 
 ## See Also
+
+- [Runtime Implementation](runtime-implementation.md)
+- [LF Tools](lf-tools.md)
 
 - [Scala Project Setup](../scala/project-setup.md)
 - [How to Ingest a YouTube Talk](../skills/ingest-youtube-talk.md)

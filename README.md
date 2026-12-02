@@ -9,14 +9,27 @@ Seed talks:
 
 ## Layout
 
-- `src/`: Scala 3 code. Build: [Scala CLI](https://scala-cli.virtuslab.org/), config in `project.scala`.
+- Scala 3 code in Mill modules (`build.mill`): `core` (Reactor runtime), `lfsyntax` (Lingua Franca parser and formatter), `lf` (validator, LF→Scala and Scala→LF generators, diagrams), `cli` (`lfs` command-line tool), `examples`.
 - `raw/` + `wiki/`: LLM wiki, the long-term memory of the project. Start at `wiki/index.md`.
 - `AGENTS.md`: rules for agents (and humans). `CLAUDE.md` is a symlink to it.
 
 ## Checks
 
 ```sh
-scala-cli fmt --check .
-scala-cli test .
+./mill __.checkFormat
+./mill __.test
 python3 scripts/wiki-lint.py
+```
+
+## Tools
+
+```sh
+./mill cli.launcher                       # builds out/cli/launcher.dest/run
+L=out/cli/launcher.dest/run
+$L check examples/lf/Pipeline.lf          # validate (names, widths, causality)
+$L levels examples/lf/Pipeline.lf         # reactions with their levels
+$L diagram --mermaid examples/lf/Modes.lf # Graphviz (default) or Mermaid
+$L fmt --write examples/lf/*.lf           # format LF
+$L gen-scala examples/lf/Pipeline.lf --package my.pkg --out gen/
+$L gen-lf examples.gen.PipelineMain       # Scala reactor program -> LF
 ```

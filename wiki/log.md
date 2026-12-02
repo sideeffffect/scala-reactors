@@ -74,3 +74,13 @@
 ## [2026-12-02] lint | 0 issues found
 - Checked: new article indexed, linked from 6 articles, all Raw links resolve; Parks claim reduced to what the raw source states.
 - Still open from the previous lint: Enclaves and Xronos have no dedicated page.
+
+## [2026-12-02] learn | Runtime implementation and LF tools
+- Created: Runtime Implementation; LF Tools; cats-parse Gotchas; Scala Implementation Gotchas
+- Updated: Build Tool Decision (now Mill); Scala Project Setup (Mill modules, commands, gotchas); Research Plan (phase 2 done, next steps); Scala 3 Reactor Runtime: Design Options (owner answers); JVM Reactor Landscape (this project now has a JVM runtime); Lingua Franca, Precedence Graph, Cats Effect TestControl (See Also)
+
+## [2026-12-02] lint | 4 issues found, 4 fixed
+- Script: `python3 scripts/wiki-lint.py` → 50 articles, 0 errors (after rebase on the Kahn Process Networks article).
+- Fixed outdated: JVM Reactor Landscape said no JVM LF runtime exists, now annotated; Scala CLI claims in Build Tool Decision and Scala Project Setup replaced by Mill.
+- Fixed missing cross-links: Lingua Franca, Precedence Graph → new project articles.
+- Checked: all 4 new articles have inbound links; index matches files.

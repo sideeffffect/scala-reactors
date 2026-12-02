@@ -1,14 +1,16 @@
 # Build Tool Decision
 
-> Sources: Project owner, 2026-12-02; first-hand migration from sbt, 2026-12-02
+> Sources: Project owner, 2026-12-02; first-hand migrations (sbt → Scala CLI → Mill), 2026-12-02
 > Raw: none (owner decision)
 
 ## Overview
 
-Decision (project owner, 2026-12-02): the build tool is **Scala CLI**. If Scala CLI is not enough,
-or it becomes clear that it will not be enough, switch to **Mill**. Do not go back to sbt.
+Decision (project owner, 2026-12-02): the build tool was **Scala CLI**, with **Mill** as the next
+step when Scala CLI is not enough. Later the same day the owner chose to **switch to Mill now**,
+because the implementation needs five modules. The build is now Mill 1.4.0 (`build.mill`).
+Do not go back to sbt or Scala CLI.
 
-## Details
+## Details (Scala CLI phase, historical)
 
 - Scala CLI config is one file, `project.scala`, with `//> using` directives (Scala version, JVM,
   compiler options, test dependencies). See [project setup](../scala/project-setup.md).
@@ -22,9 +24,15 @@ or it becomes clear that it will not be enough, switch to **Mill**. Do not go ba
 - Mill is installed locally (`~/.local/bin/mill`). Mill keeps sources in `<module>/src/` by
   default; set the source paths or move the files at migration time.
 
+## Current state (Mill)
+
+- Modules: `core`, `lfsyntax`, `lf`, `cli`, `examples` (see [Project Setup](../scala/project-setup.md)).
+- `project.scala` and `src/` were removed in the switch.
+
 ## Rejected
 
 - sbt: the project started on sbt 1.13.1 (commit `bbe6ebd`). The owner chose a smaller tool.
+- Scala CLI: one module only; replaced by Mill when the second module came (commit `a805e48`).
 
 ## See Also
 

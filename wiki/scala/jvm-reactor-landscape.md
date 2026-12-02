@@ -5,6 +5,10 @@
 
 ## Overview
 
+Update 2026-12-02: this project now has a Scala 3 runtime and a `target Scala` for LF files
+([Runtime Implementation](../project/runtime-implementation.md), [LF Tools](../project/lf-tools.md)).
+The statements below describe the landscape outside this project.
+
 There is **no maintained LF reactor runtime on the JVM** and **no LF target for Java, Kotlin or
 Scala** (checked 2026-12-02). The only find is a 2021 toy (`AntoineSebert/reactor-java`, 0 stars,
 abandoned). The LF compiler `lfc` itself runs on the JVM (Java + Kotlin), with targets C, CCpp,
@@ -76,6 +80,7 @@ FoundationDB-style DST framework exists on the JVM (search 2026-12-02).
 
 ## See Also
 
+- [Runtime Implementation](../project/runtime-implementation.md): this project's JVM runtime (2026-12-02)
 - [Scala design options](../project/scala-design-options.md)
 - [Scala 3 features for a reactor DSL](scala3-features-for-reactor-dsl.md)
 - [Cats Effect TestControl](cats-effect-testcontrol.md)

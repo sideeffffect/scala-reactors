@@ -94,6 +94,7 @@ Design observations, not LF facts.
 
 ## See Also
 
+- [Runtime Implementation](../project/runtime-implementation.md): levels and loop detection in the Scala runtime
 - [Reactor Model](reactor-model.md)
 - [Actions and Timers](actions-and-timers.md)
 - [LF Advanced Features](lf-advanced-features.md)

@@ -1,0 +1,58 @@
+# Scala Implementation Gotchas
+
+> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-02
+> Raw: none (first-hand experience)
+
+## Overview
+
+Compiler errors, macro tricks and cats-effect pitfalls met while building the
+[runtime](../project/runtime-implementation.md) and [LF tools](../project/lf-tools.md). Each item
+has the symptom and the fix.
+
+## Scala 3 macros (`core/src/reactors/Meta.scala`)
+
+- **Enclosing val name** (`ValName`): walk `Symbol.spliceOwner` up to the first `val`.
+  `Expr(ValName(name))` fails ("no given ToExpr"); build it with a quote:
+  `'{ ValName(${Expr(name)}) }`.
+- **Type name as text** (`TypeName[T]`): `TypeRepr.of[T].show(using Printer.TypeReprShortCode)`.
+- **Source text of an argument** (`SourceText.of`): `arg.asTerm.pos.sourceCode`.
+  - A context-function argument (`ReactionContext ?=> Unit`) arrives as a closure
+    (`Block(List(DefDef(...)), Closure)`); take the position of the `DefDef` right-hand side, or
+    the text is empty.
+  - Pass the context function with its type: `SourceText.of[ReactionContext ?=> Unit](body)`.
+    Without it the compiler applies the function to a context first.
+  - A constant (inlined literal) has no source position; fall back to
+    `tree.show(using Printer.TreeShortCode)`.
+- An `inline` method that captures source must stay `inline` in every forwarder, or the text is
+  that of the forwarder's parameter.
+
+## Names and imports
+
+- `import scala.concurrent.duration.*` clashes with the runtime's own `Duration` and
+  `Deadline`. Import only `FiniteDuration` and `TimeUnit`.
+- A case class field named like a method (`source`) clashes with a `def source`; rename the field.
+- Wildcard types in `bank.ports(_.ports(...))` need an explicit cast to `[Any]`.
+
+## cats-effect
+
+- **Eager construction:** code that builds an `IO` from mutable state must be inside
+  `IO.defer` (or `IO { ... }`). Symptom: reactions ran before the events of the tag were
+  applied, and `trace.result()` was read before the run. Fix: `IO.defer(runLevels(...))`,
+  `... *> IO(RunResult(trace.result()))`.
+- Parallel work with a bound: `IO.parTraverseN(n)(xs)(f)`.
+- Waiting for "time or a signal": `IO.race(IO.sleep(d), deferred.get)`, with a fresh
+  `Deferred` per wait.
+- Calls from foreign threads into a running program: `Dispatcher` (or a thread-safe queue
+  drained by the scheduler, as `PhysicalHandle.unsafeSchedule` does).
+- Tests with virtual time: [TestControl](cats-effect-testcontrol.md).
+
+## Workflow
+
+- After `scalafmt` changes a file, text-based patches made from the old text do not apply.
+  Re-read the file first; make patch scripts assert that each replacement matched.
+
+## See Also
+
+- [Scala 3 Features for a Reactor DSL](scala3-features-for-reactor-dsl.md)
+- [cats-parse Gotchas](cats-parse-gotchas.md)
+- [Scala Project Setup](project-setup.md)

@@ -150,6 +150,7 @@ Design observations, not LF facts.
 
 ## See Also
 
+- [LF Tools](../project/lf-tools.md): this project's LF parser, formatter, validator and Scala target
 - [Reactor Model](reactor-model.md)
 - [Actions and Timers](actions-and-timers.md)
 - [Precedence Graph](precedence-graph.md)

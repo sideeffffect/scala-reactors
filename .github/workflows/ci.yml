@@ -8,8 +8,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
       - uses: coursier/cache-action@v6
-      - uses: VirtusLab/scala-cli-setup@v1
-      - run: scala-cli fmt --check .
-      - run: scala-cli test .
+      - run: ./mill __.checkFormat
+      - run: ./mill __.test
       - run: python3 scripts/wiki-lint.py

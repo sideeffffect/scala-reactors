@@ -14,8 +14,9 @@ Seed sources (talks):
 
 The repository has two parts:
 
-1. **Scala 3 code**: Scala CLI project (`project.scala`), sources in `src/main/scala/reactors/`,
-   tests in `src/test/scala/`.
+1. **Scala 3 code**: Mill build (`build.mill`). Modules: `core` (runtime), `lfsyntax` (LF parser,
+   formatter), `lf` (validator, generators, diagrams), `cli` (`lfs` tool), `examples`.
+   Sources in `<module>/src/`, tests in `<module>/test/src/`.
 2. **LLM wiki**: `raw/` + `wiki/`, in the Karpathy LLM wiki format. It is the long-term memory of
    this project.
 
@@ -73,16 +74,14 @@ It defines the exact file formats.
 - `wiki/log.md`: append-only operation log (`ingest`, `query`, `learn`, `lint`).
 
 Each article that has an implementation links to the Scala code, as
-`src/main/scala/reactors/<File>.scala` plus the symbol name.
+`<module>/src/reactors/<File>.scala` plus the symbol name.
 
 ## Scala rules
 
-- Scala 3, **Scala CLI**. All build config is in `project.scala` (`//> using` directives).
-  Prefer Metals MCP for code intelligence (`scala-cli setup-ide .` creates the BSP config).
-- **Build tool rule:** stay on Scala CLI while it is enough. If it is not enough (first case:
-  a second module, for example a separate `-experimental` checker module, or any need for
-  multi-module builds, custom tasks or publishing several artifacts), switch to **Mill**, not
-  sbt. See `wiki/project/build-tool-decision.md`.
+- Scala 3, **Mill** (`./mill`, version pinned in `build.mill`). Never sbt.
+  See `wiki/project/build-tool-decision.md` and `wiki/scala/project-setup.md`.
+  Generated example code in `examples/src/examples/gen/` is not formatted (golden files);
+  regenerate with `UPDATE_GOLDEN=1 ./mill examples.test`.
 - Follow <https://nrinaudo.github.io/scala-best-practices/>. Pure functional style is preferred.
 - Compiler flags include `-Werror`: warnings fail the build.
 - Make small changes. After each change run, in this order: format, compile, test.
@@ -100,7 +99,7 @@ Each article that has an implementation links to the Scala code, as
 ## Checks (run before each commit; CI runs the same)
 
 ```sh
-scala-cli fmt .
-scala-cli fmt --check . && scala-cli test .
+./mill __.reformat
+./mill __.checkFormat && ./mill __.test
 python3 scripts/wiki-lint.py
 ```
