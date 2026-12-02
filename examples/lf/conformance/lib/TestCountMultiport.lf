@@ -1,0 +1,24 @@
+/**
+ * Multiport version of TestCount: every channel must be present and continue the count.
+ */
+target Scala
+
+reactor TestCountMultiport(start: Int = 1, stride: Int = 1, num_inputs: Int = 1, width: Int = 2) {
+  state count: Int = start
+  state inputs_received: Int = 0
+  input[width] in: Int
+
+  reaction(in) {=
+    for i <- 0 until in.width do
+      if !in(i).isPresent then throw AssertionError(s"No input on channel $i.")
+      if in(i).get != count.get then
+        throw AssertionError(s"Expected ${count.get} on channel $i, got ${in(i).get}.")
+      count.set(count.get + stride)
+    inputs_received.set(inputs_received.get + 1)
+  =}
+
+  reaction(shutdown) {=
+    if inputs_received.get != num_inputs then
+      throw AssertionError(s"Expected $num_inputs inputs, got ${inputs_received.get}.")
+  =}
+}

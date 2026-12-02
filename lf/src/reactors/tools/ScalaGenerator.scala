@@ -11,7 +11,8 @@ import reactors.lf as ast
   */
 object ScalaGenerator:
 
-  final case class Options(pkg: String = "generated")
+  /** `packageOf` maps an LF file path to the Scala package of its classes (default: `pkg`). */
+  final case class Options(pkg: String = "generated", packageOf: Option[String => String] = None)
 
   private val scalaKeywords = Set(
     "abstract",
@@ -164,7 +165,15 @@ object ScalaGenerator:
       line(0, "import reactors.*")
       m.imports.foreach { imp =>
         imp.reactors.foreach { ir =>
-          ir.alias.foreach(a => line(0, s"import ${o.pkg}.{${ir.name} as $a}"))
+          val local = ir.alias.getOrElse(ir.name)
+          val pkg = (o.packageOf, prog.classes.get(local)) match
+            case (Some(f), Some(c)) => f(c.file)
+            case _                  => o.pkg
+          (pkg == o.pkg, ir.alias) match
+            case (true, None)     => ()
+            case (true, Some(a))  => line(0, s"import $pkg.{${ir.name} as $a}")
+            case (false, None)    => line(0, s"import $pkg.${ir.name}")
+            case (false, Some(a)) => line(0, s"import $pkg.{${ir.name} as $a}")
         }
         imp.source match
           case ast.ImportSource.Package(p) =>
@@ -199,11 +208,13 @@ object ScalaGenerator:
         if s.startsWith(".") then "0" + s else if s.startsWith("-.") then "-0" + s.drop(1) else s
       case ast.Expr.Lit(b: ast.Literal.Bool) => b.raw.toLowerCase
       case ast.Expr.TimeExpr(t)              => time(t)
-      case ast.Expr.ParamRef(n)              => ident(n)
-      case ast.Expr.CodeExpr(c)              => c.raw.trim
-      case ast.Expr.Braced(xs)               => xs.map(expr(_)).mkString("Vector(", ", ", ")")
-      case ast.Expr.Bracket(xs)              => xs.map(expr(_)).mkString("Vector(", ", ", ")")
-      case ast.Expr.Paren(xs)                => xs.map(expr(_)).mkString("(", ", ", ")")
+      // `this.` keeps the parent's bank_index visible inside a bank's member lambda.
+      case ast.Expr.ParamRef("bank_index") => "this.bank_index"
+      case ast.Expr.ParamRef(n)            => ident(n)
+      case ast.Expr.CodeExpr(c)            => c.raw.trim
+      case ast.Expr.Braced(xs)             => xs.map(expr(_)).mkString("Vector(", ", ", ")")
+      case ast.Expr.Bracket(xs)            => xs.map(expr(_)).mkString("Vector(", ", ", ")")
+      case ast.Expr.Paren(xs)              => xs.map(expr(_)).mkString("(", ", ", ")")
 
     def init(i: ast.Initializer, asTime: Boolean = false): String = i match
       case ast.Initializer.Assign(e)  => expr(e, asTime)
@@ -478,9 +489,14 @@ object ScalaGenerator:
           val (e, _) = widthExpr(w, i.pos, Scope(Set.empty, Set.empty, Set.empty))
           val hasIndex = cls.exists(_.params.exists(_.name == "bank_index"))
           val all = (if hasIndex then List("bank_index = bank_index") else Nil) ++ args
+          // In target code, `bank_index` is the member's index (as in C).
+          val usesIndex = hasIndex || args.exists(a =>
+            "\\bbank_index\\b".r.findFirstIn(a.replace("this.bank_index", "")).isDefined
+          )
+          val param = if usesIndex then "bank_index" else "_"
           line(
             ind,
-            s"val ${ident(i.name)} = bankNamed(${lit(i.name)}, $e)(bank_index => ${ident(i.reactorClass)}$targs(${all.mkString(", ")}))"
+            s"val ${ident(i.name)} = bankNamed(${lit(i.name)}, $e)($param => ${ident(i.reactorClass)}$targs(${all.mkString(", ")}))"
           )
           val widthSrc = w match
             case ast.WidthSpec.Terms(List(ast.WidthTerm.Width(_))) => None

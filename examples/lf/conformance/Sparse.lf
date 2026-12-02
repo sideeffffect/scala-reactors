@@ -1,0 +1,36 @@
+/** Test reading of sparse inputs on a multiport. */
+target Scala {
+  timeout: 20 ms
+}
+
+reactor SparseSource(width: Int = 20) {
+  output[width] out: Int
+  state count: Int = 0
+  timer t(0, 1 msec)
+
+  reaction(t) -> out {=
+    val next = if count.get + 1 >= width then 0 else count.get + 1
+    out(next).set(next)
+    out(count.get).set(count.get)
+    count.set(next)
+  =}
+}
+
+reactor SparseSink(width: Int = 20) {
+  input[width] in: Int
+
+  reaction(in) {=
+    val present = in.presentChannels
+    if present != present.sorted then throw AssertionError("Input channels not read in order.")
+    present.foreach { c =>
+      if in(c).get != c then throw AssertionError(s"Expected $c on channel $c, got ${in(c).get}.")
+    }
+    if present.isEmpty then throw AssertionError("No present channel.")
+  =}
+}
+
+main reactor(width: Int = 20) {
+  s = new SparseSource(width = width)
+  d = new SparseSink(width = width)
+  s.out -> d.in
+}

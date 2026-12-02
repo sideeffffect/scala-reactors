@@ -1,0 +1,70 @@
+/** Test of nested banks with multiports. */
+target Scala
+
+main reactor {
+  a = new[2] A()
+  c = new[3] C()
+  d = new D()
+  e = new E()
+
+  (a.x)+ -> c.z, d.u, e.t
+}
+
+reactor A(bank_index: Int = 0) {
+  output[4] x: Int
+  b = new[2] B(a_bank_index = bank_index)
+  b.y -> x
+}
+
+reactor B(a_bank_index: Int = 0, bank_index: Int = 0) {
+  output[2] y: Int
+
+  reaction(startup) -> y {=
+    val base = a_bank_index * 4 + bank_index * 2
+    y(0).set(base)
+    y(1).set(base + 1)
+  =}
+}
+
+reactor C(bank_index: Int = 0) {
+  input[2] z: Int
+  f = new F(c_bank_index = bank_index)
+  g = new G(c_bank_index = bank_index)
+  z -> f.w, g.s
+}
+
+reactor D {
+  input[2] u: Int
+
+  reaction(u) {=
+    for i <- 0 until u.width do
+      if u(i).get != 6 + i then throw AssertionError(s"Expected ${6 + i}, got ${u(i).get}.")
+  =}
+}
+
+reactor E {
+  input[8] t: Int
+
+  reaction(t) {=
+    for i <- 0 until t.width do
+      if t(i).get != i then throw AssertionError(s"Expected $i, got ${t(i).get}.")
+  =}
+}
+
+reactor F(c_bank_index: Int = 0) {
+  input w: Int
+
+  reaction(w) {=
+    if w.get != c_bank_index * 2 then
+      throw AssertionError(s"Expected ${c_bank_index * 2}, got ${w.get}.")
+  =}
+}
+
+reactor G(c_bank_index: Int = 0) {
+  input s: Int
+
+  reaction(s) {=
+    if s.get != c_bank_index * 2 + 1 then
+      throw AssertionError(s"Expected ${c_bank_index * 2 + 1}, got ${s.get}.")
+  =}
+}
