@@ -84,4 +84,4 @@ object BankMultiportIsPresentSetup:
 object BankMultiportIsPresentSetupMain:
   val config: RunConfig = RunConfig()
   def program(): BankMultiportIsPresentSetup = BankMultiportIsPresentSetup()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

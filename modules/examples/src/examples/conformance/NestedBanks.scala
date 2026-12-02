@@ -99,4 +99,4 @@ object G:
 object NestedBanksMain:
   val config: RunConfig = RunConfig()
   def program(): NestedBanks = NestedBanks()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

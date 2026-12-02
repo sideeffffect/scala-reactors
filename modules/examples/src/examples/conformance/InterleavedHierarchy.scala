@@ -47,4 +47,4 @@ object InterleavedHierarchy:
 object InterleavedHierarchyMain:
   val config: RunConfig = RunConfig(timeout = Some(20.ms))
   def program(): InterleavedHierarchy = InterleavedHierarchy()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

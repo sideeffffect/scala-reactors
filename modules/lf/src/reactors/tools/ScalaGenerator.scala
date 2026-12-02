@@ -11,8 +11,20 @@ import reactors.lf as ast
   */
 object ScalaGenerator:
 
+  /** The runtime module that a generated `main` runs on. */
+  enum Runtime(val name: String, val pkg: String):
+    case Typelevel extends Runtime("typelevel", "reactors.typelevel")
+    case ZioBlocks extends Runtime("zio-blocks", "reactors.zioblocks")
+
+  object Runtime:
+    def named(n: String): Option[Runtime] = values.find(_.name == n)
+
   /** `packageOf` maps an LF file path to the Scala package of its classes (default: `pkg`). */
-  final case class Options(pkg: String = "generated", packageOf: Option[String => String] = None)
+  final case class Options(
+      pkg: String = "generated",
+      packageOf: Option[String => String] = None,
+      runtime: Runtime = Runtime.Typelevel
+  )
 
   private val scalaKeywords = Set(
     "abstract",
@@ -674,4 +686,7 @@ object ScalaGenerator:
       line(0, s"object ${name}Main:")
       line(1, s"val config: RunConfig = RunConfig(${cfg.mkString(", ")})")
       line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
-      line(1, "def main(args: Array[String]): Unit = LfMain.run(program(), config, args)")
+      line(
+        1,
+        s"def main(args: Array[String]): Unit = ${o.runtime.pkg}.LfMain.run(program(), config, args)"
+      )

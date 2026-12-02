@@ -50,4 +50,4 @@ object MultiportToMultiport:
 object MultiportToMultiportMain:
   val config: RunConfig = RunConfig(timeout = Some(2.sec), fast = true)
   def program(): MultiportToMultiport = MultiportToMultiport()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

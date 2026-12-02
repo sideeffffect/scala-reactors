@@ -1,5 +1,7 @@
 package reactors
 
+import reactors.typelevel.Runtime
+
 import munit.CatsEffectSuite
 
 /** Watchdogs: logical expiry in fast mode, physical expiry in real-time mode. */

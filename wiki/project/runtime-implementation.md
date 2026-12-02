@@ -5,13 +5,35 @@
 
 ## Overview
 
-The Scala 3 Reactor runtime lives in module `core` (package `reactors`). It is an embedded DSL
-with run-time graph analysis (option A of [Design Options](scala-design-options.md)), with the
-pure reaction form (option C) as the primary API. A program is a tree of `Reactor` objects.
-`Assembly.of(main)` checks it and computes levels. `Runtime.run` executes it on cats-effect.
-Tests: `modules/core/test/src/reactors/RuntimeSuite.scala` (18), `StructureSuite.scala` (9) and the
-property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `TimePropertySuite.scala`
+The Scala 3 Reactor runtime is an embedded DSL with run-time graph analysis (option A of
+[Design Options](scala-design-options.md)), with the pure reaction form (option C) as the primary
+API. A program is a tree of `Reactor` objects. `Assembly.of(main)` checks it and computes levels.
+Module `core` (package `reactors`, no dependencies) holds the DSL, assembly and the effect-free
+**engine**; two runtime modules drive the engine (see Engine and drivers below):
+`runtime-typelevel` (`reactors.typelevel.Runtime`, cats-effect + fs2) and `runtime-zioblocks`
+(`reactors.zioblocks.Runtime`, zio-blocks).
+Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `StructureSuite.scala`
+(10) and the property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, and
+`modules/core/test/src/reactors/TimePropertySuite.scala`
 ([Property-Based Testing](../skills/property-based-testing.md)).
+
+## Engine and drivers
+
+- Decision (2026-12-02, owner): one shared engine, one small driver per effect system, instead
+  of two full schedulers (duplicated coordinator with 4 fixed races) or one thread-based engine
+  with thin adapters (loses `TestControl` virtual time).
+- `modules/core/src/reactors/Engine.scala`: `Engine.Program` (one `Scheduler` per enclave and
+  the `Coordinator`), `Platform` (what the engine needs: `submit(f: Long => Unit)` and
+  `submitBlocking`, run `f` soon on another thread with the physical time then).
+- A driver reads the clock and calls, per loop turn: `resetSignal`, `next(now)` →
+  `Next.Step(t, last) | Await | Finish(t)`, `canProcess(t, now)`, physical wait (until `t` or
+  `onWake`), `begin(t)`, then `beginTag`, `nextBatch`/`runOne`/`commit` per level, `endOfTag`,
+  and `finishRun`. The full loop is in the `Engine` scaladoc.
+- The clock is the driver's: the Typelevel driver uses `IO.realTime`, so `TestControl` still
+  runs whole programs in virtual time. Reactions see time only through the engine.
+- `PhysicalHandle.schedule` returns `Unit` (thread-safe, non-blocking; it was `IO[Unit]` plus
+  `unsafeSchedule`). `Running.schedule` of each runtime returns its own effect type.
+- `LfOptions` (core) parses the flags of generated `main` objects; each runtime has an `LfMain`.
 
 ## DSL (`modules/core/src/reactors/Model.scala`)
 
@@ -45,10 +67,10 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
   Delayed and physical connections break edges. Deadlines are inferred backwards
   ([Precedence Graph](../reactors/precedence-graph.md)).
 
-## Scheduler (`modules/core/src/reactors/Runtime.scala`)
+## Scheduler (`modules/core/src/reactors/Engine.scala`)
 
 - `RunConfig(fast, timeout, keepalive, workers, trace)`. `fast = true` skips waits for physical
-  time. `workers > 1` runs the reactions of one level in parallel (`IO.parTraverseN`), then
+  time. `workers > 1` runs the reactions of one level in parallel (Typelevel driver: `IO.parTraverseN`), then
   commits their effects in reaction-id order, so traces do not depend on thread timing.
 - Event queue: `TreeMap[Tag, LinkedHashMap[Key, Any]]`; keys are startup, timer, action,
   delayed edge, mode entry. One key per tag gives the LF rule "one value per action per tag".
@@ -69,7 +91,7 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
 - Deadlines: checked lazily against physical time before a reaction runs; the handler runs
   instead of the body on a violation.
 - **Watchdogs** (2026-12-02, `Watchdog` in `Model.scala`, `watch`/`HandlerCtx` in
-  `Runtime.scala`): `watchdog(timeout, actions*) { handler }`; reactions start it with
+  `Engine.scala`): `watchdog(timeout, actions*) { handler }`; reactions start it with
   `w.start(extra)` (expiration = current logical time + timeout + extra) and stop it with
   `w.stop()`, both declared as effects; `reaction(w)` reacts to the expiry.
   - Real-time mode, as reactor-c ([raw](../../raw/runtimes/2026-12-02-reactor-c-watchdog.md)):
@@ -89,7 +111,7 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
     stop replaces. The handler runs in the loop at the expiry tag. Deterministic.
   - The handler may read and write its reactor's state, schedule actions in its effects (logical
     ones relative to the expiry tag) and request stop; ports and modes are refused.
-  - Tests: `modules/core/test/src/reactors/WatchdogSuite.scala`; LF ports `Watchdog*.lf` in the
+  - Tests: `modules/runtime-typelevel/test/src/reactors/WatchdogSuite.scala`; LF ports `Watchdog*.lf` in the
     conformance suite. Removing the lock makes the mutual-exclusion test fail.
 - `RunResult.valuesOf("main.x.out")` gives `(elapsed tag, value)` pairs from the trace.
 
@@ -125,14 +147,14 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
      while the receiver's `remote` queue is not empty (`send` holds the same lock).
   4. `granted` was set before the physical wait, so a sleeping enclave pushed the stop tag
      forward. Fix: `begin(me, t)` after the wait sets it.
-- Wake signal: a flag plus the callback of a waiting `IO.async` (`wakeUnsafe`, `awaitSignal`),
-  callable from any thread. The old `Deferred` completed through a `Dispatcher`; wake tasks still
+- Wake signal: a flag plus the callback of a waiting driver (`wakeUnsafe`, `onWake`,
+  `cancelWake`; the Typelevel driver wraps it in `IO.async`), callable from any thread. The old `Deferred` completed through a `Dispatcher`; wake tasks still
   queued when the run ended printed `IllegalStateException: supervisor already shutdown`
   (hundreds per test run with enclaves). A watchdog fiber started just before the end can still
   print it once (harmless: `finish` voids its generation).
 - LF: `@enclave` on an instance or a bank ([LF Tools](lf-tools.md)); 13 C enclave tests are in
   the conformance suite.
-- Tests: `modules/core/test/src/reactors/EnclaveSuite.scala` (same tags as without enclaves, delays,
+- Tests: `modules/runtime-typelevel/test/src/reactors/EnclaveSuite.scala` (same tags as without enclaves, delays,
   cycle with delay, rejected zero-delay cycle, port access, real-time stop, 100 parallel repeats).
 
 ## Determinism notes

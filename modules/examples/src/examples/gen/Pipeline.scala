@@ -38,4 +38,4 @@ object Pipeline:
 object PipelineMain:
   val config: RunConfig = RunConfig(timeout = Some(1.sec), fast = true)
   def program(): Pipeline = Pipeline()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

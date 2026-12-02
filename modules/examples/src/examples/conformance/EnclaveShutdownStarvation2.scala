@@ -32,4 +32,4 @@ object EnclaveShutdownStarvation2:
 object EnclaveShutdownStarvation2Main:
   val config: RunConfig = RunConfig()
   def program(): EnclaveShutdownStarvation2 = EnclaveShutdownStarvation2()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

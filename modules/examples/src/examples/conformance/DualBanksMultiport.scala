@@ -50,4 +50,4 @@ object DualBanksMultiport:
 object DualBanksMultiportMain:
   val config: RunConfig = RunConfig()
   def program(): DualBanksMultiport = DualBanksMultiport()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

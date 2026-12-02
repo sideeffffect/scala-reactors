@@ -31,4 +31,4 @@ object InheritedWidth:
 object InheritedWidthMain:
   val config: RunConfig = RunConfig()
   def program(): InheritedWidth = InheritedWidth()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

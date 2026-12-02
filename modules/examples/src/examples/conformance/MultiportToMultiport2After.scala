@@ -45,4 +45,4 @@ object MultiportToMultiport2After:
 object MultiportToMultiport2AfterMain:
   val config: RunConfig = RunConfig()
   def program(): MultiportToMultiport2After = MultiportToMultiport2After()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

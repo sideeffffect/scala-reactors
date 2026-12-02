@@ -46,4 +46,4 @@ object GenericParameterAsArgument:
 object GenericParameterAsArgumentMain:
   val config: RunConfig = RunConfig()
   def program(): GenericParameterAsArgument = GenericParameterAsArgument()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

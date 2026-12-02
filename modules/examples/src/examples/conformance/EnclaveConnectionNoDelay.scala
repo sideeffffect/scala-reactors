@@ -39,4 +39,4 @@ object EnclaveConnectionNoDelay:
 object EnclaveConnectionNoDelayMain:
   val config: RunConfig = RunConfig()
   def program(): EnclaveConnectionNoDelay = EnclaveConnectionNoDelay()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

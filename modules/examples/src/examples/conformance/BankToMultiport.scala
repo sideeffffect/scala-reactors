@@ -47,4 +47,4 @@ object BankToMultiport:
 object BankToMultiportMain:
   val config: RunConfig = RunConfig()
   def program(): BankToMultiport = BankToMultiport()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

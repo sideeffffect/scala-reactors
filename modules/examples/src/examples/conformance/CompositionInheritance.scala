@@ -54,4 +54,4 @@ object CompositionInheritance:
 object CompositionInheritanceMain:
   val config: RunConfig = RunConfig(fast = true, timeout = Some(10.sec))
   def program(): CompositionInheritance = CompositionInheritance()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

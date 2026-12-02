@@ -57,4 +57,4 @@ object BankMesh:
 object BankMeshMain:
   val config: RunConfig = RunConfig(fast = true)
   def program(): BankMesh = BankMesh()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

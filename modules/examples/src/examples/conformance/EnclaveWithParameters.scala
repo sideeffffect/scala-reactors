@@ -26,4 +26,4 @@ object EnclaveWithParameters:
 object EnclaveWithParametersMain:
   val config: RunConfig = RunConfig(timeout = Some(1.ms), fast = true)
   def program(): EnclaveWithParameters = EnclaveWithParameters()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

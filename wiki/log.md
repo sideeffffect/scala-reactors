@@ -257,3 +257,16 @@
 
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → 0 errors.
+
+## [2026-12-02] learn | engine split from cats-effect
+- `core` has no dependencies now: `Engine.scala` (was `Runtime.scala`) is the scheduler and
+  coordinator without `IO`; `Platform` gives it background work and the clock. Module
+  `runtime-typelevel` (`reactors.typelevel.Runtime`, `Running`, `LfMain`) is the `IO` driver.
+  All 156 runtime and example tests pass unchanged (3 extra runs, no flake).
+- Gotcha: in package `reactors` a moved `Runtime` object would resolve to `java.lang.Runtime`;
+  tests import `reactors.typelevel.Runtime` explicitly.
+- Generated `main` objects call `reactors.typelevel.LfMain.run` (fully qualified, no import);
+  `ScalaGenerator.Options.runtime` and `lfs gen-scala --runtime` pick the runtime.
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → 0 errors. Checked moved test paths in Property-Based Testing and Runtime Implementation.

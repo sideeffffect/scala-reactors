@@ -35,4 +35,4 @@ object BankSelfBroadcast:
 object BankSelfBroadcastMain:
   val config: RunConfig = RunConfig()
   def program(): BankSelfBroadcast = BankSelfBroadcast()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

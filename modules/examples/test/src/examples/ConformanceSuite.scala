@@ -2,6 +2,7 @@ package examples
 
 import munit.CatsEffectSuite
 import reactors.*
+import reactors.typelevel.Runtime
 import reactors.tools.*
 
 import java.nio.file.{Files, Path}

@@ -34,4 +34,4 @@ object WatchdogBank:
 object WatchdogBankMain:
   val config: RunConfig = RunConfig()
   def program(): WatchdogBank = WatchdogBank()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

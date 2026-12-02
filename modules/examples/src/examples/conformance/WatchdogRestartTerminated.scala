@@ -31,4 +31,4 @@ object WatchdogRestartTerminated:
 object WatchdogRestartTerminatedMain:
   val config: RunConfig = RunConfig()
   def program(): WatchdogRestartTerminated = WatchdogRestartTerminated()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

@@ -46,4 +46,4 @@ object InheritedInstance:
 object InheritedInstanceMain:
   val config: RunConfig = RunConfig()
   def program(): InheritedInstance = InheritedInstance()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

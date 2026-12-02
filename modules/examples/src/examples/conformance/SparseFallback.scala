@@ -50,4 +50,4 @@ object SparseFallback:
 object SparseFallbackMain:
   val config: RunConfig = RunConfig(timeout = Some(20.ms))
   def program(): SparseFallback = SparseFallback()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

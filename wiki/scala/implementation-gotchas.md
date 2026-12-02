@@ -62,14 +62,14 @@ has the symptom and the fix.
 - Waiting for "time or a signal": `IO.race(IO.sleep(d), deferred.get)`, with a fresh
   `Deferred` per wait.
 - Calls from foreign threads into a running program: `Dispatcher` (or a thread-safe queue
-  drained by the scheduler, as `PhysicalHandle.unsafeSchedule` does).
+  drained by the scheduler, as `PhysicalHandle.schedule` does).
 - Tests with virtual time: [TestControl](cats-effect-testcontrol.md).
 - **`IO.sleep` timers belong to compute workers:** the work-stealing pool keeps each sleep on a
   worker's timer heap, also when called from a thread outside the pool. A blocking call on that
   worker (`Thread.sleep` in a reaction body) delays the wake-up. Found as a flaky watchdog test
   (about 1 in 10 runs); `evalOn` to a separate thread did not help. Fix: a dedicated
-  `ScheduledExecutorService` and `IO.async_` (`Runtime.watchdogTimer` in
-  `modules/core/src/reactors/Runtime.scala`). Cost: that timer follows the real clock under `TestControl`.
+  `ScheduledExecutorService` (`Engine.watchdogTimer` in
+  `modules/core/src/reactors/Engine.scala`). Cost: that timer follows the real clock under `TestControl`.
 - `Dispatcher.parallel(await = false)` drops tasks still queued at release and reports
   `IllegalStateException: supervisor already shutdown`. For a wake-up from any thread, keep the
   callback of an `IO.async` and call it directly; no dispatcher needed.

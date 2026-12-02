@@ -23,8 +23,9 @@ object Cli:
       |  levels <file.lf> [--class C]         print reactions with their levels
       |  diagram <file.lf> [--mermaid] [--precedence] [--class C]
       |                                       Graphviz (default) or Mermaid diagram
-      |  gen-scala <file.lf> [--package p] [--out dir]
-      |                                       generate Scala for a `target Scala` file and its imports
+      |  gen-scala <file.lf> [--package p] [--out dir] [--runtime typelevel|zio-blocks]
+      |                                       generate Scala for a `target Scala` file and its imports;
+      |                                       `main` runs on the given runtime (default typelevel)
       |  gen-lf <class> [--out file.lf]       export a Scala reactor program on the classpath to LF;
       |                                       <class> is a Reactor with a no-arg constructor or a
       |                                       generated `...Main` object
@@ -134,9 +135,17 @@ object Cli:
   }
 
   private def genScala(rest: List[String]): Outcome =
-    one(rest, Set("--package", "--out")) { p =>
+    val runtime = opt(rest, "--runtime").fold(Option(ScalaGenerator.Runtime.Typelevel))(
+      ScalaGenerator.Runtime.named
+    )
+    runtime.fold(Outcome(2, "", s"unknown runtime; use typelevel or zio-blocks\n$usage")) { rt =>
+      genScalaWith(rest, rt)
+    }
+
+  private def genScalaWith(rest: List[String], rt: ScalaGenerator.Runtime): Outcome =
+    one(rest, Set("--package", "--out", "--runtime")) { p =>
       load(p) { prog =>
-        val o = ScalaGenerator.Options(opt(rest, "--package").getOrElse("generated"))
+        val o = ScalaGenerator.Options(opt(rest, "--package").getOrElse("generated"), runtime = rt)
         val files = (prog.file +: prog.imported.keys.toVector).map { f =>
           val sub = if f == prog.file then prog else LfProgram(f, prog.imported(f), prog.imported)
           f -> ScalaGenerator.generate(sub, o)

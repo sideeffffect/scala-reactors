@@ -36,4 +36,4 @@ object BankGangedConnections:
 object BankGangedConnectionsMain:
   val config: RunConfig = RunConfig(timeout = Some(0.sec))
   def program(): BankGangedConnections = BankGangedConnections()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

@@ -49,4 +49,4 @@ object PipelineAfter:
 object PipelineAfterMain:
   val config: RunConfig = RunConfig()
   def program(): PipelineAfter = PipelineAfter()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

@@ -1,5 +1,7 @@
 package reactors
 
+import reactors.typelevel.Runtime
+
 import munit.CatsEffectSuite
 
 final class Src(idx: Int) extends Reactor:

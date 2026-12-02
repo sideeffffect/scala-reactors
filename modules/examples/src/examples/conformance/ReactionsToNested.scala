@@ -43,4 +43,4 @@ object ReactionsToNested:
 object ReactionsToNestedMain:
   val config: RunConfig = RunConfig(timeout = Some(1.sec))
   def program(): ReactionsToNested = ReactionsToNested()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

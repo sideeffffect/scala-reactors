@@ -1,14 +1,9 @@
 package reactors
 
-import cats.effect.{IO, Resource}
-import cats.effect.std.Dispatcher
-import cats.syntax.all.*
-
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.{AtomicLongArray, AtomicReference}
+import java.util.concurrent.{ConcurrentLinkedQueue, TimeUnit}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicLongArray, AtomicReference}
 import scala.collection.mutable
-import scala.concurrent.duration.FiniteDuration
-import java.util.concurrent.TimeUnit
+import scala.util.control.NonFatal
 
 /** Run options. Names follow LF target properties. */
 final case class RunConfig(
@@ -32,26 +27,41 @@ final case class RunResult(startTime: Long, finalTag: Tag, trace: Vector[TraceEn
   def valuesOf(portFqn: String): Vector[(Tag, Any)] =
     trace.flatMap(e => e.writes.collect { case (`portFqn`, v) => e.tag -> v })
 
-/** A program that is running. */
-trait Running:
+/** What the engine needs from an effect system. Both methods may be called from any thread. */
+trait Platform:
 
-  /** Schedules a physical action from outside the program. */
-  def schedule[T](a: Action[T], v: T, extra: Duration = Duration.Zero): IO[Unit]
+  /** Runs `f` soon, on another thread, with the physical time (ns since the epoch) of that moment.
+    * Must not block.
+    */
+  def submit(f: Long => Unit): Unit
 
-  /** Feeds a stream of values into a physical action. */
-  def feed[T](a: Action[T], values: fs2.Stream[IO, T]): IO[Unit] =
-    values.evalMap(schedule(a, _)).compile.drain
+  /** As `submit`, for `f` that may block (a watchdog handler waits for its reactor's lock). */
+  def submitBlocking(f: Long => Unit): Unit
 
-  /** Asks the program to stop at the next microstep. */
-  def stop: IO[Unit]
-  def join: IO[RunResult]
+/** The effect-free reactor engine: event queue, levels, modes, watchdogs, enclave coordination.
+  * Effect-system modules (`runtime-typelevel`, `runtime-zioblocks`) drive it: they read the clock,
+  * wait, run a level's reactions (maybe in parallel) and expose start, stop and schedule.
+  *
+  * Driver loop of one enclave `s` (see both runtime modules):
+  * {{{
+  * s.resetSignal(); s.next(now) match
+  *   case Next.Await         => wait for s.onWake, loop
+  *   case Next.Finish(t)     => processTag(t, last = true); s.finishRun(t)
+  *   case Next.Step(t, last) =>
+  *     if !s.canProcess(t, now) then wait for s.onWake, loop
+  *     else if waitUntil(t.time) woke early || !s.begin(t) then loop
+  *     else processTag(t, last); if last then s.finishRun(t) else loop
+  * processTag(t, last) = s.beginTag(t, now, last); while s.nextBatch() is non-empty do
+  *   run each `s.runOne(rid, now)` (in parallel if s.workers > 1), s.commit(results, now)
+  *   end; s.endOfTag(t)
+  * }}}
+  */
+object Engine:
 
-object Runtime:
-
-  /** Watchdog timer thread, outside the cats-effect compute pool, as reactor-c has a thread per
-    * watchdog. `IO.sleep` uses the compute workers' timers; a reaction body that blocks a worker
-    * (the slow reaction a watchdog must detect) can hold such a timer and delay the expiry.
-    * Consequence: real-time watchdogs follow the real clock, also under `TestControl`.
+  /** Watchdog timer thread, outside any effect-system pool, as reactor-c has a thread per watchdog.
+    * A reaction body that blocks a pool worker (the slow reaction a watchdog must detect) could
+    * otherwise hold the timer and delay the expiry. Consequence: real-time watchdogs follow the
+    * real clock, also under a virtual-time test kit.
     */
   private[reactors] lazy val watchdogTimer: java.util.concurrent.ScheduledExecutorService =
     java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r =>
@@ -59,37 +69,41 @@ object Runtime:
       t.setDaemon(true)
       t
     }
-  private[reactors] lazy val watchdogEc: scala.concurrent.ExecutionContext =
-    scala.concurrent.ExecutionContext.fromExecutor(watchdogTimer)
 
-  /** Assembles and runs `main` until it stops. */
-  def run(main: Reactor, cfg: RunConfig = RunConfig()): IO[RunResult] =
-    IO(Assembly.of(main)).flatMap(run(_, cfg))
+  /** The schedulers of one run (one per enclave) and their coordinator. */
+  final class Program private[reactors] (
+      val asm: Assembly,
+      val cfg: RunConfig,
+      val startTime: Long,
+      platform: Platform
+  ):
+    private val coord = Coordinator(asm, cfg, startTime)
+    val schedulers: Vector[Scheduler] = (0 until asm.enclaveCount).toVector.map { i =>
+      Scheduler(asm, cfg, startTime, platform, i, coord)
+    }
+    coord.attach(schedulers)
 
-  def run(asm: Assembly, cfg: RunConfig): IO[RunResult] = start(asm, cfg).use(_.join)
+    /** Schedules a physical action from outside the program, at physical time `now`. */
+    def schedule[T](a: Action[T], v: T, extra: Duration, now: Long): Unit =
+      schedulers(asm.enclaveOf(a.owner)).enqueuePhysical(a, v, extra, now)
 
-  /** Starts a program in the background. The resource cancels it on release. */
-  def start(main: Reactor, cfg: RunConfig): Resource[IO, Running] =
-    Resource.eval(IO(Assembly.of(main))).flatMap(start(_, cfg))
+    /** Asks the program to stop at the next microstep. */
+    def stop(): Unit = coord.requestStop(Tag(0, 0))
 
-  def start(asm: Assembly, cfg: RunConfig): Resource[IO, Running] =
-    for
-      dispatcher <- Dispatcher.parallel[IO](await = false)
-      startTime <- Resource.eval(IO.realTime.map(_.toNanos))
-      coord = Coordinator(asm, cfg, startTime)
-      runs = (0 until asm.enclaveCount).toVector.map { i =>
-        Scheduler(asm, cfg, startTime, dispatcher, i, coord)
-      }
-      _ = coord.attach(runs)
-      fiber <- runs.parTraverse(_.loop).map(merge(startTime, _)).background
-    yield new Running:
-      def schedule[T](a: Action[T], v: T, extra: Duration): IO[Unit] =
-        runs(asm.enclaveOf(a.owner)).schedulePhysical(a, v, extra)
-      def stop: IO[Unit] = IO(coord.requestStop(Tag(0, 0)))
-      def join: IO[RunResult] = fiber.flatMap(_.embed(IO.raiseError(ReactorError("run cancelled"))))
+    /** One trace for all enclaves: by tag, then enclave, then execution order. */
+    def merge(rs: Vector[RunResult]): RunResult = Engine.merge(startTime, rs)
+
+  def program(asm: Assembly, cfg: RunConfig, startTime: Long, platform: Platform): Program =
+    Program(asm, cfg, startTime, platform)
+
+  /** What a driver does next. */
+  enum Next:
+    case Step(t: Tag, last: Boolean)
+    case Await
+    case Finish(t: Tag)
 
   /** One trace for all enclaves: by tag, then enclave, then execution order. */
-  private def merge(startTime: Long, rs: Vector[RunResult]): RunResult =
+  private[reactors] def merge(startTime: Long, rs: Vector[RunResult]): RunResult =
     if rs.size == 1 then rs.head
     else
       RunResult(
@@ -99,13 +113,13 @@ object Runtime:
       )
 
   /** A message on a connection between enclaves. `tag` is None on a physical connection. */
-  private final case class Remote(edge: Int, value: Any, tag: Option[Tag])
+  private[reactors] final case class Remote(edge: Int, value: Any, tag: Option[Tag])
 
   /** Local coordinator of enclaves (a local RTI). An enclave may process tag `t` only when every
     * upstream enclave has completed `t` minus the connection delay, or cannot send anything before
     * `t`. All methods are synchronized; tags `None` mean "none".
     */
-  private final class Coordinator(asm: Assembly, cfg: RunConfig, startTime: Long):
+  private[reactors] final class Coordinator(asm: Assembly, cfg: RunConfig, startTime: Long):
     private val n = asm.enclaveCount
 
     /** Logical upstream links of each enclave: (source enclave, delay; None = same tag). */
@@ -240,28 +254,29 @@ object Runtime:
 
   private final case class Phys(action: Int, value: Any, time: Long)
 
-  private final class Buffer:
-    val ports = mutable.LinkedHashMap.empty[Int, Any]
-    val schedules = mutable.ArrayBuffer.empty[(Int, Any, Duration)]
-    var mode: Option[ModeTransition] = None
-    var stop = false
+  /** Outputs of one reaction, committed after its level. */
+  final class Buffer private[reactors] ():
+    private[reactors] val ports = mutable.LinkedHashMap.empty[Int, Any]
+    private[reactors] val schedules = mutable.ArrayBuffer.empty[(Int, Any, Duration)]
+    private[reactors] var mode: Option[ModeTransition] = None
+    private[reactors] var stop = false
 
     /** Fast mode only: `Some(extra)` starts a watchdog, `None` stops it. */
-    val watchdogs = mutable.ArrayBuffer.empty[(Int, Option[Duration])]
+    private[reactors] val watchdogs = mutable.ArrayBuffer.empty[(Int, Option[Duration])]
 
-  /** Mutable state of one run. Only the scheduler fiber changes it, except port buffers. */
-  private final class Scheduler(
+  /** Mutable state of one enclave. Only its driver loop changes it, except port buffers. */
+  final class Scheduler private[reactors] (
       asm: Assembly,
       cfg: RunConfig,
-      startTime: Long,
-      dispatcher: Dispatcher[IO],
+      val startTime: Long,
+      platform: Platform,
       me: Int,
       coord: Coordinator
   ):
     private def mine(r: Reactor): Boolean = asm.enclaveOf(r) == me
 
     /** Messages from other enclaves. */
-    val remote = ConcurrentLinkedQueue[Remote]()
+    private[reactors] val remote = ConcurrentLinkedQueue[Remote]()
     private val startTag = Tag(startTime, 0)
     private var current = startTag
     private var begun = false // `current` has been processed
@@ -376,23 +391,37 @@ object Runtime:
           lastTag(aid) = Some(t)
           insert(t, key, value)
 
-    def schedulePhysical[T](a: Action[T], v: T, extra: Duration): IO[Unit] =
-      if !a.physical then IO.raiseError(ReactorError(s"$a is not a physical action"))
-      else
-        IO.realTime.flatMap { now =>
-          IO(inbox.add(Phys(asm.actionId(a), v, now.toNanos + extra.max(Duration.Zero).toNanos)))
-        } *> wake
+    /** Schedules a physical action at physical time `now` and wakes the loop. Any thread. */
+    def enqueuePhysical[T](a: Action[T], v: T, extra: Duration, now: Long): Unit =
+      if !a.physical then throw ReactorError(s"$a is not a physical action")
+      inbox.add(Phys(asm.actionId(a), v, now + extra.max(Duration.Zero).toNanos))
+      wakeUnsafe()
 
-    // Wake signal: a flag plus the callback of a waiting `awaitSignal`. Any thread may wake the
-    // loop directly; going through a `Dispatcher` raced with its release at the end of a run.
-    private val woken = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val waiter = AtomicReference[Either[Throwable, Unit] => Unit](null)
+    /** As `enqueuePhysical`, at the physical time of a later moment on another thread. */
+    private def schedulePhysical[T](a: Action[T], v: T, extra: Duration): Unit =
+      if !a.physical then throw ReactorError(s"$a is not a physical action")
+      platform.submit(now => enqueuePhysical(a, v, extra, now))
+
+    // Wake signal: a flag plus the callback of a waiting driver. Any thread may wake the loop
+    // directly (in cats-effect, going through a `Dispatcher` raced with its release).
+    private val woken = AtomicBoolean(false)
+    private val waiter = AtomicReference[() => Unit](null)
 
     def wakeUnsafe(): Unit =
       woken.set(true)
-      Option(waiter.getAndSet(null)).foreach(_(Right(())))
+      Option(waiter.getAndSet(null)).foreach(_())
 
-    def wake: IO[Unit] = IO(wakeUnsafe())
+    /** Clears the wake flag. A driver calls it at the start of each loop turn. */
+    def resetSignal(): Unit = woken.set(false)
+
+    /** Calls `cb` once after a wake since the last `resetSignal` (at once if one happened). */
+    def onWake(cb: () => Unit): Unit =
+      waiter.set(cb)
+      if woken.get then Option(waiter.getAndSet(null)).foreach(_())
+
+    /** Unregisters `cb` if it has not been called. */
+    def cancelWake(cb: () => Unit): Unit =
+      val _ = waiter.compareAndSet(cb, null)
 
     private def drainInbox(now: Long): Unit =
       var m = remote.poll()
@@ -440,43 +469,37 @@ object Runtime:
       val _ = wdGen.incrementAndGet(i)
       dequeueWatchdog(i)
 
-    /** Real-time mode: a fiber waits for physical time to pass the expiration. */
+    /** Real-time mode: the watchdog timer waits for physical time to pass the expiration. */
     private def startWatchdogPhysical(i: Int, extra: Duration): Unit =
       val exp = expiration(i, extra)
       val gen = wdGen.incrementAndGet(i)
-      dispatcher.unsafeRunAndForget(watch(i, gen, exp).evalOn(Runtime.watchdogEc))
-
-    private def watch(i: Int, gen: Long, exp: Long): IO[Unit] =
-      val w = asm.watchdogs(i)
-      val sleep = IO.realTime.flatMap { now =>
-        val d = exp - now.toNanos
-        if d <= 0 then IO.unit
+      platform.submit { now =>
+        val d = exp - now
+        if d <= 0 then platform.submitBlocking(fireWatchdog(i, gen, exp))
         else
-          IO.async_[Unit] { cb =>
-            val _ = Runtime.watchdogTimer.schedule(
-              (() => cb(Right(()))): Runnable,
-              d,
-              TimeUnit.NANOSECONDS
-            )
-          }
+          val _ = Engine.watchdogTimer.schedule(
+            (() => platform.submitBlocking(fireWatchdog(i, gen, exp))): Runnable,
+            d,
+            TimeUnit.NANOSECONDS
+          )
       }
-      val fire = IO.realTime.flatMap { now =>
-        IO.blocking {
+
+    private def fireWatchdog(i: Int, gen: Long, exp: Long)(now: Long): Unit =
+      val w = asm.watchdogs(i)
+      val woke =
+        try
           locks(w.owner).synchronized {
             if wdGen.get(i) != gen then false
             else
-              runHandler(i, Tag(exp, 0), now.toNanos)
+              runHandler(i, Tag(exp, 0), now)
               wdInbox.add(i -> exp)
               true
           }
-        }
-      }
-      (sleep *> fire)
-        .handleError { e =>
-          asyncError.compareAndSet(None, Some(e))
-          true
-        }
-        .flatMap(woke => if woke then wake else IO.unit)
+        catch
+          case NonFatal(e) =>
+            asyncError.compareAndSet(None, Some(e))
+            true
+      if woke then wakeUnsafe()
 
     private def runHandler(i: Int, t: Tag, physNow: Long): Unit =
       val w = asm.watchdogs(i)
@@ -502,7 +525,7 @@ object Runtime:
       // Logical actions: relative to the expiry tag (fast mode runs the handler in the loop).
       def schedule[T](a: Action[T], v: T, extra: Duration): Unit =
         if !w.effects.contains(a) then no(s"schedule $a, which is not among its effects")
-        if a.physical then dispatcher.unsafeRunAndForget(schedulePhysical(a, v, extra))
+        if a.physical then schedulePhysical(a, v, extra)
         else if cfg.fast then scheduleAction(asm.actionId(a), v, extra, None)
         else
           val _ = inbox.add(Phys(asm.actionId(a), v, tag.time + extra.max(Duration.Zero).toNanos))
@@ -519,9 +542,7 @@ object Runtime:
       def physicalHandle[T](a: Action[T]): PhysicalHandle[T] =
         if !a.physical then no(s"use $a, which is not a physical action")
         new PhysicalHandle[T]:
-          def schedule(v: T, extra: Duration): IO[Unit] = schedulePhysical(a, v, extra)
-          def unsafeSchedule(v: T, extra: Duration): Unit =
-            dispatcher.unsafeRunAndForget(schedulePhysical(a, v, extra))
+          def schedule(v: T, extra: Duration): Unit = schedulePhysical(a, v, extra)
       def watchdogStart(x: Watchdog, extra: Duration): Unit = no(s"start $x")
       def watchdogStop(x: Watchdog): Unit = no(s"stop $x")
       def watchdogPresent(x: Watchdog): Boolean = false
@@ -603,7 +624,7 @@ object Runtime:
         val aid = asm.actionId(a)
         if !ri.effectActions.contains(aid) then
           throw ReactorError(s"$r schedules $a, which is not among its effects")
-        if a.physical then dispatcher.unsafeRunAndForget(schedulePhysical(a, v, extra))
+        if a.physical then schedulePhysical(a, v, extra)
         else buf.schedules += ((aid, v, extra))
 
       def stateGet[T](s: State[T]): T =
@@ -646,9 +667,7 @@ object Runtime:
       def physicalHandle[T](a: Action[T]): PhysicalHandle[T] =
         if !a.physical then throw ReactorError(s"$a is not a physical action")
         new PhysicalHandle[T]:
-          def schedule(v: T, extra: Duration): IO[Unit] = schedulePhysical(a, v, extra)
-          def unsafeSchedule(v: T, extra: Duration): Unit =
-            dispatcher.unsafeRunAndForget(schedulePhysical(a, v, extra))
+          def schedule(v: T, extra: Duration): Unit = schedulePhysical(a, v, extra)
 
       // View
       def apply[T](p: Port[T]): Option[T] = read(p)
@@ -674,32 +693,35 @@ object Runtime:
       case Body.Pure(f, _)       => ctx.applyEffects(f(ctx))
       case Body.Empty            => ()
 
-    private def runOne(rid: Int): IO[(Int, Buffer)] =
-      IO.realTime.flatMap { now =>
-        IO {
-          val ri = asm.reactions(rid)
-          val buf = Buffer()
-          val ctx = Ctx(ri, buf, now.toNanos)
-          val body = ri.reaction.deadline match
-            case Some(Deadline(d, Some(h))) if now.toNanos - current.time > d.toNanos => h
-            case _ => ri.reaction.body
-          try
-            locks.get(ri.reaction.owner) match
-              case Some(l) => l.synchronized(runBody(body, ctx))
-              case None    => runBody(body, ctx)
-          catch
-            case e: ReactorError => throw e
-            case e: Exception    =>
-              throw ReactorError(
-                s"reaction ${ri.reaction} failed at ${current.relativeTo(startTime)}: $e"
-              )
-          rid -> buf
-        }
-      }
+    /** Runs reaction `rid` at physical time `now`. Reactions of one batch may run in parallel. */
+    def runOne(rid: Int, now: Long): (Int, Buffer) =
+      val ri = asm.reactions(rid)
+      val buf = Buffer()
+      val ctx = Ctx(ri, buf, now)
+      val body = ri.reaction.deadline match
+        case Some(Deadline(d, Some(h))) if now - current.time > d.toNanos => h
+        case _                                                            => ri.reaction.body
+      try
+        locks.get(ri.reaction.owner) match
+          case Some(l) => l.synchronized(runBody(body, ctx))
+          case None    => runBody(body, ctx)
+      catch
+        case e: ReactorError => throw e
+        case e: Exception    =>
+          throw ReactorError(
+            s"reaction ${ri.reaction} failed at ${current.relativeTo(startTime)}: $e"
+          )
+      rid -> buf
 
-    private def runLevels: IO[Unit] = IO.defer {
+    /** Worker count for running a batch in parallel. */
+    def workers: Int = cfg.workers
+
+    /** The triggered reactions of the lowest triggered level, removed from the triggered set; empty
+      * when no reaction is triggered. They do not depend on each other.
+      */
+    def nextBatch(): Vector[Int] =
       val i = triggered.nextSetBit(0)
-      if i < 0 then IO.unit
+      if i < 0 then Vector.empty
       else
         val end = levelEnd(asm.reactions(i).level)
         val batch = Iterator
@@ -707,13 +729,10 @@ object Runtime:
           .takeWhile(j => j >= 0 && j < end)
           .toVector
         batch.foreach(triggered.clear)
-        val exec =
-          if cfg.workers > 1 && batch.size > 1 then IO.parTraverseN(cfg.workers)(batch)(runOne)
-          else batch.traverse(runOne)
-        exec.flatMap(bufs => IO.realTime.map(t => commit(bufs, t.toNanos))) *> runLevels
-    }
+        batch
 
-    private def commit(bufs: Vector[(Int, Buffer)], physNow: Long): Unit =
+    /** Applies the outputs of one batch, in reaction order. */
+    def commit(bufs: Vector[(Int, Buffer)], physNow: Long): Unit =
       bufs.sortBy(_._1).foreach { (rid, buf) =>
         val ri = asm.reactions(rid)
         if cfg.trace then
@@ -741,49 +760,46 @@ object Runtime:
             Stashed(k, v, t.time - current.time, t.microstep)
         case None => ()
 
-    private def processTag(g: Tag, last: Boolean): IO[Unit] = IO.defer {
+    /** Starts tag `g` at physical time `now`: takes its events and triggers reactions. The driver
+      * then runs batches and calls `endOfTag`.
+      */
+    def beginTag(g: Tag, now: Long, last: Boolean): Unit =
       current = g
       begun = true
       epoch += 1
       builtins.clear()
       val events = queue.remove(g).getOrElse(mutable.LinkedHashMap.empty)
-      IO.realTime.flatMap { now =>
-        IO {
-          events.foreach { (k, v) =>
-            if !active(keyChain(k)) then stashEvent(k, v, g)
-            else
-              k match
-                case Key.Startup =>
-                  triggerBuiltin(BuiltinKind.Startup, _ => true)
-                case Key.TimerK(i) =>
-                  timerEpoch(i) = epoch
-                  asm.timerReaders(i).foreach(trigger)
-                  asm.timers(i).period.filter(_.isPositive).foreach { p =>
-                    val next = Tag(g.time + p.toNanos, 0)
-                    if !afterStop(next) then insert(next, k, ())
-                  }
-                case Key.ActionK(i) =>
-                  actVal(i) = v
-                  actEpoch(i) = epoch
-                  asm.actionReaders(i).foreach(trigger)
-                case Key.EdgeK(i)     => setPort(asm.edges(i).dst, v, now.toNanos)
-                case Key.WatchdogK(i) =>
-                  // Fast mode: fire unless restarted or stopped; real time: the fiber fired.
-                  val fire = !cfg.fast || wdGen.get(i) == v.asInstanceOf[Long]
-                  if fire then
-                    if cfg.fast then runHandler(i, g, now.toNanos)
-                    wdEpoch(i) = epoch
-                    asm.watchdogReaders(i).foreach(trigger)
-                case Key.ModeEntry(m, entry) =>
-                  if entry == Entry.Reset then
-                    triggerBuiltin(BuiltinKind.Reset, ri => ri.chain.exists(_ eq m))
-                  triggerBuiltin(BuiltinKind.Startup, _ => true)
-          }
-          if last then
-            triggerBuiltin(BuiltinKind.Shutdown, ri => ri.chain.forall(everActive.contains))
-        }
-      } *> runLevels *> IO(endOfTag(g))
-    }
+      events.foreach { (k, v) =>
+        if !active(keyChain(k)) then stashEvent(k, v, g)
+        else
+          k match
+            case Key.Startup =>
+              triggerBuiltin(BuiltinKind.Startup, _ => true)
+            case Key.TimerK(i) =>
+              timerEpoch(i) = epoch
+              asm.timerReaders(i).foreach(trigger)
+              asm.timers(i).period.filter(_.isPositive).foreach { p =>
+                val next = Tag(g.time + p.toNanos, 0)
+                if !afterStop(next) then insert(next, k, ())
+              }
+            case Key.ActionK(i) =>
+              actVal(i) = v
+              actEpoch(i) = epoch
+              asm.actionReaders(i).foreach(trigger)
+            case Key.EdgeK(i)     => setPort(asm.edges(i).dst, v, now)
+            case Key.WatchdogK(i) =>
+              // Fast mode: fire unless restarted or stopped; real time: the fiber fired.
+              val fire = !cfg.fast || wdGen.get(i) == v.asInstanceOf[Long]
+              if fire then
+                if cfg.fast then runHandler(i, g, now)
+                wdEpoch(i) = epoch
+                asm.watchdogReaders(i).foreach(trigger)
+            case Key.ModeEntry(m, entry) =>
+              if entry == Entry.Reset then
+                triggerBuiltin(BuiltinKind.Reset, ri => ri.chain.exists(_ eq m))
+              triggerBuiltin(BuiltinKind.Startup, _ => true)
+      }
+      if last then triggerBuiltin(BuiltinKind.Shutdown, ri => ri.chain.forall(everActive.contains))
 
     private def triggerBuiltin(kind: BuiltinKind, extra: ReactionInfo => Boolean): Unit =
       asm.reactions.foreach { ri =>
@@ -796,7 +812,8 @@ object Runtime:
           triggered.set(ri.rid)
       }
 
-    private def endOfTag(g: Tag): Unit =
+    /** Ends tag `g`: delayed and remote outputs, mode transitions, coordinator. */
+    def endOfTag(g: Tag): Unit =
       flushDelayed()
       flushRemote()
       val requests = modeRequests.toVector
@@ -858,63 +875,35 @@ object Runtime:
     private def finalTag: Option[Tag] =
       (stopTag.toList ++ timeoutTag.toList).minOption
 
-    /** Waits until physical time reaches `t`. True if woken early by an external event. */
-    private def waitUntil(t: Long): IO[Boolean] =
-      if cfg.fast then IO.pure(false)
-      else
-        IO.realTime.flatMap { now =>
-          val d = t - now.toNanos
-          if d <= 0 then IO.pure(false)
-          else
-            IO.race(IO.sleep(FiniteDuration(d, TimeUnit.NANOSECONDS)), awaitSignal).map(_.isRight)
-        }
+    /** Fast mode: no waiting for physical time. */
+    def fast: Boolean = cfg.fast
 
-    private def resetSignal: IO[Unit] = IO(woken.set(false))
-
-    /** Completes after a wake since the last `resetSignal`. */
-    private def awaitSignal: IO[Unit] = IO.async[Unit] { cb =>
-      IO {
-        waiter.set(cb)
-        if woken.get then Option(waiter.getAndSet(null)).foreach(_(Right(())))
-        Some(IO(waiter.compareAndSet(cb, null)).void)
-      }
-    }
-
-    private def finish(t: Tag): IO[RunResult] =
-      processTag(t, last = true) *>
-        IO(asm.watchdogs.indices.foreach(i => wdGen.incrementAndGet(i))) *>
-        IO(coord.finished(me)) *>
-        IO(RunResult(startTime, t.relativeTo(startTime), trace.result()))
+    /** Ends the run at `t` after its last tag was processed. */
+    def finishRun(t: Tag): RunResult =
+      asm.watchdogs.indices.foreach(i => wdGen.incrementAndGet(i))
+      coord.finished(me)
+      RunResult(startTime, t.relativeTo(startTime), trace.result())
 
     /** Events already produced but not drained: watchdog expiries, enclave messages. */
     private def pending: Boolean = !wdInbox.isEmpty || !remote.isEmpty
 
-    /** Processes `t` when the coordinator allows it and physical time has reached it. */
-    private def step(t: Tag, now: Long, last: Boolean): IO[RunResult] =
-      if !coord.canProcess(me, t, now) then awaitSignal *> loop
-      else
-        waitUntil(t.time).flatMap { early =>
-          if early || !coord.begin(me, t) then loop
-          else if last then finish(t)
-          else processTag(t, last = false) *> loop
-        }
+    /** True if the coordinator lets this enclave process `t` (it publishes `t` as next tag). */
+    def canProcess(t: Tag, now: Long): Boolean = coord.canProcess(me, t, now)
 
-    def loop: IO[RunResult] =
-      resetSignal *> IO(asyncError.get).flatMap(_.fold(IO.unit)(IO.raiseError)) *>
-        IO.realTime
-          .flatMap { now =>
-            IO {
-              drainInbox(now.toNanos)
-              (queue.headOption.map(_._1), finalTag, now.toNanos)
-            }
-          }
-          .flatMap {
-            case (Some(t), fin, now) if fin.forall(Ordering[Tag].lteq(t, _)) =>
-              step(t, now, last = fin.contains(t))
-            case (_, Some(fin), now)
-                if cfg.keepalive || queue.nonEmpty || pending || !coord.noMoreInput(me, now) =>
-              step(fin, now, last = true)
-            case (_, _, now) if cfg.keepalive || pending || !coord.noMoreInput(me, now) =>
-              awaitSignal *> loop
-            case (_, _, _) => finish(current.nextMicrostep)
-          }
+    /** After the physical wait: true if `t` may start (no message or stop came first). */
+    def begin(t: Tag): Boolean = coord.begin(me, t)
+
+    /** Drains inboxes at physical time `now` and decides the next step. Throws an error raised on
+      * another thread (a watchdog handler).
+      */
+    def next(now: Long): Next =
+      asyncError.get.foreach(e => throw e)
+      drainInbox(now)
+      (queue.headOption.map(_._1), finalTag) match
+        case (Some(t), fin) if fin.forall(Ordering[Tag].lteq(t, _)) =>
+          Next.Step(t, last = fin.contains(t))
+        case (_, Some(fin))
+            if cfg.keepalive || queue.nonEmpty || pending || !coord.noMoreInput(me, now) =>
+          Next.Step(fin, last = true)
+        case _ if cfg.keepalive || pending || !coord.noMoreInput(me, now) => Next.Await
+        case _ => Next.Finish(current.nextMicrostep)

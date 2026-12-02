@@ -28,4 +28,4 @@ object WatchdogMutex:
 object WatchdogMutexMain:
   val config: RunConfig = RunConfig()
   def program(): WatchdogMutex = WatchdogMutex()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

@@ -47,4 +47,4 @@ object InheritedParameter:
 object InheritedParameterMain:
   val config: RunConfig = RunConfig()
   def program(): InheritedParameter = InheritedParameter()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

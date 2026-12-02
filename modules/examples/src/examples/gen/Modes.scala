@@ -43,4 +43,4 @@ object Modes:
 object ModesMain:
   val config: RunConfig = RunConfig(timeout = Some(800.ms), fast = true)
   def program(): Modes = Modes()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

@@ -22,4 +22,4 @@ object FullyConnectedAddressableAfter:
 object FullyConnectedAddressableAfterMain:
   val config: RunConfig = RunConfig()
   def program(): FullyConnectedAddressableAfter = FullyConnectedAddressableAfter()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

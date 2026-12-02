@@ -3,6 +3,7 @@ package examples
 import examples.gen.*
 import munit.CatsEffectSuite
 import reactors.*
+import reactors.typelevel.Runtime
 import reactors.lf as ast
 import reactors.tools.*
 

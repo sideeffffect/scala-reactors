@@ -1,5 +1,7 @@
 package reactors
 
+import reactors.typelevel.Runtime
+
 import cats.effect.IO
 import cats.effect.testkit.TestControl
 import munit.CatsEffectSuite

@@ -27,4 +27,4 @@ object Spacing:
 object SpacingMain:
   val config: RunConfig = RunConfig(fast = true, timeout = Some(1.sec))
   def program(): Spacing = Spacing()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

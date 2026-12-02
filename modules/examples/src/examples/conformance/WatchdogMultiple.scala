@@ -36,4 +36,4 @@ object WatchdogMultiple:
 object WatchdogMultipleMain:
   val config: RunConfig = RunConfig()
   def program(): WatchdogMultiple = WatchdogMultiple()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

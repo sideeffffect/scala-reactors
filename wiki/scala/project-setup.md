@@ -14,15 +14,17 @@ munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.
 
 | Module | Depends on | Content |
 |---|---|---|
-| `core` | cats-effect, fs2 | Reactor DSL, assembly, runtime ([Runtime Implementation](../project/runtime-implementation.md)) |
+| `core` | none | Reactor DSL, assembly, effect-free engine ([Runtime Implementation](../project/runtime-implementation.md)) |
+| `runtime-typelevel` | core, cats-effect, fs2 (test: + core.test) | engine driver on `IO`, `Running`, `LfMain` |
 | `lfsyntax` | none | LF AST, formatter, `LfParser` trait, keywords; abstract test suites |
 | `lfparser-typelevel` | lfsyntax, cats-parse | cats-parse `LfParser` (`reactors.lf.typelevel.Parser`) |
 | `lf` | core, lfsyntax (test: + core.test, lfparser-typelevel) | validator, elaborator, generators, diagrams ([LF Tools](../project/lf-tools.md)) |
 | `cli` | lf, lfparser-typelevel | `lfs` command-line tool, `mainClass = reactors.cli.Main` |
-| `examples` | core (test: + lf) | LF examples, generated Scala (golden files), run tests |
+| `examples` | runtime-typelevel (test: + lf, lfparser-typelevel) | LF examples, generated Scala (golden files), run tests |
 
-Shared settings are in two traits: `Common` (Scala version, flags, `ScalafmtModule`) and
-`CommonTests` (munit). Flags: `-deprecation -feature -unchecked -Wunused:all -Werror`.
+Shared settings are in traits: `Common` (Scala version, flags, `ScalafmtModule`, `moduleDir`),
+`CommonTests` (munit, munit-scalacheck) and `TypelevelTests` (+ munit-cats-effect, cats-effect
+testkit, scalacheck-effect). Flags: `-deprecation -feature -unchecked -Wunused:all -Werror`.
 
 ## Commands
 

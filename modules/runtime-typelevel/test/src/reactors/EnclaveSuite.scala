@@ -1,5 +1,7 @@
 package reactors
 
+import reactors.typelevel.Runtime
+
 import cats.effect.syntax.all.*
 import munit.CatsEffectSuite
 

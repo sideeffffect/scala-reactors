@@ -1,7 +1,5 @@
 package reactors
 
-import cats.effect.IO
-
 /** What a running imperative reaction can see and do. Valid only during the call. */
 trait ReactionContext:
   def tag: Tag
@@ -59,14 +57,11 @@ object Effects:
   val stop: Effects = Effects(Vector(Effect.RequestStop))
   def all(es: IterableOnce[Effects]): Effects = Effects(es.iterator.flatMap(_.items).toVector)
 
-/** Thread-safe entry point for a physical action. */
+/** Thread-safe entry point for a physical action, for callbacks on foreign threads. */
 trait PhysicalHandle[T]:
 
-  /** Schedules at current physical time + min_delay + extra. */
-  def schedule(v: T, extra: Duration = Duration.Zero): IO[Unit]
-
-  /** For callbacks on foreign threads. */
-  def unsafeSchedule(v: T, extra: Duration = Duration.Zero): Unit
+  /** Schedules at current physical time + min_delay + extra. Does not block. */
+  def schedule(v: T, extra: Duration = Duration.Zero): Unit
 
 // Helpers usable inside imperative reaction bodies.
 

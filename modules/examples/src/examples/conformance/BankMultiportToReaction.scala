@@ -35,4 +35,4 @@ object BankMultiportToReaction:
 object BankMultiportToReactionMain:
   val config: RunConfig = RunConfig(timeout = Some(5.sec), fast = true)
   def program(): BankMultiportToReaction = BankMultiportToReaction()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

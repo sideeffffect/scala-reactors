@@ -32,4 +32,4 @@ object ReactionToContainedBank2:
 object ReactionToContainedBank2Main:
   val config: RunConfig = RunConfig(timeout = Some(1.sec), fast = true)
   def program(): ReactionToContainedBank2 = ReactionToContainedBank2()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

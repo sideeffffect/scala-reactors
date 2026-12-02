@@ -51,4 +51,4 @@ object BankOfActionsIsPresentSetup:
 object BankOfActionsIsPresentSetupMain:
   val config: RunConfig = RunConfig()
   def program(): BankOfActionsIsPresentSetup = BankOfActionsIsPresentSetup()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

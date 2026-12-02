@@ -37,4 +37,4 @@ object EnclaveUnconnected:
 object EnclaveUnconnectedMain:
   val config: RunConfig = RunConfig(timeout = Some(1.sec), fast = true)
   def program(): EnclaveUnconnected = EnclaveUnconnected()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

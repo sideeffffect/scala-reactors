@@ -39,4 +39,4 @@ object EnclaveConnectionMicrostepDelay:
 object EnclaveConnectionMicrostepDelayMain:
   val config: RunConfig = RunConfig()
   def program(): EnclaveConnectionMicrostepDelay = EnclaveConnectionMicrostepDelay()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

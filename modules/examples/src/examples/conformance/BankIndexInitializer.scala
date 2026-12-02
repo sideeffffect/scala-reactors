@@ -53,4 +53,4 @@ object BankIndexInitializer:
 object BankIndexInitializerMain:
   val config: RunConfig = RunConfig()
   def program(): BankIndexInitializer = BankIndexInitializer()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

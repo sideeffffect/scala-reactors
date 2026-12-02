@@ -46,4 +46,4 @@ object InheritanceAction:
 object InheritanceActionMain:
   val config: RunConfig = RunConfig(fast = true)
   def program(): InheritanceAction = InheritanceAction()
-  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = reactors.typelevel.LfMain.run(program(), config, args)

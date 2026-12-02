@@ -23,22 +23,34 @@ trait Common extends ScalaModule with ScalafmtModule:
   def scalaVersion = Versions.scala
   def scalacOptions = Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Werror")
 
+  /** munit and ScalaCheck; no effect system. */
   trait CommonTests extends ScalaTests with TestModule.Munit with ScalafmtModule:
     def mvnDeps = Seq(
       mvn"org.scalameta::munit:${Versions.munit}",
+      mvn"org.scalameta::munit-scalacheck:${Versions.munitScalacheck}"
+    )
+
+  /** Tests on cats-effect: munit-cats-effect, `TestControl`, effectful ScalaCheck. */
+  trait TypelevelTests extends CommonTests:
+    override def mvnDeps = super.mvnDeps() ++ Seq(
       mvn"org.typelevel::munit-cats-effect:${Versions.munitCatsEffect}",
       mvn"org.typelevel::cats-effect-testkit:${Versions.catsEffect}",
-      mvn"org.scalameta::munit-scalacheck:${Versions.munitScalacheck}",
       mvn"org.typelevel::scalacheck-effect-munit:${Versions.scalacheckEffect}"
     )
 
-/** Reactor runtime: model, assembly, schedulers. */
+/** Shared reactor core: DSL, assembly, time, effect-free engine. No dependencies. */
 object core extends Common:
+  object test extends CommonTests
+
+/** Reactor runtime on cats-effect and fs2: drives the engine with one fiber per enclave. */
+object `runtime-typelevel` extends Common:
+  def moduleDeps = Seq(core)
   def mvnDeps = Seq(
     mvn"org.typelevel::cats-effect:${Versions.catsEffect}",
     mvn"co.fs2::fs2-core:${Versions.fs2}"
   )
-  object test extends CommonTests
+  object test extends TypelevelTests:
+    def moduleDeps = super.moduleDeps ++ Seq(core.test)
 
 /** Lingua Franca syntax: AST, formatter, `LfParser` interface. No dependencies. Its tests are
   * abstract suites that each parser module runs.
@@ -67,10 +79,10 @@ object cli extends Common:
 
 /** Example programs: hand-written Scala DSL and Scala generated from LF. */
 object examples extends Common:
-  def moduleDeps = Seq(core)
+  def moduleDeps = Seq(`runtime-typelevel`)
   // Generated code may leave a context bound of a base trait unused.
   def scalacOptions = super.scalacOptions() ++ Seq("-Wconf:msg=unused implicit parameter:s")
-  object test extends CommonTests:
+  object test extends TypelevelTests:
     def moduleDeps = super.moduleDeps ++ Seq(lf, `lfparser-typelevel`)
     def forkEnv = Task {
       super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
