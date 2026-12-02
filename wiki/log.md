@@ -99,3 +99,9 @@
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → 51 articles, 0 errors.
 - Checked: new article indexed and linked from Runtime Implementation and LF Tools; outdated "no seed-based TestControl test" note in Runtime Implementation replaced.
+
+## [2026-12-02] learn | Commit cadence rule
+- AGENTS.md now requires frequent, continual commits and pushes to `origin/main`; wiki changes are committed and pushed as soon as the wiki lint is clean.
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` after the AGENTS.md commit-cadence change.

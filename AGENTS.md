@@ -52,7 +52,10 @@ in every session. No exceptions.
    - append a `lint` entry to `wiki/log.md`.
 6. **A task is not done** until the wiki contains what the task taught, `wiki/index.md` and
    `wiki/log.md` are updated, and the lint is clean.
-7. **Commit wiki changes together with the code** that they describe.
+7. **Commit and push wiki changes at once.** When the wiki lint is clean, commit and push to
+   `origin/main` immediately. Do not collect wiki edits until the end of the task. Small wiki-only
+   commits are good. If a wiki change describes code that you are still writing, commit it with
+   that code.
 
 Use the **`karpathy-llm-wiki` skill** for all wiki operations (ingest, query, lint, archive).
 It defines the exact file formats.
@@ -91,8 +94,11 @@ Each article that has an implementation links to the Scala code, as
 ## Git workflow
 
 - Work directly on `main`. Do not open PRs.
-- Commit and push to upstream `origin/main` after each finished change. Never leave local
-  commits unpushed.
+- Commit and push to upstream `origin/main` often and continually: after each small, finished
+  change that passes the checks. Do not wait for the end of the task. Many small commits are
+  better than one large commit.
+- Wiki changes: commit and push each one as soon as the wiki lint is clean (see wiki rule 7).
+- Never leave local commits unpushed. Never end a session with uncommitted changes.
 - Run `git pull --rebase origin main` before you push. Never force-push.
 - Push only after the checks below pass.
 
