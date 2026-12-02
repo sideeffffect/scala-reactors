@@ -20,7 +20,7 @@ object AstGen:
         t <- Gen.listOfN(4, Gen.oneOf(('a' to 'z') ++ ('0' to '9') :+ '_'))
       yield (h :: t).mkString)
     )
-    .filter(s => !Grammar.keywords(s))
+    .filter(s => !LfParser.keywords(s))
 
   private def smallList[A](g: Gen[A], max: Int = 3): Gen[List[A]] =
     Gen.choose(0, max).flatMap(Gen.listOfN(_, g))

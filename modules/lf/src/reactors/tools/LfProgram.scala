@@ -57,17 +57,21 @@ object LfProgram:
   def resolve(from: String, rel: String): String =
     Path.of(from).toAbsolutePath.getParent.resolve(rel).normalize.toString
 
-  def fromString(text: String, file: String = "<input>.lf"): Either[Vector[Diagnostic], LfProgram] =
+  def fromString(text: String, file: String = "<input>.lf")(using
+      ast.LfParser
+  ): Either[Vector[Diagnostic], LfProgram] =
     parse(text, file).map(m => LfProgram(file, m, Map.empty))
 
-  def parse(text: String, file: String): Either[Vector[Diagnostic], ast.Model] =
-    ast.Parser
+  def parse(text: String, file: String)(using
+      parser: ast.LfParser
+  ): Either[Vector[Diagnostic], ast.Model] =
+    parser
       .parse(text)
       .left
       .map(e => Vector(Diagnostic(Severity.Error, e.message, file, ast.Pos(e.line, e.column))))
 
   /** Loads a file and all files it imports with `from "file.lf"`. */
-  def load(path: Path): Either[Vector[Diagnostic], LfProgram] =
+  def load(path: Path)(using ast.LfParser): Either[Vector[Diagnostic], LfProgram] =
     val file = path.toAbsolutePath.normalize.toString
     def read(f: String): Either[Vector[Diagnostic], ast.Model] =
       if !Files.exists(Path.of(f)) then

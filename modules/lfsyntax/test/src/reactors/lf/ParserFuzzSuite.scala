@@ -1,6 +1,6 @@
 package reactors.lf
 
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, Path}
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Shrink}
 import org.scalacheck.Prop.forAll
@@ -10,17 +10,13 @@ import scala.jdk.CollectionConverters.*
 /** Mutation fuzzing on the vendored corpus, and token soup. The parser must never throw; when it
   * accepts the input, the formatter laws must hold; error positions must point into the text.
   */
-class ParserFuzzSuite extends ScalaCheckSuite:
+abstract class ParserFuzzSuite extends ScalaCheckSuite with ParserUnderTest:
 
   override def scalaCheckTestParameters: Parameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(400)
 
   private lazy val corpus: Vector[(String, String)] =
-    val dir = sys.env
-      .get("MILL_TEST_RESOURCE_DIR")
-      .map(_.split(java.io.File.pathSeparator).head)
-      .map(Paths.get(_).resolve("corpus"))
-      .getOrElse(Paths.get(getClass.getResource("/corpus").toURI))
+    val dir = ParserUnderTest.corpusDir
     val s = Files.walk(dir)
     try
       s.iterator.asScala
@@ -130,7 +126,7 @@ class ParserFuzzSuite extends ScalaCheckSuite:
   /** `None` when all laws hold, else the reason. */
   private def check(text: String): Option[String] =
     try
-      Parser.parse(text) match
+      parser.parse(text) match
         case Left(e) =>
           val lines = text.split("\n", -1)
           if e.line < 1 || e.line > lines.length || e.column < 1 then
@@ -139,7 +135,7 @@ class ParserFuzzSuite extends ScalaCheckSuite:
           else None
         case Right(m) =>
           val out = Formatter.format(m)
-          Parser.parse(out) match
+          parser.parse(out) match
             case Left(e)              => Some(s"reparse failed: ${e.show}\n--- text ---\n$out")
             case Right(m2) if m2 != m => Some(s"round trip changed the AST\n--- text ---\n$out")
             case Right(m2) if Formatter.format(m2) != out => Some("format is not idempotent")

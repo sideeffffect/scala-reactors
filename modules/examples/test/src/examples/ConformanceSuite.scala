@@ -12,6 +12,7 @@ import scala.jdk.CollectionConverters.*
   * `modules/examples/src/examples/conformance/`, one package per LF file.
   */
 class ConformanceSuite extends CatsEffectSuite:
+  given reactors.lf.LfParser = reactors.lf.typelevel.Parser
 
   private val root = Path.of(sys.env.getOrElse("REPO_ROOT", ".")).toAbsolutePath.normalize
   private val lfDir = root.resolve("modules/examples/lf/conformance")

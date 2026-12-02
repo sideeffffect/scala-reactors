@@ -1,17 +1,14 @@
-package reactors.lf
+package reactors.lf.typelevel
 
+import reactors.lf.*
 import cats.parse.{Caret, LocationMap, Parser as P, Parser0 as P0}
-
-/** A parse failure: 1-based line and column, message and the offending source line. */
-final case class ParseError(line: Int, column: Int, message: String, lineText: String):
-  def show: String = s"$line:$column: $message\n$lineText\n${" " * (column - 1)}^"
 
 /** Lingua Franca parser (cats-parse), after `LinguaFranca.xtext`.
   *
   * Every token skips leading whitespace and comments. Comments directly before a top-level element
   * or a reactor/mode member are kept as its `comments`; other comments are dropped.
   */
-object Parser:
+object Parser extends LfParser:
 
   def parse(text: String): Either[ParseError, Model] =
     Grammar.model.parseAll(text).left.map(toError(text, _))
@@ -48,56 +45,7 @@ object Parser:
 private object Grammar:
   type MemberK = (List[Comment], Pos) => Member
 
-  val keywords: Set[String] = Set(
-    "target",
-    "import",
-    "main",
-    "realtime",
-    "reactor",
-    "state",
-    "time",
-    "mutable",
-    "input",
-    "output",
-    "timer",
-    "action",
-    "reaction",
-    "startup",
-    "shutdown",
-    "after",
-    "deadline",
-    "mutation",
-    "preamble",
-    "new",
-    "federated",
-    "at",
-    "as",
-    "from",
-    "widthof",
-    "const",
-    "method",
-    "interleaved",
-    "mode",
-    "initial",
-    "reset",
-    "history",
-    "watchdog",
-    "extends",
-    "forever",
-    "never",
-    "tardy",
-    "logical",
-    "physical",
-    "private",
-    "public",
-    "STP",
-    "STAA",
-    "serializer",
-    "true",
-    "True",
-    "false",
-    "False"
-  )
+  val keywords: Set[String] = LfParser.keywords
 
   // ------------------------------------------------------------ lexical
 

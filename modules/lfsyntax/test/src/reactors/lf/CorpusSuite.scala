@@ -4,16 +4,16 @@ import java.nio.file.{Files, Path, Paths}
 import scala.jdk.CollectionConverters.*
 
 /** Parse, round-trip and idempotence checks on real LF files. */
-class CorpusSuite extends munit.FunSuite:
+abstract class CorpusSuite extends munit.FunSuite with ParserUnderTest:
   override val munitTimeout = scala.concurrent.duration.Duration(10, "min")
 
   /** `None` when the file passes; otherwise a one-line reason. */
   def check(text: String): Option[String] =
-    Parser.parse(text) match
+    parser.parse(text) match
       case Left(e)  => Some(s"parse ${e.line}:${e.column}: ${e.message}")
       case Right(m) =>
         val out = Formatter.format(m)
-        Parser.parse(out) match
+        parser.parse(out) match
           case Left(e) =>
             Some(s"reparse ${e.line}:${e.column}: ${e.message} [${e.lineText.trim}]")
           case Right(m2) if m2 != m => Some("round trip changed the AST")
@@ -35,11 +35,7 @@ class CorpusSuite extends munit.FunSuite:
       .mkString("\n")
 
   test("vendored corpus parses and round-trips"):
-    val dir = sys.env
-      .get("MILL_TEST_RESOURCE_DIR")
-      .map(_.split(java.io.File.pathSeparator).head)
-      .map(Paths.get(_).resolve("corpus"))
-      .getOrElse(Paths.get(getClass.getResource("/corpus").toURI))
+    val dir = ParserUnderTest.corpusDir
     val (total, failures) = run(dir)
     assert(total >= 15, s"only $total vendored files in $dir")
     assert(failures.isEmpty, report("vendored", total, failures))

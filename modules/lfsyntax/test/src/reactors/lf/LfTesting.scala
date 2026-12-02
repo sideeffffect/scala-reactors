@@ -1,10 +1,10 @@
 package reactors.lf
 
 /** Helpers shared by the parser and formatter suites. */
-trait LfTesting extends munit.FunSuite:
+trait LfTesting extends munit.FunSuite with ParserUnderTest:
 
   def parseOk(src: String)(using munit.Location): Model =
-    Parser.parse(src).fold(e => fail(e.show), identity)
+    parser.parse(src).fold(e => fail(e.show), identity)
 
   /** Members of `reactor R { <body> }`. */
   def members(body: String)(using munit.Location): List[Member] =
@@ -19,7 +19,7 @@ trait LfTesting extends munit.FunSuite:
   def roundTrip(src: String)(using munit.Location): String =
     val m = parseOk(src)
     val out = Formatter.format(m)
-    val m2 = Parser.parse(out).fold(e => fail(s"reparse failed: ${e.show}\n$out"), identity)
+    val m2 = parser.parse(out).fold(e => fail(s"reparse failed: ${e.show}\n$out"), identity)
     assertEquals(m2, m, out)
     assertEquals(Formatter.format(m2), out)
     out

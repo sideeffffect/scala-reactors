@@ -15,9 +15,10 @@ munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.
 | Module | Depends on | Content |
 |---|---|---|
 | `core` | cats-effect, fs2 | Reactor DSL, assembly, runtime ([Runtime Implementation](../project/runtime-implementation.md)) |
-| `lfsyntax` | cats-parse | LF AST, parser, formatter |
-| `lf` | core, lfsyntax (test: + core.test) | validator, elaborator, generators, diagrams ([LF Tools](../project/lf-tools.md)) |
-| `cli` | lf | `lfs` command-line tool, `mainClass = reactors.cli.Main` |
+| `lfsyntax` | none | LF AST, formatter, `LfParser` trait, keywords; abstract test suites |
+| `lfparser-typelevel` | lfsyntax, cats-parse | cats-parse `LfParser` (`reactors.lf.typelevel.Parser`) |
+| `lf` | core, lfsyntax (test: + core.test, lfparser-typelevel) | validator, elaborator, generators, diagrams ([LF Tools](../project/lf-tools.md)) |
+| `cli` | lf, lfparser-typelevel | `lfs` command-line tool, `mainClass = reactors.cli.Main` |
 | `examples` | core (test: + lf) | LF examples, generated Scala (golden files), run tests |
 
 Shared settings are in two traits: `Common` (Scala version, flags, `ScalafmtModule`) and

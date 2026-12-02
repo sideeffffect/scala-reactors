@@ -10,6 +10,7 @@ import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 
 class ExamplesSuite extends CatsEffectSuite:
+  given reactors.lf.LfParser = reactors.lf.typelevel.Parser
 
   private val root = Path.of(sys.env.getOrElse("REPO_ROOT", "."))
   private val lfDir = root.resolve("modules/examples/lf")
@@ -100,7 +101,9 @@ class ExamplesSuite extends CatsEffectSuite:
     )
     mains.foreach { (file, prog, cfg) =>
       val text = LfExporter.toLf(prog, Some(cfg)).fold(es => fail(es.mkString("\n")), identity)
-      val exported = ast.Parser.parse(text).fold(e => fail(s"$file: ${e.message}\n$text"), identity)
+      val exported = reactors.lf.typelevel.Parser
+        .parse(text)
+        .fold(e => fail(s"$file: ${e.message}\n$text"), identity)
       val source = LfProgram.load(lfDir.resolve(file)).fold(ds => fail(ds.mkString), identity)
       val sourceClasses = source.classes.values.map(_.cls).map(c => c.name -> c).toMap
       val canon = Canon(sourceClasses.values)

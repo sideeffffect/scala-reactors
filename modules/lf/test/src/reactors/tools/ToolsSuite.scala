@@ -2,9 +2,9 @@ package reactors.tools
 
 import munit.FunSuite
 import reactors.*
-import reactors.lf as ast
 
 final class ToolsSuite extends FunSuite:
+  given reactors.lf.LfParser = reactors.lf.typelevel.Parser
 
   private def prog(body: String, target: String = "Scala"): LfProgram =
     LfProgram.fromString(s"target $target\n$body").fold(ds => fail(ds.mkString("\n")), identity)
@@ -101,7 +101,8 @@ final class ToolsSuite extends FunSuite:
     final class Top extends Reactor:
       val h = child(Hello())
     val text = LfExporter.toLf(Top(), None).fold(es => fail(es.mkString("\n")), identity)
-    val m = ast.Parser.parse(text).fold(e => fail(s"${e.message}\n$text"), identity)
+    val m =
+      reactors.lf.typelevel.Parser.parse(text).fold(e => fail(s"${e.message}\n$text"), identity)
     assertEquals(m.reactors.flatMap(_.name).toSet, Set("Hello", "Top"))
     assert(text.contains("timer t(0, 10 ms)"), text)
     assert(text.contains("n.update(_ + 1)"), text)

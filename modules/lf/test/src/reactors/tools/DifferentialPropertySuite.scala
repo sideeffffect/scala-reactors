@@ -12,6 +12,7 @@ import scala.util.Try
   * agree on causality loops, levels, precedence edges and connections.
   */
 class DifferentialPropertySuite extends ScalaCheckSuite:
+  given reactors.lf.LfParser = reactors.lf.typelevel.Parser
 
   override def scalaCheckTestParameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(300)

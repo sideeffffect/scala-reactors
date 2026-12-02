@@ -1,6 +1,6 @@
 package reactors.lf
 
-class ParserSuite extends LfTesting:
+abstract class ParserSuite extends LfTesting:
 
   // ------------------------------------------------------------ top level
 
@@ -488,7 +488,7 @@ class ParserSuite extends LfTesting:
       case _ => fail(s"unexpected $ms")
 
   test("modes reject inputs"):
-    assert(Parser.parse("reactor R { mode M { input x } }").isLeft)
+    assert(parser.parse("reactor R { mode M { input x } }").isLeft)
 
   // ------------------------------------------------------------ expressions and lexical details
 
@@ -565,8 +565,8 @@ class ParserSuite extends LfTesting:
       case m => fail(s"unexpected $m")
 
   test("keywords are not identifiers"):
-    assert(Parser.parse("reactor R { state reset = 1 }").isLeft)
-    assert(Parser.parse("reactor R { input physical }").isLeft)
+    assert(parser.parse("reactor R { state reset = 1 }").isLeft)
+    assert(parser.parse("reactor R { input physical }").isLeft)
 
   test("comments before members are kept, same-line comments trail"):
     val ms = members(
@@ -623,14 +623,14 @@ class ParserSuite extends LfTesting:
   // ------------------------------------------------------------ errors
 
   test("error: missing closing brace reports line and column"):
-    Parser.parse("target C\nreactor R {\n  input x\n") match
+    parser.parse("target C\nreactor R {\n  input x\n") match
       case Left(e) =>
         assertEquals((e.line, e.column), (4, 1))
         assert(e.message.contains("'}'"), e.message)
       case Right(m) => fail(s"unexpected success: $m")
 
   test("error: bad token inside a member"):
-    Parser.parse("target C\nreactor R {\n  input x: int\n  timer t(0, ?)\n}") match
+    parser.parse("target C\nreactor R {\n  input x: int\n  timer t(0, ?)\n}") match
       case Left(e) =>
         assertEquals((e.line, e.column), (4, 14))
         assertEquals(e.lineText, "  timer t(0, ?)")
@@ -638,12 +638,12 @@ class ParserSuite extends LfTesting:
       case Right(m) => fail(s"unexpected success: $m")
 
   test("error: unterminated code block"):
-    Parser.parse("reactor R {\n  reaction(a) {= x;\n}") match
+    parser.parse("reactor R {\n  reaction(a) {= x;\n}") match
       case Left(e)  => assertEquals(e.line, 3)
       case Right(m) => fail(s"unexpected success: $m")
 
   test("error: instantiation without new"):
-    Parser.parse("reactor R {\n  a = Foo()\n}") match
+    parser.parse("reactor R {\n  a = Foo()\n}") match
       case Left(e) =>
         assertEquals((e.line, e.column), (2, 7))
         assert(e.message.contains("'new'"), e.message)

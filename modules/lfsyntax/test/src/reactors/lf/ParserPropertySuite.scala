@@ -5,14 +5,14 @@ import org.scalacheck.Prop.forAll
 import org.scalacheck.Test.Parameters
 
 /** Formatter laws on generated ASTs: `parse(format(m)) == m`, and `format` is idempotent. */
-class ParserPropertySuite extends ScalaCheckSuite:
+abstract class ParserPropertySuite extends ScalaCheckSuite with ParserUnderTest:
   import AstGen.given
 
   override def scalaCheckTestParameters: Parameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(300).withMaxDiscardRatio(10)
 
   private def reparse(out: String): Either[String, Model] =
-    Parser.parse(out).left.map(e => s"reparse failed: ${e.show}\n--- text ---\n$out")
+    parser.parse(out).left.map(e => s"reparse failed: ${e.show}\n--- text ---\n$out")
 
   property("parse(format(m)) == m"):
     forAll(AstGen.model) { m =>

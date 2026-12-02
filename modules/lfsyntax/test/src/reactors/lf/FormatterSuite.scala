@@ -1,6 +1,6 @@
 package reactors.lf
 
-class FormatterSuite extends LfTesting:
+abstract class FormatterSuite extends LfTesting:
 
   test("canonical layout of a small program"):
     val src =
@@ -99,7 +99,7 @@ class FormatterSuite extends LfTesting:
       )
     )
     val out = Formatter.format(m)
-    assertEquals(Parser.parse(out), Right(m))
+    assertEquals(parser.parse(out), Right(m))
 
   test("semicolon after a body-less reaction followed by a connection"):
     val m = Model(
@@ -128,7 +128,7 @@ class FormatterSuite extends LfTesting:
       )
     )
     val out = Formatter.format(m)
-    assertEquals(Parser.parse(out), Right(m), out)
+    assertEquals(parser.parse(out), Right(m), out)
     assert(out.contains("reaction(a);"), out)
     assert(out.contains("state s;"), out)
     assert(out.contains("state z = 0;"), out)

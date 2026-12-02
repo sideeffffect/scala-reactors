@@ -12,6 +12,8 @@ final case class Outcome(code: Int, out: String, err: String)
 /** `lfs`: tools for Lingua Franca and the Scala reactor runtime. */
 object Cli:
 
+  given ast.LfParser = reactors.lf.typelevel.Parser
+
   val usage: String =
     """usage: lfs <command> [options]
       |

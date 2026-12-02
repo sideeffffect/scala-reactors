@@ -40,20 +40,28 @@ object core extends Common:
   )
   object test extends CommonTests
 
-/** Lingua Franca syntax: AST, parser, formatter. No runtime dependency. */
+/** Lingua Franca syntax: AST, formatter, `LfParser` interface. No dependencies. Its tests are
+  * abstract suites that each parser module runs.
+  */
 object lfsyntax extends Common:
-  def mvnDeps = Seq(mvn"org.typelevel::cats-parse:${Versions.catsParse}")
   object test extends CommonTests
+
+/** LF parser on cats-parse. */
+object `lfparser-typelevel` extends Common:
+  def moduleDeps = Seq(lfsyntax)
+  def mvnDeps = Seq(mvn"org.typelevel::cats-parse:${Versions.catsParse}")
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(lfsyntax.test)
 
 /** Lingua Franca tools on top of the runtime: elaboration, validator, diagrams, generators. */
 object lf extends Common:
   def moduleDeps = Seq(core, lfsyntax)
   object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(core.test)
+    def moduleDeps = super.moduleDeps ++ Seq(core.test, `lfparser-typelevel`)
 
 /** Command-line tool `lfs`. */
 object cli extends Common:
-  def moduleDeps = Seq(lf)
+  def moduleDeps = Seq(lf, `lfparser-typelevel`)
   def mainClass = Some("reactors.cli.Main")
   object test extends CommonTests
 
@@ -63,7 +71,7 @@ object examples extends Common:
   // Generated code may leave a context bound of a base trait unused.
   def scalacOptions = super.scalacOptions() ++ Seq("-Wconf:msg=unused implicit parameter:s")
   object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(lf)
+    def moduleDeps = super.moduleDeps ++ Seq(lf, `lfparser-typelevel`)
     def forkEnv = Task {
       super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
     }

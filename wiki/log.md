@@ -245,3 +245,15 @@
 
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → 52 articles, 0 errors. Checked code paths in articles point to `modules/`.
+
+## [2026-12-02] learn | LF parser behind an interface
+- `lfsyntax` keeps AST, formatter, `LfParser` trait (`parse(text): Either[ParseError, Model]`) and
+  `LfParser.keywords`; the cats-parse parser moved to module `lfparser-typelevel`.
+- Shared parser suites in `lfsyntax/test` are abstract (`ParserUnderTest.parser`); each parser
+  module's tests subclass them. The corpus resources are found by classpath
+  (`ParserUnderTest.corpusDir`), not `MILL_TEST_RESOURCE_DIR`, which names only the running
+  module's resources.
+- `LfProgram.parse/load/fromString` take a `using LfParser`.
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → 0 errors.
