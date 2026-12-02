@@ -1,0 +1,33 @@
+// Generated from BroadcastAfter.lf by reactors-lf. Do not edit.
+package examples.conformance.broadcastafter
+
+import reactors.*
+
+class Source() extends Reactor:
+  val out = outputNamed[Int]("out", "Int")
+  reaction(startup).effects(out) {
+    out.set(42)
+  }
+
+class Destination(val bank_index: Int = 0) extends Reactor:
+  paramNamed("bank_index", "Int", bank_index, "0")
+  val in = inputNamed[Int]("in", "Int")
+  val received = stateNamed[Boolean]("received", () => false, false, "Boolean", "false")
+  reaction(in) {
+    if in.get != 42 then throw AssertionError(s"Expected 42, got ${in.get}.")
+    if elapsed != 1.sec then throw AssertionError(s"Expected input after 1 s, got $elapsed.")
+    received.set(true)
+  }
+  reaction(shutdown) {
+    if !received.get then throw AssertionError(s"Destination $bank_index received no input!")
+  }
+
+class BroadcastAfter() extends Reactor:
+  val a = childNamed("a", Source())
+  val b = bankNamed("b", 4)(bank_index => Destination(bank_index = bank_index))
+  connectAll(Vector(a.out), Vector(b.ports(_.in)), true, Some(1.sec), false)
+
+object BroadcastAfterMain:
+  val config: RunConfig = RunConfig(timeout = Some(2.sec), fast = true)
+  def program(): BroadcastAfter = BroadcastAfter()
+  def main(args: Array[String]): Unit = LfMain.run(program(), config, args)

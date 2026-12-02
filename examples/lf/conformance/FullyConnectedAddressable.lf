@@ -1,0 +1,34 @@
+target Scala
+
+reactor Node(num_nodes: Int = 4, bank_index: Int = 0) {
+  input[num_nodes] in: Int
+  output[num_nodes] out: Int
+  state received: Int = 0
+  state triggered: Boolean = false
+
+  reaction(startup) -> out {=
+    out((bank_index + 1) % num_nodes).set(bank_index)
+  =}
+
+  reaction(in) {=
+    triggered.set(true)
+    val present = in.presentChannels
+    present.foreach(i => received.set(in(i).get))
+    val expected = if bank_index == 0 then num_nodes - 1 else bank_index - 1
+    if present.size != 1 then
+      throw AssertionError(s"Received ${present.size} messages, but expecting only one!")
+    if received.get != expected then
+      throw AssertionError(s"Received ${received.get}, but expected $expected!")
+  =}
+
+  reaction(shutdown) {=
+    if !triggered.get then throw AssertionError("Received no input!")
+  =}
+}
+
+main reactor(num_nodes: Int = 4) {
+  nodes1 = new[num_nodes] Node(num_nodes = num_nodes)
+  nodes1.out -> interleaved(nodes1.in)
+  nodes2 = new[num_nodes] Node(num_nodes = num_nodes)
+  interleaved(nodes2.out) -> nodes2.in
+}

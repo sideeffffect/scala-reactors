@@ -1,0 +1,25 @@
+target Scala
+
+reactor Node(num_nodes: Int = 4, bank_index: Int = 0) {
+  input[num_nodes] in: Int
+  output out: Int
+  state received: Boolean = false
+
+  reaction(startup) -> out {= out.set(bank_index) =}
+
+  reaction(in) {=
+    val count = in.presentChannels.size
+    if count > 0 then received.set(true)
+    if count != num_nodes then
+      throw AssertionError(s"Received $count messages, expected $num_nodes.")
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("Received no input!")
+  =}
+}
+
+main reactor(num_nodes: Int = 4) {
+  nodes = new[num_nodes] Node(num_nodes = num_nodes)
+  (nodes.out)+ -> nodes.in
+}
