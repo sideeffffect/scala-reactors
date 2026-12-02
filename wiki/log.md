@@ -330,3 +330,9 @@
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors.
 - Heuristic: ZIO Blocks no longer says #2040 contains the `NonFatal` change alone; index row matches.
+
+## [2026-12-02] lint | 1 issue found, 1 fixed
+- Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors; backticked-path check clean.
+- Checked 2 upstream commits (zio-blocks issue #2039 and PRs #2040/#2041; new Skill: Share a Scala Reproducer): new article indexed and linked from ZIO Blocks; no remaining "not filed yet" claim.
+- Fixed format: Skill: Share a Scala Reproducer had no `> Raw:` header line; added `none (first-hand)`. Now every article has one (checked by script).
+- Suggestion: `scripts/wiki-lint.py` could check the `> Raw:` header; it does not today.

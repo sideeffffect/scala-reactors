@@ -1,6 +1,7 @@
 # Skill: Share a Scala Reproducer
 
 > Sources: first-hand, filing zio/zio-blocks#2039, 2026-12-02; Scastie source (`scalacenter/scastie`, `api/.../Inputs.scala`, `ScalaTarget.scala`, `ApiModels.scala`), 2026-12-02
+> Raw: none (first-hand procedure; Scastie source read on GitHub, not saved)
 
 ## Overview
 
