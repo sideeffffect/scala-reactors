@@ -168,6 +168,11 @@ reaction(watch) -> watch {= /* logical reaction at the expiry tag */ =}
 - The watchdog is also a trigger. The test `Watchdog.lf` expects `reaction(watch)` at logical time
   = start tag time + timeout.
 - Most watchdog tests are in `test/C/src/concurrent/failing/`. Treat watchdogs as experimental.
+- Exact rule (generated function in `CWatchdogGenerator`): on expiry, lock the environment,
+  schedule the trigger at `(expiration, 0)`, or at current tag + 1 microstep if that tag is not in
+  the future, then run the handler body. After the handler, expiration = NEVER
+  ([raw](../../raw/runtimes/2026-12-02-reactor-c-watchdog.md)).
+- The Scala runtime implements watchdogs; see [Runtime Implementation](../project/runtime-implementation.md).
 
 ## Enclaves (C, experimental)
 

@@ -66,6 +66,22 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
   and reset state on reset entry; shutdown only for modes that were ever active.
 - Deadlines: checked lazily against physical time before a reaction runs; the handler runs
   instead of the body on a violation.
+- **Watchdogs** (2026-12-02, `Watchdog` in `Model.scala`, `watch`/`HandlerCtx` in
+  `Runtime.scala`): `watchdog(timeout, actions*) { handler }`; reactions start it with
+  `w.start(extra)` (expiration = current logical time + timeout + extra) and stop it with
+  `w.stop()`, both declared as effects; `reaction(w)` reacts to the expiry.
+  - Real-time mode, as reactor-c ([raw](../../raw/runtimes/2026-12-02-reactor-c-watchdog.md)):
+    `start` bumps a generation counter and starts a fiber that sleeps until physical time passes
+    the expiration. If the generation is unchanged, the handler runs under the owner's lock
+    (reactions of a reactor with watchdogs also take it), then the expiry is queued at
+    `(expiration, 0)`, or the next microstep if that tag has passed. So the handler detects a slow
+    reaction elsewhere, but the trigger tag is still logical.
+  - Fast mode: physical time has no meaning, so the expiry is a logical event that a restart or
+    stop replaces. The handler runs in the loop at the expiry tag. Deterministic.
+  - The handler may read and write its reactor's state, schedule actions in its effects (logical
+    ones relative to the expiry tag) and request stop; ports and modes are refused.
+  - Tests: `core/test/src/reactors/WatchdogSuite.scala`; LF ports `Watchdog*.lf` in the
+    conformance suite. Removing the lock makes the mutual-exclusion test fail.
 - `RunResult.valuesOf("main.x.out")` gives `(elapsed tag, value)` pairs from the trace.
 
 ## Determinism notes
@@ -83,7 +99,7 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
 
 - `TestControl` is used with its default seed only ([TestControl](../scala/cats-effect-testcontrol.md)).
 - No benchmarks yet. Effects are boxed (`Any` values in maps); performance unknown.
-- No federation, no mutations, no watchdog runtime support (watchdogs elaborate to physical actions).
+- No federation, no mutations.
 
 ## See Also
 

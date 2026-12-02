@@ -63,6 +63,8 @@ Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/exampl
 - **Banks:** the member lambda's parameter is `bank_index` (the member index, as in C target
   code); an LF parameter reference `bank_index` in an argument means the **parent's** parameter
   and is generated as `this.bank_index`. The lambda parameter is `_` when unused (`-Werror`).
+- `watchdog w(t) -> a {= h =}` → `val w = watchdogNamed("w", t, a) { h }`, emitted after
+  actions; reaction bodies use `w.start()`, `w.stop()`.
 - An LF parameter must not be named like a `Reactor` member (`name`, `parent`, ...): error.
 - `Options.packageOf` maps an LF file to its Scala package; imports then refer to that package.
   The conformance suite uses one package per LF file, so test files can reuse class names.

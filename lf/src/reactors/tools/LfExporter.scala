@@ -199,6 +199,19 @@ object LfExporter:
               typeOf(a.typeName)
             )()
           )
+        case Decl.WatchdogDecl(w) =>
+          put(
+            w.mode,
+            ast.Watchdog(
+              Nil,
+              w.name,
+              src(r, w, "timeout").getOrElse(timeExpr(w.timeout)),
+              w.effects.toList.collect { case a: Action[?] =>
+                ast.Effect.Ref(ast.VarRef(None, a.name, false, None)())
+              },
+              ast.Code(w.handler.source)
+            )()
+          )
         case Decl.StateDecl(s) =>
           put(
             s.mode,
@@ -311,6 +324,7 @@ object LfExporter:
             case BuiltinKind.Reset    => ast.Trigger.Reset
         case t: Timer       => ast.Trigger.Ref(ast.VarRef(None, t.name, false, None)())
         case a: Action[?]   => ast.Trigger.Ref(ast.VarRef(None, a.name, false, None)())
+        case w: Watchdog    => ast.Trigger.Ref(ast.VarRef(None, w.name, false, None)())
         case ps: PortSet[?] => ast.Trigger.Ref(ref(owner, ps))
       }
       val sources = x.sources.toList.map { case ps: PortSet[?] => ref(owner, ps) }
@@ -321,6 +335,7 @@ object LfExporter:
             m.name
           )
         case a: Action[?]   => ast.Effect.Ref(ast.VarRef(None, a.name, false, None)())
+        case w: Watchdog    => ast.Effect.Ref(ast.VarRef(None, w.name, false, None)())
         case ps: PortSet[?] => ast.Effect.Ref(ref(owner, ps))
       }
       val attrs = x.body match

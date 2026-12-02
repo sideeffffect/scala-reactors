@@ -158,6 +158,41 @@ final class Action[T] private[reactors] (
   def handle(using ctx: ReactionContext): PhysicalHandle[T] = ctx.physicalHandle(this)
   override def toString: String = fqn
 
+/** LF `watchdog w(timeout) -> effects {= handler =}`: expires `timeout` after the logical time of
+  * [[start]] unless restarted or stopped. On expiry the handler runs and `w` triggers reactions. In
+  * real-time mode expiry is physical time passing the expiration (the handler runs on its own
+  * fiber, mutually exclusive with the owner's reactions); in fast mode expiry is the logical time
+  * reaching it.
+  */
+final class Watchdog private[reactors] (
+    val name: String,
+    val owner: Reactor,
+    val mode: Option[Mode],
+    val timeout: Duration,
+    val effects: Vector[EffectRef],
+    val handler: Body
+) extends Element
+    with TriggerRef
+    with EffectRef:
+
+  /** Arms the watchdog: expiration = current logical time + timeout + extra. */
+  def start(extra: Duration = Duration.Zero)(using ctx: ReactionContext): Unit =
+    ctx.watchdogStart(this, extra)
+
+  /** Disarms the watchdog. */
+  def stop()(using ctx: ReactionContext): Unit = ctx.watchdogStop(this)
+
+  /** True in a reaction triggered by the expiry of this watchdog. */
+  def isPresent(using ctx: ReactionContext): Boolean = ctx.watchdogPresent(this)
+
+  /** Pure form of [[start]]. */
+  def started(extra: Duration = Duration.Zero): Effects =
+    Effects(Vector(Effect.WatchdogStart(this, extra)))
+
+  /** Pure form of [[stop]]. */
+  def stopped: Effects = Effects(Vector(Effect.WatchdogStop(this)))
+  override def toString: String = fqn
+
 extension (a: Action[Unit])
   def schedule()(using ctx: ReactionContext): Unit = ctx.schedule(a, (), Duration.Zero)
 
@@ -317,6 +352,7 @@ enum Decl:
   case PortDecl(port: PortSet[?] & Element)
   case TimerDecl(timer: Timer)
   case ActionDecl(action: Action[?])
+  case WatchdogDecl(watchdog: Watchdog)
   case StateDecl(state: State[?])
 
   /** `defaultSource`: LF source of the class default (or of the value, if unknown). */
@@ -439,6 +475,33 @@ abstract class Reactor:
   ): Action[T] =
     val a = Action[T](name, this, currentMode, physical, minDelay, minSpacing, policy, typeName)
     add(Decl.ActionDecl(a), a)
+
+  // Watchdogs
+
+  /** Watchdog with a handler; `effects` are actions of this reactor the handler may schedule. */
+  protected inline def watchdog(timeout: Duration, effects: EffectRef*)(
+      inline handler: ReactionContext ?=> Unit
+  )(using n: ValName): Watchdog =
+    watchdogNamed(n.value, timeout, effects*)(handler)
+
+  protected inline def watchdogNamed(name: String, timeout: Duration, effects: EffectRef*)(
+      inline handler: ReactionContext ?=> Unit
+  ): Watchdog =
+    watchdogWith(
+      name,
+      timeout,
+      effects.toVector,
+      Body.Imperative(c => handler(using c), SourceText.of[ReactionContext ?=> Unit](handler))
+    )
+
+  protected def watchdogWith(
+      name: String,
+      timeout: Duration,
+      effects: Vector[EffectRef],
+      handler: Body
+  ): Watchdog =
+    val w = Watchdog(name, this, currentMode, timeout, effects, handler)
+    add(Decl.WatchdogDecl(w), w)
 
   // State and parameters
 

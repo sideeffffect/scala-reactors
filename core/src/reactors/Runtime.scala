@@ -5,7 +5,7 @@ import cats.effect.std.Dispatcher
 import cats.syntax.all.*
 
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.{AtomicLongArray, AtomicReference}
 import scala.collection.mutable
 import scala.concurrent.duration.FiniteDuration
 import java.util.concurrent.TimeUnit
@@ -80,6 +80,7 @@ object Runtime:
     case TimerK(id: Int)
     case ActionK(id: Int)
     case EdgeK(id: Int)
+    case WatchdogK(id: Int)
     case ModeEntry(mode: Mode, entry: Entry)
 
   private final case class Stashed(key: Key, value: Any, remaining: Long, microstep: Long)
@@ -91,6 +92,9 @@ object Runtime:
     val schedules = mutable.ArrayBuffer.empty[(Int, Any, Duration)]
     var mode: Option[ModeTransition] = None
     var stop = false
+
+    /** Fast mode only: `Some(extra)` starts a watchdog, `None` stops it. */
+    val watchdogs = mutable.ArrayBuffer.empty[(Int, Option[Duration])]
 
   /** Mutable state of one run. Only the scheduler fiber changes it, except port buffers. */
   private final class Scheduler(
@@ -119,6 +123,16 @@ object Runtime:
     private val triggered = java.util.BitSet(asm.reactions.size)
     private val modeRequests = mutable.LinkedHashMap.empty[Reactor, ModeTransition]
     private val inbox = ConcurrentLinkedQueue[Phys]()
+
+    // Watchdogs. A start or stop bumps the generation; an expiry of an older generation is void.
+    private val wdGen = AtomicLongArray(asm.watchdogs.size)
+    private val wdEpoch = Array.fill(asm.watchdogs.size)(-1L)
+    private val wdInbox = ConcurrentLinkedQueue[(Int, Long)]()
+    private val asyncError = AtomicReference[Option[Throwable]](None)
+
+    /** Locks of reactors with watchdogs: handlers and reactions of the owner exclude each other. */
+    private val locks: Map[Reactor, AnyRef] =
+      asm.watchdogs.map(_.owner).distinct.map(r => r -> new Object).toMap
     private val trace = Vector.newBuilder[TraceEntry]
     private var stopTag: Option[Tag] = None
     val externalStop = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -166,6 +180,7 @@ object Runtime:
       case Key.TimerK(i)       => asm.timerChains(i)
       case Key.ActionK(i)      => asm.actionChains(i)
       case Key.EdgeK(i)        => asm.edges(i).chain
+      case Key.WatchdogK(i)    => asm.watchdogChains(i)
       case Key.ModeEntry(_, _) => Nil
       case Key.Startup         => Nil
 
@@ -217,6 +232,114 @@ object Runtime:
       while p != null do
         scheduleAction(p.action, p.value, Duration.Zero, Some(p.time))
         p = inbox.poll()
+      var w = wdInbox.poll()
+      while w != null do
+        insertWatchdog(w._1, w._2, -1L)
+        w = wdInbox.poll()
+
+    // Watchdogs
+
+    /** Expiry event at `(expiration, 0)`, or the next microstep if that tag has passed. */
+    private def insertWatchdog(i: Int, expiration: Long, gen: Long): Unit =
+      val key = Key.WatchdogK(i)
+      val t0 = Tag(expiration, 0)
+      val t = pileUp(if Ordering[Tag].lteq(t0, current) then current.nextMicrostep else t0, key)
+      if !afterStop(t) then insert(t, key, gen)
+
+    private def dequeueWatchdog(i: Int): Unit =
+      val key = Key.WatchdogK(i)
+      queue.collectFirst { case (t, m) if m.contains(key) => t }.foreach(remove(_, key))
+
+    private def expiration(i: Int, extra: Duration): Long =
+      current.time + asm.watchdogs(i).timeout.toNanos + extra.max(Duration.Zero).toNanos
+
+    /** Fast mode: expiry is a logical event; a restart or stop replaces it. */
+    private def startWatchdogLogical(i: Int, extra: Duration): Unit =
+      val gen = wdGen.incrementAndGet(i)
+      dequeueWatchdog(i)
+      insertWatchdog(i, expiration(i, extra), gen)
+
+    private def stopWatchdogLogical(i: Int): Unit =
+      val _ = wdGen.incrementAndGet(i)
+      dequeueWatchdog(i)
+
+    /** Real-time mode: a fiber waits for physical time to pass the expiration. */
+    private def startWatchdogPhysical(i: Int, extra: Duration): Unit =
+      val exp = expiration(i, extra)
+      val gen = wdGen.incrementAndGet(i)
+      dispatcher.unsafeRunAndForget(watch(i, gen, exp))
+
+    private def watch(i: Int, gen: Long, exp: Long): IO[Unit] =
+      val w = asm.watchdogs(i)
+      val sleep = IO.realTime.flatMap { now =>
+        val d = exp - now.toNanos
+        if d > 0 then IO.sleep(FiniteDuration(d, TimeUnit.NANOSECONDS)) else IO.unit
+      }
+      val fire = IO.realTime.flatMap { now =>
+        IO.blocking {
+          locks(w.owner).synchronized {
+            if wdGen.get(i) != gen then false
+            else
+              runHandler(i, Tag(exp, 0), now.toNanos)
+              wdInbox.add(i -> exp)
+              true
+          }
+        }
+      }
+      (sleep *> fire)
+        .handleError { e =>
+          asyncError.compareAndSet(None, Some(e))
+          true
+        }
+        .flatMap(woke => if woke then wake else IO.unit)
+
+    private def runHandler(i: Int, t: Tag, physNow: Long): Unit =
+      val w = asm.watchdogs(i)
+      try
+        w.handler match
+          case Body.Imperative(f, _) => f(HandlerCtx(w, t, physNow))
+          case Body.Pure(_, _)       =>
+            throw ReactorError(s"watchdog $w: pure handlers are not supported")
+          case Body.Empty => ()
+      catch
+        case e: ReactorError => throw e
+        case e: Exception    => throw ReactorError(s"watchdog $w handler failed at $t: $e")
+
+    /** What a watchdog handler can do: state of its reactor, its physical actions, stop. */
+    private final class HandlerCtx(w: Watchdog, val tag: Tag, val physicalTime: Long)
+        extends ReactionContext:
+      def startTime: Long = Scheduler.this.startTime
+      private def no(what: String): Nothing =
+        throw ReactorError(s"watchdog $w handler cannot $what")
+      def read[T](p: Port[T]): Option[T] = no(s"read $p")
+      def write[T](p: Port[T], v: T): Unit = no(s"write $p")
+      def readAction[T](a: Action[T]): Option[T] = no(s"read $a")
+      // Logical actions: relative to the expiry tag (fast mode runs the handler in the loop).
+      def schedule[T](a: Action[T], v: T, extra: Duration): Unit =
+        if !w.effects.contains(a) then no(s"schedule $a, which is not among its effects")
+        if a.physical then dispatcher.unsafeRunAndForget(schedulePhysical(a, v, extra))
+        else if cfg.fast then scheduleAction(asm.actionId(a), v, extra, None)
+        else
+          val _ = inbox.add(Phys(asm.actionId(a), v, tag.time + extra.max(Duration.Zero).toNanos))
+      def stateGet[T](s: State[T]): T =
+        if s.owner ne w.owner then no(s"read state $s of another reactor")
+        stateVal(asm.stateId(s)).asInstanceOf[T]
+      def stateSet[T](s: State[T], v: T): Unit =
+        if s.owner ne w.owner then no(s"write state $s of another reactor")
+        stateVal(asm.stateId(s)) = v
+      def timerPresent(t: Timer): Boolean = false
+      def builtinPresent(b: Builtin): Boolean = false
+      def setMode(m: Mode): Unit = no(s"set mode $m")
+      def requestStop(): Unit = externalStop.set(true)
+      def physicalHandle[T](a: Action[T]): PhysicalHandle[T] =
+        if !a.physical then no(s"use $a, which is not a physical action")
+        new PhysicalHandle[T]:
+          def schedule(v: T, extra: Duration): IO[Unit] = schedulePhysical(a, v, extra)
+          def unsafeSchedule(v: T, extra: Duration): Unit =
+            dispatcher.unsafeRunAndForget(schedulePhysical(a, v, extra))
+      def watchdogStart(x: Watchdog, extra: Duration): Unit = no(s"start $x")
+      def watchdogStop(x: Watchdog): Unit = no(s"stop $x")
+      def watchdogPresent(x: Watchdog): Boolean = false
 
     // Ports
 
@@ -304,6 +427,23 @@ object Runtime:
 
       def requestStop(): Unit = buf.stop = true
 
+      private def ownWatchdog(w: Watchdog, what: String): Int =
+        val i = asm.watchdogId(w)
+        if !ri.effectWatchdogs.contains(i) then
+          throw ReactorError(s"$r ${what}s $w, which is not among its effects")
+        i
+
+      // Real time: at once, under the owner's lock, so a running fiber sees the new generation.
+      def watchdogStart(w: Watchdog, extra: Duration): Unit =
+        val i = ownWatchdog(w, "start")
+        if cfg.fast then buf.watchdogs += ((i, Some(extra))) else startWatchdogPhysical(i, extra)
+
+      def watchdogStop(w: Watchdog): Unit =
+        val i = ownWatchdog(w, "stop")
+        if cfg.fast then buf.watchdogs += ((i, None)) else { val _ = wdGen.incrementAndGet(i) }
+
+      def watchdogPresent(w: Watchdog): Boolean = wdEpoch(asm.watchdogId(w)) == epoch
+
       def physicalHandle[T](a: Action[T]): PhysicalHandle[T] =
         if !a.physical then throw ReactorError(s"$a is not a physical action")
         new PhysicalHandle[T]:
@@ -318,13 +458,16 @@ object Runtime:
       def values[T](m: MultiPort[T]): Vector[Option[T]] = m.channels.map(read)
       def present(t: Timer): Boolean = timerPresent(t)
       def present(b: Builtin): Boolean = builtinPresent(b)
+      def present(w: Watchdog): Boolean = watchdogPresent(w)
 
       def applyEffects(es: Effects): Unit = es.items.foreach {
-        case Effect.SetPort(p, v)     => write(p, v)
-        case Effect.Schedule(a, v, d) => schedule(a, v, d)
-        case Effect.SetState(s, v)    => stateSet(s, v)
-        case Effect.SetMode(m)        => setMode(m)
-        case Effect.RequestStop       => requestStop()
+        case Effect.SetPort(p, v)       => write(p, v)
+        case Effect.Schedule(a, v, d)   => schedule(a, v, d)
+        case Effect.SetState(s, v)      => stateSet(s, v)
+        case Effect.SetMode(m)          => setMode(m)
+        case Effect.RequestStop         => requestStop()
+        case Effect.WatchdogStart(w, d) => watchdogStart(w, d)
+        case Effect.WatchdogStop(w)     => watchdogStop(w)
       }
 
     private def runBody(b: Body, ctx: Ctx): Unit = b match
@@ -341,7 +484,10 @@ object Runtime:
           val body = ri.reaction.deadline match
             case Some(Deadline(d, Some(h))) if now.toNanos - current.time > d.toNanos => h
             case _ => ri.reaction.body
-          try runBody(body, ctx)
+          try
+            locks.get(ri.reaction.owner) match
+              case Some(l) => l.synchronized(runBody(body, ctx))
+              case None    => runBody(body, ctx)
           catch
             case e: ReactorError => throw e
             case e: Exception    =>
@@ -381,6 +527,10 @@ object Runtime:
         buf.schedules.foreach((a, v, d) => scheduleAction(a, v, d, None))
         buf.mode.foreach(t => modeRequests(ri.reaction.owner) = t)
         if buf.stop then stopTag = Some(stopTag.getOrElse(current.nextMicrostep))
+        buf.watchdogs.foreach {
+          case (i, Some(extra)) => startWatchdogLogical(i, extra)
+          case (i, None)        => stopWatchdogLogical(i)
+        }
       }
 
     // Tags
@@ -416,7 +566,14 @@ object Runtime:
                   actVal(i) = v
                   actEpoch(i) = epoch
                   asm.actionReaders(i).foreach(trigger)
-                case Key.EdgeK(i)            => setPort(asm.edges(i).dst, v, now.toNanos)
+                case Key.EdgeK(i)     => setPort(asm.edges(i).dst, v, now.toNanos)
+                case Key.WatchdogK(i) =>
+                  // Fast mode: fire unless restarted or stopped; real time: the fiber fired.
+                  val fire = !cfg.fast || wdGen.get(i) == v.asInstanceOf[Long]
+                  if fire then
+                    if cfg.fast then runHandler(i, g, now.toNanos)
+                    wdEpoch(i) = epoch
+                    asm.watchdogReaders(i).foreach(trigger)
                 case Key.ModeEntry(m, entry) =>
                   if entry == Entry.Reset then
                     triggerBuiltin(BuiltinKind.Reset, ri => ri.chain.exists(_ eq m))
@@ -521,21 +678,23 @@ object Runtime:
 
     private def finish(t: Tag): IO[RunResult] =
       processTag(t, last = true) *>
+        IO(asm.watchdogs.indices.foreach(i => wdGen.incrementAndGet(i))) *>
         IO(RunResult(startTime, t.relativeTo(startTime), trace.result()))
 
     def loop: IO[RunResult] =
-      resetSignal *> IO(drainInbox()) *> IO {
-        if externalStop.get() && stopTag.isEmpty then stopTag = Some(current.nextMicrostep)
-        (queue.headOption.map(_._1), finalTag)
-      }.flatMap {
-        case (Some(t), fin) if fin.forall(Ordering[Tag].lteq(t, _)) =>
-          waitUntil(t.time).flatMap { early =>
-            if early then loop
-            else if fin.contains(t) then finish(t)
-            else processTag(t, last = false) *> loop
-          }
-        case (_, Some(fin)) if cfg.keepalive || queue.nonEmpty =>
-          waitUntil(fin.time).flatMap(early => if early then loop else finish(fin))
-        case (_, _) if cfg.keepalive => awaitSignal *> loop
-        case (_, _)                  => finish(current.nextMicrostep)
-      }
+      resetSignal *> IO(asyncError.get).flatMap(_.fold(IO.unit)(IO.raiseError)) *>
+        IO(drainInbox()) *> IO {
+          if externalStop.get() && stopTag.isEmpty then stopTag = Some(current.nextMicrostep)
+          (queue.headOption.map(_._1), finalTag)
+        }.flatMap {
+          case (Some(t), fin) if fin.forall(Ordering[Tag].lteq(t, _)) =>
+            waitUntil(t.time).flatMap { early =>
+              if early then loop
+              else if fin.contains(t) then finish(t)
+              else processTag(t, last = false) *> loop
+            }
+          case (_, Some(fin)) if cfg.keepalive || queue.nonEmpty =>
+            waitUntil(fin.time).flatMap(early => if early then loop else finish(fin))
+          case (_, _) if cfg.keepalive => awaitSignal *> loop
+          case (_, _)                  => finish(current.nextMicrostep)
+        }

@@ -1,0 +1,38 @@
+/** The handler schedules a logical action: it arrives one microstep after the expiry. */
+target Scala {
+  timeout: 3 sec
+}
+
+reactor Watcher(timeout: time = 1500 ms) {
+  timer t(1 s, 1 s)
+  output d: Int
+  state count: Int = 0
+  logical action a
+  watchdog poodle(timeout) -> a {=
+    count.set(count.get + 1)
+    a.schedule()
+  =}
+
+  reaction(t) -> poodle, d {=
+    if elapsed < 2.sec then poodle.start()
+    d.set(42)
+  =}
+
+  reaction(a) -> d {=
+    if elapsedTag != Tag(2500.ms.toNanos, 1) then throw AssertionError(s"Action at $elapsedTag.")
+    d.set(1)
+  =}
+
+  reaction(shutdown) {= if count.get != 1 then throw AssertionError(s"Expired ${count.get} times.") =}
+}
+
+main reactor {
+  state got: {= List[Int] =} = {= Nil =}
+  w = new Watcher()
+
+  reaction(w.d) {= got.set(got.get :+ w.d.get) =}
+
+  reaction(shutdown) {=
+    if got.get != List(42, 42, 1, 42) then throw AssertionError(s"Got ${got.get}.")
+  =}
+}

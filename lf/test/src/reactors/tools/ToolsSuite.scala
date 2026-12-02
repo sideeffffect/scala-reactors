@@ -109,3 +109,26 @@ final class ToolsSuite extends FunSuite:
       Validator.validate(prog(text.linesIterator.drop(1).mkString("\n"))).filter(_.isError),
       Vector.empty
     )
+
+  test("watchdogs: LF export, validation, and trigger/effect resolution"):
+    final class Dog extends Reactor:
+      val a = logicalAction[Unit]()
+      val n = state(0)
+      val w = watchdog(5.ms, a)(n.update(_ + 1))
+      reaction(startup).effects(w)(w.start())
+      reaction(w)(())
+      reaction(a)(())
+    val text = LfExporter.toLf(Dog(), None).fold(es => fail(es.mkString("\n")), identity)
+    assert(text.contains("watchdog w(5 ms) -> a"), text)
+    assert(text.contains("reaction(startup) -> w"), text)
+    assert(text.contains("reaction(w)"), text)
+    assertEquals(
+      Validator.validate(prog(text.linesIterator.drop(1).mkString("\n"))).filter(_.isError),
+      Vector.empty
+    )
+
+  test("watchdog handler effect must be an action"):
+    assertError(
+      "main reactor { output o: int  watchdog w(1 ms) -> o {= =} }",
+      "must be an action"
+    )

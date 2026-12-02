@@ -32,7 +32,9 @@ final case class ReactionInfo(
     effectActions: Set[Int],
     triggerBuiltins: Vector[BuiltinKind],
     effectModes: Set[Mode],
-    inferredDeadline: Option[Duration]
+    inferredDeadline: Option[Duration],
+    triggerWatchdogs: Vector[Int] = Vector.empty,
+    effectWatchdogs: Set[Int] = Set.empty
 )
 
 /** The frozen program: reactors, channels, connections, reactions sorted by level, and the
@@ -44,6 +46,7 @@ final class Assembly private (
     val ports: Vector[Port[?]],
     val timers: Vector[Timer],
     val actions: Vector[Action[?]],
+    val watchdogs: Vector[Watchdog],
     val states: Vector[State[?]],
     val modes: Vector[Mode],
     val edges: Vector[ChannelEdge],
@@ -53,12 +56,14 @@ final class Assembly private (
     portIds: Map[Port[?], Int],
     timerIds: Map[Timer, Int],
     actionIds: Map[Action[?], Int],
+    watchdogIds: Map[Watchdog, Int],
     stateIds: Map[State[?], Int],
     reactorIds: Map[Reactor, Int]
 ):
   def portId(p: Port[?]): Int = portIds(p)
   def timerId(t: Timer): Int = timerIds(t)
   def actionId(a: Action[?]): Int = actionIds(a)
+  def watchdogId(w: Watchdog): Int = watchdogIds(w)
   def stateId(s: State[?]): Int = stateIds(s)
   def reactorId(r: Reactor): Int = reactorIds(r)
   def hasPort(p: Port[?]): Boolean = portIds.contains(p)
@@ -85,6 +90,11 @@ final class Assembly private (
     reactions.foreach(ri => ri.triggerActions.foreach(a => b(a) += ri.rid))
     b.map(_.result())
 
+  val watchdogReaders: Vector[Vector[Int]] =
+    val b = Vector.fill(watchdogs.size)(Vector.newBuilder[Int])
+    reactions.foreach(ri => ri.triggerWatchdogs.foreach(w => b(w) += ri.rid))
+    b.map(_.result())
+
   val outEdges: Vector[Vector[ChannelEdge]] =
     val b = Vector.fill(ports.size)(Vector.newBuilder[ChannelEdge])
     edges.foreach(e => b(e.src) += e)
@@ -93,6 +103,7 @@ final class Assembly private (
   val portChains: Vector[List[Mode]] = ports.map(p => Assembly.reactorChain(p.owner))
   val timerChains: Vector[List[Mode]] = timers.map(Assembly.elementChain)
   val actionChains: Vector[List[Mode]] = actions.map(Assembly.elementChain)
+  val watchdogChains: Vector[List[Mode]] = watchdogs.map(Assembly.elementChain)
   val stateChains: Vector[List[Mode]] = states.map(Assembly.elementChain)
 
 object Assembly:
@@ -127,6 +138,7 @@ object Assembly:
     }
     val timers = collect { case Decl.TimerDecl(t) => Vector(t) }
     val actions = collect { case Decl.ActionDecl(a) => Vector(a) }
+    val watchdogs = collect { case Decl.WatchdogDecl(w) => Vector(w) }
     val states = collect { case Decl.StateDecl(s) => Vector(s) }
     val modes = collect { case Decl.ModeDecl(m) => Vector(m) }
     val connections = collect { case Decl.ConnectionDecl(c) => Vector(c) }
@@ -134,6 +146,7 @@ object Assembly:
     val portIds = ports.zipWithIndex.toMap
     val timerIds = timers.zipWithIndex.toMap
     val actionIds = actions.zipWithIndex.toMap
+    val watchdogIds = watchdogs.zipWithIndex.toMap
     val stateIds = states.zipWithIndex.toMap
 
     // Modes: exactly one initial mode per modal reactor.
@@ -198,6 +211,14 @@ object Assembly:
         errors += s"$r: $what ${e.fqn} does not belong to ${r.owner}"
         false
 
+    // A watchdog handler may only schedule actions of its own reactor.
+    watchdogs.foreach { w =>
+      w.effects.foreach {
+        case a: Action[?] if a.owner eq w.owner => ()
+        case e => errors += s"watchdog $w: effect $e is not an action of ${w.owner}"
+      }
+    }
+
     final case class Pre(
         reaction: Reaction,
         order: Int,
@@ -210,7 +231,9 @@ object Assembly:
         trigActions: Vector[Int],
         effActions: Set[Int],
         builtins: Vector[BuiltinKind],
-        effModes: Set[Mode]
+        effModes: Set[Mode],
+        trigWatchdogs: Vector[Int],
+        effWatchdogs: Set[Int]
     )
     val pres = reactionList.zipWithIndex.map { (r, order) =>
       val tp = Vector.newBuilder[Int]
@@ -222,6 +245,8 @@ object Assembly:
       val ea = Set.newBuilder[Int]
       val bi = Vector.newBuilder[BuiltinKind]
       val em = Set.newBuilder[Mode]
+      val tw = Vector.newBuilder[Int]
+      val ew = Set.newBuilder[Int]
       r.triggers.foreach {
         case ps: PortSet[?] =>
           ps.channels.foreach { p =>
@@ -235,6 +260,8 @@ object Assembly:
           if own(r, t, "timer") then tt += timerIds(t)
         case a: Action[?] =>
           if own(r, a, "action") then ta += actionIds(a)
+        case w: Watchdog =>
+          if own(r, w, "watchdog") then tw += watchdogIds(w)
         case b: Builtin =>
           if b.owner ne r.owner then errors += s"$r: $b does not belong to ${r.owner}"
           else bi += b.kind
@@ -257,6 +284,8 @@ object Assembly:
           }
         case a: Action[?] =>
           if own(r, a, "action") then ea += actionIds(a)
+        case w: Watchdog =>
+          if own(r, w, "watchdog") then ew += watchdogIds(w)
         case ModeTransition(m, _) =>
           if own(r, m, "mode") then em += m
       }
@@ -272,7 +301,9 @@ object Assembly:
         ta.result().distinct,
         ea.result(),
         bi.result().distinct,
-        em.result()
+        em.result(),
+        tw.result().distinct,
+        ew.result()
       )
     }
 
@@ -374,7 +405,9 @@ object Assembly:
         p.effActions,
         p.builtins,
         p.effModes,
-        inferred(i)
+        inferred(i),
+        p.trigWatchdogs,
+        p.effWatchdogs
       )
     }
     val prec = (0 until n).flatMap(i => succ(i).map(j => rid(i) -> rid(j))).toVector.sorted
@@ -385,6 +418,7 @@ object Assembly:
       ports,
       timers,
       actions,
+      watchdogs,
       states,
       modes,
       edges,
@@ -394,6 +428,7 @@ object Assembly:
       portIds,
       timerIds,
       actionIds,
+      watchdogIds,
       stateIds,
       reactorIds
     )

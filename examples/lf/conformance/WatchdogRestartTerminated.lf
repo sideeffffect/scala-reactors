@@ -1,0 +1,26 @@
+/** A reaction to an expiry restarts the watchdog; each expiry is exactly 1 ms later. */
+target Scala
+
+main reactor {
+  state n_timeouts: Int = 0
+  state expected_trigger: Long = 0
+  timer t(2 sec)
+  watchdog watch(1 msec) {= n_timeouts.set(n_timeouts.get + 1) =}
+
+  reaction(startup) -> watch {=
+    watch.start()
+    expected_trigger.set(tag.time + 1.ms.toNanos)
+  =}
+
+  reaction(watch) -> watch {=
+    if expected_trigger.get != tag.time then
+      throw AssertionError(s"Watchdog triggered at ${tag.time}, expected ${expected_trigger.get}.")
+    if n_timeouts.get < 10 then
+      watch.start()
+      expected_trigger.set(tag.time + 1.ms.toNanos)
+  =}
+
+  reaction(t) {=
+    if n_timeouts.get != 10 then throw AssertionError(s"Got ${n_timeouts.get} timeouts, expected 10.")
+  =}
+}

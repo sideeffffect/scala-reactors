@@ -1,0 +1,24 @@
+/** Two watchdogs expire at the expected tag. */
+target Scala
+
+reactor WithWatchdog {
+  state cnt: Int = 0
+  watchdog watch(10 msec) {= =}
+
+  reaction(startup) -> watch {= watch.start() =}
+
+  reaction(watch) {=
+    cnt.set(cnt.get + 1)
+    if elapsed != 10.ms then throw AssertionError(s"Watchdog triggered at $elapsed, expected 10 ms.")
+  =}
+
+  reaction(shutdown) {= if cnt.get != 1 then throw AssertionError("Watchdog did not time out.") =}
+}
+
+main reactor {
+  w1 = new WithWatchdog()
+  w2 = new WithWatchdog()
+  timer t(2 sec)
+
+  reaction(t) {= =}
+}

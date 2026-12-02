@@ -139,3 +139,14 @@
 
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py`.
+
+## [2026-12-02] ingest | reactor-c watchdog source
+- Raw: `raw/runtimes/2026-12-02-reactor-c-watchdog.md` (watchdog.c and the generated expiry function of CWatchdogGenerator).
+- Updated: LF Advanced Features (exact expiry tag rule).
+
+## [2026-12-02] learn | Watchdogs in the Scala runtime
+- Updated: Runtime Implementation (watchdog design: physical fiber with generation counter and owner lock in real time, logical event in fast mode); LF Tools (generator form); LF Advanced Features (link).
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py`.
+- Checked: no article still says watchdogs are unsupported or elaborate to physical actions; index summary of Runtime Implementation mentions watchdogs.

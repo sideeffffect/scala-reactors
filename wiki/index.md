@@ -9,7 +9,7 @@ Research plan, decisions, open questions and status.
 | [Research Plan](project/research-plan.md) | Goal, seed talks, status (phase 2 implemented), key findings, open decisions, next steps | 2026-12-02 |
 | [Scala 3 Reactor Runtime: Design Options](project/scala-design-options.md) | Four architecture options with API sketches, trade-offs, recommendation, owner answers | 2026-12-02 |
 | [Build Tool Decision](project/build-tool-decision.md) | sbt → Scala CLI → Mill 1.4.0 (current); never sbt; why | 2026-12-02 |
-| [Runtime Implementation](project/runtime-implementation.md) | The Scala 3 runtime as built: DSL, pure/imperative reactions, assembly, scheduler, actions, modes, parallel levels | 2026-12-02 |
+| [Runtime Implementation](project/runtime-implementation.md) | The Scala 3 runtime as built: DSL, pure/imperative reactions, assembly, scheduler, actions, modes, watchdogs, parallel levels | 2026-12-02 |
 | [LF Tools](project/lf-tools.md) | LF parser/formatter (full grammar, 1304-file corpus), validator, LF→Scala and Scala→LF generators, diagrams, `lfs` CLI, Scala target conventions (traits for inheritance, generics, banks), conformance suite | 2026-12-02 |
 
 ## reactors

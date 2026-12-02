@@ -466,8 +466,24 @@ object ScalaGenerator:
             ind,
             s"val ${ident(st.name)} = stateNamed$targ(${lit(st.name)}, () => $i, ${st.reset}, ${lit(st.tpe.fold("")(TypeText.of))}, ${lit(src)})"
           )
-        case w: ast.Watchdog => err("watchdogs are not supported in Scala", w.pos)
-        case _               => ()
+        case _ => ()
+      }
+      // Watchdogs after actions: a handler may schedule them.
+      ms.foreach {
+        case w: ast.Watchdog =>
+          checkName(w.name, w.pos)
+          val effs = w.effects.map {
+            case ast.Effect.Ref(ref) if ref.container.isEmpty => ident(ref.variable)
+            case e                                            =>
+              err(s"watchdog ${w.name}: effect $e must be an action", w.pos)
+              "???"
+          }
+          val args = (List(lit(w.name), expr(w.timeout, asTime = true)) ++ effs).mkString(", ")
+          line(ind, s"val ${ident(w.name)} = watchdogNamed($args) {")
+          block(ind + 1, w.code.raw)
+          line(ind, "}")
+          sources(ind, ident(w.name), "timeout" -> Some(w.timeout))
+        case _ => ()
       }
       ms.foreach {
         case i: ast.Instantiation => instance(ind, i)

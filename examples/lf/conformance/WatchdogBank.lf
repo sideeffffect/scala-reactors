@@ -1,0 +1,19 @@
+target Scala
+
+reactor WithWatchdog {
+  state cnt: Int = 0
+  watchdog watch(10 msec) {= =}
+
+  reaction(startup) -> watch {= watch.start() =}
+
+  reaction(watch) {= cnt.set(cnt.get + 1) =}
+
+  reaction(shutdown) {= if cnt.get != 1 then throw AssertionError("Watchdog did not time out.") =}
+}
+
+main reactor {
+  w = new[3] WithWatchdog()
+  timer t(2 sec)
+
+  reaction(t) {= =}
+}

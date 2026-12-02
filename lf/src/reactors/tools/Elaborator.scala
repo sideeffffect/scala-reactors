@@ -25,6 +25,7 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
   val ports = mutable.LinkedHashMap.empty[String, PortSet[?] & Element]
   val timers = mutable.LinkedHashMap.empty[String, Timer]
   val actions = mutable.LinkedHashMap.empty[String, Action[?]]
+  val watchdogs = mutable.LinkedHashMap.empty[String, Watchdog]
   val modes = mutable.LinkedHashMap.empty[String, Mode]
   val children = mutable.LinkedHashMap.empty[String, Either[DynReactor, Bank[DynReactor]]]
 
@@ -45,6 +46,9 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
       policy: Policy,
       tpe: String
   ): Unit = actions(name) = actionNamed[Any](name, physical, minDelay, minSpacing, policy, tpe)
+
+  def addWatchdog(name: String, timeout: Duration, effects: Vector[EffectRef], code: String): Unit =
+    watchdogs(name) = watchdogWith(name, timeout, effects, Body.Imperative(_ => (), code))
 
   def addState(name: String, tpe: String, init: String, reset: Boolean): Unit =
     val _ = stateNamed[Any](name, () => (), reset, tpe, init)
@@ -244,22 +248,25 @@ final class Elaborator(prog: LfProgram):
             typeName(a.tpe)
           )
         }
-      case (k, mn, w: ast.Watchdog) =>
-        // A watchdog is modelled as a physical action: it triggers reactions from outside.
-        r.within(modeOf(mn)) {
-          r.addAction(
-            w.name,
-            physical = true,
-            time(w.timeout, env, k.file, w.pos),
-            None,
-            Policy.Defer,
-            ""
-          )
-        }
       case (_, mn, s: ast.StateVar) =>
         r.within(modeOf(mn))(
           r.addState(s.name, typeName(s.tpe), s.init.fold("")(_.toString), s.reset)
         )
+      case _ => ()
+    }
+    // Watchdogs after actions: a handler's effects are actions.
+    members.foreach {
+      case (k, mn, w: ast.Watchdog) =>
+        val effs: Vector[EffectRef] = w.effects.toVector.flatMap {
+          case ast.Effect.Ref(ref) if ref.container.isEmpty && r.actions.contains(ref.variable) =>
+            r.actions.get(ref.variable)
+          case e =>
+            err(s"watchdog ${w.name}: effect $e must be an action", k.file, w.pos)
+            None
+        }
+        r.within(modeOf(mn)) {
+          r.addWatchdog(w.name, time(w.timeout, env, k.file, w.pos), effs, w.code.raw)
+        }
       case _ => ()
     }
     members.foreach {
@@ -360,6 +367,8 @@ final class Elaborator(prog: LfProgram):
         r.timers.get(ref.variable)
       case ast.Trigger.Ref(ref) if ref.container.isEmpty && r.actions.contains(ref.variable) =>
         r.actions.get(ref.variable)
+      case ast.Trigger.Ref(ref) if ref.container.isEmpty && r.watchdogs.contains(ref.variable) =>
+        r.watchdogs.get(ref.variable)
       case ast.Trigger.Ref(ref) => portSet(r, ref, f)
       case b                    => Some(r.builtin(b))
     }
@@ -367,6 +376,8 @@ final class Elaborator(prog: LfProgram):
     val effects: Vector[EffectRef] = x.effects.toVector.flatMap {
       case ast.Effect.Ref(ref) if ref.container.isEmpty && r.actions.contains(ref.variable) =>
         r.actions.get(ref.variable)
+      case ast.Effect.Ref(ref) if ref.container.isEmpty && r.watchdogs.contains(ref.variable) =>
+        r.watchdogs.get(ref.variable)
       case ast.Effect.Ref(ref) if ref.container.isEmpty && r.modes.contains(ref.variable) =>
         r.modes.get(ref.variable).map(_.reset)
       case ast.Effect.Ref(ref)            => portSet(r, ref, f)

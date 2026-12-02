@@ -23,6 +23,9 @@ trait ReactionContext:
   def setMode(m: Mode): Unit
   def requestStop(): Unit
   def physicalHandle[T](a: Action[T]): PhysicalHandle[T]
+  def watchdogStart(w: Watchdog, extra: Duration): Unit
+  def watchdogStop(w: Watchdog): Unit
+  def watchdogPresent(w: Watchdog): Boolean
 
 /** Read-only snapshot given to a pure reaction. */
 trait View:
@@ -34,6 +37,7 @@ trait View:
   def values[T](m: MultiPort[T]): Vector[Option[T]]
   def present(t: Timer): Boolean
   def present(b: Builtin): Boolean
+  def present(w: Watchdog): Boolean
 
 /** One effect of a pure reaction. */
 enum Effect:
@@ -42,6 +46,8 @@ enum Effect:
   case SetState[T](state: State[T], value: T)
   case SetMode(mode: Mode)
   case RequestStop
+  case WatchdogStart(watchdog: Watchdog, extra: Duration)
+  case WatchdogStop(watchdog: Watchdog)
 
 /** Effects of a pure reaction, applied in order. */
 final case class Effects(items: Vector[Effect]):
