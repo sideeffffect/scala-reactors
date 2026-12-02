@@ -88,7 +88,7 @@ Scala 3 skills, library APIs, idioms and gotchas.
 | [Scala Project Setup](scala/project-setup.md) | Mill modules under modules/ (shared core/lfsyntax, typelevel and zio-blocks runtimes and parsers, crosscheck), versions, flags, commands, CI, Mill gotchas | 2026-12-02 |
 | [cats-parse Gotchas](scala/cats-parse-gotchas.md) | Backtracking, `~` vs `*>` precedence, error offsets, LF time ambiguity, corpus testing skill | 2026-12-02 |
 | [Scala Implementation Gotchas](scala/implementation-gotchas.md) | Macros (val names, source capture of closures/constants), name clashes, trait initialization order, unused context bounds, eager IO, blocking reactions vs IO.sleep timers, race hunting | 2026-12-02 |
-| [ZIO Blocks](scala/zio-blocks.md) | zio-blocks async/scope/streams: next- artifacts and -experimental, eager Async, inline nested wake on commonPool (starvation, swallowed StackOverflowError, upstream fix proposal), cancel-in-ensuring hang, Unscoped, macro warnings | 2026-12-02 |
+| [ZIO Blocks](scala/zio-blocks.md) | zio-blocks async/scope/streams: next- artifacts and -experimental, eager Async, inline nested wake on commonPool (starvation, swallowed StackOverflowError; upstream issue #2039, draft PR #2040), cancel-in-ensuring hang, Unscoped, macro warnings | 2026-12-02 |
 | [JVM Reactor Landscape](scala/jvm-reactor-landscape.md) | No JVM LF runtime/target exists; Akka/Pekko, cats-effect, fs2, ZIO, Gears and their test kits | 2026-12-02 |
 | [Cats Effect TestControl](scala/cats-effect-testcontrol.md) | Virtual time, seeded random fiber order, API, gotchas, use for a reactor runtime | 2026-12-02 |
 | [Scala 3 Features for a Reactor DSL](scala/scala3-features-for-reactor-dsl.md) | Opaque types, match types/Tuple.Map, named tuples, context functions, capture checking, macros; tested on 3.10.1 | 2026-12-02 |
@@ -101,3 +101,4 @@ Repeatable procedures.
 |---------|---------|---------|
 | [Skill: Ingest a YouTube Talk](skills/ingest-youtube-talk.md) | yt-dlp json3 procedure and scripts to get a clean timestamped transcript; gotchas | 2026-12-02 |
 | [Skill: Property-Based Testing](skills/property-based-testing.md) | Model-based, metamorphic, differential and fuzz tests (ScalaCheck): random multi-reaction networks vs reference simulator, actions and min_spacing model, banks, modes, scheduler seeds, shrinking, AST round trip; 3 bugs found, test-model errors, gotchas | 2026-12-02 |
+| [Skill: Share a Scala Reproducer](skills/share-scala-repro.md) | scala-cli repro plus Scastie snippet via the REST API (`/api/save` JSON shape, checking the run, 30 s limit, sys.exit trap, Scala-CLI timeout) | 2026-12-02 |

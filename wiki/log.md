@@ -315,3 +315,11 @@
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → 53 articles, 0 errors; backticked-path check clean.
 - Checked 2 upstream commits (enclave busy-wait fix, zio-blocks wake analysis): new raw `2026-10-05-zio-blocks-async-runner-source.md` supports the claims (`requestDrive` runs inline on `isSchedulerThread`, `catch { case _: Throwable => () }`); `Coordinator.locked`/`others` exist in `Engine.scala`; no article still names inline completion as the root cause of the livelock.
+
+## [2026-12-02] learn | ZIO Blocks
+- Filed zio/zio-blocks#2039 (inline nested wake, swallowed StackOverflowError) with a scala-cli repro and a Scastie snippet; opened draft PR zio/zio-blocks#2040 (wake drives inline only outside a driver; `start` unchanged; `NonFatal`).
+- New: Skill: Share a Scala Reproducer (Scastie REST API).
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors.
+- Heuristic: no article still calls the upstream fix "not filed"; the new skill links to and from ZIO Blocks; index row added.

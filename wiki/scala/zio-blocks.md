@@ -1,6 +1,6 @@
 # ZIO Blocks
 
-> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zioblocks`, 2026-12-02
+> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zioblocks`, 2026-12-02; issue #2039 and PR #2040, 2026-12-02
 > Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md)
 
 ## Overview
@@ -67,14 +67,21 @@ needed.
   nested drivers and gave no result in 390 s (81 s with the pool hop, 42 s on cats-effect). So
   the driver still completes every `Completer` in a new pool task (`later` in
   `modules/runtime-zioblocks/src/reactors/zioblocks/Runtime.scala`).
-- **Upstream fix (proposal, not filed yet)**: in `requestDrive`, run inline only when the thread
-  is not already driving a run (a thread-local depth or "current driver"); otherwise queue it
-  (`scheduleRaw`, or a thread-local batch that the outermost driver drains after `run()` returns,
-  as Scala's `BatchingExecutor` does). This keeps the fast path for a top-level callback and
-  removes nesting, starvation and lock reentrancy. Separately: catch `NonFatal`, not `Throwable`,
-  in `Completer.settle`, `runWaker` and `driveUntilWait`, so a `StackOverflowError` is not lost.
-  Until then, user code must not complete a `Completer` while holding a lock or mid-invariant on
-  a commonPool worker.
+- **Upstream: issue [zio/zio-blocks#2039](https://github.com/zio/zio-blocks/issues/2039), draft
+  PR [zio/zio-blocks#2040](https://github.com/zio/zio-blocks/pull/2040)** (filed 2026-12-02).
+  The PR: `requestDrive` (the wake path) drives inline only when a thread-local depth counter,
+  raised in `SuspendedRunning.run`, is 0; otherwise `scheduleRaw` (a push to the worker's local
+  queue, stealable). `kick` (`start`) still drives inline inside a driver: a first version that
+  also scheduled `start` broke 2 tests in `streams` (`AsyncConcurrentReadersReachableSpec`), whose
+  test hooks call `reader.close().start` and then `.block` inside a driver. `Completer.settle` and
+  `runWaker` catch `NonFatal`. 3 new tests in `AsyncConcurrencySpec`; 2 of them fail without the
+  fix. Checks run: `asyncJVM/test`, `asyncJS/test`, `streamsJVM/test`, `scaladoc-check/test` on
+  Scala 3.9.0, `asyncJVM/test` on 3.10.0. JMH benchmarks not run.
+  Until a release has it, user code must not complete a `Completer` while it holds a lock or
+  breaks an invariant on a commonPool worker.
+- `zio-blocks-async_3` (no `next-`) 0.0.56 is built on Scala 3.3.8 (LTS) and has the same
+  `Completer`/`start` API and the same bug; the issue repro uses it, because Scastie's Scala-CLI
+  runner timed out on Scala 3.10.1 (see [Share a Scala Reproducer](../skills/share-scala-repro.md)).
 - Repro (scala-cli, `//> using dep dev.zio::zio-blocks-next-async:0.0.56`, `-experimental`):
   start `c.peek.map(f).start`, wait 200 ms, then on the common pool
   `lock.synchronized { c.succeed(1) }`: `f` runs on that worker with the lock held. Chain: `n`
