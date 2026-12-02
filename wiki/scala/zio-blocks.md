@@ -1,7 +1,7 @@
 # ZIO Blocks
 
-> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zioblocks`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02
-> Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md)
+> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zioblocks`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; zio-parser and zio-blocks repos, 2026-12-02
+> Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md); [zio-parser and zio-blocks parsers](../../raw/scala/2026-12-02-zio-parser-and-zio-blocks-parsers.md)
 
 ## Overview
 
@@ -12,6 +12,20 @@ without an effect system: `async` (`Async[A]`), `scope` (`Scope`, `Resource`, `W
 It has **no parser library**, so the "zio-blocks side" LF parser (`lfparser-zioblocks`) is
 hand-written and has no dependencies ([LF Tools](../project/lf-tools.md)). Plain ZIO was not
 needed.
+
+### Parser options (checked 2026-12-02)
+
+- zio-blocks: no general parser-combinator module. `combinators` is type-level
+  (`Tuples`, `Eithers`, `Unions`), not parsing. Some modules have their own hand-written,
+  format-specific parsers (`markdown` `docs.Parser`, `config-hocon` `HoconParser`, `smithy`
+  `SmithyParser`, `schema` `PathParser`/`SchemaParser`); none is reusable for a new grammar.
+- [zio-parser](https://github.com/zio/zio-parser) (`dev.zio::zio-parser`, v0.1.13, 2026-11-19):
+  the ZIO ecosystem parser library. Invertible `Syntax`: one grammar gives a parser and a
+  printer. Scala 2.12/2.13/3, JVM/JS/Native. It depends on `zio` and `zio-streams` (not on
+  zio-blocks), so using it would add ZIO core to the "zio-blocks side". Small project (29 stars),
+  stage "Development", releases were idle 2024-11 to 2026-11.
+- Decision stands: the hand-written parser keeps `lfparser-zioblocks` free of ZIO core. zio-parser
+  is the candidate if a "ZIO side" parser is wanted later (open question).
 
 ## Build
 

@@ -336,3 +336,10 @@
 - Checked 2 upstream commits (zio-blocks issue #2039 and PRs #2040/#2041; new Skill: Share a Scala Reproducer): new article indexed and linked from ZIO Blocks; no remaining "not filed yet" claim.
 - Fixed format: Skill: Share a Scala Reproducer had no `> Raw:` header line; added `none (first-hand)`. Now every article has one (checked by script).
 - Suggestion: `scripts/wiki-lint.py` could check the `> Raw:` header; it does not today.
+
+## [2026-12-02] query | Is there a parser library for ZIO or zio-blocks?
+- Answer: zio-blocks has none (only format-specific parsers; `combinators` is type-level). ZIO has zio-parser v0.1.13 (invertible `Syntax`), which depends on `zio` + `zio-streams`.
+- Raw: `raw/scala/2026-12-02-zio-parser-and-zio-blocks-parsers.md`. Filed into ZIO Blocks ("Parser options").
+
+## [2026-12-02] lint | 0 issues
+- Script: `python3 scripts/wiki-lint.py` clean. Checked ZIO Blocks vs LF Tools: both say zio-blocks has no parser library; consistent.
