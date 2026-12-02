@@ -359,3 +359,9 @@
 
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → clean; no contradictions with the earlier #2040 notes.
+
+## [2026-12-02] learn | zio-blocks #2041 merged; #2040 merged with main
+- Updated: zio-blocks (#2041 merged; conflict fixed by a merge commit; Actions outage blocked CI)
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → clean; updated the #2041 state, no contradictions.

@@ -102,6 +102,10 @@ needed.
   (55 min) hit their time limits; all other checks green. The fix changes only JVM code (plus
   Scaladoc), so the JS hang cannot come from it: zio-blocks CI has flaky hangs. A fork author
   cannot rerun jobs (needs admin), and close/reopen of the PR did not start a new `CI` run.
+  #2041 was merged (squash, `48b11db9`) on 2026-12-02. #2040 then conflicted with `main` in the
+  `Completer` Scaladoc; fixed by merging `main` into the branch (no force-push), so the PR diff
+  shows only #2040's changes. An empty commit re-triggers CI on a fork PR, but not during a
+  GitHub Actions outage (githubstatus.com showed `major_outage`; no runs were created).
   Until a release has it, user code must not complete a `Completer` while it holds a lock or
   breaks an invariant on a commonPool worker.
 - `zio-blocks-async_3` (no `next-`) 0.0.56 is built on Scala 3.3.8 (LTS) and has the same
