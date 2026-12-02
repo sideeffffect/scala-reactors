@@ -150,14 +150,11 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
 
 - No benchmarks yet. Effects are boxed (`Any` values in maps); performance unknown.
 - No federation, no mutations.
-- `min_spacing` plus a collision (an event of the same action already at the final tag): the
-  runtime piles up to the next microstep. reactor-c `lf_schedule_trigger` piles up **only without**
-  `min_spacing`; with it, it inserts a second event at the same tag, so the action fires once
-  ([raw](../../raw/lingua-franca/reactor-c-schedule-trigger.md), lines with
-  `pqueue_tag_find_equal_same_tag`). Cases: `update` landing on an older pending event, or
-  `min_spacing 0` with `defer` landing on the previous event at `(T, 0)`. The handbook says tags
-  "still increase monotonically", which supports our rule. Owner decision needed; the
-  `ActionPropertySuite` models assume our rule.
+- Resolved 2026-12-02: `min_spacing` plus a collision piles up to the next microstep. This is
+  Lohstroh's thesis, Algorithm 2; reactor-c and reactor-uc merge the events and lose a value;
+  C++, Rust and TS overwrite. See [Action Collision Semantics](../reactors/action-collision-semantics.md).
+  Still open: `update` landing on an older pending event piles up, so min_spacing does not hold
+  there (no source defines this case).
 - Enclaves: the fast-mode stop tag depends on timing when an enclave runs ahead.
 
 ## See Also

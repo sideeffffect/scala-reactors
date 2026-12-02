@@ -20,6 +20,7 @@ The Reactor model, Lingua Franca, reactions, ports, actions, timers.
 |---------|---------|---------|
 | [Reactor Model](reactors/reactor-model.md) | Core model: components, reaction triggers/sources/effects, tags, one-tag execution, ports, startup/shutdown/termination | 2026-12-02 |
 | [Actions and Timers](reactors/actions-and-timers.md) | Timers, logical and physical actions, exact tag rules: min_delay, min_spacing, defer/drop/replace/update policies | 2026-12-02 |
+| [Action Collision Semantics](reactors/action-collision-semantics.md) | Two events of one action at one tag: thesis Algorithm 2 vs handbook vs reactor-c/uc/cpp/ts/rs code; cross-target experiment; decision: pile-up | 2026-12-02 |
 | [Precedence Graph](reactors/precedence-graph.md) | Reaction precedence edges, levels (Kahn), causality-loop detection and fixes, deadline inference | 2026-12-02 |
 | [Lingua Franca](reactors/lingua-franca.md) | LF language and tools: grammar, target status (no JVM target), lfc/lfd/lff, VS Code, examples | 2026-12-02 |
 | [LF Advanced Features](reactors/lf-advanced-features.md) | after/physical connections, deadlines, modes, multiports/banks, generics, maxwait/tardy, watchdogs, enclaves, lf_async/lf_await, mutations | 2026-12-02 |

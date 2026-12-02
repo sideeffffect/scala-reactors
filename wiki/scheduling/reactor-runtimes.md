@@ -77,6 +77,7 @@ parallel. See [reactor-c Runtime](reactor-c-runtime.md#python-target).
 - [LF Performance](lf-performance.md)
 - [Embedded Reactor APIs](embedded-reactor-apis.md)
 - [Reactor Model](../reactors/reactor-model.md)
+- [Action Collision Semantics](../reactors/action-collision-semantics.md) (same-tag action events per runtime)
 - [Lingua Franca](../reactors/lingua-franca.md)
 - [Federated Execution](federated-execution.md)
 - [Scala Design Options](../project/scala-design-options.md)

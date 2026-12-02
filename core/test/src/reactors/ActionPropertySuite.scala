@@ -135,14 +135,15 @@ class ActionPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
 
   private val genCalls: Gen[Calls] =
     for
-      s <- Gen.choose(1L, 10L)
+      s <- Gen.frequency(1 -> Gen.const(0L), 3 -> Gen.choose(1L, 10L))
       p <- Gen.oneOf(Policy.values.toSeq)
       n <- Gen.choose(1, 8)
       es <- Gen.listOfN(n, Gen.choose(0L, 50L))
     yield Calls(s, p, es.toVector)
 
-  /** Expected events from the `lf_schedule_trigger` rules (wiki: Actions and Timers), for calls
-    * made at tag (0, 0) on an action with min delay 0. Collisions pile up, as without min spacing.
+  /** Expected events for calls made at tag (0, 0) on an action with min delay 0: Lohstroh's thesis,
+    * Algorithm 2 (wiki: Action Collision Semantics), plus `update`. A spacing of 0 still forbids
+    * the tag of the last event. Collisions pile up, as without min spacing.
     */
   private def model(c: Calls): Vector[(Tag, Int)] =
     val current = Tag(0, 0)
@@ -152,7 +153,7 @@ class ActionPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
       var t: Option[Tag] = Some(current.delay(e.ms))
       last.foreach { l =>
         val earliest = l.time + c.spacingMs * 1000000L
-        if earliest > t.get.time then
+        if earliest > t.get.time || (earliest == t.get.time && c.spacingMs == 0) then
           c.policy match
             case Policy.Defer   => t = Some(Tag(earliest, 0))
             case Policy.Drop    => t = None
@@ -178,5 +179,34 @@ class ActionPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
         val got = r.valuesOf("main.out").map((t, v) => t -> v.asInstanceOf[Int])
         assertEquals(got, model(c), c.toString)
         if c.policy == Policy.Defer then assertEquals(got.size, c.extrasMs.size)
+      }
+    }
+
+  /** The cases of the cross-runtime experiment (wiki: Action Collision Semantics). Two calls of one
+    * action that compute the same tag must not lose an event under `defer`.
+    */
+  test("same-tag collisions follow the thesis algorithm"):
+    val c2 = Vector(100L, 100L)
+    val z2 = Vector(0L, 0L)
+    val ms = 1000000L
+    val zero = Duration.Zero
+    val cases = List(
+      (zero, Policy.Defer, c2, Vector(Tag(100 * ms, 0) -> 0, Tag(100 * ms, 1) -> 1)),
+      (zero, Policy.Drop, c2, Vector(Tag(100 * ms, 0) -> 0)),
+      (zero, Policy.Replace, c2, Vector(Tag(100 * ms, 0) -> 1)),
+      (10.ms, Policy.Defer, c2, Vector(Tag(100 * ms, 0) -> 0, Tag(110 * ms, 0) -> 1)),
+      (zero, Policy.Defer, z2, Vector(Tag(0, 1) -> 0, Tag(0, 2) -> 1)),
+      (
+        10.ms,
+        Policy.Update,
+        Vector(20L, 50L, 20L),
+        Vector(Tag(20 * ms, 0) -> 0, Tag(20 * ms, 1) -> 2)
+      )
+    )
+    val fast = RunConfig(fast = true, timeout = Some(1.sec))
+    cases.traverse_ { (s, p, es, exp) =>
+      Runtime.run(Spaced(s, p, es), fast).map { r =>
+        val got = r.valuesOf("main.out").map((t, v) => t -> v.asInstanceOf[Int])
+        assertEquals(got, exp, s"$s $p $es")
       }
     }

@@ -136,7 +136,11 @@ Notes:
   processed.
 - min_spacing = 0 differs from no min_spacing: tags still increase monotonically, but may be equal
   in time.
-- `defer` never loses events, but the queue can grow without bound.
+- `defer` never loses events, but the queue can grow without bound. Exception in reactor-c:
+  step 4 `defer` uses `(earliest, 0)` without a collision check, so with min_spacing 0 the event
+  can merge with the previous one and lose a value. The thesis (Algorithm 2) and this project
+  move it one microstep later. Details and a cross-runtime comparison:
+  [Action Collision Semantics](action-collision-semantics.md).
 - Handbook example: min_spacing 10 ms, `defer`, schedule with delays 100, 99, 101 ms in one
   reaction gives events at 100, 110, 120 ms.
 
@@ -163,6 +167,7 @@ Design observations, not LF facts.
 ## See Also
 
 - [Reactor Model](reactor-model.md)
+- [Action Collision Semantics](action-collision-semantics.md)
 - [Precedence Graph](precedence-graph.md)
 - [LF Advanced Features](lf-advanced-features.md)
 - [Logical Time](../determinism/logical-time.md)

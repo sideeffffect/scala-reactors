@@ -90,6 +90,9 @@ but does not consult the queue.
   `min_spacing`, an event earlier than `last_tag.time + min_spacing` is handled by the policy:
   `defer` (default, move to (earliest, 0)), `drop`, `replace` or `update`. Exact rules:
   [Actions and Timers](../reactors/actions-and-timers.md#tag-assignment-and-min_spacing-exact-rules).
+  `defer` to `(earliest, 0)` has no collision check: with min_spacing 0 it can merge with the
+  previous event and lose a value, unlike the thesis
+  ([Action Collision Semantics](../reactors/action-collision-semantics.md)).
 - `_lf_schedule_at_tag` rejects tags `<= current_tag`.
 
 ## Single-threaded mode

@@ -218,3 +218,15 @@
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py`.
 - Checked: LF Tools no longer says enclaves are not executed; conformance count 86 matches `ls examples/lf/conformance/*.lf`; Runtime Implementation open questions updated.
+## [2026-12-02] ingest | Action Collision Semantics
+- Raw: `raw/lingua-franca/2026-12-02-min-spacing-collision-discussions.md` (handbook 0.5-0.9 and current, reactor-c PR #536 and #318, lf-lang.github.io PR #327, lingua-franca #1464 and PR #2527); `raw/runtimes/2026-12-02-action-collision-runtime-code.md` (reactor-c, -cpp, -ts, -rs, -uc); `raw/runtimes/2026-12-02-action-collision-experiment.md` (lfc 0.13.0 C/Python/C++/TS/Rust, reactor-uc a189629 built from source, this runtime).
+- Thesis Algorithm 2 (already in raw) read in full: Defer moves to max(L + s, L + one microstep).
+- Updated: Actions and Timers (reactor-c defer exception); Runtime Implementation (open question resolved); Property-Based Testing (min_spacing 0, collision cases).
+
+## [2026-12-02] learn | reactor-uc build and run
+- `ulf/gradlew assemble` (needs submodules external/Unity, external/nanopb); compiler at `ulf/build/install/lf-cli/bin/lfc`; needs `REACTOR_UC_PATH`; files must end in `.ulf`; target line is `@platform("native") @fast(true) @timeout(1s)`, not `target uC {...}`; tag in reactions via `env->scheduler->current_tag(env->scheduler)`.
+
+## [2026-12-02] lint | 2 issues found, 2 fixed
+- Script: `python3 scripts/wiki-lint.py` (0 errors).
+- Fixed missing cross-references: Reactor-C Runtime (defer has no collision check) and Reactor Runtimes now link to Action Collision Semantics.
+- Checked: no article still calls the min_spacing collision an open owner decision; no article repeats the old handbook claim that min_spacing 0 + defer equals no min_spacing.
