@@ -1,0 +1,83 @@
+package reactors
+
+import scala.quoted.*
+
+/** Name of the enclosing `val`, captured at compile time. */
+final case class ValName(value: String)
+
+object ValName:
+  inline given ValName = ${ valNameImpl }
+
+  private def valNameImpl(using Quotes): Expr[ValName] =
+    import quotes.reflect.*
+    def ok(s: Symbol): Boolean =
+      (s.isValDef || s.isDefDef) && !s.flags.is(Flags.Synthetic) && !s.flags.is(Flags.Macro) &&
+        !s.name.startsWith("$") && !s.name.startsWith("<") && !s.name.contains("$anon")
+    def loop(s: Symbol): String =
+      if s.isNoSymbol then report.errorAndAbort("no enclosing val: pass an explicit name")
+      else if ok(s) then s.name.trim
+      else loop(s.owner)
+    val name = loop(Symbol.spliceOwner)
+    '{ ValName(${ Expr(name) }) }
+
+/** Short source form of a Scala type, for LF export. */
+final case class TypeName[T](value: String)
+
+object TypeName:
+  inline given [T]: TypeName[T] = ${ typeNameImpl[T] }
+
+  private def typeNameImpl[T: Type](using Quotes): Expr[TypeName[T]] =
+    import quotes.reflect.*
+    val shown = TypeRepr.of[T].dealias.show(using Printer.TypeReprShortCode)
+    '{ TypeName[T](${ Expr(shown) }) }
+
+/** Source text of a code argument, captured at compile time. */
+object SourceText:
+  inline def of[A](inline a: A): String = ${ sourceImpl('a) }
+
+  private def sourceImpl[A](a: Expr[A])(using Quotes): Expr[String] =
+    import quotes.reflect.*
+    def src(t: Term): Option[String] = t.pos.sourceCode.filter(_.trim.nonEmpty)
+    // Context-function literals are synthetic closures: use the body of the closure.
+    def find(t: Term): Option[String] = t match
+      case Inlined(_, _, e)                                      => find(e)
+      case Typed(e, _)                                           => find(e)
+      case Block(List(d: DefDef), _: Closure) if d.rhs.isDefined =>
+        src(t).orElse(d.rhs.flatMap(find))
+      case _ => src(t)
+    // Constants lose their position after inlining: print the tree instead.
+    val text = find(a.asTerm).getOrElse(a.asTerm.show(using Printer.TreeShortCode))
+    Expr(Code.strip(text))
+
+/** Helpers for captured code. */
+object Code:
+
+  /** Removes outer braces and a common indentation. */
+  def strip(src: String): String =
+    val t = src.trim
+    val inner =
+      if t.startsWith("{") && t.endsWith("}") && balanced(t.substring(1, t.length - 1)) then
+        t.substring(1, t.length - 1)
+      else t
+    dedent(inner)
+
+  def dedent(src: String): String =
+    val lines = src
+      .split("\n", -1)
+      .toList
+      .dropWhile(_.trim.isEmpty)
+      .reverse
+      .dropWhile(_.trim.isEmpty)
+      .reverse
+    val first = lines.headOption.map(_.trim).toList
+    val rest = lines.drop(1)
+    val indent =
+      rest.filter(_.trim.nonEmpty).map(_.takeWhile(_ == ' ').length).minOption.getOrElse(0)
+    (first ++ rest.map(l => if l.trim.isEmpty then "" else l.drop(indent))).mkString("\n")
+
+  private def balanced(s: String): Boolean =
+    s.foldLeft(Option(0)) {
+      case (Some(n), '{') => Some(n + 1)
+      case (Some(n), '}') => if n == 0 then None else Some(n - 1)
+      case (acc, _)       => acc
+    } == Some(0)

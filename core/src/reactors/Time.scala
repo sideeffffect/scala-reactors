@@ -1,0 +1,130 @@
+package reactors
+
+/** A span of logical or physical time, in nanoseconds. */
+opaque type Duration = Long
+
+object Duration:
+  val Zero: Duration = 0L
+
+  /** LF `forever`. */
+  val Forever: Duration = Long.MaxValue
+
+  /** LF `never`. */
+  val Never: Duration = Long.MinValue
+
+  def nanos(n: Long): Duration = n
+
+  def fromJava(d: java.time.Duration): Duration = d.toNanos
+
+  /** Unit names accepted by LF, in nanoseconds per unit. */
+  val units: Map[String, Long] = Map(
+    "ns" -> 1L,
+    "nsec" -> 1L,
+    "nsecs" -> 1L,
+    "us" -> 1000L,
+    "usec" -> 1000L,
+    "usecs" -> 1000L,
+    "ms" -> 1000000L,
+    "msec" -> 1000000L,
+    "msecs" -> 1000000L,
+    "s" -> 1000000000L,
+    "sec" -> 1000000000L,
+    "secs" -> 1000000000L,
+    "second" -> 1000000000L,
+    "seconds" -> 1000000000L,
+    "min" -> 60000000000L,
+    "mins" -> 60000000000L,
+    "minute" -> 60000000000L,
+    "minutes" -> 60000000000L,
+    "h" -> 3600000000000L,
+    "hour" -> 3600000000000L,
+    "hours" -> 3600000000000L,
+    "d" -> 86400000000000L,
+    "day" -> 86400000000000L,
+    "days" -> 86400000000000L,
+    "week" -> 604800000000000L,
+    "weeks" -> 604800000000000L
+  )
+
+  def of(value: Long, unit: String): Option[Duration] =
+    units.get(unit).map(value * _)
+
+  extension (d: Duration)
+    def toNanos: Long = d
+    def +(o: Duration): Duration =
+      if d == Forever || o == Forever then Forever else d + o
+    def -(o: Duration): Duration = d - o
+    def *(k: Long): Duration = d * k
+    def isZero: Boolean = d == 0L
+    def isPositive: Boolean = d > 0L
+    def max(o: Duration): Duration = math.max(d, o)
+    def min(o: Duration): Duration = math.min(d, o)
+    def compare(o: Duration): Int = java.lang.Long.compare(d, o)
+    def <(o: Duration): Boolean = d < o
+    def <=(o: Duration): Boolean = d <= o
+    def toJava: java.time.Duration = java.time.Duration.ofNanos(d)
+
+    /** LF source form, for example `10 ms`, `0`, `forever`. */
+    def show: String =
+      if d == Forever then "forever"
+      else if d == Never then "never"
+      else if d == 0L then "0"
+      else
+        val units = List(
+          "week" -> 604800000000000L,
+          "d" -> 86400000000000L,
+          "h" -> 3600000000000L,
+          "min" -> 60000000000L,
+          "s" -> 1000000000L,
+          "ms" -> 1000000L,
+          "us" -> 1000L,
+          "ns" -> 1L
+        )
+        val (u, k) = units.find((_, k) => d % k == 0).getOrElse("ns" -> 1L)
+        s"${d / k} $u"
+
+  given Ordering[Duration] = Ordering.Long
+
+/** Time literals: `10.ms`, `1.sec`. */
+extension (n: Long)
+  def ns: Duration = Duration.nanos(n)
+  def us: Duration = Duration.nanos(n * 1000L)
+  def ms: Duration = Duration.nanos(n * 1000000L)
+  def sec: Duration = Duration.nanos(n * 1000000000L)
+  def minutes: Duration = Duration.nanos(n * 60000000000L)
+  def hours: Duration = Duration.nanos(n * 3600000000000L)
+  def days: Duration = Duration.nanos(n * 86400000000000L)
+  def weeks: Duration = Duration.nanos(n * 604800000000000L)
+
+extension (n: Int)
+  def ns: Duration = Duration.nanos(n.toLong)
+  def us: Duration = Duration.nanos(n * 1000L)
+  def ms: Duration = Duration.nanos(n * 1000000L)
+  def sec: Duration = Duration.nanos(n * 1000000000L)
+  def minutes: Duration = Duration.nanos(n * 60000000000L)
+  def hours: Duration = Duration.nanos(n * 3600000000000L)
+  def days: Duration = Duration.nanos(n * 86400000000000L)
+  def weeks: Duration = Duration.nanos(n * 604800000000000L)
+
+/** A superdense tag: absolute time in ns plus microstep. Ordered lexicographically. */
+final case class Tag(time: Long, microstep: Long):
+
+  /** LF `lf_delay_tag`: delay 0 gives the next microstep; d > 0 gives (t + d, 0). */
+  def delay(d: Duration): Tag =
+    if d.toNanos <= 0L then Tag(time, microstep + 1)
+    else if d == Duration.Forever then Tag.Forever
+    else Tag(time + d.toNanos, 0L)
+
+  def nextMicrostep: Tag = Tag(time, microstep + 1)
+
+  def relativeTo(start: Long): Tag = Tag(time - start, microstep)
+
+  override def toString: String = s"($time, $microstep)"
+
+object Tag:
+  val Forever: Tag = Tag(Long.MaxValue, Long.MaxValue)
+
+  given Ordering[Tag] with
+    def compare(a: Tag, b: Tag): Int =
+      val c = java.lang.Long.compare(a.time, b.time)
+      if c != 0 then c else java.lang.Long.compare(a.microstep, b.microstep)

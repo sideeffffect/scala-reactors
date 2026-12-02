@@ -1,0 +1,71 @@
+package reactors
+
+import cats.effect.IO
+
+/** What a running imperative reaction can see and do. Valid only during the call. */
+trait ReactionContext:
+  def tag: Tag
+  def startTime: Long
+
+  /** Logical time since start. */
+  def elapsed: Duration = Duration.nanos(tag.time - startTime)
+
+  /** Physical time (ns since epoch) when the reaction started. */
+  def physicalTime: Long
+  def read[T](p: Port[T]): Option[T]
+  def write[T](p: Port[T], v: T): Unit
+  def readAction[T](a: Action[T]): Option[T]
+  def schedule[T](a: Action[T], v: T, extra: Duration): Unit
+  def stateGet[T](s: State[T]): T
+  def stateSet[T](s: State[T], v: T): Unit
+  def timerPresent(t: Timer): Boolean
+  def builtinPresent(b: Builtin): Boolean
+  def setMode(m: Mode): Unit
+  def requestStop(): Unit
+  def physicalHandle[T](a: Action[T]): PhysicalHandle[T]
+
+/** Read-only snapshot given to a pure reaction. */
+trait View:
+  def tag: Tag
+  def elapsed: Duration
+  def apply[T](p: Port[T]): Option[T]
+  def apply[T](s: State[T]): T
+  def apply[T](a: Action[T]): Option[T]
+  def values[T](m: MultiPort[T]): Vector[Option[T]]
+  def present(t: Timer): Boolean
+  def present(b: Builtin): Boolean
+
+/** One effect of a pure reaction. */
+enum Effect:
+  case SetPort[T](port: Port[T], value: T)
+  case Schedule[T](action: Action[T], value: T, extra: Duration)
+  case SetState[T](state: State[T], value: T)
+  case SetMode(mode: Mode)
+  case RequestStop
+
+/** Effects of a pure reaction, applied in order. */
+final case class Effects(items: Vector[Effect]):
+  def ++(o: Effects): Effects = Effects(items ++ o.items)
+
+object Effects:
+  val none: Effects = Effects(Vector.empty)
+  def setMode(m: Mode): Effects = Effects(Vector(Effect.SetMode(m)))
+  val stop: Effects = Effects(Vector(Effect.RequestStop))
+  def all(es: IterableOnce[Effects]): Effects = Effects(es.iterator.flatMap(_.items).toVector)
+
+/** Thread-safe entry point for a physical action. */
+trait PhysicalHandle[T]:
+
+  /** Schedules at current physical time + min_delay + extra. */
+  def schedule(v: T, extra: Duration = Duration.Zero): IO[Unit]
+
+  /** For callbacks on foreign threads. */
+  def unsafeSchedule(v: T, extra: Duration = Duration.Zero): Unit
+
+// Helpers usable inside imperative reaction bodies.
+
+def tag(using ctx: ReactionContext): Tag = ctx.tag
+def elapsed(using ctx: ReactionContext): Duration = ctx.elapsed
+def physicalTime(using ctx: ReactionContext): Long = ctx.physicalTime
+def setMode(m: Mode)(using ctx: ReactionContext): Unit = ctx.setMode(m)
+def requestStop()(using ctx: ReactionContext): Unit = ctx.requestStop()
