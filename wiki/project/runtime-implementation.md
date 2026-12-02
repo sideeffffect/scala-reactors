@@ -76,6 +76,10 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
     (reactions of a reactor with watchdogs also take it), then the expiry is queued at
     `(expiration, 0)`, or the next microstep if that tag has passed. So the handler detects a slow
     reaction elsewhere, but the trigger tag is still logical.
+    The fiber sleeps on `Runtime.watchdogTimer` (a daemon thread outside the compute pool), so a
+    blocking reaction body cannot delay the expiry
+    ([Implementation Gotchas](../scala/implementation-gotchas.md)). An armed watchdog is no event:
+    without `keepalive` the program may starve and stop before the expiry, as in reactor-c.
   - Fast mode: physical time has no meaning, so the expiry is a logical event that a restart or
     stop replaces. The handler runs in the loop at the expiry tag. Deterministic.
   - The handler may read and write its reactor's state, schedule actions in its effects (logical
@@ -97,9 +101,11 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
 
 ## Open questions
 
-- `TestControl` is used with its default seed only ([TestControl](../scala/cats-effect-testcontrol.md)).
 - No benchmarks yet. Effects are boxed (`Any` values in maps); performance unknown.
 - No federation, no mutations.
+- `min_spacing` plus a collision (an event of the same action already at the final tag, e.g. after
+  `update` or `defer`): the runtime piles up to the next microstep. reactor-c and the handbook do
+  not state this case; `ActionPropertySuite` assumes the runtime's rule.
 
 ## See Also
 

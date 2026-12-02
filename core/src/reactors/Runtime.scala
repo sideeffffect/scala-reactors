@@ -48,6 +48,20 @@ trait Running:
 
 object Runtime:
 
+  /** Watchdog timer thread, outside the cats-effect compute pool, as reactor-c has a thread per
+    * watchdog. `IO.sleep` uses the compute workers' timers; a reaction body that blocks a worker
+    * (the slow reaction a watchdog must detect) can hold such a timer and delay the expiry.
+    * Consequence: real-time watchdogs follow the real clock, also under `TestControl`.
+    */
+  private[reactors] lazy val watchdogTimer: java.util.concurrent.ScheduledExecutorService =
+    java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r =>
+      val t = Thread(r, "reactors-watchdog")
+      t.setDaemon(true)
+      t
+    }
+  private[reactors] lazy val watchdogEc: scala.concurrent.ExecutionContext =
+    scala.concurrent.ExecutionContext.fromExecutor(watchdogTimer)
+
   /** Assembles and runs `main` until it stops. */
   def run(main: Reactor, cfg: RunConfig = RunConfig()): IO[RunResult] =
     IO(Assembly.of(main)).flatMap(run(_, cfg))
@@ -267,13 +281,21 @@ object Runtime:
     private def startWatchdogPhysical(i: Int, extra: Duration): Unit =
       val exp = expiration(i, extra)
       val gen = wdGen.incrementAndGet(i)
-      dispatcher.unsafeRunAndForget(watch(i, gen, exp))
+      dispatcher.unsafeRunAndForget(watch(i, gen, exp).evalOn(Runtime.watchdogEc))
 
     private def watch(i: Int, gen: Long, exp: Long): IO[Unit] =
       val w = asm.watchdogs(i)
       val sleep = IO.realTime.flatMap { now =>
         val d = exp - now.toNanos
-        if d > 0 then IO.sleep(FiniteDuration(d, TimeUnit.NANOSECONDS)) else IO.unit
+        if d <= 0 then IO.unit
+        else
+          IO.async_[Unit] { cb =>
+            val _ = Runtime.watchdogTimer.schedule(
+              (() => cb(Right(()))): Runnable,
+              d,
+              TimeUnit.NANOSECONDS
+            )
+          }
       }
       val fire = IO.realTime.flatMap { now =>
         IO.blocking {

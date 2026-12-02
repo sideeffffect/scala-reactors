@@ -31,7 +31,7 @@ Mix: `class S extends CatsEffectSuite with ScalaCheckEffectSuite`, then
 |-------|----------|----------------|
 | `core/test/src/reactors/TimePropertySuite.scala` | algebraic laws | `Tag` order = lexicographic `(time, microstep)`, total, transitive; `delay` strictly increasing and monotone in tag and duration; `delay(0)` = next microstep; `Duration.show` ↔ `Duration.of` round trip, largest unit; literals; unit aliases; `Forever` absorbs `+` |
 | `core/test/src/reactors/NetworkPropertySuite.scala` | model-based | runtime output of a random network = `RandomNetworks.simulate` (reference simulator written from LF semantics) |
-| same | metamorphic | `workers = 1` vs `2/4/8` give equal traces; real-time mode under `TestControl` with a random scheduler seed and 1/2/4 workers = fast mode; each member of a bank of 1–3 copies = the network alone; modes: a copy in the initial mode stops at the switch, a copy in the reset target starts fresh at `(switch, 1)` |
+| same | metamorphic | `workers = 1` vs `2/4/8` give equal traces; real-time mode under `TestControl` with a random scheduler seed and 1/2/4 workers = fast mode; each member of a bank of 1–3 copies = the network alone; modes: a copy in the initial mode stops at the switch, a copy in the reset target starts fresh at `(switch, 1)`; after a `history` return the old copy continues, shifted by the time away; with a deadline on every reaction and a virtual clock, no handler runs and the trace equals the plain one |
 | same | graph oracle | causality loop iff the reaction graph has a cycle; levels = longest path; precedence = declaration order inside a reactor + every reaction of the source before every reaction of the target of an undelayed edge |
 | same | shrinker | `Shrink[NetSpec]` keeps every generator invariant (`RandomNetworks.valid`) |
 | `core/test/src/reactors/ActionPropertySuite.scala` | model-based | physical action fed from outside under `TestControl`: tag = physical call time + min delay, same instant piles up; logical and physical action `min_spacing` with all four policies = a model of the `lf_schedule_trigger` rules (physical: cases where `replace`/`update` race with an event due at the call instant are skipped) |
@@ -85,6 +85,11 @@ the reference simulator, the graph oracle and the LF printer. `lf.test` depends 
 7. **Mode entry, confirmed**: after a reset transition at `(S, 0)`, the new mode's contents behave
    like a fresh run started at `(S, 1)`: a relative tag `(0, m)` maps to `(S, 1 + m)`, `(t, m)`
    with t > 0 maps to `(S + t, m)`.
+8. **History entry, confirmed**: reset to another mode at `(S1, 0)`, history back at `(S2, 0)`.
+   Nothing of the old mode runs in between; an event that the plain run has at `(t, m)` with
+   t > S1 happens at `(t + S2 − S1, m)`. Events at the switch instants are not compared.
+9. **Deadlines**: under `TestControl` virtual time does not advance while reactions run, so lag
+   is 0 and no deadline (even 0) is missed: the check is strict, `lag > d`.
 
 ## AST generator constraints (what LF source cannot express)
 

@@ -83,7 +83,10 @@ class WatchdogSuite extends CatsEffectSuite:
       // Last timely restart at 200 ms: physical time passes 350 ms while Slow blocks.
       val fired = r.valuesOf("main.w.fired")
       assert(fired.nonEmpty, r.trace.mkString("\n"))
-      assertEquals(fired.head, ms(350) -> 1)
+      assertEquals(fired.head._1, ms(350))
+      // The late restart at 300 ms runs after 450 ms of physical time, so its handler fires at
+      // once and may run before reaction(w) at 350 ms reads the count: 1 or 2.
+      assert(Set(1, 2).contains(fired.head._2), fired)
     }
 
   test("real time: the handler waits for the owner's running reaction (mutual exclusion)"):
@@ -100,6 +103,8 @@ class WatchdogSuite extends CatsEffectSuite:
         phase.set("startup done")
       }
       reaction(w).effects(out)(out.set(phase.get))
-    Runtime.run(Top(), RunConfig(timeout = Some(300.ms))).map { r =>
+    // keepalive: an armed watchdog is no event, so without it the program may starve and stop
+    // before the expiry is queued (reactor-c has the same rule).
+    Runtime.run(Top(), RunConfig(timeout = Some(300.ms), keepalive = true)).map { r =>
       assertEquals(r.valuesOf("main.out"), Vector(ms(1) -> "handled"))
     }

@@ -133,6 +133,66 @@ class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
       }
     }
 
+  /** Modes `a` (initial) and `b`, each with a copy of the network: reset to `b` at `s1`, back to
+    * `a` with history at `s2`.
+    */
+  private final class Toggled(spec: NetSpec, s1: Duration, s2: Duration) extends Reactor:
+    val a: Mode = modeNamed("a", initial = true)
+    val b: Mode = modeNamed("b", initial = false)
+    inMode(a) {
+      childNamed("x", RNet(spec))
+      val go = timerNamed("go", s1, None)
+      reaction(go).effects(b.reset)(setMode(b))
+    }
+    inMode(b) {
+      childNamed("y", RNet(spec))
+      val back = timerNamed("back", s2 - s1, None)
+      reaction(back).effects(a.history)(setMode(a))
+    }
+
+  test("modes: history entry resumes the old mode with its local time frozen while inactive"):
+    PropF.forAllF(genNet(maxNodes = 5), fixed(Gen.choose(1L, 20L)), fixed(Gen.choose(1L, 15L))) {
+      (spec, s1ms, gap) =>
+        val (s1, s2) = (s1ms.value.ms, (s1ms.value + gap.value).ms)
+        val away = (s2.toNanos - s1.toNanos)
+        val lt = Ordering[Tag].lt
+        val limit = Tag(timeout.toNanos, 0)
+        (Runtime.run(RNet(spec), fast), Runtime.run(Toggled(spec, s1, s2), fast)).mapN {
+          (alone, modal) =>
+            val x = modal.trace.filter(_.reaction.startsWith("main.x."))
+            // Before the switch: the plain run.
+            val before = (e: TraceEntry) => lt(e.tag, Tag(s1.toNanos, 1))
+            assertEquals(
+              fired(x.filter(before), "main.x", spec),
+              fired(alone.trace.filter(before), "main", spec),
+              "before"
+            )
+            // While inactive: nothing.
+            val inactive = x.filter(e => !before(e) && e.tag.time < s2.toNanos)
+            assertEquals(inactive, Vector.empty, "inactive")
+            // After the instant of re-entry: the plain run after s1, shifted by the time away.
+            // Events at the switch instants themselves are not compared.
+            val after = x.filter(_.tag.time > s2.toNanos)
+            val exp = alone.trace
+              .filter(_.tag.time > s1.toNanos)
+              .map(e => e.copy(tag = Tag(e.tag.time + away, e.tag.microstep)))
+              .filterNot(e => lt(limit, e.tag))
+            assertEquals(fired(after, "main.x", spec), fired(exp, "main", spec), s"after\n$spec")
+        }
+    }
+
+  test("deadlines are never missed when the runtime keeps up with a virtual clock"):
+    PropF.forAllF(genNet(maxNodes = 5), fixed(Gen.choose(0L, 5L))) { (spec, d) =>
+      val net = RNet(spec, deadline = Some(d.value.ms))
+      val rtCfg = RunConfig(timeout = Some(timeout))
+      for
+        plain <- Runtime.run(RNet(spec), fast)
+        rt <- TestControl.executeEmbed(Runtime.run(net, rtCfg))
+      yield
+        assert(!rt.trace.exists(_.writes.exists(_._2 == RNode.Late)), spec.toString)
+        assertEquals(rt.trace, plain.trace, spec.toString)
+    }
+
   property("levels respect every precedence edge, reactions are sorted by level"):
     Prop.forAll(genNet()) { spec =>
       val asm = Assembly.of(RNet(spec))

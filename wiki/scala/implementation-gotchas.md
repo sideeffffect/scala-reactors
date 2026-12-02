@@ -64,6 +64,12 @@ has the symptom and the fix.
 - Calls from foreign threads into a running program: `Dispatcher` (or a thread-safe queue
   drained by the scheduler, as `PhysicalHandle.unsafeSchedule` does).
 - Tests with virtual time: [TestControl](cats-effect-testcontrol.md).
+- **`IO.sleep` timers belong to compute workers:** the work-stealing pool keeps each sleep on a
+  worker's timer heap, also when called from a thread outside the pool. A blocking call on that
+  worker (`Thread.sleep` in a reaction body) delays the wake-up. Found as a flaky watchdog test
+  (about 1 in 10 runs); `evalOn` to a separate thread did not help. Fix: a dedicated
+  `ScheduledExecutorService` and `IO.async_` (`Runtime.watchdogTimer` in
+  `core/src/reactors/Runtime.scala`). Cost: that timer follows the real clock under `TestControl`.
 
 ## Workflow
 

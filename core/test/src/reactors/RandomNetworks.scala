@@ -200,7 +200,9 @@ object RandomNetworks:
 
   // ------------------------------------------------------------------ reactors
 
-  final class RNode(idx: Int, spec: NodeSpec, width: Int) extends Reactor:
+  /** `deadline`: every reaction gets this deadline; its handler writes [[RNode.Late]]. */
+  final class RNode(idx: Int, spec: NodeSpec, width: Int, deadline: Option[Duration] = None)
+      extends Reactor:
     override def className: String = s"N$idx"
     val ins: Vector[Input[Int]] = Vector.tabulate(width)(c => inputNamed[Int](s"in$c", "Int"))
     val out: Output[Int] = outputNamed[Int]("out", "Int")
@@ -218,7 +220,7 @@ object RandomNetworks:
       val b = reaction(trig*).uses(uses*).effects(effs*)
       val sched = a.filter(_ => rs.schedules)
       def due(c: Int) = c % NetSpec.ScheduleEvery == 0
-      if rs.pure then
+      val rx: Reaction = if rs.pure then
         b.pure { v =>
           val c = v(count) + 1
           val act = a.filter(_ => rs.action).flatMap(v(_))
@@ -236,11 +238,15 @@ object RandomNetworks:
           out.set(x)
           sched.filter(_ => due(c)).foreach(_.schedule(x))
         }
+      deadline.foreach(d => rx.deadline(d)(out.set(RNode.Late)))
     }
 
-  final class RNet(spec: NetSpec) extends Reactor:
+  object RNode:
+    val Late: Int = Int.MinValue
+
+  final class RNet(spec: NetSpec, deadline: Option[Duration] = None) extends Reactor:
     val nodes: Vector[RNode] = spec.nodes.zipWithIndex.map { (s, j) =>
-      childNamed(s"n$j", RNode(j, s, spec.inEdges(j).size))
+      childNamed(s"n$j", RNode(j, s, spec.inEdges(j).size, deadline))
     }
     spec.nodes.indices.foreach { j =>
       spec.inEdges(j).zipWithIndex.foreach { (e, c) =>

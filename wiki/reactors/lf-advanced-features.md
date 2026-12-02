@@ -86,6 +86,8 @@ reactor TwoModes {
     events scheduled from the mode are discarded.
   - `history` entry: pending events are shifted so their remaining delay equals the remaining
     delay at deactivation. Mode-local time advances only while the mode is active.
+    Our runtime (property-tested): an event due at (t, m) with t after the deactivation time S1
+    happens at (t + S2 − S1, m) after re-entry at S2.
 - `startup` inside a mode runs at the first activation of that mode (possibly mid-run).
   `shutdown` inside a mode runs at program end if the mode was ever active, regardless of the
   current mode. So several mode-local shutdown reactions can run.

@@ -159,3 +159,26 @@
 ## [2026-12-02] lint | Physical min_spacing
 
 - Script: `python3 scripts/wiki-lint.py` → 0 errors. Heuristic: inventory row in Skill: Property-Based Testing matches the suite.
+
+## [2026-12-02] learn | History modes and deadlines property tests
+
+- `NetworkPropertySuite`: history return (old mode resumes, shifted by the time away; nothing runs while inactive) and deadlines under a virtual clock (no handler runs; trace = plain).
+- `RNode`/`RNet` take an optional deadline; the handler writes `RNode.Late`.
+- Mutation checks: runtime treating history as reset, deadline check `>=` instead of `>`: each fails its property.
+- Recorded open question: `min_spacing` plus collision (pile-up assumed) in Runtime Implementation.
+- Updated: Skill: Property-Based Testing, Runtime Implementation, LF Advanced Features.
+
+## [2026-12-02] lint | History modes and deadlines
+
+- Script: `python3 scripts/wiki-lint.py` → 0 errors. Heuristic: the history note in LF Advanced Features agrees with Findings 8 in Skill: Property-Based Testing; open question is listed once.
+
+## [2026-12-02] learn | Flaky watchdog tests: cause and fix
+
+- `WatchdogSuite` failed in about 2 of 5 runs. Two test races: (1) the mutual-exclusion test had no `keepalive`, so the program could starve before the expiry was queued; (2) after a late restart, the handler may run twice before `reaction(w)` reads the count (1 or 2 is correct).
+- Runtime bug: the watchdog fiber used `IO.sleep`, whose timer belongs to a compute worker; a blocking reaction body on that worker delayed the expiry past the next restart. `evalOn` to another thread did not help. Fixed with a dedicated `ScheduledExecutorService` (`Runtime.watchdogTimer`): 0 of 30 runs fail.
+- Removed the outdated open question "TestControl default seed only" (properties now use random seeds).
+- Updated: Implementation Gotchas, Runtime Implementation.
+
+## [2026-12-02] lint | Watchdog fix
+
+- Script: `python3 scripts/wiki-lint.py` → 0 errors. Heuristic: watchdog text in Runtime Implementation and LF Advanced Features agree (handler under owner lock, logical trigger tag); no other article claims `IO.sleep` is safe with blocking bodies.
