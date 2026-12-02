@@ -40,14 +40,14 @@ class D() extends Reactor:
   val u = multiportNamed[Int]("u", "Int", true, 2, "2")
   reaction(u) {
     for i <- 0 until u.width do
-    if u(i).get != 6 + i then throw AssertionError(s"Expected ${6 + i}, got ${u(i).get}.")
+      if u(i).get != 6 + i then throw AssertionError(s"Expected ${6 + i}, got ${u(i).get}.")
   }
 
 class E() extends Reactor:
   val t = multiportNamed[Int]("t", "Int", true, 8, "8")
   reaction(t) {
     for i <- 0 until t.width do
-    if t(i).get != i then throw AssertionError(s"Expected $i, got ${t(i).get}.")
+      if t(i).get != i then throw AssertionError(s"Expected $i, got ${t(i).get}.")
   }
 
 class F(val c_bank_index: Int = 0) extends Reactor:
@@ -55,7 +55,7 @@ class F(val c_bank_index: Int = 0) extends Reactor:
   val w = inputNamed[Int]("w", "Int")
   reaction(w) {
     if w.get != c_bank_index * 2 then
-    throw AssertionError(s"Expected ${c_bank_index * 2}, got ${w.get}.")
+      throw AssertionError(s"Expected ${c_bank_index * 2}, got ${w.get}.")
   }
 
 class G(val c_bank_index: Int = 0) extends Reactor:
@@ -63,7 +63,7 @@ class G(val c_bank_index: Int = 0) extends Reactor:
   val s = inputNamed[Int]("s", "Int")
   reaction(s) {
     if s.get != c_bank_index * 2 + 1 then
-    throw AssertionError(s"Expected ${c_bank_index * 2 + 1}, got ${s.get}.")
+      throw AssertionError(s"Expected ${c_bank_index * 2 + 1}, got ${s.get}.")
   }
 
 object NestedBanksMain:

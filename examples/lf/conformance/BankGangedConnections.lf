@@ -1,0 +1,27 @@
+target Scala {
+  timeout: 0 sec
+}
+
+import Count from "lib/Count.lf"
+import TestCount from "lib/TestCount.lf"
+
+reactor Through {
+  input in: Int
+  output out: Int
+
+  reaction(in) -> out {= out.set(in.get) =}
+}
+
+reactor Bank {
+  input in: Int
+  output out: Int
+  t = new Through()
+  in, t.out -> t.in, out
+}
+
+main reactor {
+  b = new[2] Bank()
+  s = new Count()
+  t = new TestCount()
+  s.out, b.out -> b.in, t.in
+}

@@ -1,0 +1,50 @@
+/** An output that is broadcast back to a multiport input of a bank. */
+target Scala {
+  timeout: 1 sec
+}
+
+reactor R(bank_index: Int = 0) {
+  output[2] out: Int
+  input[2] in: Int
+  state received: Boolean = false
+
+  reaction(startup) -> out {=
+    for i <- 0 until out.width do out(i).set(bank_index * 2 + i)
+  =}
+
+  reaction(in) {=
+    for i <- 0 until in.width do
+      if in(i).isPresent then
+        received.set(true)
+        if in(i).get != bank_index * 2 + i then
+          throw AssertionError(s"Expected ${bank_index * 2 + i}, got ${in(i).get}.")
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("Received no input.")
+  =}
+}
+
+main reactor {
+  s = new[2] R()
+  state received: Boolean = false
+
+  reaction(startup) -> s.in {=
+    var count = 0
+    for i <- 0 until s.width; j <- 0 until s(i).in.width do
+      s(i).in(j).set(count)
+      count += 1
+  =}
+
+  reaction(s.out) {=
+    for j <- 0 until s.width; i <- 0 until s(j).out.width do
+      if s(j).out(i).isPresent then
+        received.set(true)
+        if s(j).out(i).get != j * 2 + i then
+          throw AssertionError(s"Expected ${j * 2 + i}, got ${s(j).out(i).get}.")
+  =}
+
+  reaction(shutdown) {=
+    if !received.get then throw AssertionError("Received no input.")
+  =}
+}

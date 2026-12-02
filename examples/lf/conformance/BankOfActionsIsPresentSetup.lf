@@ -1,0 +1,39 @@
+// Smoke test: a hierarchy of nested banks with actions.
+target Scala
+
+reactor R1 {
+  logical action a1
+  logical action a2
+  state seen: Int = 0
+
+  reaction(startup) -> a1, a2 {=
+    a1.schedule((), 10.ms)
+    a2.schedule((), 10.ms)
+  =}
+
+  reaction(a1) {= seen.set(seen.get + 1) =}
+
+  reaction(a2) {= seen.set(seen.get + 1) =}
+
+  reaction(shutdown) {=
+    if seen.get != 2 then throw AssertionError(s"Expected 2 actions, got ${seen.get}.")
+  =}
+}
+
+reactor R2 {
+  r1 = new[3] R1()
+  logical action a1
+  logical action a2
+}
+
+reactor R3 {
+  r2 = new[4] R2()
+  logical action a1
+  logical action a2
+}
+
+main reactor {
+  r = new[2] R3()
+  logical action a1
+  logical action a2
+}

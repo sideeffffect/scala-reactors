@@ -61,16 +61,19 @@ object Code:
       else t
     dedent(inner)
 
+  /** A first line that follows other text on its line (`{= x`) has no meaningful indentation; a
+    * first line that starts its own line keeps its indentation relative to the others.
+    */
   def dedent(src: String): String =
-    val lines = src
-      .split("\n", -1)
-      .toList
+    val raw = src.split("\n", -1).toList
+    val ownLine = raw.headOption.exists(_.trim.isEmpty)
+    val lines = raw
       .dropWhile(_.trim.isEmpty)
       .reverse
       .dropWhile(_.trim.isEmpty)
       .reverse
-    val first = lines.headOption.map(_.trim).toList
-    val rest = lines.drop(1)
+    val (first, rest) =
+      if ownLine then (Nil, lines) else (lines.headOption.map(_.trim).toList, lines.drop(1))
     val indent =
       rest.filter(_.trim.nonEmpty).map(_.takeWhile(_ == ' ').length).minOption.getOrElse(0)
     (first ++ rest.map(l => if l.trim.isEmpty then "" else l.drop(indent))).mkString("\n")

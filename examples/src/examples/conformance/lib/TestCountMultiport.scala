@@ -21,5 +21,5 @@ class TestCountMultiport(val start: Int = 1, val stride: Int = 1, val num_inputs
   }
   reaction(shutdown) {
     if inputs_received.get != num_inputs then
-    throw AssertionError(s"Expected $num_inputs inputs, got ${inputs_received.get}.")
+      throw AssertionError(s"Expected $num_inputs inputs, got ${inputs_received.get}.")
   }

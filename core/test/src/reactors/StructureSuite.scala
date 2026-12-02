@@ -153,3 +153,8 @@ class StructureSuite extends CatsEffectSuite:
     val c = Counter()
     val st = c.decls.collectFirst { case Decl.StateDecl(s) => s }.get
     assertEquals((st.name, st.typeName, st.initSource), ("count", "Int", "0"))
+
+  test("Code.dedent keeps relative indentation of a block that starts on its own line"):
+    val src = "\n    for i <- 0 until 2 do\n      f(i)\n    g()\n  "
+    assertEquals(Code.dedent(src), "for i <- 0 until 2 do\n  f(i)\ng()")
+    assertEquals(Code.dedent("x = 1\n    y = 2\n    z = 3"), "x = 1\ny = 2\nz = 3")
