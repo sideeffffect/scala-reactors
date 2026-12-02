@@ -38,3 +38,11 @@
 ## [2026-12-02] lint | 3 issues found, 3 fixed
 - Fixed: 39 missing index entries; orphan "Skill: Ingest a YouTube Talk" (linked from Research Plan); 2 resolved open questions cross-linked.
 - Checked: maxwait default (forever since reactor-c PR #583) is consistent in all articles; "no JVM target" is consistent.
+
+## [2026-12-02] learn | Build Tool Decision
+- Created: Build Tool Decision (Scala CLI now; Mill when Scala CLI is not enough; never back to sbt)
+- Updated: Scala Project Setup (sbt to Scala CLI: project.scala, test scope, commands, CI)
+- Updated: Scala 3 Reactor Runtime: Design Options (separate -experimental module is the Mill trigger)
+
+## [2026-12-02] lint | 0 issues found
+- Checked: no stale sbt instructions left in wiki (only history notes); new article indexed and linked from 2 articles.

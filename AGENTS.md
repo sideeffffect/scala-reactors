@@ -14,7 +14,8 @@ Seed sources (talks):
 
 The repository has two parts:
 
-1. **Scala 3 code**: sbt project, sources in `src/main/scala/reactors/`, tests in `src/test/scala/`.
+1. **Scala 3 code**: Scala CLI project (`project.scala`), sources in `src/main/scala/reactors/`,
+   tests in `src/test/scala/`.
 2. **LLM wiki**: `raw/` + `wiki/`, in the Karpathy LLM wiki format. It is the long-term memory of
    this project.
 
@@ -38,7 +39,7 @@ in every session. No exceptions.
    - experiments, benchmarks and their results (with the exact command and setup);
    - Scala 3 skills: language features, library APIs (cats-effect, fs2, ...), idioms, compiler
      errors and their fixes, performance tricks;
-   - tooling and workflow knowledge (sbt, Metals, scalafmt, CI);
+   - tooling and workflow knowledge (Scala CLI, Mill, Metals, scalafmt, CI);
    - reusable **skills**: step-by-step procedures that worked and that a future agent can repeat;
    - open questions, conjectures, dead ends and why they are dead.
 4. **Sources go to `raw/` first.** Fetch an external source (transcript, paper, page) into
@@ -76,8 +77,12 @@ Each article that has an implementation links to the Scala code, as
 
 ## Scala rules
 
-- Scala 3, sbt (`project/build.properties`). Use `sbt --client` for speed. Prefer Metals MCP for
-  code intelligence.
+- Scala 3, **Scala CLI**. All build config is in `project.scala` (`//> using` directives).
+  Prefer Metals MCP for code intelligence (`scala-cli setup-ide .` creates the BSP config).
+- **Build tool rule:** stay on Scala CLI while it is enough. If it is not enough (first case:
+  a second module, for example a separate `-experimental` checker module, or any need for
+  multi-module builds, custom tasks or publishing several artifacts), switch to **Mill**, not
+  sbt. See `wiki/project/build-tool-decision.md`.
 - Follow <https://nrinaudo.github.io/scala-best-practices/>. Pure functional style is preferred.
 - Compiler flags include `-Werror`: warnings fail the build.
 - Make small changes. After each change run, in this order: format, compile, test.
@@ -95,7 +100,7 @@ Each article that has an implementation links to the Scala code, as
 ## Checks (run before each commit; CI runs the same)
 
 ```sh
-sbt scalafmtAll scalafmtSbt
-sbt scalafmtCheckAll scalafmtSbtCheck test
+scala-cli fmt .
+scala-cli fmt --check . && scala-cli test .
 python3 scripts/wiki-lint.py
 ```

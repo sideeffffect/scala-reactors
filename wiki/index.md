@@ -8,6 +8,7 @@ Research plan, decisions, open questions and status.
 |---------|---------|---------|
 | [Research Plan](project/research-plan.md) | Goal, seed talks, status, key findings, open decisions, next steps | 2026-12-02 |
 | [Scala 3 Reactor Runtime: Design Options](project/scala-design-options.md) | Four architecture options with API sketches, trade-offs, recommendation (conjecture), open questions | 2026-12-02 |
+| [Build Tool Decision](project/build-tool-decision.md) | Scala CLI now; switch to Mill (not sbt) when it is not enough; triggers | 2026-12-02 |
 
 ## reactors
 
@@ -77,7 +78,7 @@ Scala 3 skills, library APIs, idioms and gotchas.
 
 | Article | Summary | Updated |
 |---------|---------|---------|
-| [Scala Project Setup](scala/project-setup.md) | sbt project versions, compiler flags, CI | 2026-12-02 |
+| [Scala Project Setup](scala/project-setup.md) | Scala CLI config (project.scala), versions, flags, test scope, CI | 2026-12-02 |
 | [JVM Reactor Landscape](scala/jvm-reactor-landscape.md) | No JVM LF runtime/target exists; Akka/Pekko, cats-effect, fs2, ZIO, Gears and their test kits | 2026-12-02 |
 | [Cats Effect TestControl](scala/cats-effect-testcontrol.md) | Virtual time, seeded random fiber order, API, gotchas, use for a reactor runtime | 2026-12-02 |
 | [Scala 3 Features for a Reactor DSL](scala/scala3-features-for-reactor-dsl.md) | Opaque types, match types/Tuple.Map, named tuples, context functions, capture checking, macros; tested on 3.10.1 | 2026-12-02 |

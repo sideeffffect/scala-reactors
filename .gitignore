@@ -5,5 +5,4 @@ target/
 .scala-build/
 .idea/
 .vscode/
-metals.sbt
-local.sbt
+out/
