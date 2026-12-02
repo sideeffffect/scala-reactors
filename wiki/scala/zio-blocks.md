@@ -1,6 +1,6 @@
 # ZIO Blocks
 
-> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zioblocks`, 2026-12-02; issue #2039 and PR #2040, 2026-12-02
+> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zioblocks`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02
 > Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md)
 
 ## Overview
@@ -68,13 +68,17 @@ needed.
   the driver still completes every `Completer` in a new pool task (`later` in
   `modules/runtime-zioblocks/src/reactors/zioblocks/Runtime.scala`).
 - **Upstream: issue [zio/zio-blocks#2039](https://github.com/zio/zio-blocks/issues/2039), draft
-  PR [zio/zio-blocks#2040](https://github.com/zio/zio-blocks/pull/2040)** (filed 2026-12-02).
-  The PR: `requestDrive` (the wake path) drives inline only when a thread-local depth counter,
+  PRs [zio/zio-blocks#2041](https://github.com/zio/zio-blocks/pull/2041) and
+  [zio/zio-blocks#2040](https://github.com/zio/zio-blocks/pull/2040)** (filed 2026-12-02).
+  #2041 only changes `Completer.settle` and `runWaker` to catch `NonFatal`; its test makes a
+  `Completer` waker throw a `StackOverflowError` and expects `succeed` to rethrow it. #2040 is
+  stacked on it. A fork PR cannot use another fork branch as its base, so #2040 targets `main`
+  and also contains #2041's commits. Each PR has a test-only commit first, then the fix, so CI
+  shows the tests fail without the fix. #2040: `requestDrive` (the wake path) drives inline only when a thread-local depth counter,
   raised in `SuspendedRunning.run`, is 0; otherwise `scheduleRaw` (a push to the worker's local
   queue, stealable). `kick` (`start`) still drives inline inside a driver: a first version that
   also scheduled `start` broke 2 tests in `streams` (`AsyncConcurrentReadersReachableSpec`), whose
-  test hooks call `reader.close().start` and then `.block` inside a driver. `Completer.settle` and
-  `runWaker` catch `NonFatal`. 3 new tests in `AsyncConcurrencySpec`; 2 of them fail without the
+  test hooks call `reader.close().start` and then `.block` inside a driver. 3 new tests in `AsyncConcurrencySpec`; 2 of them fail without the
   fix. Checks run: `asyncJVM/test`, `asyncJS/test`, `streamsJVM/test`, `scaladoc-check/test` on
   Scala 3.9.0, `asyncJVM/test` on 3.10.0. JMH benchmarks not run.
   Until a release has it, user code must not complete a `Completer` while it holds a lock or

@@ -323,3 +323,10 @@
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors.
 - Heuristic: no article still calls the upstream fix "not filed"; the new skill links to and from ZIO Blocks; index row added.
+
+## [2026-12-02] learn | ZIO Blocks
+- Split the upstream fix: zio/zio-blocks#2041 (catch only `NonFatal` from wakers) and #2040 stacked on it (no nested inline drive). Each PR: a test-only commit, then the fix commit.
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors.
+- Heuristic: ZIO Blocks no longer says #2040 contains the `NonFatal` change alone; index row matches.
