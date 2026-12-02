@@ -84,6 +84,14 @@ Each article that has an implementation links to the Scala code, as
   Do not continue with a red build.
 - Keep comments terse.
 
+## Git workflow
+
+- Work directly on `main`. Do not open PRs.
+- Commit and push to upstream `origin/main` after each finished change. Never leave local
+  commits unpushed.
+- Run `git pull --rebase origin main` before you push. Never force-push.
+- Push only after the checks below pass.
+
 ## Checks (run before each commit; CI runs the same)
 
 ```sh
