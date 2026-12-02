@@ -58,6 +58,7 @@ is built from declared triggers/effects, not from code analysis.
 ## See Also
 
 - [Models of computation](models-of-computation.md)
+- [Determinate vs deterministic](../determinism/determinate-vs-deterministic.md) (Berry: deterministic vs strongly deterministic; SCCharts: determinate vs deterministic)
 - [Logical execution time](logical-execution-time.md)
 - [Reactor model](../reactors/reactor-model.md)
 - [Precedence graph](../reactors/precedence-graph.md)

@@ -16,6 +16,7 @@ pair, or an element of a partial order).
 - **Signal**: a set of events. A **process**: a set of possible behaviors (tuples of signals).
 - **Composition**: the intersection of the behaviors of the component processes.
 - **Determinate** process: given the inputs, it has exactly one or exactly zero behaviors.
+  Later Lee texts call this "deterministic"; see [Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md).
 - **Timed** model: T is totally ordered. **Untimed**: T is only partially ordered (for example
   Kahn networks, where only the order of events on one signal matters).
 - **Synchronous** events share the same tag; **synchronous signals** have events at the same tags;
@@ -35,6 +36,8 @@ pair, or an element of a partial order).
 ## See Also
 
 - [Models of computation](models-of-computation.md)
+- [Determinate vs deterministic](../determinism/determinate-vs-deterministic.md)
+- [Classic determinacy theory](../determinism/classic-determinacy-theory.md)
 - [Synchronous languages](synchronous-languages.md)
 - [CAL theorem](../determinism/cal-theorem.md)
 - [Determinism as a model property](../determinism/determinism-as-model-property.md)

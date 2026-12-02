@@ -48,6 +48,12 @@ for decisions by the project owner.
 5. cats-effect `TestControl` replays from a seed, but its order is random. A test can run a reactor
    runtime under many seeds and require the same trace
    ([TestControl](../scala/cats-effect-testcontrol.md)).
+6. "Determinate" (same inputs, same observable outputs) and "deterministic" in the strict sense
+   (also a unique internal execution) are different. LF promises determinacy of tagged values;
+   its parallel scheduler is not internally deterministic. The Scala runtime must state its
+   observer (equivalence) explicitly. Repeatable tests can come from a determinate model or
+   from a fixed schedule; only the first is a semantics
+   ([Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md)).
 
 ## Open decisions for the project owner
 

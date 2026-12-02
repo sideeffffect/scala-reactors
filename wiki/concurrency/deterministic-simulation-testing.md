@@ -63,6 +63,8 @@ ordered by tag. A DST harness for a Scala reactor runtime can therefore be thin:
 ## See Also
 
 - [Deterministic concurrency](../determinism/deterministic-concurrency.md)
+- [Deterministic parallel programming](deterministic-parallel-programming.md) (DST belongs to the deterministic-execution camp, like Kendo/CoreDet/dthreads)
+- [Determinate vs deterministic](../determinism/determinate-vs-deterministic.md)
 - [Logical time](../determinism/logical-time.md)
 - [Federated execution](../scheduling/federated-execution.md)
 - [Cats Effect TestControl](../scala/cats-effect-testcontrol.md)

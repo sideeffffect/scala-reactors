@@ -30,6 +30,8 @@ Deterministic concurrency, logical vs physical time, causality, formal semantics
 | Article | Summary | Updated |
 |---------|---------|---------|
 | [Deterministic Concurrency](determinism/deterministic-concurrency.md) | Lee's definition of determinism, why threads and actors are nondeterministic, reactor rules, proofs, conditions, critique | 2026-12-02 |
+| [Determinate vs Deterministic](determinism/determinate-vs-deterministic.md) | Two notions (I/O determinacy vs unique internal execution), Lu & Scott degrees, who uses which word, Lee's one-word view, Hewitt's indeterminacy, meaning for a reactor runtime | 2026-12-02 |
+| [Classic Determinacy Theory](determinism/classic-determinacy-theory.md) | Karp–Miller, Van Horn, Patil, Kahn, Kahn–MacQueen, Brock–Ackerman, Milner confluence, CSP refusals; composition lessons | 2026-12-02 |
 | [Determinism as a Property of Models](determinism/determinism-as-model-property.md) | Lee ICFP 2026 talk: determinism is a model property; Reflex Game demo; performance claims; CAL/Spanner Q&A | 2026-12-02 |
 | [Logical Time, Tags and Superdense Time](determinism/logical-time.md) | Logical vs physical time, tags (t, m), microsteps, multiple timelines, LET generalization, Zeno | 2026-12-02 |
 | [Fixed-Point Semantics of Reactors](determinism/fixed-point-semantics.md) | Reactor network as one function on signals; Cantor metric, generalized ultrametric, causality-loop rejection | 2026-12-02 |
@@ -50,6 +52,7 @@ Actors, CSP, Kahn process networks, other models and their comparison.
 | [Logical Execution Time (LET) and Giotto](concurrency/logical-execution-time.md) | Giotto, the LET principle, and how LF generalizes LET | 2026-12-02 |
 | [Tagged Signal Model](concurrency/tagged-signal-model.md) | Lee/Sangiovanni-Vincentelli meta model, origin of the LF term "tag" | 2026-12-02 |
 | [Reactors.IO (Prokopec) and Other "Reactors"](concurrency/reactors-io-prokopec.md) | Prokopec's Reactors.IO (typed channels, no logical time, nondeterministic); name clashes | 2026-12-02 |
+| [Deterministic Parallel Programming](concurrency/deterministic-parallel-programming.md) | Internal vs external determinacy, determinacy races, DPJ, Kendo/DMP/CoreDet/dthreads, LVars quasi-determinism, Blelloch internal determinism | 2026-12-02 |
 | [Deterministic Simulation Testing](concurrency/deterministic-simulation-testing.md) | FoundationDB, TigerBeetle VOPR, Antithesis, madsim, turmoil vs reactor determinism | 2026-12-02 |
 
 ## scheduling

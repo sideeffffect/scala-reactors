@@ -28,6 +28,8 @@ From [Lee, "Determinism"](../../raw/papers/2021-05-01-lee-determinism-tecs.md) (
   are 6 interleavings (nondeterministic). If behavior is the pair `(AB, CD)`, it is
   deterministic. Kahn's process networks define behavior as a tuple of channel histories.
 - Lee rejects the split "determinate" vs "deterministic". With a clear observer one word is enough.
+  Origins of the split, who uses which word, and degrees of determinism:
+  [Determinate vs Deterministic](determinate-vs-deterministic.md).
 - Determinism is not predictability. Turing machines are deterministic, but halting is undecidable.
 - Determinism is not the opposite of randomness. Nondeterminism is about possibilities;
   probability is about likelihoods. These are nearly orthogonal.
@@ -214,6 +216,8 @@ Collected from the sources. Determinism is relative to these assumptions:
 ## See Also
 
 - [Logical Time](logical-time.md)
+- [Determinate vs Deterministic](determinate-vs-deterministic.md)
+- [Classic Determinacy Theory](classic-determinacy-theory.md)
 - [Reactor Formalization](reactor-formalization.md)
 - [Formal Verification of Reactors](formal-verification-of-reactors.md)
 - [Fixed-Point Semantics of Reactors](fixed-point-semantics.md)

@@ -46,3 +46,13 @@
 
 ## [2026-12-02] lint | 0 issues found
 - Checked: no stale sbt instructions left in wiki (only history notes); new article indexed and linked from 2 articles.
+
+## [2026-12-02] ingest | Determinate vs Deterministic
+- Also created: Classic Determinacy Theory; Deterministic Parallel Programming
+- Raw: 48 new sources in raw/determinism/ (classic theory, parallel programming, MoC/synchronous, Wikipedia, dictionaries)
+- Updated: Deterministic Concurrency; Tagged Signal Model; Synchronous Languages; Actors vs Reactors; Deterministic Simulation Testing; Models of Computation; Research Plan
+
+## [2026-12-02] lint | 3 issues found, 3 fixed
+- Fixed: 3 raw sources not cited by any article (SHIM, Edwards & Tardieu receptive processes, Wikipedia actor arrival orderings) now cited in Determinate vs Deterministic.
+- Fixed before commit: Lu & Scott containment was first written as a chain; corrected to Theorems 1–5 (Dataflow and SyncOrder incomparable).
+- Checked: "determinate" in Tagged Signal Model now annotated as Lee's later "deterministic"; Lee's one-word view consistent across Deterministic Concurrency and the new article; all new articles have inbound links.

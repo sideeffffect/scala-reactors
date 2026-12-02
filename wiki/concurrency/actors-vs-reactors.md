@@ -95,6 +95,7 @@ actors, while keeping timestamps and `tardy` handlers (Maxwait paper).
 ## See Also
 
 - [Models of computation](models-of-computation.md)
+- [Determinate vs deterministic](../determinism/determinate-vs-deterministic.md) (Hewitt's indeterminacy = arbitration of arrival order)
 - [Reactor model](../reactors/reactor-model.md)
 - [Deterministic concurrency](../determinism/deterministic-concurrency.md)
 - [Maxwait coordination patterns](../scheduling/maxwait-patterns.md)

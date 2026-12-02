@@ -86,6 +86,8 @@ Notes on the table:
 ## See Also
 
 - [Actors vs reactors](actors-vs-reactors.md)
+- [Classic determinacy theory](../determinism/classic-determinacy-theory.md) (Karp–Miller, Kahn, Brock–Ackerman, Milner, CSP)
+- [Deterministic parallel programming](deterministic-parallel-programming.md)
 - [Synchronous languages](synchronous-languages.md)
 - [Logical execution time](logical-execution-time.md)
 - [Tagged signal model](tagged-signal-model.md)
