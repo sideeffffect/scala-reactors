@@ -1,6 +1,6 @@
 package reactors
 
-import cats.effect.{Deferred, IO, Resource}
+import cats.effect.{IO, Resource}
 import cats.effect.std.Dispatcher
 import cats.syntax.all.*
 
@@ -77,11 +77,9 @@ object Runtime:
       dispatcher <- Dispatcher.parallel[IO](await = false)
       startTime <- Resource.eval(IO.realTime.map(_.toNanos))
       coord = Coordinator(asm, cfg, startTime)
-      runs <- Resource.eval((0 until asm.enclaveCount).toVector.traverse { i =>
-        Deferred[IO, Unit].map { d =>
-          Scheduler(asm, cfg, startTime, dispatcher, AtomicReference(d), i, coord)
-        }
-      })
+      runs = (0 until asm.enclaveCount).toVector.map { i =>
+        Scheduler(asm, cfg, startTime, dispatcher, i, coord)
+      }
       _ = coord.attach(runs)
       fiber <- runs.parTraverse(_.loop).map(merge(startTime, _)).background
     yield new Running:
@@ -257,7 +255,6 @@ object Runtime:
       cfg: RunConfig,
       startTime: Long,
       dispatcher: Dispatcher[IO],
-      signal: AtomicReference[Deferred[IO, Unit]],
       me: Int,
       coord: Coordinator
   ):
@@ -386,8 +383,16 @@ object Runtime:
           IO(inbox.add(Phys(asm.actionId(a), v, now.toNanos + extra.max(Duration.Zero).toNanos)))
         } *> wake
 
-    def wake: IO[Unit] = IO(signal.get).flatMap(_.complete(())).void
-    def wakeUnsafe(): Unit = dispatcher.unsafeRunAndForget(wake)
+    // Wake signal: a flag plus the callback of a waiting `awaitSignal`. Any thread may wake the
+    // loop directly; going through a `Dispatcher` raced with its release at the end of a run.
+    private val woken = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val waiter = AtomicReference[Either[Throwable, Unit] => Unit](null)
+
+    def wakeUnsafe(): Unit =
+      woken.set(true)
+      Option(waiter.getAndSet(null)).foreach(_(Right(())))
+
+    def wake: IO[Unit] = IO(wakeUnsafe())
 
     private def drainInbox(now: Long): Unit =
       var m = remote.poll()
@@ -861,18 +866,19 @@ object Runtime:
           val d = t - now.toNanos
           if d <= 0 then IO.pure(false)
           else
-            IO(signal.get)
-              .flatMap(s => IO.race(IO.sleep(FiniteDuration(d, TimeUnit.NANOSECONDS)), s.get))
-              .map(_.isRight)
+            IO.race(IO.sleep(FiniteDuration(d, TimeUnit.NANOSECONDS)), awaitSignal).map(_.isRight)
         }
 
-    private def resetSignal: IO[Unit] =
-      IO(signal.get).flatMap(_.tryGet).flatMap {
-        case Some(_) => Deferred[IO, Unit].flatMap(d => IO(signal.set(d)))
-        case None    => IO.unit
-      }
+    private def resetSignal: IO[Unit] = IO(woken.set(false))
 
-    private def awaitSignal: IO[Unit] = IO(signal.get).flatMap(_.get)
+    /** Completes after a wake since the last `resetSignal`. */
+    private def awaitSignal: IO[Unit] = IO.async[Unit] { cb =>
+      IO {
+        waiter.set(cb)
+        if woken.get then Option(waiter.getAndSet(null)).foreach(_(Right(())))
+        Some(IO(waiter.compareAndSet(cb, null)).void)
+      }
+    }
 
     private def finish(t: Tag): IO[RunResult] =
       processTag(t, last = true) *>

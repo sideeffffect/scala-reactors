@@ -553,11 +553,13 @@ object ScalaGenerator:
       val argSources = i.args.collect { case ast.Assignment(p, ast.Initializer.Assign(e)) =>
         s"arg:$p" -> Some(e)
       }
+      val enclave = i.attributes.exists(_.name == "enclave")
       i.width match
         case None =>
+          val make = if enclave then "enclaveNamed" else "childNamed"
           line(
             ind,
-            s"val ${ident(i.name)} = childNamed(${lit(i.name)}, ${ident(i.reactorClass)}$targs(${args.mkString(", ")}))"
+            s"val ${ident(i.name)} = $make(${lit(i.name)}, ${ident(i.reactorClass)}$targs(${args.mkString(", ")}))"
           )
           sources(ind, ident(i.name), argSources*)
         case Some(w) =>
@@ -569,9 +571,10 @@ object ScalaGenerator:
             "\\bbank_index\\b".r.findFirstIn(a.replace("this.bank_index", "")).isDefined
           )
           val param = if usesIndex then "bank_index" else "_"
+          val make = if enclave then "enclaveBankNamed" else "bankNamed"
           line(
             ind,
-            s"val ${ident(i.name)} = bankNamed(${lit(i.name)}, $e)($param => ${ident(i.reactorClass)}$targs(${all.mkString(", ")}))"
+            s"val ${ident(i.name)} = $make(${lit(i.name)}, $e)($param => ${ident(i.reactorClass)}$targs(${all.mkString(", ")}))"
           )
           val widthSrc = w match
             case ast.WidthSpec.Terms(List(ast.WidthTerm.Width(_))) => None

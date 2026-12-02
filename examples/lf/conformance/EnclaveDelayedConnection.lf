@@ -1,0 +1,40 @@
+/** Port of C enclave/DelayedConnection.lf. */
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Sender {
+  output out: Int
+  timer t(0, 50 msec)
+  state cnt: Int = 0
+
+  reaction(t) -> out {=
+    out.set(cnt.get)
+    cnt.set(cnt.get + 1)
+  =}
+}
+
+reactor Receiver {
+  input in: Int
+  state last: Long = 0
+  state cnt: Int = 0
+
+  reaction(in) {=
+    val now = elapsed.toNanos
+    if in.get != cnt.get then throw AssertionError(s"recv=${in.get} exp=${cnt.get}")
+    if now != 50.ms.toNanos && now - last.get != 50.ms.toNanos then throw AssertionError(s"now=$now last=${last.get}")
+    last.set(now)
+    cnt.set(cnt.get + 1)
+  =}
+
+  reaction(shutdown) {= if cnt.get != 40 then throw AssertionError(s"Expected 40 events, got ${cnt.get}.") =}
+}
+
+main reactor {
+  @enclave
+  sender = new Sender()
+  @enclave
+  receiver = new Receiver()
+  sender.out -> receiver.in after 50 msec
+}

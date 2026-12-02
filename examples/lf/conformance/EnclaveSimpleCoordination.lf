@@ -1,0 +1,42 @@
+/** Port of C enclave/SimpleCoordination.lf. The sleep is 10 ms (C: 100 ms). */
+target Scala {
+  timeout: 1 s,
+  fast: true
+}
+
+reactor E1 {
+  output out: Int
+  timer t(0, 100 msec)
+  state cnt: Int = 0
+
+  reaction(t) -> out {=
+    Thread.sleep(10)
+    out.set(cnt.get)
+    cnt.set(cnt.get + 1)
+  =}
+}
+
+reactor E2 {
+  input in: Int
+  timer t(50 msec, 100 msec)
+  state cnt: Int = 0
+  state received: Int = 0
+
+  reaction(in) {=
+    if in.get != cnt.get then throw AssertionError(s"Received ${in.get}, expected ${cnt.get}.")
+    received.set(received.get + 1)
+  =}
+
+  reaction(t) {=
+    if cnt.get != received.get - 1 then throw AssertionError(s"cnt ${cnt.get}, received ${received.get}.")
+    cnt.set(cnt.get + 1)
+  =}
+}
+
+main reactor {
+  @enclave
+  e1 = new E1()
+  @enclave
+  e2 = new E2()
+  e1.out -> e2.in after 10 msec
+}

@@ -70,6 +70,9 @@ has the symptom and the fix.
   (about 1 in 10 runs); `evalOn` to a separate thread did not help. Fix: a dedicated
   `ScheduledExecutorService` and `IO.async_` (`Runtime.watchdogTimer` in
   `core/src/reactors/Runtime.scala`). Cost: that timer follows the real clock under `TestControl`.
+- `Dispatcher.parallel(await = false)` drops tasks still queued at release and reports
+  `IllegalStateException: supervisor already shutdown`. For a wake-up from any thread, keep the
+  callback of an `IO.async` and call it directly; no dispatcher needed.
 - Mill: `./mill core.testOnly X` does not exist; use `./mill core.test.testOnly X`.
 - Race hunting: run the program 300 times with `parTraverseN(8)` (import
   `cats.effect.syntax.all.*`) and print the first trace that differs.

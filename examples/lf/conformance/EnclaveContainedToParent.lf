@@ -1,0 +1,20 @@
+/** Port of C enclave/ContainedEnclaveToParent.lf: an enclave inside a container. */
+target Scala {
+  timeout: 1 s,
+  fast: true
+}
+
+import EnclaveSink, EnclaveSource from "lib/SimpleEnclave.lf"
+
+reactor Container {
+  output out: Long
+  @enclave
+  e = new EnclaveSource()
+  e.out -> out after 50 msec
+}
+
+main reactor {
+  c = new Container()
+  r = new EnclaveSink()
+  c.out -> r.in
+}

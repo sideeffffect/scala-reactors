@@ -55,11 +55,13 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
 
   def addMode(name: String, initial: Boolean): Unit = modes(name) = modeNamed(name, initial)
 
-  def addChild(name: String, r: DynReactor): Unit =
-    children(name) = Left(childNamed(name, r))
+  def addChild(name: String, r: DynReactor, enclave: Boolean): Unit =
+    children(name) = Left(if enclave then enclaveNamed(name, r) else childNamed(name, r))
 
-  def addBank(name: String, width: Int)(make: Int => DynReactor): Unit =
-    children(name) = Right(bankNamed(name, width)(make))
+  def addBank(name: String, width: Int, enclave: Boolean)(make: Int => DynReactor): Unit =
+    children(name) = Right(
+      if enclave then enclaveBankNamed(name, width)(make) else bankNamed(name, width)(make)
+    )
 
   def addConnection(
       l: Vector[PortSet[?]],
@@ -317,11 +319,12 @@ final class Elaborator(prog: LfProgram):
       case None      => err(s"unknown reactor class ${i.reactorClass}", k.file, i.pos)
       case Some(cls) =>
         val args = i.args.map(a => a.param -> initValue(a.init, env)).toMap
+        val enclave = i.attributes.exists(_.name == "enclave")
         i.width match
-          case None    => r.addChild(i.name, instantiate(cls, args, None))
+          case None    => r.addChild(i.name, instantiate(cls, args, None), enclave)
           case Some(w) =>
             val n = width(w, r, env, k.file, i.pos)
-            r.addBank(i.name, n)(j => instantiate(cls, args, Some(j)))
+            r.addBank(i.name, n, enclave)(j => instantiate(cls, args, Some(j)))
 
   /** Resolves a port reference. */
   def portSet(r: DynReactor, ref: ast.VarRef, file: String): Option[PortSet[?]] =

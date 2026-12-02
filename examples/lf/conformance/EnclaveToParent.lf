@@ -1,0 +1,16 @@
+/** Port of C enclave/EnclaveToParent.lf: one enclave feeds two reactors of the main enclave. */
+target Scala {
+  timeout: 1 s,
+  fast: true
+}
+
+import EnclaveSink, EnclaveSource from "lib/SimpleEnclave.lf"
+
+main reactor {
+  @enclave
+  e1 = new EnclaveSource()
+  r1 = new EnclaveSink()
+  r3 = new EnclaveSink()
+  e1.out -> r1.in after 50 msec
+  e1.out -> r3.in after 50 msec
+}

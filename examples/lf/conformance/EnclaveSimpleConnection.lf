@@ -1,0 +1,41 @@
+/** Port of C enclave/SimpleConnection.lf: two enclaves, a connection without delay. */
+target Scala {
+  timeout: 2 sec,
+  fast: true
+}
+
+reactor Sender {
+  output out: Int
+  timer t(0, 50 msec)
+  state cnt: Int = 0
+
+  reaction(t) -> out {=
+    out.set(cnt.get)
+    cnt.set(cnt.get + 1)
+  =}
+}
+
+reactor Receiver {
+  input in: Int
+  state last: Long = 0
+  state cnt: Int = 0
+
+  reaction(in) {=
+    val now = elapsed.toNanos
+    if in.get != cnt.get then throw AssertionError(s"recv=${in.get} exp=${cnt.get}")
+    if now != 0 && now - last.get != 50.ms.toNanos then throw AssertionError(s"now=$now last=${last.get}")
+    if elapsedTag.microstep != 0 then throw AssertionError(s"Microstep at $elapsedTag.")
+    last.set(now)
+    cnt.set(cnt.get + 1)
+  =}
+
+  reaction(shutdown) {= if cnt.get != 41 then throw AssertionError(s"Got ${cnt.get} events.") =}
+}
+
+main reactor {
+  @enclave
+  sender = new Sender()
+  @enclave
+  receiver = new Receiver()
+  sender.out -> receiver.in
+}

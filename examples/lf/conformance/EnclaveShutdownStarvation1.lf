@@ -1,0 +1,15 @@
+/** Port of C enclave/ShutdownStarvation1.lf: two idle enclaves stop by starvation. */
+target Scala
+
+reactor E(id: Int = 0) {
+  reaction(startup) {=  =}
+
+  reaction(shutdown) {=  =}
+}
+
+main reactor {
+  @enclave
+  e1 = new E(id = 0)
+  @enclave
+  e2 = new E(id = 1)
+}

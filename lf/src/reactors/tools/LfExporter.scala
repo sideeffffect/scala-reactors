@@ -239,7 +239,8 @@ object LfExporter:
                   ast.WidthSpec.Terms(List(ast.WidthTerm.Param(p)))
                 case _ => ast.WidthSpec.Terms(List(ast.WidthTerm.Width(ms.size)))
             )
-            put(m, ast.Instantiation(Nil, n, w, c.className, Nil, args.toList, None)())
+            val attrs = if c.isEnclave then List(ast.Attribute("enclave", Nil)) else Nil
+            put(m, ast.Instantiation(attrs, n, w, c.className, Nil, args.toList, None)())
           }
         case Decl.ConnectionDecl(c) =>
           val l = c.left.map(ref(r, _))

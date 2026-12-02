@@ -1,0 +1,23 @@
+/** Port of C enclave/ShutdownStarvation2.lf: one enclave starves before the other. */
+target Scala
+
+reactor E(id: Int = 0) {
+  logical action a(1 sec): Int
+  state cnt: Int = 0
+
+  reaction(startup) -> a {= if id == 0 then a.schedule(0) =}
+
+  reaction(a) {= cnt.set(cnt.get + 1) =}
+
+  reaction(shutdown) {=
+    val exp = if id == 0 then 1 else 0
+    if cnt.get != exp then throw AssertionError(s"Enclave $id: cnt ${cnt.get}.")
+  =}
+}
+
+main reactor {
+  @enclave
+  e1 = new E(id = 0)
+  @enclave
+  e2 = new E(id = 1)
+}

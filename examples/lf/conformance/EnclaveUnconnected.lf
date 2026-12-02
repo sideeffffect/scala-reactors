@@ -1,0 +1,34 @@
+/** Port of C enclave/UnconnectedEnclave.lf: enclaves without connections. */
+target Scala {
+  timeout: 1 s,
+  fast: true
+}
+
+import EnclaveSink, EnclaveSource from "lib/SimpleEnclave.lf"
+
+reactor NormalSink {
+  input in: Int
+
+  reaction(in) {=  =}
+}
+
+reactor NormalSource {
+  output out: Int
+}
+
+main reactor {
+  @enclave
+  e1 = new EnclaveSource()
+  @enclave
+  e2 = new EnclaveSink()
+  @enclave
+  e3 = new EnclaveSource()
+  @enclave
+  e4 = new EnclaveSource()
+  @enclave
+  e6 = new NormalSink()
+  e1.out -> e2.in after 50 msec
+  src = new NormalSource()
+  sink = new NormalSink()
+  src.out -> sink.in
+}

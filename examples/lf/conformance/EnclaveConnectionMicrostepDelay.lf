@@ -1,0 +1,29 @@
+/** Port of C enclave/ConnectionMicrostepDelay.lf: `after 0` adds one microstep. */
+target Scala
+
+reactor Src {
+  output out: Int
+  timer t(1 msec)
+
+  reaction(t) -> out {= out.set(42) =}
+}
+
+reactor Sink {
+  input in: Int
+  state check: Boolean = false
+
+  reaction(in) {=
+    if in.get != 42 then throw AssertionError("Expected 42.")
+    if elapsedTag != Tag(1.ms.toNanos, 1) then throw AssertionError(s"Got it at $elapsedTag.")
+    check.set(true)
+  =}
+
+  reaction(shutdown) {= if !check.get then throw AssertionError("No input.") =}
+}
+
+main reactor {
+  @enclave
+  src = new Src()
+  sink = new Sink()
+  src.out -> sink.in after 0 msec
+}

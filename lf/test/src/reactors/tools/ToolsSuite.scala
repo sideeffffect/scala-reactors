@@ -127,6 +127,28 @@ final class ToolsSuite extends FunSuite:
       Vector.empty
     )
 
+  test("@enclave: elaboration marks enclaves (also bank members); export keeps the attribute"):
+    val asm = Elaborator
+      .assemble(prog("""
+        reactor S { output o: int  timer t  reaction(t) -> o {= =} }
+        reactor K { input i: int  reaction(i) {= =} }
+        main reactor {
+          @enclave
+          s = new S()
+          @enclave
+          k = new[2] K()
+          s.o -> k.i after 1 ms
+        }"""))
+      .fold(ds => fail(ds.mkString), identity)
+    assertEquals(asm.enclaveCount, 4)
+    assertEquals(asm.crossEdges.size, 1)
+    final class Leaf extends Reactor:
+      val o = output[Int]
+    final class Top extends Reactor:
+      val s = enclave(Leaf())
+    val text = LfExporter.toLf(Top(), None).fold(es => fail(es.mkString("\n")), identity)
+    assert(text.contains("@enclave\n  s = new Leaf()"), text)
+
   test("watchdog handler effect must be an action"):
     assertError(
       "main reactor { output o: int  watchdog w(1 ms) -> o {= =} }",

@@ -123,6 +123,13 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
      while the receiver's `remote` queue is not empty (`send` holds the same lock).
   4. `granted` was set before the physical wait, so a sleeping enclave pushed the stop tag
      forward. Fix: `begin(me, t)` after the wait sets it.
+- Wake signal: a flag plus the callback of a waiting `IO.async` (`wakeUnsafe`, `awaitSignal`),
+  callable from any thread. The old `Deferred` completed through a `Dispatcher`; wake tasks still
+  queued when the run ended printed `IllegalStateException: supervisor already shutdown`
+  (hundreds per test run with enclaves). A watchdog fiber started just before the end can still
+  print it once (harmless: `finish` voids its generation).
+- LF: `@enclave` on an instance or a bank ([LF Tools](lf-tools.md)); 13 C enclave tests are in
+  the conformance suite.
 - Tests: `core/test/src/reactors/EnclaveSuite.scala` (same tags as without enclaves, delays,
   cycle with delay, rejected zero-delay cycle, port access, real-time stop, 100 parallel repeats).
 
@@ -151,7 +158,7 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
   `min_spacing 0` with `defer` landing on the previous event at `(T, 0)`. The handbook says tags
   "still increase monotonically", which supports our rule. Owner decision needed; the
   `ActionPropertySuite` models assume our rule.
-- Enclaves: no LF generator support yet (`@enclave`); fast-mode stop tag depends on timing.
+- Enclaves: the fast-mode stop tag depends on timing when an enclave runs ahead.
 
 ## See Also
 

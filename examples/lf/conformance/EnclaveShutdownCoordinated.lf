@@ -1,0 +1,39 @@
+/** Port of C enclave/ShutdownCoordinated.lf: a stop request in one enclave stops both. */
+target Scala
+
+reactor E1 {
+  state cnt: Int = 0
+  timer t(0, 100 msec)
+  output out: Long
+
+  reaction(t) -> out {=
+    cnt.set(cnt.get + 1)
+    out.set(elapsed.toNanos)
+    if cnt.get == 5 then requestStop()
+  =}
+
+  reaction(shutdown) {= if cnt.get != 5 then throw AssertionError("E1 shut down prematurely.") =}
+}
+
+reactor E2 {
+  state cnt: Int = 0
+  input in: Long
+  timer t(50 msec, 100 msec)
+
+  reaction(in) {=  =}
+
+  reaction(t) {= cnt.set(cnt.get + 1) =}
+
+  reaction(shutdown) {=
+    if cnt.get != 4 then throw AssertionError(s"E2 shut down with cnt ${cnt.get}.")
+    if elapsedTag != Tag(400.ms.toNanos, 1) then throw AssertionError(s"Stopped at $elapsedTag.")
+  =}
+}
+
+main reactor {
+  @enclave
+  e1 = new E1()
+  @enclave
+  e2 = new E2()
+  e1.out -> e2.in
+}

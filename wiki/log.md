@@ -208,3 +208,13 @@
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py`.
 - Checked: no article says enclaves are unimplemented in the Scala runtime; index summaries mention enclaves; new raw file is linked from two articles.
+
+## [2026-12-02] learn | @enclave in the LF tools, enclave conformance ports, wake signal
+- Generator, elaborator and exporter support `@enclave` (instances and banks); ToolsSuite test.
+- 13 C `enclave/` tests ported to `examples/lf/conformance/Enclave*.lf` (+ `lib/SimpleEnclave.lf`); 86 conformance programs pass.
+- Runtime wake signal: flag + `IO.async` callback instead of `Deferred` via `Dispatcher` (removed "supervisor already shutdown" noise).
+- Updated: LF Tools, Runtime Implementation, Scala Implementation Gotchas.
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py`.
+- Checked: LF Tools no longer says enclaves are not executed; conformance count 86 matches `ls examples/lf/conformance/*.lf`; Runtime Implementation open questions updated.

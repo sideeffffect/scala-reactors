@@ -65,6 +65,9 @@ Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/exampl
   and is generated as `this.bank_index`. The lambda parameter is `_` when unused (`-Werror`).
 - `watchdog w(t) -> a {= h =}` → `val w = watchdogNamed("w", t, a) { h }`, emitted after
   actions; reaction bodies use `w.start()`, `w.stop()`.
+- `@enclave c = new R()` → `enclaveNamed("c", R())`; on a bank, `enclaveBankNamed`. The
+  elaborator (`addChild`/`addBank` with `enclave`) and the exporter (`Attribute("enclave")` when
+  `isEnclave`) handle it too.
 - An LF parameter must not be named like a `Reactor` member (`name`, `parent`, ...): error.
 - `Options.packageOf` maps an LF file to its Scala package; imports then refer to that package.
   The conformance suite uses one package per LF file, so test files can reuse class names.
@@ -73,11 +76,14 @@ Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/exampl
 - Golden files in `examples/src/examples/gen/`; `ExamplesSuite` compares them and runs them.
 - **Conformance suite** (`examples/test/src/examples/ConformanceSuite.scala`): LF tests of the C
   target ported to `target Scala` in `examples/lf/conformance/` (multiports and banks,
-  inheritance, generics). Each program checks itself (`throw AssertionError`); the suite
+  inheritance, generics, watchdogs, enclaves). Each program checks itself (`throw AssertionError`); the suite
   regenerates and compares the Scala in `examples/src/examples/conformance/` and runs every
-  program in fast mode. Status 2026-12-02: 73 programs pass: 68 from multiports, banks,
+  program in fast mode. Status 2026-12-02: 86 programs pass: 68 from multiports, banks,
   inheritance and generics (all 57 C `multiport/` tests except `BankInitialization`, which tests
-  the C helper `initialize_from_file`) and 5 watchdog ports. A deliberately wrong expected
+  the C helper `initialize_from_file`), 5 watchdog ports and 13 enclave ports (`Enclave*.lf`,
+  `lib/SimpleEnclave.lf`). Not ported from C `enclave/`: `EnclaveRequestStop` (real time; core
+  `EnclaveSuite` has it), `NonCommunicating`, `EnclaveBlockingReaction` (real-time stall checks),
+  physical-connection, token, tracing and worker-count tests, and the `failing/` directory. A deliberately wrong expected
   value makes the suite fail, so the checks are live. Bug found: `Code.dedent`
   (`core/src/reactors/Meta.scala`) flattened nested lines of a body that starts on its own line.
   No C test uses inferred widths `[]`; they are still unsupported.
@@ -108,7 +114,7 @@ Conventions of the Scala target (see `examples/lf/*.lf` and `examples/src/exampl
 ## Open questions
 
 - `lfc` compatibility: the Scala target is not upstream; LF tools from lf-lang reject it.
-- Federation, mutations and enclaves parse and format, but the runtime does not execute them.
+- Federation and mutations parse and format, but the runtime does not execute them.
 - The validator does not type-check target code; errors in reaction bodies show up only when
   the generated Scala compiles.
 
