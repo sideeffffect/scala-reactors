@@ -28,24 +28,6 @@ class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
   private final case class Fixed[A](value: A)
   private def fixed[A](g: Gen[A]): Gen[Fixed[A]] = g.map(Fixed(_))
 
-  /** Executions of node `j` as lines `tag rN value`, from a trace whose node prefix is `prefix`. */
-  private def fired(trace: Vector[TraceEntry], prefix: String, spec: NetSpec): Map[Int, String] =
-    spec.nodes.indices.map { j =>
-      val p = s"$prefix.n$j."
-      j -> trace
-        .filter(_.reaction.startsWith(p))
-        .map { e =>
-          val r = e.reaction.stripPrefix(p).stripPrefix("reaction_").toInt - 1
-          val v = e.writes.collectFirst { case (port, v) if port == p + "out" => v }
-          s"${e.tag} r$r ${v.getOrElse("-")}"
-        }
-        .mkString("\n")
-    }.toMap
-
-  private def expected(spec: NetSpec, timeoutNs: Long): Map[Int, String] =
-    val m = simulate(spec, timeoutNs)
-    spec.nodes.indices.map(j => j -> m.getOrElse(j, Vector.empty).mkString("\n")).toMap
-
   private def assertNodes(got: Map[Int, String], exp: Map[Int, String], spec: NetSpec): Unit =
     exp.keys.toVector.sorted.foreach(j => assertEquals(got(j), exp(j), s"n$j in $spec"))
 
