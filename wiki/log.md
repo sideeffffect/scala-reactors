@@ -230,3 +230,9 @@
 - Script: `python3 scripts/wiki-lint.py` (0 errors).
 - Fixed missing cross-references: Reactor-C Runtime (defer has no collision check) and Reactor Runtimes now link to Action Collision Semantics.
 - Checked: no article still calls the min_spacing collision an open owner decision; no article repeats the old handbook claim that min_spacing 0 + defer equals no min_spacing.
+
+## [2026-12-02] lint | 2 issues found, 2 fixed
+- Script: `python3 scripts/wiki-lint.py` → 52 articles, 0 errors.
+- Checked 3 upstream commits (enclaves, action collisions): Action Collision Semantics is indexed and linked from 6 articles; its raw sources exist; enclave stop rule matches `raw/runtimes/2026-12-02-reactor-c-enclave-stop.md`; conformance count 86 = 68 + 5 + 13 matches `examples/lf/conformance/*.lf`.
+- Fixed contradiction: Runtime Implementation (Scheduler) said actions follow the reactor-c rules without exception; for same-tag collisions the runtime follows the thesis (Action Collision Semantics).
+- Fixed outdated: the same bullet said physical actions wake the loop through a `Deferred`; the code now uses a flag plus an `IO.async` callback (`wakeUnsafe`, `awaitSignal`).

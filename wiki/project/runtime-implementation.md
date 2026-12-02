@@ -53,9 +53,11 @@ property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, `Time
 - Event queue: `TreeMap[Tag, LinkedHashMap[Key, Any]]`; keys are startup, timer, action,
   delayed edge, mode entry. One key per tag gives the LF rule "one value per action per tag".
 - Actions follow the reactor-c rules for `min_delay`, `min_spacing` and the policies
-  defer/drop/replace/update ([Actions and Timers](../reactors/actions-and-timers.md)).
+  defer/drop/replace/update ([Actions and Timers](../reactors/actions-and-timers.md)), except
+  for same-tag collisions: there the runtime piles up as in the thesis, not as reactor-c
+  ([Action Collision Semantics](../reactors/action-collision-semantics.md)).
   Physical actions are fed through a thread-safe inbox (`PhysicalHandle`, `Running.feed` for
-  fs2 streams) and a `Deferred` wake signal.
+  fs2 streams) and a wake signal (flag plus `IO.async` callback; see Enclaves below).
 - Ports are cleared per tag with an epoch counter. Last write in a tag wins.
 - A delayed connection (`after d`) is flushed **once per tag at the end of the tag**, with the
   final value. Scheduling on every write piled up microsteps.
