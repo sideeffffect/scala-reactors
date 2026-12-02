@@ -88,7 +88,10 @@ needed.
   `Completer` waker throw a `StackOverflowError` and expects `succeed` to rethrow it. #2040 is
   stacked on it. A fork PR cannot use another fork branch as its base, so #2040 targets `main`
   and also contains #2041's commits. Each PR has a test-only commit first, then the fix, so CI
-  shows the tests fail without the fix. #2040: `requestDrive` (the wake path) drives inline only when a thread-local depth counter,
+  shows the tests fail without the fix. CI: #2041 test-only commit fails 1 test; #2040
+  test-only commit fails the 2 new tests on JDK 17, but on the JDK 25 + coverage job the test JVM
+  stops with a `StackOverflowError` (exit 255): with `NonFatal`, the chain's overflow reaches ZIO
+  Test as a fatal error. #2041 alone is green on all 20 checks. #2040: `requestDrive` (the wake path) drives inline only when a thread-local depth counter,
   raised in `SuspendedRunning.run`, is 0; otherwise `scheduleRaw` (a push to the worker's local
   queue, stealable). `kick` (`start`) still drives inline inside a driver: a first version that
   also scheduled `start` broke 2 tests in `streams` (`AsyncConcurrentReadersReachableSpec`), whose

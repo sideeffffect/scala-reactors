@@ -343,3 +343,9 @@
 
 ## [2026-12-02] lint | 0 issues
 - Script: `python3 scripts/wiki-lint.py` clean. Checked ZIO Blocks vs LF Tools: both say zio-blocks has no parser library; consistent.
+
+## [2026-12-02] learn | ZIO Blocks
+- CI evidence for zio/zio-blocks#2041 and #2040: test-only commits fail as expected; on JDK 25 + coverage, the unfixed chain test stops the test JVM with a StackOverflowError once `NonFatal` lets it escape. #2041 green.
+
+## [2026-12-02] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors.
