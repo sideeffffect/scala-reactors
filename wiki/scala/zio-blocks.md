@@ -1,7 +1,7 @@
 # ZIO Blocks
 
 > Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zioblocks`, 2026-12-02
-> Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md)
+> Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md)
 
 ## Overview
 
@@ -41,13 +41,45 @@ needed.
 
 ## Gotchas found here
 
-- **`Completer.succeed` resumes the waiting continuation inline**, on the completing thread
-  (stack: `wakeUnsafe` → `Completer.succeed` → `FlatMapPollable.poll` → the waiting loop). In the
-  runtime, enclave A's `coord.completed` (inside the coordinator lock) woke enclave B and ran B's
-  loop on A's stack; B and A then livelocked in `canProcess` (hang in 2 of 6 cross-check runs,
-  `EnclaveSimpleConnection`). Fix: complete Completers from a pool task
-  (`ForkJoinPool.commonPool().execute(() => c.succeed(x))`), also from the timer thread.
-  Regression test: enclave stress test in `RuntimeContract` (hangs without the fix).
+- **A wake on a commonPool worker runs the woken computation inline and nested.**
+  `Completer.settle` calls each waker on the completing thread; the waker of a started run is
+  `requestDrive()`, which calls `run()` directly when `PlatformAsync.isSchedulerThread` (the
+  thread is a `ForkJoinPool.commonPool()` worker), else schedules a pool task. Upstream calls it
+  intended ("inline when the caller is already a worker of that pool", `AsyncRunner` Scaladoc on
+  `main`, 2026-12-01). Consequences, each shown with zio-blocks alone (scala-cli repro below):
+  1. `succeed` returns only after the woken computation suspends or ends; it runs **inside the
+     caller's locks** (`Thread.holdsLock` is true in the continuation).
+  2. The caller is **starved** meanwhile: a continuation that waits for a flag the caller sets
+     after `succeed` never sees it (it gave up after 2 s).
+  3. **Nesting is unbounded**: run i completes the completer of run i+1, and so on. With the
+     default stack, 300 runs finish and 500 do not. The `StackOverflowError` is **swallowed**
+     (`catch { case _: Throwable => () }` in `Completer.settle` and `runWaker`): 0 runs failed,
+     304 of 700 stay pending forever, no error anywhere. `-XX:ThreadStackSize=262144` makes 20000
+     finish, so the hang is the overflow.
+  A completion from a plain thread (timer, `new Thread`) is scheduled, not inline.
+- **How it hit this project** (2026-12-02): the engine's enclaves busy-waited (each turn woke
+  itself, see [Runtime Implementation](../project/runtime-implementation.md)). Enclave A's
+  `coord.completed` (holding the coordinator lock) woke B; B's loop ran nested on A's stack and
+  spun; A could not continue until B suspended, which needed A: livelock (2 of 6 cross-check runs,
+  `EnclaveSimpleConnection`; jstack: one worker at 39 s CPU in `noMoreInput` / `eot`, the others
+  BLOCKED on the lock). After the engine fix the inline variant passes the contract and
+  cross-check suites (3 and 5 runs), but a chain of 1000 enclaves runs on one thread with 36+
+  nested drivers and gave no result in 390 s (81 s with the pool hop, 42 s on cats-effect). So
+  the driver still completes every `Completer` in a new pool task (`later` in
+  `modules/runtime-zioblocks/src/reactors/zioblocks/Runtime.scala`).
+- **Upstream fix (proposal, not filed yet)**: in `requestDrive`, run inline only when the thread
+  is not already driving a run (a thread-local depth or "current driver"); otherwise queue it
+  (`scheduleRaw`, or a thread-local batch that the outermost driver drains after `run()` returns,
+  as Scala's `BatchingExecutor` does). This keeps the fast path for a top-level callback and
+  removes nesting, starvation and lock reentrancy. Separately: catch `NonFatal`, not `Throwable`,
+  in `Completer.settle`, `runWaker` and `driveUntilWait`, so a `StackOverflowError` is not lost.
+  Until then, user code must not complete a `Completer` while holding a lock or mid-invariant on
+  a commonPool worker.
+- Repro (scala-cli, `//> using dep dev.zio::zio-blocks-next-async:0.0.56`, `-experimental`):
+  start `c.peek.map(f).start`, wait 200 ms, then on the common pool
+  `lock.synchronized { c.succeed(1) }`: `f` runs on that worker with the lock held. Chain: `n`
+  completers, run i is `cs(i).peek.map(v => cs(i + 1).succeed(v + 1)).start`; complete `cs(0)` on
+  the pool; `n = 500` hangs.
 - **Cancelling a `Running` from its own completion leaves it unsettled**:
   `r.join.ensuring(Async.attempt(r.cancel()))` never completed. A finished run needs no cancel;
   only the `Resource` release cancels.

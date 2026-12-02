@@ -299,3 +299,15 @@
 - Checked 5 upstream commits (zio-blocks runtime and parser, crosscheck): ZIO Blocks article indexed, linked, raw headers and version 0.0.56 match `build.mill`; the earlier "planned" note on `runtime-zioblocks` was already replaced; conformance count 86 still matches.
 - Fixed stale path: LF Tools said `lfsyntax/test`; it is `modules/lfsyntax/test`.
 - Fixed incomplete: Scala Project Setup module table did not show that both parser test modules depend on `lfsyntax.test` (the shared abstract suites).
+
+## [2026-12-02] ingest | zio-blocks wake and drive internals
+- Raw: `raw/scala/2026-10-05-zio-blocks-async-runner-source.md` (AsyncRunner, PlatformAsync, Completer excerpts; `main` same logic).
+- Updated: ZIO Blocks (inline nested wake, three consequences with repro, how it hit us, upstream fix proposal)
+- Updated: Runtime Implementation (wake rules, busy-wait fix with measurements, EOT scaling open question)
+
+## [2026-12-02] learn | Enclave livelock root cause
+- Root cause: the engine busy-waited (noMoreInput set `net` to None, canProcess set it back and woke every enclave, the caller too). zio-blocks' inline nested wake turned the spin into a livelock. Fixed in the engine (`db8cb1f`); the zio-blocks pool hop stays because inline wakes nest without bound.
+
+## [2026-12-02] lint | 1 issue found, 1 fixed
+- Fixed outdated claim: Runtime Implementation and ZIO Blocks said inline completion caused the livelock; the engine busy-wait was the cause.
+- Script: 0 errors.

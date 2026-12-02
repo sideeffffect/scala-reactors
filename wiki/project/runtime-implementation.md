@@ -43,7 +43,8 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   `Async.async` direct-style `while` loop per enclave, started with
   `Async.start(()).flatMap(_ => loop).start` (runs on `ForkJoinPool.commonPool()` tasks, no thread
   held while waiting). Waits are `Completer`s, completed by a timer thread or a wake, always from
-  a pool task (inline completion livelocked enclaves; see [ZIO Blocks](../scala/zio-blocks.md)).
+  a pool task (an inline wake runs the woken enclave nested on the waker's stack; see
+  [ZIO Blocks](../scala/zio-blocks.md)).
   Parallel levels: at most `workers` groups, each in `Async.start`, joined with `collectAll`.
   `Platform.submit` runs inline (it only enqueues and wakes). Clock: `Instant.now()`. API:
   `Runtime.run: Async[RunResult]`, `Runtime.start: zio.blocks.scope.Resource[Running]`,
@@ -175,6 +176,16 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   queued when the run ended printed `IllegalStateException: supervisor already shutdown`
   (hundreds per test run with enclaves). A watchdog fiber started just before the end can still
   print it once (harmless: `finish` voids its generation).
+- Wake rules (fixed 2026-12-02, `Coordinator.locked`, `others`): wakes run **after** the
+  coordinator lock is released, wake only **other** enclaves, and only when `net`, `ltc` or
+  `done` changed. `noMoreInput(me, next, now)` publishes the final tag (`next = Some(fin)`) when
+  input may still come, not `None`. Before: `noMoreInput` set `net(me) = None`, then
+  `canProcess(fin)` set it back to `Some(fin)` and woke all enclaves, the caller too, so a waiting
+  enclave never slept. Measured (2 enclaves, timer 100 ms, 1 s real time): 2.8 to 7.9 s CPU on
+  both runtimes, now 40 to 360 ms (no enclaves: 30 to 50 ms). Side effects: EnclaveSuite 5.3 s
+  to 1.0 s, cross-check 12.3 s to 2.0 s. This busy-wait was the root of the zio-blocks livelock.
+  Test: "an enclave that waits for its upstream does not busy-wait" in `RuntimeContract` (fails on
+  the old engine in both runtimes).
 - LF: `@enclave` on an instance or a bank ([LF Tools](lf-tools.md)); 13 C enclave tests are in
   the conformance suite.
 - Tests: `modules/runtime-typelevel/test/src/reactors/EnclaveSuite.scala` (same tags as without enclaves, delays,
@@ -203,6 +214,10 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   Still open: `update` landing on an older pending event piles up, so min_spacing does not hold
   there (no source defines this case).
 - Enclaves: the fast-mode stop tag depends on timing when an enclave runs ahead.
+- Enclaves do not scale: `eot` is a fixed point over all enclaves and runs on each
+  `canProcess` / `noMoreInput`. A chain of 1000 enclaves for 5 ms of 1 ms ticks (fast mode) takes
+  42 s on cats-effect and 81 s on zio-blocks; 3000 do not finish in 120 s. Fix idea: only the
+  upstream cone of `me`, or incremental EOT.
 
 ## See Also
 
