@@ -46,7 +46,7 @@ Like reactor-cpp (`Reaction r{"r", 1, this, [this]{...}}` plus `assemble()` with
 
 ```scala
 // Handle, ports and reaction(...) compiled with Scala 3.10.1 and the repo's flags (scratch
-// experiment; there it was an extension called as this.reaction(...)).
+// experiment; the compiled named-tuple variant was the extension this.reactionN(...)).
 // child(...) and connect(...) are uncompiled sketches.
 type Handle[P] = P match
   case InPort[a]        => Read[a]
@@ -131,7 +131,9 @@ trait Runtime[F[_]]:
 
 - Pros: matches the repo's FP rule. Reactions are trivially testable and replayable.
   Determinism of the scheduler can be tested by property tests: same trace for many
-  `TestControl` seeds (see [TestControl](../scala/cats-effect-testcontrol.md)). Physical time
+  `TestControl` seeds (see [TestControl](../scala/cats-effect-testcontrol.md)). State the observer:
+  compare tagged port values (determinacy) and (tag, reaction) traces; seeds test the runtime, not
+  the semantics ([Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md)). Physical time
   through `Temporal[F]` gives virtual time in tests. Fits
   [deterministic simulation testing](../concurrency/deterministic-simulation-testing.md).
 - Cons: allocation per reaction (tuples, Options, new state); possibly slower than mutable
@@ -215,3 +217,7 @@ reactor Doubler {
 - [JVM reactor landscape](../scala/jvm-reactor-landscape.md)
 - [Reactors.IO (Prokopec)](../concurrency/reactors-io-prokopec.md)
 - [Research plan](research-plan.md)
+- [Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md)
+- [Embedded Reactor APIs](../scheduling/embedded-reactor-apis.md)
+- [Cats Effect TestControl](../scala/cats-effect-testcontrol.md)
+- [Build Tool Decision](build-tool-decision.md)

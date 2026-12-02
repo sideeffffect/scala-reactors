@@ -9,7 +9,7 @@ The main performance study of LF is Menard et al., "High-Performance Determinist
 Concurrency using Lingua Franca" (ACM TACO 20(4), 2023, doi:10.1145/3617687). It ports 22 of
 30 Savina actor benchmarks to the LF C++ target (reactor-cpp) and compares with Akka and CAF.
 Result: at 20 threads, LF is 1.85x faster than Akka and 1.42x faster than CAF (geometric mean
-of per-benchmark speedups; the abstract rounds to 1.86x). Determinism does not cost performance
+of per-benchmark speedups; the abstract says 1.86x; the body and conclusion say 1.85x; the paper disagrees with itself). Determinism does not cost performance
 here. The biggest wins are in benchmarks that need synchronization; the losses are in pure
 message-passing micro benchmarks.
 
@@ -60,8 +60,9 @@ message-passing micro benchmarks.
 | 28 | Trapezoidal Approximation | 103 | 108 | 5 | 108 | 6,050,557 |
 
 The raw table also has columns for actions, ports, connections, set ports and scheduled actions.
-Key reading: the runtime overhead per reaction is about 70–80 ns in the micro benchmarks
-(Ping Pong 74 ns, including the trivial body). Bank Transaction has 2,004,004 ports because
+Key reading: the runtime overhead per reaction is about 70–80 ns in Ping Pong, Thread Ring and
+Counting Actor (74, 71, 77 ns, including the trivial body); other micro benchmarks range from 26
+to 221 ns. Bank Transaction has 2,004,004 ports because
 of fully connected multiports; only sparse iteration makes it fast.
 
 ## Results by group (20 threads unless stated)
@@ -116,3 +117,4 @@ scheduler's per-tag barrier delays short reactions behind a long one. See
 - [reactor-cpp Runtime](reactor-cpp-runtime.md)
 - [Reactor Runtimes Overview](reactor-runtimes.md)
 - [Reactor Model](../reactors/reactor-model.md)
+- [Reactors as a Deterministic Coordination Layer](../reactors/deterministic-coordination-layer.md)

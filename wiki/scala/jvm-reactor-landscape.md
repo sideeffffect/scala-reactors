@@ -18,7 +18,7 @@ for threads and physical time, and its test kit for virtual time.
 
 | Candidate | Status |
 |-----------|--------|
-| LF Java/Kotlin/Scala target | Does not exist. `Target.java` enum: C, CCpp, Cpp, TS, Python, Rust, uC. No issue proposes a JVM target. |
+| LF Java/Kotlin/Scala target | Does not exist. `Target.java` enum: C, CCpp, Cpp, TS, Python, Rust, uC (the handbook also documents Polyglot, a meta-target, see [Lingua Franca](../reactors/lingua-franca.md)). No issue proposes a JVM target. |
 | `lf-lang` org JVM runtime | Does not exist. Runtimes: reactor-c, reactor-cpp, reactor-rs, reactor-ts, reactor-uc. Also `reactor-model` (Lean formalization). |
 | `AntoineSebert/reactor-java` | Toy Java runtime + parser of `.lf` files with `target Java`. Created 2021-04-25, last push 2021-06-03, 0 stars. Classes for Reactor, Reaction, Port, Action, Timer, Deadline, Scheduler. Not usable. |
 | Code search `target Scala` / `target Kotlin` in `.lf` | 0 hits. |
@@ -27,9 +27,13 @@ Implication: a Scala target could be added to `lfc` as a new code generator (Kot
 `CppGenerator.kt`, `RustGenerator.kt`, `TSGenerator.kt`). See
 [design options](../project/scala-design-options.md), option D.
 
-Note (from memory, not verified here): Ptolemy II is a Java framework with a deterministic
-discrete-event (DE) domain; it is the ancestor of many LF ideas. See
-[models of computation](../concurrency/models-of-computation.md).
+Ptolemy II is a Java framework with a deterministic discrete-event (DE) domain; it is the
+ancestor of many LF ideas ([Ptolemy II book](../../raw/determinism/ptolemaeus-ptolemy-ii-book-determinate-mocs-2014.md);
+[models of computation](../concurrency/models-of-computation.md)).
+
+DPJ (Deterministic Parallel Java) is a deterministic-by-default Java research extension (effect
+annotations on regions), not a reactor runtime. See
+[Deterministic Parallel Programming](../concurrency/deterministic-parallel-programming.md).
 
 ## JVM Concurrency Libraries vs Reactors
 

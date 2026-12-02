@@ -79,7 +79,7 @@ one coordination layer, many host languages.
 | `Python` | reactor-c + CPython | Bodies in Python; runtime in C. Federated, modes, `lf_async`/`lf_await`. |
 | `TypeScript` | reactor-ts | Node.js. Federated with centralized coordination only. Only target with runtime mutations. No `interleaved`, no `policy`. |
 | `Rust` | reactor-rs | Generated Cargo project. Typed context API (`ctx.get`, `ctx.set`). No `interleaved`, no `policy`, no modes. |
-| `uC` | reactor-uc | "micro-LF" for small embedded systems. Separate tools `ulfg` (generator) and `ulfc` (native compile). Configured with annotations, not target properties. `.ulf` file extension. Static memory (`@max_pending_events`). micro-LF v0.1.0 released 2026-07-04. |
+| `uC` | reactor-uc | "micro-LF" for small embedded systems. Separate tools `ulfg` (generator) and `ulfc` (native compile). Configured with annotations, not target properties. `.ulf` file extension. Static memory (`@max_pending_events`). micro-LF v0.1.0 released 2026-07-04 (unverified: not in any `raw/` source). |
 | `Polyglot` | RTI + C/Python | Preliminary meta-target for federations that mix C and Python federates (`@language(C)`, `@language(Python)` on top-level reactors). |
 
 Runtimes are compared in [Reactor Runtimes](../scheduling/reactor-runtimes.md). Distributed support

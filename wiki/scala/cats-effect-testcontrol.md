@@ -67,6 +67,9 @@ It does not give logical time; the reactor runtime must add that.
   reactor program under many `TestControl` seeds; the trace of (tag, reaction, outputs) must be
   identical". Any seed-dependent difference is a determinism bug in the runtime. This is a
   cheap form of [deterministic simulation testing](../concurrency/deterministic-simulation-testing.md).
+  This is road 2 (deterministic execution) in
+  [Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md); to test
+  determinacy, compare tagged port values.
 - Parallel reaction execution (same level of the precedence graph) on several fibers is still
   checked only for interleavings on one thread. True memory-model races need a real multithreaded
   run (or a tool like JCStress; not studied here).
@@ -77,3 +80,5 @@ It does not give logical time; the reactor runtime must add that.
 - [Deterministic simulation testing](../concurrency/deterministic-simulation-testing.md)
 - [Logical time](../determinism/logical-time.md)
 - [Scala design options](../project/scala-design-options.md)
+- [Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md)
+- [Deterministic Parallel Programming](../concurrency/deterministic-parallel-programming.md)

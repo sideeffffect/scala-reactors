@@ -53,7 +53,8 @@ physical action p(min_delay, min_spacing, "policy"): T
 - A reaction must declare the action as an effect to schedule it, and as a trigger to react to it.
   Without the effect declaration the C code does not compile.
 - uC (micro-LF) target: `@max_pending_events(n)` sets the queue capacity for the action. Default 1.
-  If full, the policy applies, and `defer` behaves as `drop`.
+  If full, the policy applies, and `defer` behaves as `drop`. (Unverified: not in any `raw/`
+  source.)
 
 C API: `lf_schedule(a, delay)`, `lf_schedule_int(a, delay, v)`, `lf_schedule_copy(a, delay, &v, n)`,
 `lf_schedule_token(...)`. Time macros: `NSEC`, `USEC`, `MSEC`, `SEC`, `MINUTE`, `HOUR`, `DAY`, `WEEK`.

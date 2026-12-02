@@ -57,7 +57,7 @@ an extended PTIDES (see [Federated execution](federated-execution.md)).
 |---------|--------|---------|------------------|
 | Logical time | model timestamp | commit timestamp | tag (time, microstep) |
 | Clock bound | ξ (e.g. IEEE 1588) | ε from TrueTime | clock-sync error E |
-| Waiting rule | wait until τ ≥ t − d + Δ + ξ | commit wait until TT.after(s) | wait until T ≥ t + maxwait (STP/STA offset) |
+| Waiting rule | wait until τ ≥ t − d + Δ + ξ | commit wait until TT.after(s) | wait until T ≥ t and all inputs known up to g, or T ≥ t + maxwait (then assume absent) |
 | Safe to read/process | relevant order minimal + time | t ≤ t_safe | all inputs known up to g |
 | Failure of assumption | not handled in 2007 paper | uncertainty grows, waits grow | tardy message → `tardy` handler |
 
@@ -77,3 +77,4 @@ an extended PTIDES (see [Federated execution](federated-execution.md)).
 - [CAL theorem](../determinism/cal-theorem.md)
 - [Logical time](../determinism/logical-time.md)
 - [Models of computation](../concurrency/models-of-computation.md)
+- [Maxwait coordination patterns](maxwait-patterns.md)

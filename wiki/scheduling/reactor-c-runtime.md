@@ -86,8 +86,10 @@ but does not consult the queue.
 - Logical action: `tag = lf_delay_tag(current_tag, min_delay + extra_delay)`. So delay 0
   gives the next microstep.
 - Physical action: `tag.time = physical_now + min_delay + extra_delay`, microstep 0.
-- If an event already exists at that tag for the trigger, the spacing policy decides: `drop`,
-  `replace`, or (default) bump the microstep.
+- Without `min_spacing`, an event at an occupied tag moves to later microsteps. With
+  `min_spacing`, an event earlier than `last_tag.time + min_spacing` is handled by the policy:
+  `defer` (default, move to (earliest, 0)), `drop`, `replace` or `update`. Exact rules:
+  [Actions and Timers](../reactors/actions-and-timers.md#tag-assignment-and-min_spacing-exact-rules).
 - `_lf_schedule_at_tag` rejects tags `<= current_tag`.
 
 ## Single-threaded mode
@@ -144,3 +146,4 @@ only form of dynamic structure.
 - [Precedence Graph](../reactors/precedence-graph.md)
 - [Actions and Timers](../reactors/actions-and-timers.md)
 - [Federated Execution](federated-execution.md)
+- [LF Advanced Features](../reactors/lf-advanced-features.md)

@@ -40,7 +40,7 @@ Every runtime has the same parts:
 | [reactor-rs](reactor-rs-runtime.md) | Rust | single thread; optional rayon per level | sorted `VecDeque` | levels, precomputed plans per trigger | runtime at assembly | possible, discouraged | no |
 | [reactor-ts](reactor-ts-runtime.md) | TypeScript | Node.js event loop (1 thread) | linked-list priority set | total order (`k*100`) | runtime at start | yes (library) | yes |
 | [reactor-uc](reactor-uc-runtime.md) | C (micro-LF) | single thread | fixed-array heap | per-level lists + bitmap | runtime at start | yes (C macros) | no |
-| Xronos SDK | C++, Python | worker pool (reactor-cpp fork) | not studied | levels (assumed, fork of reactor-cpp) | runtime | yes (product SDK) | no |
+| Xronos SDK | C++, Python | worker pool (reactor-cpp fork) | not studied | levels (assumed, fork of reactor-cpp) | runtime | yes (product SDK) | not public |
 
 ## Python target
 
@@ -55,7 +55,7 @@ parallel. See [reactor-c Runtime](reactor-c-runtime.md#python-target).
 - reactor-cpp: README says not actively maintained; development moved to the Xronos SDK fork.
 - reactor-rs: last commit 2025-06; README says unstable.
 - reactor-ts: active; standalone documentation still "in future releases".
-- reactor-uc: active (micro-LF, own compiler `ulfc`).
+- reactor-uc: active (micro-LF, generator `ulfg`, native compiler `ulfc`).
 - Xronos SDK: active product (Python and C++), positioned for robotics and automotive.
 
 ## Design takeaways for a Scala 3 runtime (own conclusions)

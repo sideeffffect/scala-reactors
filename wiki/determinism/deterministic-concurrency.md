@@ -144,7 +144,7 @@ Formal details: [Reactor Formalization](reactor-formalization.md) and [Precedenc
   is acyclic, `G^N` is strictly contracting for some `N ≤` number of reactions.
 - A strictly contracting function has exactly one fixed point. A constructive (Banach-like)
   theorem also gives an operational semantics.
-- Assumes no Zeno behavior. Cannot use plain DEVS (needs nonzero delay) or the Cantor metric
+- Assumes no Zeno behavior (Thesis 2020 assumption. Lee's 2026 Matsikoudis–Lee procedure handles Zeno with transfinite iteration; see [Fixed-Point Semantics](fixed-point-semantics.md).) Cannot use plain DEVS (needs nonzero delay) or the Cantor metric
   (needs delta-causality).
 - Mutations are modelled as one deterministic program ending at a tag and a new one starting.
 
@@ -169,7 +169,7 @@ Collected from the sources. Determinism is relative to these assumptions:
   ordered (Rossel's "proper reactor" axioms).
 - Physical-action tags and their values count as inputs. Behavior is deterministic **given**
   them. With a recorded trace of timestamped inputs, a run is reproducible (a test vector).
-- No Zeno behavior.
+- No Zeno behavior (thesis proof only; the 2026 generalized-ultrametric proof does not need it).
 - Distributed (federated) case: bounded clock synchronization error, network latency and
   execution time (decentralized coordination), or a reachable RTI (centralized). Violations are
   detectable at runtime. See [Federated Execution](../scheduling/federated-execution.md).

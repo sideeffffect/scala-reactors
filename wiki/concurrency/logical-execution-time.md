@@ -1,6 +1,6 @@
 # Logical Execution Time (LET) and Giotto
 
-> Sources: Henzinger, Horowitz, Kirsch, 2003-01; Lee, Lohstroh, 2022; LF handbook, 2026; Paladino, Li, Lee, 2026-01-29
+> Sources: Henzinger, Horowitz, Kirsch, 2003-01; Lee, Lohstroh, 2023; LF handbook, 2026; Paladino, Li, Lee, 2026-01-29
 > Raw: [Giotto](../../raw/concurrency/henzinger-horowitz-kirsch-giotto-2003.md); [Generalizing LET](../../raw/concurrency/lee-lohstroh-generalizing-let.md); [LF handbook: distributed execution](../../raw/distributed/lf-handbook-distributed-execution.md); [Maxwait paper](../../raw/distributed/2026-01-29-paladino-maxwait.md)
 
 ## Overview
@@ -46,6 +46,7 @@ finishes early. LF lets the designer use LET only where timing matters.
 
 ## See Also
 
+- [Logical time, tags and superdense time](../determinism/logical-time.md)
 - [Synchronous languages](synchronous-languages.md)
 - [Models of computation](models-of-computation.md)
 - [Maxwait coordination patterns](../scheduling/maxwait-patterns.md)

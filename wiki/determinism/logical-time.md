@@ -80,7 +80,7 @@ In reactors:
   it is a causality loop (thesis §3.8).
 - Zeno behavior (time advances only in microsteps forever) is possible and undecidable to detect.
   Lickly's example: a program that is Zeno iff the Collatz conjecture is false (thesis
-  Listing 3.22). The determinism proof assumes non-Zeno programs.
+  Listing 3.22). The thesis determinism proof assumes non-Zeno programs (Thesis 2020 assumption. Lee's 2026 Matsikoudis–Lee procedure handles Zeno with transfinite iteration; see [Fixed-Point Semantics](fixed-point-semantics.md).)
 
 ## Representation in Lingua Franca
 
@@ -144,8 +144,8 @@ From [Generalizing LET](../../raw/papers/lee-lohstroh-generalizing-logical-execu
 
 - Model `Tag` as an opaque type over `(Long, Int)` with lexicographic `Ordering`. Use integer
   nanoseconds, never `Double`.
-- Provide `delay(d)`: `d == 0` gives microstep + 1; `d > 0` gives `(t + d, 0)`. Check the
-  current LF rule before fixing this.
+- Provide `delay(d)`: `d == 0` gives microstep + 1; `d > 0` gives `(t + d, 0)`. This matches current
+  reactor-c (see Open questions, resolved 2026-12-02).
 - Saturate at `Long.MaxValue` ("forever") and `Long.MinValue` ("never"), as LF does.
 - Keep the physical clock behind an interface (cats-effect `Clock`, or a test clock). With a
   virtual clock, the same program runs as a deterministic simulation. (Conjecture: this gives

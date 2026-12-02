@@ -148,7 +148,8 @@ its locks. With deadlines, the thesis warns that this can violate EDF order.
 - Evaluation: Raspberry Pi 4, 8 benchmarks, metric = lag (physical start time minus tag time).
   All schedulers were set to busy-wait for fairness. LOAD BALANCED had lower average and
   maximum lag than the dynamic scheduler on all benchmarks.
-- Analogy: PretVM is to LF what the E Machine is to Giotto/LET.
+- Analogy: PretVM is to LF what the E Machine is to Giotto/LET
+  ([Logical Execution Time](../concurrency/logical-execution-time.md)).
 - reactor-uc contains an interpreter for the same instruction set (see
   [reactor-uc Runtime](reactor-uc-runtime.md)).
 
@@ -177,3 +178,6 @@ PretVM's per-reactor time is one realization for the static subset.
 - [Precedence Graph](../reactors/precedence-graph.md)
 - [Federated Execution](federated-execution.md)
 - [Reactors as a Deterministic Coordination Layer](../reactors/deterministic-coordination-layer.md)
+- [reactor-cpp Runtime](reactor-cpp-runtime.md)
+- [reactor-rs Runtime](reactor-rs-runtime.md)
+- [reactor-uc Runtime](reactor-uc-runtime.md)

@@ -100,3 +100,5 @@ Design observations, not LF facts.
 - [LF Schedulers](../scheduling/lf-schedulers.md)
 - [Reactor Runtimes](../scheduling/reactor-runtimes.md)
 - [Deterministic Concurrency](../determinism/deterministic-concurrency.md)
+- [Reactors as a Deterministic Coordination Layer](deterministic-coordination-layer.md)
+- [Reactor Formalization](../determinism/reactor-formalization.md)

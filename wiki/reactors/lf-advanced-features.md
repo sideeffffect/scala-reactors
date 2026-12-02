@@ -174,9 +174,11 @@ reaction(watch) -> watch {= /* logical reaction at the expiry tag */ =}
 - `@enclave` on an instance (`@enclave src = new Src()`) runs it in its own environment.
   Connections to it are replaced by generated connection reactors with an action (like `after`).
   Test `ConnectionNoDelay.lf` shows a zero-delay connection still delivers at microstep 0.
-- Assumption (from the code structure, not documented in the handbook): each enclave has its own
-  event queue and scheduler, so a slow enclave does not block the others; it is a local analog of a
-  federate.
+- Each enclave has its own `environment_t` (event queue, scheduler), so a slow enclave does not
+  block the others; it is a local analog of a federate. A local RTI coordinates enclaves (see
+  [reactor-c Runtime](../scheduling/reactor-c-runtime.md#core-data-structures),
+  [Federated Execution](../scheduling/federated-execution.md)). Paper: "Timing Enclaves for
+  Performance in Lingua Franca", FDL 2024 ([Reactor Papers](../determinism/reactor-papers.md)).
 
 ## lf_async and lf_await (C and Python, 2026)
 
@@ -242,3 +244,6 @@ Design observations, not LF facts.
 - [LF Schedulers](../scheduling/lf-schedulers.md)
 - [CAL Theorem](../determinism/cal-theorem.md)
 - [Scala Design Options](../project/scala-design-options.md)
+- [Maxwait Coordination Patterns](../scheduling/maxwait-patterns.md)
+- [Logical Execution Time](../concurrency/logical-execution-time.md)
+- [Reactors as a Deterministic Coordination Layer](deterministic-coordination-layer.md)

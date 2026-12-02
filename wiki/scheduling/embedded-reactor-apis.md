@@ -143,7 +143,7 @@ all memory is static. Example in [reactor-uc Runtime](reactor-uc-runtime.md).
 - The body should be a function of handles, not a method on a mutable reactor, so it can be
   pure (`F[Unit]`) and testable.
 - Levels can be computed at assembly time in Scala (no compiler plugin needed), as reactor-cpp
-  and reactor-uc do at startup.
+  does at assembly and reactor-uc at startup.
 
 ## See Also
 

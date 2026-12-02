@@ -120,7 +120,8 @@ per-pair bounds:
 - E_ij clock synchronization error bound,
 - α_ij minimum `after` delay from i to j (∞ if no connection),
 
-let `X_ij = L_ij + N_ij + E_ij − α_ij`. Then `S_j = max(0, max_i(S_i + X_ji))`. In max-plus
+let `X_ij = L_ij + N_ij + E_ij − α_ij`. Then `S_j = max(0, max_i(S_i + X_ji))` (the paper writes X_ji; from
+`M_ji = max(0, S_i + X_ij)` it should be X_ij). In max-plus
 algebra this is `S = O ⊕ X S`, with solution `S = X* O` (Kleene star) when every cycle of X has
 negative weight. Nonpositive cycle weight gives a unique minimal solution. The same max-plus form
 reappears in the [CAL theorem](../determinism/cal-theorem.md).

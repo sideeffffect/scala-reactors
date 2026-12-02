@@ -92,7 +92,8 @@ exist, and is it unique?
   the least upper bound. If it is not a fixed point, restart from it. The possibly **transfinite**
   sequence of least upper bounds converges to the unique fixed point.
 - Each step uses only finite prefixes, so this procedure is implementable. Transfinite steps handle
-  Zeno behavior [43:47].
+  Zeno behavior [43:47]. Conflict: the 2020 thesis proof instead assumes non-Zeno programs
+  ([Deterministic Concurrency](deterministic-concurrency.md), [Logical Time](logical-time.md)).
 - Talk statement [43:47]: every functional reactor system free of causality loops is eventually
   strictly contracting and has a unique fixed point found by this procedure.
 

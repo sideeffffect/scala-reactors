@@ -23,13 +23,14 @@ object time:
   extension (i: Instant) def +(d: Duration): Instant = i + d
   final case class Tag(time: Instant, microstep: Int)
   object Tag:
-    given Ordering[Tag] = Ordering.by(t => (t.time.nanos, t.microstep))
+    given Ordering[Tag] = Ordering.by(t => (t.time, t.microstep))
 ```
 
 - Outside `object time`, `Instant` and `Duration` are distinct types. No boxing for plain
   values; boxing still happens in generic containers.
-- LF uses 64-bit nanoseconds for time and a 32-bit unsigned microstep (from memory of reactor-c
-  `instant_t`/`microstep_t`; see [logical time](../determinism/logical-time.md)). `Long` + `Int`
+- LF uses 64-bit nanoseconds for time and a 32-bit unsigned microstep (per
+  [logical time](../determinism/logical-time.md#representation-in-lingua-franca), citing Lohstroh et
+  al. 2023 and TECS 2024). `Long` + `Int`
   fits, with care for the unsigned range.
 
 ## Typed Ports to Typed Handles (match types)

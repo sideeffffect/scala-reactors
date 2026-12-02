@@ -5,7 +5,7 @@
 
 ## Overview
 
-reactor-uc is the runtime of "micro-LF" (`.ulf` files, compiler `ulfc`). It targets
+reactor-uc is the runtime of "micro-LF" (`.ulf` files, generator `ulfg`, native compiler `ulfc`). It targets
 microcontrollers and RTOSes (Zephyr, RIOT, FreeRTOS, Raspberry Pi Pico, ESP-IDF, FlexPRET,
 Patmos, POSIX). The dynamic scheduler is single-threaded (on POSIX, a TCP network channel
 uses a helper thread for I/O). All memory is pre-allocated: no heap allocation at
@@ -78,3 +78,5 @@ The scheduler file is a thin stub; the integration looks incomplete in this snap
 - [Reactor Runtimes Overview](reactor-runtimes.md)
 - [LF Schedulers](lf-schedulers.md)
 - [Federated Execution](federated-execution.md)
+- [Embedded Reactor APIs](embedded-reactor-apis.md)
+- [Lingua Franca](../reactors/lingua-franca.md)

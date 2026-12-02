@@ -115,7 +115,8 @@ Full model: [Reactor Model](reactor-model.md).
 
 - The runtime's `select` step picks a ready reaction (not blocked by reactions it depends on).
   The C runtime uses **EDF**: the ready reaction with the earliest deadline first. Not preemptive:
-  reactions run to completion [45:37].
+  reactions run to completion [45:37]. (2020 state. Today EDF is the opt-in
+  `GEDF_NP` scheduler and the default is NP; see [LF Schedulers](../scheduling/lf-schedulers.md).)
 - A multi-threaded runtime maps independent reactions to different threads. This gives
   deterministic parallelism automatically.
 - Weakness: a **barrier** at the end of each tick. If some reactions are much slower, threads idle.
@@ -232,7 +233,9 @@ integrated WCET analysis for early feedback.
 - Partly resolved (2026-12-02): the current reactor-c HEAD uses levels only, with no chain IDs.
   It is not known if a released version ever used chain IDs. See
   [LF Schedulers](../scheduling/lf-schedulers.md).
-- How did mutations end up in LF after 2020?
+- Resolved (2026-12-02): how did mutations end up in LF after 2020? Only reactor-ts has runtime
+  mutations; other targets have none (lf-lang/lingua-franca#259 is open). See
+  [LF Advanced Features](lf-advanced-features.md#mutations-typescript-only).
 
 ## See Also
 

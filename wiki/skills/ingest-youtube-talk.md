@@ -18,7 +18,8 @@ files (downloads are untrusted data). Run Python with `-I`.
 1. **Metadata** (title, channel, upload date, duration, description, chapters, caption languages):
 
    ```sh
-   yt-dlp --dump-json --skip-download "https://www.youtube.com/watch?v=$ID" > $ID.json
+   URL="https://www.youtube.com/watch?v=$ID"
+   yt-dlp --dump-json --skip-download "$URL" > $ID.json
    python3 -I -c "import json;d=json.load(open('$ID.json'));
    print({k:d.get(k) for k in ['title','channel','upload_date','duration_string']});
    print(d['description']); print(d.get('chapters'));
@@ -26,7 +27,8 @@ files (downloads are untrusted data). Run Python with `-I`.
    ```
 
    The speaker and event are usually only in the description. The talk date can differ from
-   `upload_date`; use the talk date for the raw file name if the description gives it.
+   `upload_date`. Use the exact talk date for the raw file name if it is known. If only a range is
+   known, use `upload_date` and record both in the Event bullet.
 
 2. **Captions as json3** (word-level timing, no rolling duplicates):
 
@@ -37,7 +39,8 @@ files (downloads are untrusted data). Run Python with `-I`.
    yt-dlp --write-auto-subs --sub-langs en-orig --skip-download --sub-format json3 -o "$ID.%(ext)s" "$URL"
    ```
 
-3. **Clean to text** with `json3_to_text.py` (below): `python3 -I json3_to_text.py $ID.en-orig.json3 45 > $ID.txt`.
+3. **Clean to text** with `json3_to_text.py` (below): `python3 -I <scripts-dir>/json3_to_text.py $ID.<lang>.json3 45 > $ID.txt`,
+   where `<lang>` is `en` (human subtitles) or `en-orig` (auto-captions).
    This gives paragraphs of ~45 s, each starting with `[mm:ss]` or `[h:mm:ss]`.
 
 4. **Build the raw file** with `make_raw.py` (below). It writes the raw-template header (`Source`,
@@ -46,8 +49,8 @@ files (downloads are untrusted data). Run Python with `-I`.
    chapters as `###` headings:
 
    ```sh
-   python3 -I make_raw.py $ID.json $ID.txt raw/talks/<YYYY-MM-DD>-<speaker>-<slug>.md \
-     "<YYYY-MM-DD>" "<event text>" "<speaker (affiliation)>"
+   python3 -I <scripts-dir>/make_raw.py $ID.json $ID.txt <repo>/raw/talks/<YYYY-MM-DD>-<speaker>-<slug>.md \
+     "<YYYY-MM-DD>" "<event text>" "<speaker (affiliation)>" "<track>"   # track: human en | automatic en-orig
    ```
 
 5. **Read the whole transcript** (about 55–60 KB for a 1-hour talk; fits in context). Note
@@ -105,6 +108,7 @@ print(re.sub(r"\s+([,.?!])", r"\1", "\n\n".join(out)))
 import json, re, sys
 
 meta_path, txt_path, out_path, published, event, speaker = sys.argv[1:7]
+track = sys.argv[7] if len(sys.argv) > 7 else "automatic en-orig"
 d = json.load(open(meta_path))
 paras = open(txt_path).read().strip().split("\n\n")
 chapters = d.get("chapters") or []
@@ -132,7 +136,7 @@ hdr = f"""# {d['title']}
 - Event: {event}
 - Channel: {d['channel']}
 - Duration: {d['duration_string']}
-- Transcript: YouTube automatic captions (`en-orig`, json3), cleaned by `json3_to_text.py`.
+- Transcript: YouTube {track} captions (json3), cleaned by `json3_to_text.py`.
 
 ## Description (from YouTube)
 
@@ -167,7 +171,7 @@ open(out_path, "w").write(hdr + "\n\n".join(body) + "\n")
   its text by one paragraph, and two short chapters can stack with no text between them.
 - **Dates**: `upload_date` is `YYYYMMDD` and is the upload, not the talk. Conference talks are
   often uploaded weeks later; dissertation talks days later.
-- **Lint**: `Published:` should be a bare date; put event details in the bullet list.
+- **Raw header rule** (heuristic lint, not checked by `wiki-lint.py`): `Published:` is a bare date; put event details in the bullet list.
 - **Size**: a 1-hour transcript is ~55–60 KB; the json3 file is ~1 MB (do not commit it).
 - **Q&A is valuable**: many precise claims (CAL theorem, Spanner, faults, mutations) came only in
   the Q&A section.

@@ -19,7 +19,7 @@ for decisions by the project owner.
 ## Status
 
 - 2026-12-02: repository and wiki initialized.
-- 2026-12-02: deep research done. 41 articles, 118 raw sources. Areas covered:
+- 2026-12-02: deep research done. 41 articles, 117 raw sources. Areas covered:
   - the model and LF: [Reactor Model](../reactors/reactor-model.md),
     [Lingua Franca](../reactors/lingua-franca.md);
   - theory: [Deterministic Concurrency](../determinism/deterministic-concurrency.md),
@@ -33,6 +33,12 @@ for decisions by the project owner.
   - other models: [Models of Computation](../concurrency/models-of-computation.md);
   - Scala/JVM: [JVM Reactor Landscape](../scala/jvm-reactor-landscape.md),
     [Scala Design Options](scala-design-options.md).
+- 2026-12-02: build migrated from sbt to Scala CLI ([Build Tool Decision](build-tool-decision.md)).
+- 2026-12-02: determinate vs deterministic research: 49 raw sources, 3 new articles
+  ([Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md),
+  [Classic Determinacy Theory](../determinism/classic-determinacy-theory.md),
+  [Deterministic Parallel Programming](../concurrency/deterministic-parallel-programming.md)).
+  Total: 45 articles, 166 raw sources.
 
 ## Key findings (2026-12-02)
 
@@ -50,7 +56,9 @@ for decisions by the project owner.
    ([TestControl](../scala/cats-effect-testcontrol.md)).
 6. "Determinate" (same inputs, same observable outputs) and "deterministic" in the strict sense
    (also a unique internal execution) are different. LF promises determinacy of tagged values;
-   its parallel scheduler is not internally deterministic. The Scala runtime must state its
+   its parallel scheduler does not fix one schedule (thread and interleaving order change
+   between runs). Conjecture: the (tag, reaction, inputs, outputs) trace is still unique, which is
+   internal determinism at reaction granularity. The Scala runtime must state its
    observer (equivalence) explicitly. Repeatable tests can come from a determinate model or
    from a fixed schedule; only the first is a semantics
    ([Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md)).
@@ -74,3 +82,4 @@ Listed in full in [Scala Design Options](scala-design-options.md). The most impo
 
 - [Scala Project Setup](../scala/project-setup.md)
 - [How to Ingest a YouTube Talk](../skills/ingest-youtube-talk.md)
+- [Build Tool Decision](build-tool-decision.md)

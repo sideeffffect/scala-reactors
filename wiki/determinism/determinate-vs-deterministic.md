@@ -87,7 +87,7 @@ changes). Details: [Deterministic Parallel Programming](../concurrency/determini
 | Parallel programming 1988–1997 (Emrath–Padua, Netzer–Miller, Feng–Leiserson) | Internally / externally determinate; "determinacy race" | Netzer–Miller restate the same as internally / externally deterministic |
 | Parallel programming 2009+ (DPJ, DMT, LVars, Haskell) | Rare ("determinacy race" survives) | Usually the I/O sense ("same externally visible output") |
 | Synchronous languages (Berry, SCCharts) | SCCharts: I/O sense | Berry: I/O sense; "strongly deterministic" = internal |
-| MoC / LF (Lee, Edwards, SHIM, Ptolemy II) | Older texts (Lee & Parks 1994, tagged signal model 1998): I/O sense | Now the only word, for the I/O sense relative to a model and observer |
+| MoC / LF (Lee, Edwards, SHIM, Ptolemy II) | Older texts (Lee 1994 memo / Lee & Parks 1995, tagged signal model 1998): I/O sense | Now the only word, for the I/O sense relative to a model and observer |
 
 Edwards (2018): a deterministic model of computation is one where the I/O relation "is a function
 that is unaffected by choices made during its implementation or operation". SHIM (Edwards &
@@ -157,7 +157,10 @@ My analysis, not from one source. Confidence 0.75.
 ## Open questions
 
 - Does any LF document state the exact equivalence (observer) of its determinism theorem in
-  Lu & Scott terms? The Lean proof (Rossel et al. 2023) compares final reactor states.
+  Lu & Scott terms? The Lean proof (Rossel et al. 2023) compares whole execution states (reactor, tag,
+  progress, events) at equal tag and progress
+  ([Formal Verification of Reactors](formal-verification-of-reactors.md)). In Lu & Scott terms this
+  is close to FinalState per tag.
 - Milner's book chapter 11 is not in `raw/` (only secondary quotes). Exact wording of
   "determinate" and "strongly determinate" is unverified.
 

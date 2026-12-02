@@ -70,7 +70,8 @@ Thesis Definition 4 (CyPhy 2019 Definition 7 is similar):
     the current tag. Physical actions are scheduled asynchronously, relative to the physical clock.
   - `d ≥ 0`: minimum delay.
   - `s ≥ 0 or ⊥`: minimum spacing between successive events (`s = 0` means one microstep).
-  - `p ∈ {Defer, Drop, Replace}`: spacing-violation policy. Drop: ignore. Replace: update the
+  - `p ∈ {Defer, Drop, Replace}`: spacing-violation policy (thesis 2020; current reactor-c also has `update`, see
+    [Actions and Timers](../reactors/actions-and-timers.md)). Drop: ignore. Replace: update the
     pending event if not yet handled, else defer. Defer: move the tag so spacing holds.
   - `L(a)`: last scheduled event (bookkeeping).
 - For a physical action, the **tag is an input** to the system, as well as the value.
@@ -150,8 +151,9 @@ Thesis Algorithm 9, `γ_N(r)`, built recursively over the hierarchy:
 - A **port graph** `γ_P(r)` (thesis Alg. 10) gives a reactor's causality interface: which
   outputs depend on which inputs without delay. It lets a container check cycles without
   looking inside.
-- Implementations compute **levels** (topological depth) and **chain IDs** to test precedence
-  cheaply at runtime (thesis Alg. 17-19). See [Precedence Graph](../reactors/precedence-graph.md) and [LF Schedulers](../scheduling/lf-schedulers.md).
+- The thesis proposes **levels** (topological depth) and **chain IDs** (Alg. 17-19) to test
+  precedence cheaply at runtime. Current runtimes use only levels; reactor-c HEAD (2026-11) has no
+  chain IDs. See [Precedence Graph](../reactors/precedence-graph.md) and [LF Schedulers](../scheduling/lf-schedulers.md).
 
 ## Differences between formalizations
 
