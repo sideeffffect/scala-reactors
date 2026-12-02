@@ -87,6 +87,27 @@ abstract class RuntimeContract extends ScalaCheckSuite:
       runs.foreach(f => assertEquals(f.get(60, java.util.concurrent.TimeUnit.SECONDS), ref))
     finally pool.shutdownNow()
 
+  test("contract: an enclave that waits for its upstream does not busy-wait"):
+    final class Src extends Reactor:
+      val t = timer(Duration.Zero, 100.ms)
+      val out = output[Int]
+      reaction(t).effects(out)(out.set(1))
+    final class Snk extends Reactor:
+      val in = input[Int]
+      reaction(in)(())
+    final class Top extends Reactor:
+      val s = enclave(Src())
+      val k = enclave(Snk())
+      connect(s.out, k.in)
+    val os = java.lang.management.ManagementFactory.getOperatingSystemMXBean
+      .asInstanceOf[com.sun.management.OperatingSystemMXBean]
+    val _ = runSync(Top(), RunConfig(timeout = Some(200.ms))) // warm-up (JIT)
+    val cpu0 = os.getProcessCpuTime
+    val _ = runSync(Top(), RunConfig(timeout = Some(1.sec)))
+    // Busy-waiting used 2.8 to 7.9 s of CPU here; waiting on wakes uses well under 0.5 s.
+    val cpuMs = (os.getProcessCpuTime - cpu0) / 1_000_000
+    assert(cpuMs < 1000, s"$cpuMs ms of CPU in a 1 s run")
+
   test("contract: a failing reaction fails the run"):
     final class Boom extends Reactor:
       reaction(startup)(throw IllegalStateException("boom"))

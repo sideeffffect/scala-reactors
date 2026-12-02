@@ -63,9 +63,10 @@ object Runtime:
       t
     }
 
-  /** Completes a `Completer` on a pool thread. `Completer.succeed` resumes the waiting loop inline,
-    * on the caller: a wake from another enclave (inside the coordinator's lock) or from the timer
-    * thread would run this enclave's loop there. Two enclaves then livelocked in `canProcess`.
+  /** Completes a `Completer` in a new pool task. Called on a commonPool worker, `Completer.succeed`
+    * runs the woken loop inline and nested (zio-blocks 0.0.56, `AsyncRunner.requestDrive`): one
+    * enclave's wake then runs the next enclave on its stack, so a chain of enclaves runs on one
+    * thread with a deep stack (1000 enclaves: no result in 390 s, 81 s with this hop).
     */
   private def later(complete: => Unit): Unit = ForkJoinPool.commonPool().execute(() => complete)
 

@@ -117,7 +117,9 @@ object Engine:
 
   /** Local coordinator of enclaves (a local RTI). An enclave may process tag `t` only when every
     * upstream enclave has completed `t` minus the connection delay, or cannot send anything before
-    * `t`. All methods are synchronized; tags `None` mean "none".
+    * `t`. All methods are synchronized; tags `None` mean "none". Wakes run after the lock is
+    * released (a driver may resume inline in the waker) and never wake the caller: an enclave that
+    * woke itself on each turn busy-waited for its upstream.
     */
   private[reactors] final class Coordinator(asm: Assembly, cfg: RunConfig, startTime: Long):
     private val n = asm.enclaveCount
@@ -147,7 +149,16 @@ object Engine:
 
     private def plus(t: Tag, d: Option[Duration]): Tag = d.fold(t)(t.delay)
     private def minT(a: Option[Tag], b: Option[Tag]): Option[Tag] = (a ++ b).minOption
-    private def wakeAll(): Unit = runs.foreach(_.wakeUnsafe())
+
+    /** Runs `body` under the lock, then wakes the enclaves it added to the set. */
+    private def locked[A](body: mutable.BitSet => A): A =
+      val wake = mutable.BitSet()
+      val a = synchronized(body(wake))
+      wake.foreach(runs(_).wakeUnsafe())
+      a
+
+    private def others(wake: mutable.BitSet, me: Int): Unit =
+      for i <- 0 until n if i != me do wake += i
 
     /** Earliest tag at which each enclave may still send: a fixed point over upstream links. */
     private def eot(now: Long): Array[Option[Tag]] =
@@ -174,12 +185,12 @@ object Engine:
       e
 
     /** Publishes `t` as the next tag of `me`; true if `me` may process it now. */
-    def canProcess(me: Int, t: Tag, now: Long): Boolean = synchronized {
+    def canProcess(me: Int, t: Tag, now: Long): Boolean = locked { wake =>
       // An undrained message may be earlier than `t`: publishing `t` would overstate `net(me)`.
       runs(me).remote.isEmpty && {
         if net(me) != Some(t) then
           net(me) = Some(t)
-          if n > 1 then wakeAll()
+          others(wake, me)
         upstream(me).isEmpty || {
           val e = eot(now)
           upstream(me).forall { (u, d) =>
@@ -198,11 +209,15 @@ object Engine:
       ok
     }
 
-    /** True if no upstream enclave can send to `me` any more. */
-    def noMoreInput(me: Int, now: Long): Boolean = synchronized {
+    /** Publishes `next` as the next tag of `me`; true if no upstream enclave can send to `me` any
+      * more. `next` is the final tag that `me` processes if input may still come, else None.
+      */
+    def noMoreInput(me: Int, next: Option[Tag], now: Long): Boolean = locked { wake =>
       // An undrained message is input; `send` holds this lock, so the check is atomic.
       runs(me).remote.isEmpty && {
-        net(me) = None
+        if net(me) != next then
+          net(me) = next
+          others(wake, me)
         upstream(me).isEmpty || {
           val e = eot(now)
           upstream(me).forall((u, _) => done(u) || e(u).isEmpty)
@@ -210,30 +225,30 @@ object Engine:
       }
     }
 
-    def completed(me: Int, t: Tag): Unit = synchronized {
+    def completed(me: Int, t: Tag): Unit = locked { wake =>
       ltc(me) = Some(t)
-      if n > 1 then wakeAll()
+      others(wake, me)
     }
 
-    def finished(me: Int): Unit = synchronized {
+    def finished(me: Int): Unit = locked { wake =>
       done(me) = true
       net(me) = None
-      if n > 1 then wakeAll()
+      others(wake, me)
     }
 
     /** Delivers a message and lowers the receiver's next tag before the sender completes. */
-    def send(to: Int, m: Remote): Unit = synchronized {
+    def send(to: Int, m: Remote): Unit = locked { wake =>
       runs(to).remote.add(m)
       m.tag.foreach(t => net(to) = minT(net(to), Some(t)))
-      runs(to).wakeUnsafe()
+      wake += to
     }
 
     /** Stop at `t`, but not before a tag that an enclave has already started. */
-    def requestStop(t: Tag): Unit = synchronized {
+    def requestStop(t: Tag): Unit = locked { wake =>
       val floor = (0 until n).filterNot(done).map(i => granted(i).getOrElse(Tag(startTime, 0)))
       val cand = (t +: floor.map(_.nextMicrostep)).max
       stop = Some(stop.fold(cand)(Ordering[Tag].min(_, cand)))
-      wakeAll()
+      wake ++= 0 until n
     }
 
     def stopTag: Option[Tag] = synchronized(stop)
@@ -903,7 +918,11 @@ object Engine:
         case (Some(t), fin) if fin.forall(Ordering[Tag].lteq(t, _)) =>
           Next.Step(t, last = fin.contains(t))
         case (_, Some(fin))
-            if cfg.keepalive || queue.nonEmpty || pending || !coord.noMoreInput(me, now) =>
+            if cfg.keepalive || queue.nonEmpty || pending || !coord.noMoreInput(
+              me,
+              Some(fin),
+              now
+            ) =>
           Next.Step(fin, last = true)
-        case _ if cfg.keepalive || pending || !coord.noMoreInput(me, now) => Next.Await
+        case _ if cfg.keepalive || pending || !coord.noMoreInput(me, None, now) => Next.Await
         case _ => Next.Finish(current.nextMicrostep)
