@@ -14,9 +14,13 @@ Seed sources (talks):
 
 The repository has two parts:
 
-1. **Scala 3 code**: Mill build (`build.mill`). Modules: `core` (runtime), `lfsyntax` (LF parser,
-   formatter), `lf` (validator, generators, diagrams), `cli` (`lfs` tool), `examples`.
-   Sources in `<module>/src/`, tests in `<module>/test/src/`.
+1. **Scala 3 code**: Mill build (`build.mill`), modules under `modules/`. Shared, no third-party
+   dependencies: `core` (DSL, effect-free engine), `lfsyntax` (LF AST, formatter, `LfParser`),
+   `lf` (validator, generators, diagrams). Typelevel stack: `runtime-typelevel`,
+   `lfparser-typelevel`. zio-blocks stack: `runtime-zioblocks`, `lfparser-zioblocks`. Both:
+   `cli` (`lfs` tool), `examples`, `crosscheck` (tests that both stacks agree).
+   Sources in `modules/<module>/src/`, tests in `modules/<module>/test/src/`.
+   Shared behaviour goes in shared modules; tests for it are abstract suites that each stack extends.
 2. **LLM wiki**: `raw/` + `wiki/`, in the Karpathy LLM wiki format. It is the long-term memory of
    this project.
 
@@ -77,7 +81,7 @@ It defines the exact file formats.
 - `wiki/log.md`: append-only operation log (`ingest`, `query`, `learn`, `lint`).
 
 Each article that has an implementation links to the Scala code, as
-`<module>/src/reactors/<File>.scala` plus the symbol name.
+`modules/<module>/src/reactors/<File>.scala` plus the symbol name.
 
 ## Scala rules
 

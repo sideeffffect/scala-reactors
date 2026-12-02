@@ -290,3 +290,6 @@
 - Script: `python3 scripts/wiki-lint.py` → 0 errors.
 - Fixed outdated claim: Runtime Implementation said `runtime-zioblocks` is not on main (it is, `03355f9`).
 - Checked: test counts (contract 6 per runtime, crosscheck 92 = 1 + 86 conformance + 5 examples, CLI 7 + 2), module table matches `build.mill`.
+
+## [2026-12-02] lint | 0 issues found, 0 fixed
+- After README rewrite (modules table, two runtimes and parsers, tools with `--parser` / `--runtime`) and AGENTS.md module list. Script: 0 errors.
