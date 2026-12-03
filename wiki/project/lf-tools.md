@@ -1,23 +1,24 @@
 # LF Tools
 
-> Sources: First-hand implementation and tests, 2026-12-02; Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02
+> Sources: First-hand implementation and tests, 2026-12-03; Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02
 > Raw: none (first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`)
 
 ## Overview
 
 Tools for working with [Lingua Franca](../reactors/lingua-franca.md) from Scala: a parser and
 formatter for the full LF grammar (module `lfsyntax`), and a validator, elaborator, LF→Scala
-generator, Scala→LF exporter and diagram export on top of the runtime (module `lf`). The CLI
-`lfs` (module `cli`) exposes them. LF files with `target Scala` run on the
+generator, Scala→LF exporter and diagram export on top of the runtime (module `lf`). The CLIs
+`lfs-typelevel` and `lfs-zio` (modules `lfs-common` + one per library family) expose them. LF files with `target Scala` run on the
 [Scala runtime](runtime-implementation.md). The parser and formatter accept all 1304 `.lf`
 files in the LF test corpus (all targets), with round trip and idempotence.
 
 ## Parsers and formatter (`modules/lfsyntax/`, `modules/lfparser-*/`)
 
 - Two parsers behind one trait `LfParser` (`parse(text): Either[ParseError, Model]`; in
-  `lfsyntax`, with `LfParser.keywords`). Decision (2026-12-02, owner): two parsers, one per stack.
+  `lfsyntax`, with `LfParser.keywords`). Decision (2026-12-02, owner): two parsers, one per library family.
   `ParseError` has line, column, message and the line text. Tools take a `using LfParser`
-  (`LfProgram.load/parse/fromString`); `lfs --parser typelevel|zio-blocks` picks one.
+  (`LfProgram.load/parse/fromString`); `lfs-typelevel` uses the cats-parse one, `lfs-zio` the
+  hand-written one.
   - `lfparser-typelevel`: `reactors.lf.typelevel.Parser`, cats-parse
     ([cats-parse gotchas](../scala/cats-parse-gotchas.md)). The reference.
   - `lfparser-zio`: `reactors.lf.zio.Parser`, hand-written recursive descent without
@@ -25,7 +26,7 @@ files in the LF test corpus (all targets), with round trip and idempotence.
     choice/commit), `Grammar.scala` (one method per cats-parse rule), ~840 lines. Failure via
     `scala.util.boundary`; each helper that can fail takes its own `(using Fail)`, or it captures
     the label of the enclosing method and a soft failure jumps to the wrong place.
-  - Equality: `DifferentialSuite` compares AST, every `Pos` and exact `Code.raw` text on the
+  - Equality: `crosscheck.ParserDifferentialSuite` compares AST, every `Pos` and exact `Code.raw` text on the
     vendored corpus, the 1304-file LF corpus (1304/1304 agree), 500 formatted `AstGen` models and
     randomly edited corpus files (a one-off run of 30,000 edits: no disagreement on accept/reject
     or AST). `crosscheck.CrossParserSuite`: same AST and same generated Scala for the example LF.
@@ -129,12 +130,17 @@ Conventions of the Scala target (see `modules/examples/lf/*.lf` and `modules/exa
 
 - `Diagram.dot(asm)` (Graphviz) and `Diagram.mermaid(asm)`: reactors as clusters, ports,
   reactions with levels; `--precedence` adds precedence edges.
-- `lfs` commands: `parse`, `fmt [--check|--write]`, `check`, `levels`, `diagram [--mermaid]
-  [--precedence]`, `gen-scala [--package p] [--out dir] [--runtime typelevel|zio-blocks]`
-  (the runtime of the generated `main`; default typelevel), `gen-lf <class>` (a no-arg
-  `Reactor` class or a generated `...Main` object on the classpath). Usage in `README.md`.
-  Global flag `--parser typelevel|zio-blocks`.
-  Tests: `modules/cli/test/src/reactors/cli/CliSuite.scala` (`CliSuite`, `CliParserSuite`).
+- `lfs-*` commands: `parse`, `fmt [--check|--write]`, `check`, `levels`, `diagram [--mermaid]
+  [--precedence]`, `gen-scala [--package p] [--out dir]`, `gen-lf <class>` (a no-arg `Reactor`
+  class or a generated `...Main` object on the classpath). Usage in `README.md`.
+- Decision (2026-12-03, owner): modules are separated by library family (Typelevel vs ZIO); no
+  module depends on both, except the test module `crosscheck`. So there is no `--parser` or
+  `--runtime` flag: `reactors.cli.Lfs(name, parser, runtime)` in `modules/lfs-common/src/reactors/cli/Lfs.scala`
+  holds the commands, and `lfs-typelevel` / `lfs-zio` each have a `Main` with their parser and
+  runtime package (the generated `main` calls `<runtime>.LfMain`; `ScalaGenerator.Options.runtime`).
+- Tests: `CliContract` (`modules/lfs-common/test`), `ToolsSuite` and `DifferentialPropertySuite`
+  (`modules/lf/test`) are abstract; `modules/lfs-*/test` run them with their parser.
+  `crosscheck.CrossParserSuite` checks that both tools accept and reject the same input.
 
 ## Open questions
 

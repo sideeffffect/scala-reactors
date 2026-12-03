@@ -11,19 +11,14 @@ import reactors.lf as ast
   */
 object ScalaGenerator:
 
-  /** The runtime module that a generated `main` runs on. */
-  enum Runtime(val name: String, val pkg: String):
-    case Typelevel extends Runtime("typelevel", "reactors.typelevel")
-    case Zio extends Runtime("zio", "reactors.zio")
-
-  object Runtime:
-    def named(n: String): Option[Runtime] = values.find(_.name == n)
-
-  /** `packageOf` maps an LF file path to the Scala package of its classes (default: `pkg`). */
+  /** `runtime` is the package of the `LfMain` that a generated `main` calls (for example
+    * `reactors.typelevel`). `packageOf` maps an LF file path to the Scala package of its classes
+    * (default: `pkg`).
+    */
   final case class Options(
+      runtime: String,
       pkg: String = "generated",
-      packageOf: Option[String => String] = None,
-      runtime: Runtime = Runtime.Typelevel
+      packageOf: Option[String => String] = None
   )
 
   private val scalaKeywords = Set(
@@ -132,7 +127,7 @@ object ScalaGenerator:
   )
 
   /** Generates one Scala file for one LF file. */
-  def generate(prog: LfProgram, o: Options = Options()): Either[Vector[Diagnostic], String] =
+  def generate(prog: LfProgram, o: Options): Either[Vector[Diagnostic], String] =
     Gen(prog, o).run()
 
   private final class Gen(prog: LfProgram, o: Options):
@@ -688,5 +683,5 @@ object ScalaGenerator:
       line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
       line(
         1,
-        s"def main(args: Array[String]): Unit = ${o.runtime.pkg}.LfMain.run(program(), config, args)"
+        s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.run(program(), config, args)"
       )

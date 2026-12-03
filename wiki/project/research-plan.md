@@ -42,7 +42,7 @@ and [LF Tools](lf-tools.md).
   Total: 45 articles, 166 raw sources.
 - 2026-12-02: owner answered the design questions ([Owner Answers](scala-design-options.md)).
   Build switched to Mill. Implemented: runtime (`core`), LF parser and formatter (`lfsyntax`),
-  validator, LF→Scala and Scala→LF generators, diagrams (`lf`), CLI `lfs` (`cli`), examples.
+  validator, LF→Scala and Scala→LF generators, diagrams (`lf`), CLIs `lfs-typelevel` and `lfs-zio` (`lfs-*`), examples.
   The parser and formatter pass all 1304 files of the LF test corpus.
 - 2026-12-02: modules moved under `modules/` and split by stack (owner request): shared `core`
   (effect-free engine) and `lfsyntax`; `runtime-typelevel` + `lfparser-typelevel` (cats-effect,

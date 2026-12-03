@@ -26,7 +26,7 @@ Do not go back to sbt or Scala CLI.
 
 ## Current state (Mill)
 
-- Modules: `core`, `lfsyntax`, `lf`, `cli`, `examples` (see [Project Setup](../scala/project-setup.md)).
+- Modules at that time: `core`, `lfsyntax`, `lf`, `cli`, `examples`; now split by library family (see [Project Setup](../scala/project-setup.md)).
 - `project.scala` and `src/` were removed in the switch.
 
 ## Rejected

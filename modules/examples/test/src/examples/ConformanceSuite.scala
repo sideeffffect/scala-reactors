@@ -46,7 +46,7 @@ class ConformanceSuite extends CatsEffectSuite:
     val update = sys.env.get("UPDATE_GOLDEN").contains("1")
     val stale = lfFiles.flatMap { f =>
       val prog = load(f)
-      val opts = ScalaGenerator.Options(packageOf(prog.file), Some(packageOf))
+      val opts = ScalaGenerator.Options("reactors.typelevel", packageOf(prog.file), Some(packageOf))
       val src = ScalaGenerator.generate(prog, opts).fold(ds => fail(ds.mkString("\n")), identity)
       val rel = relOf(prog.file)
       val target = genDir.resolve(rel.toString.stripSuffix(".lf") + ".scala")

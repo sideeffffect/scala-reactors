@@ -382,3 +382,9 @@
 
 ## [2026-12-03] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → clean.
+
+## [2026-12-03] learn | Split `cli` into `lfs-common`, `lfs-typelevel`, `lfs-zio`
+- Updated: LF Tools, Project Setup, Research Plan, Build Tool Decision (rule: no module depends on both library families except `crosscheck`; no `--parser`/`--runtime` flags; `ScalaGenerator.Options.runtime` is the `LfMain` package; `lf` and CLI tests are abstract, run by `lfs-*`; zio parser differential suite moved to `crosscheck`)
+
+## [2026-12-03] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → clean.

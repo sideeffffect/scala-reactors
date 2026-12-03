@@ -6,11 +6,11 @@ Research plan, decisions, open questions and status.
 
 | Article | Summary | Updated |
 |---------|---------|---------|
-| [Research Plan](project/research-plan.md) | Goal, seed talks, status (phase 2 implemented), key findings, open decisions, next steps | 2026-12-02 |
+| [Research Plan](project/research-plan.md) | Goal, seed talks, status (phase 2 implemented), key findings, open decisions, next steps | 2026-12-03 |
 | [Scala 3 Reactor Runtime: Design Options](project/scala-design-options.md) | Four architecture options with API sketches, trade-offs, recommendation, owner answers | 2026-12-02 |
-| [Build Tool Decision](project/build-tool-decision.md) | sbt → Scala CLI → Mill 1.4.0 (current); never sbt; why | 2026-12-02 |
+| [Build Tool Decision](project/build-tool-decision.md) | sbt → Scala CLI → Mill 1.4.0 (current); never sbt; why | 2026-12-03 |
 | [Runtime Implementation](project/runtime-implementation.md) | The Scala 3 runtime as built: effect-free engine with Typelevel and zio-blocks drivers, shared contract and cross-check tests, DSL, pure/imperative reactions, assembly, scheduler, actions, modes, watchdogs, enclaves (coordinator, races found, busy-wait fix, EOT scaling), parallel levels | 2026-12-02 |
-| [LF Tools](project/lf-tools.md) | Two LF parsers (cats-parse, hand-written; differential on 1304-file corpus), formatter (full grammar), validator, LF→Scala and Scala→LF generators, diagrams, `lfs` CLI, Scala target conventions (traits for inheritance, generics, banks), conformance suite | 2026-12-02 |
+| [LF Tools](project/lf-tools.md) | Two LF parsers (cats-parse, hand-written; differential on 1304-file corpus), formatter (full grammar), validator, LF→Scala and Scala→LF generators, diagrams, `lfs` CLI, Scala target conventions (traits for inheritance, generics, banks), conformance suite | 2026-12-03 |
 
 ## reactors
 
@@ -85,7 +85,7 @@ Scala 3 skills, library APIs, idioms and gotchas.
 
 | Article | Summary | Updated |
 |---------|---------|---------|
-| [Scala Project Setup](scala/project-setup.md) | Mill modules under modules/ (shared core/lfsyntax, typelevel and zio-blocks runtimes and parsers, crosscheck), versions, flags, commands, CI, Mill gotchas | 2026-12-02 |
+| [Scala Project Setup](scala/project-setup.md) | Mill modules under modules/ (shared core/lfsyntax, typelevel and zio-blocks runtimes and parsers, crosscheck), versions, flags, commands, CI, Mill gotchas | 2026-12-03 |
 | [cats-parse Gotchas](scala/cats-parse-gotchas.md) | Backtracking, `~` vs `*>` precedence, error offsets, LF time ambiguity, corpus testing skill | 2026-12-02 |
 | [Scala Implementation Gotchas](scala/implementation-gotchas.md) | Macros (val names, source capture of closures/constants), name clashes, trait initialization order, unused context bounds, eager IO, blocking reactions vs IO.sleep timers, race hunting | 2026-12-03 |
 | [ZIO Blocks](scala/zio-blocks.md) | zio-blocks async/scope/streams: next- artifacts and -experimental, eager Async, inline nested wake on commonPool (starvation, swallowed StackOverflowError; upstream issue #2039, PRs #2041 (NonFatal, merged) and #2040 (stacked fix, open)), cancel-in-ensuring hang, Unscoped, macro warnings, parser options (no parser module; zio-parser needs ZIO core) | 2026-12-02 |

@@ -25,19 +25,23 @@ Seed talks:
 
 All modules are under `modules/`. Build: [Mill](https://mill-build.org/) (`build.mill`).
 
-| Module               | Stack      | Contents                                                          |
-| -------------------- | ---------- | ----------------------------------------------------------------- |
-| `core`               | shared     | DSL, assembly, effect-free `Engine`, `Platform` SPI               |
-| `runtime-typelevel`  | Typelevel  | driver on cats-effect `IO` + fs2; `TestControl` virtual time      |
-| `runtime-zio`  | zio-blocks | driver on zio-blocks `Async`, `Scope` / `Resource`, `Stream`      |
-| `lfsyntax`           | shared     | LF AST, formatter, `LfParser` interface                           |
-| `lfparser-typelevel` | Typelevel  | LF parser on cats-parse                                           |
-| `lfparser-zio` | none       | hand-written recursive-descent LF parser (zio-blocks has none)    |
-| `lf`                 | shared     | validator, generators, diagrams                                   |
-| `cli`                | both       | `lfs` tool; `--parser` and `--runtime` choose the stack           |
-| `examples`           | Typelevel  | example and conformance LF programs, generated Scala (golden)     |
-| `crosscheck`         | both       | tests only: both runtimes and both parsers must agree             |
+| Module               | Family    | Contents                                                       |
+| -------------------- | --------- | -------------------------------------------------------------- |
+| `core`               | shared    | DSL, assembly, effect-free `Engine`, `Platform` SPI            |
+| `lfsyntax`           | shared    | LF AST, formatter, `LfParser` interface                        |
+| `lf`                 | shared    | validator, generators, diagrams                                |
+| `lfs-common`         | shared    | the `lfs` commands, for any parser and runtime                 |
+| `runtime-typelevel`  | Typelevel | driver on cats-effect `IO` + fs2; `TestControl` virtual time   |
+| `lfparser-typelevel` | Typelevel | LF parser on cats-parse                                        |
+| `lfs-typelevel`      | Typelevel | tool `lfs-typelevel`                                           |
+| `runtime-zio`        | ZIO       | driver on zio-blocks `Async`, `Scope` / `Resource`, `Stream`   |
+| `lfparser-zio`       | ZIO       | hand-written recursive-descent LF parser (zio-blocks has none) |
+| `lfs-zio`            | ZIO       | tool `lfs-zio`                                                 |
+| `examples`           | Typelevel | example and conformance LF programs, generated Scala (golden)  |
+| `crosscheck`         | both      | tests only: both runtimes and both parsers must agree          |
 
+The two library families are Typelevel (cats-effect, fs2, cats-parse) and ZIO (zio-blocks only).
+A module depends on one family or on none; only the test module `crosscheck` uses both.
 Shared modules have no third-party dependencies. Test suites for shared behaviour are abstract
 (`RuntimeContract` in `core` tests, parser suites in `lfsyntax` tests); each stack extends them.
 
@@ -67,21 +71,19 @@ actions from outside, feed a stream, stop, join).
 
 ## Tools
 
+`lfs-typelevel` and `lfs-zio` have the same commands. Each uses the LF parser of its family, and
+the `main` that `gen-scala` generates runs on the runtime of its family.
+
 ```sh
-./mill cli.launcher                       # builds out/cli/launcher.dest/run
-L=out/cli/launcher.dest/run
+./mill lfs-typelevel.launcher             # builds out/lfs-typelevel/launcher.dest/run
+L=out/lfs-typelevel/launcher.dest/run
 $L check modules/examples/lf/Pipeline.lf          # validate (names, widths, causality)
 $L levels modules/examples/lf/Pipeline.lf         # reactions with their levels
 $L diagram --mermaid modules/examples/lf/Modes.lf # Graphviz (default) or Mermaid
 $L fmt --write modules/examples/lf/*.lf           # format LF
 $L gen-scala modules/examples/lf/Pipeline.lf --package my.pkg --out gen/
-$L gen-scala modules/examples/lf/Pipeline.lf --runtime zio --out gen/
 $L gen-lf examples.gen.PipelineMain       # Scala reactor program -> LF
-$L --parser zio check modules/examples/lf/Pipeline.lf  # other LF parser
 ```
-
-`--parser` is `typelevel` (default) or `zio`. `gen-scala --runtime` is `typelevel`
-(default) or `zio`; it selects the `LfMain` that the generated `main` calls.
 
 ## Checks
 

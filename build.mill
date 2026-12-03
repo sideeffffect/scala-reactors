@@ -88,20 +88,37 @@ object `lfparser-typelevel` extends Common:
 object `lfparser-zio` extends Common:
   def moduleDeps = Seq(lfsyntax)
   object test extends CommonTests:
-    // The cats-parse parser is the reference of the differential tests.
-    def moduleDeps = super.moduleDeps ++ Seq(lfsyntax.test, `lfparser-typelevel`)
+    def moduleDeps = super.moduleDeps ++ Seq(lfsyntax.test)
 
-/** Lingua Franca tools on top of the runtime: elaboration, validator, diagrams, generators. */
+/** Lingua Franca tools on top of the runtime: elaboration, validator, diagrams, generators. Its
+  * tests are abstract suites that each `lfs-*` module runs with its parser.
+  */
 object lf extends Common:
   def moduleDeps = Seq(core, lfsyntax)
   object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(core.test, `lfparser-typelevel`)
+    def moduleDeps = super.moduleDeps ++ Seq(core.test)
 
-/** Command-line tool `lfs`. */
-object cli extends Common:
-  def moduleDeps = Seq(lf, `lfparser-typelevel`, `lfparser-zio`)
-  def mainClass = Some("reactors.cli.Main")
+/** The `lfs` commands, for any LF parser and runtime. */
+object `lfs-common` extends Common:
+  def moduleDeps = Seq(lf)
   object test extends CommonTests
+
+/** An `lfs-*` tool: `lfs-common` with the parser and runtime of one library family. */
+trait LfsModule extends Common:
+  def parser: Common
+  def moduleDeps = Seq(`lfs-common`, parser)
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(`lfs-common`.test, lf.test)
+
+/** Command-line tool `lfs-typelevel`. */
+object `lfs-typelevel` extends LfsModule:
+  def parser = `lfparser-typelevel`
+  def mainClass = Some("reactors.cli.typelevel.Main")
+
+/** Command-line tool `lfs-zio`. */
+object `lfs-zio` extends LfsModule:
+  def parser = `lfparser-zio`
+  def mainClass = Some("reactors.cli.zio.Main")
 
 /** Example programs: hand-written Scala DSL and Scala generated from LF. */
 object examples extends Common:
@@ -122,9 +139,9 @@ object crosscheck extends Common:
     def moduleDeps = super.moduleDeps ++ Seq(
       examples,
       `runtime-zio`,
-      lf,
-      `lfparser-typelevel`,
-      `lfparser-zio`
+      `lfs-typelevel`,
+      `lfs-zio`,
+      lfsyntax.test
     )
     def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
     def forkEnv = Task {

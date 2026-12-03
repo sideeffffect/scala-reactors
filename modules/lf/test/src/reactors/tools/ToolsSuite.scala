@@ -3,8 +3,9 @@ package reactors.tools
 import munit.FunSuite
 import reactors.*
 
-final class ToolsSuite extends FunSuite:
-  given reactors.lf.LfParser = reactors.lf.typelevel.Parser
+/** LF tools with one LF parser; each `lfs-*` module runs it with its parser. */
+abstract class ToolsSuite extends FunSuite:
+  given parser: reactors.lf.LfParser
 
   private def prog(body: String, target: String = "Scala"): LfProgram =
     LfProgram.fromString(s"target $target\n$body").fold(ds => fail(ds.mkString("\n")), identity)
@@ -79,11 +80,13 @@ final class ToolsSuite extends FunSuite:
     }
 
   test("Scala generator rejects non-Scala targets"):
-    assert(ScalaGenerator.generate(prog(pipeline, "C"), ScalaGenerator.Options()).isLeft)
+    assert(
+      ScalaGenerator.generate(prog(pipeline, "C"), ScalaGenerator.Options("my.runtime")).isLeft
+    )
 
   test("Scala generator emits classes, a main object and the package"):
     val src = ScalaGenerator
-      .generate(prog(pipeline), ScalaGenerator.Options("my.pkg"))
+      .generate(prog(pipeline), ScalaGenerator.Options("my.runtime", "my.pkg"))
       .fold(ds => fail(ds.mkString), identity)
     List("package my.pkg", "class Src", "class Dst", "object ").foreach(s =>
       assert(src.contains(s), s"missing '$s' in:\n$src")
@@ -102,7 +105,7 @@ final class ToolsSuite extends FunSuite:
       val h = child(Hello())
     val text = LfExporter.toLf(Top(), None).fold(es => fail(es.mkString("\n")), identity)
     val m =
-      reactors.lf.typelevel.Parser.parse(text).fold(e => fail(s"${e.message}\n$text"), identity)
+      parser.parse(text).fold(e => fail(s"${e.message}\n$text"), identity)
     assertEquals(m.reactors.flatMap(_.name).toSet, Set("Hello", "Top"))
     assert(text.contains("timer t(0, 10 ms)"), text)
     assert(text.contains("n.update(_ + 1)"), text)

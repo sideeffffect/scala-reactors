@@ -9,10 +9,11 @@ import scala.util.Try
 
 /** Differential tests: the same random network built twice, once with the Scala DSL and
   * [[Assembly.of]], once as LF text through parser, validator and [[Elaborator]]. Both paths must
-  * agree on causality loops, levels, precedence edges and connections.
+  * agree on causality loops, levels, precedence edges and connections. Each `lfs-*` module runs it
+  * with its LF parser.
   */
-class DifferentialPropertySuite extends ScalaCheckSuite:
-  given reactors.lf.LfParser = reactors.lf.typelevel.Parser
+abstract class DifferentialPropertySuite extends ScalaCheckSuite:
+  given parser: reactors.lf.LfParser
 
   override def scalaCheckTestParameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(300)

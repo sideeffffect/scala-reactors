@@ -9,13 +9,14 @@ import java.nio.file.{Files, Path}
 /** Result of one command: exit code, standard output, standard error. */
 final case class Outcome(code: Int, out: String, err: String)
 
-/** `lfs`: tools for Lingua Franca and the Scala reactor runtime. */
-object Cli:
+/** One `lfs` tool: the tools for Lingua Franca and the Scala reactor runtime, with the LF parser
+  * and the runtime of one library family. `runtime` is the package of the `LfMain` that a generated
+  * `main` calls. Each `lfs-*` module has a `Main` with its own instance.
+  */
+final class Lfs(name: String, parser: ast.LfParser, runtime: String):
 
   val usage: String =
-    """usage: lfs [--parser typelevel|zio] <command> [options]
-      |
-      |  --parser: LF parser (default typelevel: cats-parse; zio: hand-written)
+    s"""usage: $name <command> [options]
       |
       |  parse <file.lf>                      parse; print `ok` or the error
       |  fmt [--check] [--write] <file.lf>... format (print, check, or rewrite in place)
@@ -23,28 +24,24 @@ object Cli:
       |  levels <file.lf> [--class C]         print reactions with their levels
       |  diagram <file.lf> [--mermaid] [--precedence] [--class C]
       |                                       Graphviz (default) or Mermaid diagram
-      |  gen-scala <file.lf> [--package p] [--out dir] [--runtime typelevel|zio]
+      |  gen-scala <file.lf> [--package p] [--out dir]
       |                                       generate Scala for a `target Scala` file and its imports;
-      |                                       `main` runs on the given runtime (default typelevel)
+      |                                       `main` runs on the $runtime runtime
       |  gen-lf <class> [--out file.lf]       export a Scala reactor program on the classpath to LF;
       |                                       <class> is a Reactor with a no-arg constructor or a
       |                                       generated `...Main` object
       |""".stripMargin
 
-  private val parsers: Map[String, ast.LfParser] = Map(
-    "typelevel" -> reactors.lf.typelevel.Parser,
-    "zio" -> reactors.lf.zio.Parser
-  )
+  def run(args: List[String]): Outcome = Commands(usage, runtime)(using parser).run(args)
 
-  def run(args: List[String]): Outcome = args match
-    case "--parser" :: name :: rest =>
-      parsers.get(name) match
-        case Some(p) => Commands(using p).run(rest)
-        case None    => Outcome(2, "", s"unknown parser $name\n$usage")
-    case _ => Commands(using reactors.lf.typelevel.Parser).run(args)
+  def main(args: Array[String]): Unit =
+    val o = run(args.toList)
+    if o.out.nonEmpty then print(o.out)
+    if o.err.nonEmpty then System.err.print(o.err)
+    sys.exit(o.code)
 
 /** The commands, with one LF parser. */
-private final class Commands(using ast.LfParser):
+private final class Commands(usage: String, runtime: String)(using ast.LfParser):
 
   private def flag(args: List[String], f: String): Boolean = args.contains(f)
   private def opt(args: List[String], o: String): Option[String] =
@@ -69,15 +66,15 @@ private final class Commands(using ast.LfParser):
     case "diagram" :: rest               => diagram(rest)
     case "gen-scala" :: rest             => genScala(rest)
     case "gen-lf" :: rest                => genLf(rest)
-    case ("-h" | "--help" | "help") :: _ => Outcome(0, Cli.usage, "")
-    case _                               => Outcome(2, "", Cli.usage)
+    case ("-h" | "--help" | "help") :: _ => Outcome(0, usage, "")
+    case _                               => Outcome(2, "", usage)
 
   private def one(rest: List[String], withValue: Set[String] = Set.empty)(
       f: Path => Outcome
   ): Outcome =
     positional(rest, withValue) match
       case List(p) => f(Path.of(p))
-      case _       => Outcome(2, "", Cli.usage)
+      case _       => Outcome(2, "", usage)
 
   private def parse(rest: List[String]): Outcome = one(rest) { p =>
     LfProgram.parse(Files.readString(p), p.toString) match
@@ -87,7 +84,7 @@ private final class Commands(using ast.LfParser):
 
   private def fmt(rest: List[String]): Outcome =
     val files = positional(rest, Set.empty).map(Path.of(_))
-    if files.isEmpty then Outcome(2, "", Cli.usage)
+    if files.isEmpty then Outcome(2, "", usage)
     else
       val results = files.map { p =>
         val text = Files.readString(p)
@@ -150,17 +147,9 @@ private final class Commands(using ast.LfParser):
   }
 
   private def genScala(rest: List[String]): Outcome =
-    val runtime = opt(rest, "--runtime").fold(Option(ScalaGenerator.Runtime.Typelevel))(
-      ScalaGenerator.Runtime.named
-    )
-    runtime.fold(Outcome(2, "", s"unknown runtime; use typelevel or zio\n$Cli.usage")) { rt =>
-      genScalaWith(rest, rt)
-    }
-
-  private def genScalaWith(rest: List[String], rt: ScalaGenerator.Runtime): Outcome =
-    one(rest, Set("--package", "--out", "--runtime")) { p =>
+    one(rest, Set("--package", "--out")) { p =>
       load(p) { prog =>
-        val o = ScalaGenerator.Options(opt(rest, "--package").getOrElse("generated"), runtime = rt)
+        val o = ScalaGenerator.Options(runtime, opt(rest, "--package").getOrElse("generated"))
         val files = (prog.file +: prog.imported.keys.toVector).map { f =>
           val sub = if f == prog.file then prog else LfProgram(f, prog.imported(f), prog.imported)
           f -> ScalaGenerator.generate(sub, o)
@@ -215,11 +204,4 @@ private final class Commands(using ast.LfParser):
                 Files.writeString(Path.of(f), text)
                 Outcome(0, f + "\n", "")
               case None => Outcome(0, text, "")
-      case _ => Outcome(2, "", Cli.usage)
-
-object Main:
-  def main(args: Array[String]): Unit =
-    val o = Cli.run(args.toList)
-    if o.out.nonEmpty then print(o.out)
-    if o.err.nonEmpty then System.err.print(o.err)
-    sys.exit(o.code)
+      case _ => Outcome(2, "", usage)

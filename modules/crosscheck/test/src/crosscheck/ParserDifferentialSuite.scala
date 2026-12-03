@@ -1,4 +1,4 @@
-package reactors.lf.zio
+package crosscheck
 
 import java.nio.file.{Files, Path, Paths}
 import munit.ScalaCheckSuite
@@ -8,15 +8,16 @@ import org.scalacheck.Test.Parameters
 import reactors.lf.*
 import scala.jdk.CollectionConverters.*
 
-/** This parser against the cats-parse reference: same acceptance, same AST, same positions and same
-  * code text.
+/** The zio LF parser against the cats-parse (typelevel) reference: same acceptance, same AST, same
+  * positions and same code text.
   */
-class DifferentialSuite extends ScalaCheckSuite:
+class ParserDifferentialSuite extends ScalaCheckSuite:
   override val munitTimeout = scala.concurrent.duration.Duration(10, "min")
   override def scalaCheckTestParameters: Parameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(500)
 
-  private val reference: LfParser = typelevel.Parser
+  private val reference: LfParser = reactors.lf.typelevel.Parser
+  private val underTest: LfParser = reactors.lf.zio.Parser
 
   /** Positions and raw code text, which `==` ignores, in traversal order. */
   private def details(a: Any): List[String] =
@@ -36,7 +37,7 @@ class DifferentialSuite extends ScalaCheckSuite:
 
   /** `None` when both parsers agree on `text`, else the difference. */
   private def diff(text: String): Option[String] =
-    (Parser.parse(text), reference.parse(text)) match
+    (underTest.parse(text), reference.parse(text)) match
       case (Left(_), Left(_))             => None
       case (Right(a), Right(b)) if a != b => Some(s"different AST:\n$a\n$b")
       case (Right(a), Right(b))           =>
@@ -75,7 +76,7 @@ class DifferentialSuite extends ScalaCheckSuite:
   property("formatted generated ASTs: both parsers give the same Right"):
     forAll(AstGen.model) { m =>
       val out = Formatter.format(m)
-      assert(Parser.parse(out).isRight, out)
+      assert(underTest.parse(out).isRight, out)
       diff(out).foreach(d => fail(s"$d\n--- text ---\n$out"))
     }
 

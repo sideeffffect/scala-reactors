@@ -32,7 +32,7 @@ class ExamplesSuite extends CatsEffectSuite:
     val stale = lfFiles.flatMap { f =>
       val prog = LfProgram.load(f).fold(ds => fail(ds.mkString("\n")), identity)
       val src = ScalaGenerator
-        .generate(prog, ScalaGenerator.Options("examples.gen"))
+        .generate(prog, ScalaGenerator.Options("reactors.typelevel", "examples.gen"))
         .fold(ds => fail(ds.mkString("\n")), identity)
       val target = genDir.resolve(f.getFileName.toString.stripSuffix(".lf") + ".scala")
       val same = Files.exists(target) && Files.readString(target) == src
