@@ -63,7 +63,8 @@ files in the LF test corpus (all targets), with round trip and idempotence.
 
 ## LF → Scala (`ScalaGenerator.generate`)
 
-Conventions of the Scala target (see `modules/examples/lf/*.lf` and `modules/examples/src/examples/gen/`):
+Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the generated Scala is in
+`out/examples-*/generatedSources.dest/` after a build):
 
 - `target Scala`; other targets are **rejected** (owner decision).
 - Types and target code are Scala. Parameters become `val` constructor parameters.
@@ -97,12 +98,20 @@ Conventions of the Scala target (see `modules/examples/lf/*.lf` and `modules/exa
   The conformance suite uses one package per LF file, so test files can reuse class names.
 - A `<Main>Main` object holds `config` (from target properties: `fast`, `timeout`, `keepalive`,
   `workers`) and `program()`.
-- Golden files in `modules/examples/src/examples/gen/`; `ExamplesSuite` compares them and runs them.
-- **Conformance suite** (`modules/examples/test/src/examples/ConformanceSuite.scala`): LF tests of the C
-  target ported to `target Scala` in `modules/examples/lf/conformance/` (multiports and banks,
+- `Options.runtime` is the package of the `LfMain` that the generated `main` calls
+  (`reactors.typelevel` or `reactors.zio`; set by the `lfs-*` tool).
+- Decision (2026-12-03, owner): generated Scala is not committed (no golden files). Each
+  `examples-*` module generates the LF programs of `modules/examples-common/lf/` at build time:
+  its `generatedSources` task runs its `lfs-*` tool (`runner().run(...)`) with
+  `gen-scala --tree <dir> --package examples --out <Task.dest>`. `--tree` gives one package per
+  file: `Pipeline.lf` -> `examples.pipeline`, `conformance/lib/Count.lf` ->
+  `examples.conformance.lib.count`. Code that calls `reactors.zio.LfMain` needs `-experimental`
+  (zio-blocks-next), so `examples-zio` has it.
+- **Conformance suite** (`ExamplesContract` in `modules/examples-common/test/src/examples/ExamplesContract.scala`,
+  run by `examples-typelevel` and `examples-zio` on their runtime): LF tests of the C
+  target ported to `target Scala` in `modules/examples-common/lf/conformance/` (multiports and banks,
   inheritance, generics, watchdogs, enclaves). Each program checks itself (`throw AssertionError`); the suite
-  regenerates and compares the Scala in `modules/examples/src/examples/conformance/` and runs every
-  program in fast mode. Status 2026-12-02: 86 programs pass: 68 from multiports, banks,
+  runs every program (generated at build time) in fast mode, on each runtime. Status 2026-12-02: 86 programs pass: 68 from multiports, banks,
   inheritance and generics (all 57 C `multiport/` tests except `BankInitialization`, which tests
   the C helper `initialize_from_file`), 5 watchdog ports and 13 enclave ports (`Enclave*.lf`,
   `lib/SimpleEnclave.lf`). Not ported from C `enclave/`: `EnclaveRequestStop` (real time; core
@@ -122,7 +131,7 @@ Conventions of the Scala target (see `modules/examples/lf/*.lf` and `modules/exa
 - Limits: inheritance is flattened (a subclass exports all inherited members, no `extends`);
   one class per Scala class (instances that differ in structure are not separate
   classes); a reference to one bank member is an error.
-- `ExamplesSuite` checks the round trip LF → Scala → LF on 5 programs after normalization
+- `ExamplesContract` checks the round trip LF → Scala → LF on 5 programs after normalization
   (times in ns, member order ignored except reactions, default arguments dropped, comments
   ignored).
 

@@ -3,7 +3,7 @@
 package build
 
 import mill.*
-import mill.api.BuildCtx
+import mill.api.{BuildCtx, ModuleRef}
 import mill.scalalib.*
 import mill.scalalib.scalafmt.ScalafmtModule
 
@@ -105,39 +105,70 @@ object `lfs-common` extends Common:
 
 /** An `lfs-*` tool: `lfs-common` with the parser and runtime of one library family. */
 trait LfsModule extends Common:
-  def parser: Common
-  def moduleDeps = Seq(`lfs-common`, parser)
+  def parser: ModuleRef[Common]
+  def moduleDeps = Seq(`lfs-common`, parser())
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(`lfs-common`.test, lf.test)
 
 /** Command-line tool `lfs-typelevel`. */
 object `lfs-typelevel` extends LfsModule:
-  def parser = `lfparser-typelevel`
+  def parser = ModuleRef(`lfparser-typelevel`)
   def mainClass = Some("reactors.cli.typelevel.Main")
 
 /** Command-line tool `lfs-zio`. */
 object `lfs-zio` extends LfsModule:
-  def parser = `lfparser-zio`
+  def parser = ModuleRef(`lfparser-zio`)
   def mainClass = Some("reactors.cli.zio.Main")
 
-/** Example programs: hand-written Scala DSL and Scala generated from LF. */
-object examples extends Common:
-  def moduleDeps = Seq(`runtime-typelevel`)
+/** The LF example and conformance programs (`lf/`) and the abstract suites that each
+  * `examples-*` module runs. No generated code: each `examples-*` module generates its own.
+  */
+object `examples-common` extends Common:
+  def lfSources = Task.Source(moduleDir / "lf")
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(lf)
+
+/** The programs of `examples-common`, compiled to Scala at build time by one `lfs-*` tool
+  * (`gen-scala --tree`, into `Task.dest`) and run on the runtime of the same library family.
+  */
+trait ExamplesModule extends Common:
+  def lfs: ModuleRef[LfsModule]
+  def runtime: ModuleRef[Common]
+  def moduleDeps = Seq(runtime())
   // Generated code may leave a context bound of a base trait unused.
   def scalacOptions = super.scalacOptions() ++ Seq("-Wconf:msg=unused implicit parameter:s")
-  object test extends TypelevelTests:
-    def moduleDeps = super.moduleDeps ++ Seq(lf, `lfparser-typelevel`)
+  def generatedSources = Task {
+    val dir = `examples-common`.lfSources().path
+    lfs().runner().run(
+      args = Seq("gen-scala", "--tree", dir.toString, "--package", "examples", "--out", Task.dest.toString)
+    )
+    super.generatedSources() :+ PathRef(Task.dest)
+  }
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(`examples-common`.test, lfs())
     def forkEnv = Task {
       super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
     }
+
+object `examples-typelevel` extends ExamplesModule:
+  def lfs = ModuleRef(`lfs-typelevel`)
+  def runtime = ModuleRef(`runtime-typelevel`)
+
+object `examples-zio` extends ExamplesModule:
+  def lfs = ModuleRef(`lfs-zio`)
+  def runtime = ModuleRef(`runtime-zio`)
+  // Code that calls `reactors.zio` (experimental zio-blocks-next) must be `-experimental` too.
+  def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
 
 /** Test-only: the two runtimes and the two parsers against each other on the LF conformance
   * programs and examples.
   */
 object crosscheck extends Common:
   object test extends CommonTests:
+    // The programs generated for Typelevel; their `program()` and `config` run on both runtimes.
     def moduleDeps = super.moduleDeps ++ Seq(
-      examples,
+      `examples-typelevel`,
+      `examples-common`.test,
       `runtime-zio`,
       `lfs-typelevel`,
       `lfs-zio`,

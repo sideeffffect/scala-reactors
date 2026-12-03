@@ -16,11 +16,14 @@ The repository has two parts:
 
 1. **Scala 3 code**: Mill build (`build.mill`), modules under `modules/`. Shared, no third-party
    dependencies: `core` (DSL, effect-free engine), `lfsyntax` (LF AST, formatter, `LfParser`),
-   `lf` (validator, generators, diagrams). Typelevel stack: `runtime-typelevel`,
-   `lfparser-typelevel`. zio-blocks stack: `runtime-zio`, `lfparser-zio`. Both:
-   `cli` (`lfs` tool), `examples`, `crosscheck` (tests that both stacks agree).
+   `lf` (validator, generators, diagrams), `lfs-common` (`lfs` commands), `examples-common` (LF
+   example programs). Typelevel family: `runtime-typelevel`, `lfparser-typelevel`,
+   `lfs-typelevel`, `examples-typelevel`. ZIO family (zio-blocks only): `runtime-zio`,
+   `lfparser-zio`, `lfs-zio`, `examples-zio`. A module depends on one family or none; only
+   `crosscheck` (tests that both families agree) uses both.
    Sources in `modules/<module>/src/`, tests in `modules/<module>/test/src/`.
-   Shared behaviour goes in shared modules; tests for it are abstract suites that each stack extends.
+   Shared behaviour goes in shared modules; tests for it are abstract suites that each family
+   extends.
 2. **LLM wiki**: `raw/` + `wiki/`, in the Karpathy LLM wiki format. It is the long-term memory of
    this project.
 
@@ -87,8 +90,8 @@ Each article that has an implementation links to the Scala code, as
 
 - Scala 3, **Mill** (`./mill`, version pinned in `build.mill`). Never sbt.
   See `wiki/project/build-tool-decision.md` and `wiki/scala/project-setup.md`.
-  Generated example code in `modules/examples/src/examples/gen/` is not formatted (golden files);
-  regenerate with `UPDATE_GOLDEN=1 ./mill examples.test`.
+  Do not commit generated code: `examples-*` generate Scala from `modules/examples-common/lf/` at
+  build time (`generatedSources`, with their `lfs-*` tool).
 - Follow <https://nrinaudo.github.io/scala-best-practices/>. Pure functional style is preferred.
 - Compiler flags include `-Werror`: warnings fail the build.
 - Make small changes. After each change run, in this order: format, compile, test.

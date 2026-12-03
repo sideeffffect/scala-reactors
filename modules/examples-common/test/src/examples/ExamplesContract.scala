@@ -1,0 +1,143 @@
+package examples
+
+import reactors.*
+import reactors.lf.LfParser
+import reactors.tools.*
+
+import java.nio.file.{Files, Path}
+import scala.jdk.CollectionConverters.*
+
+/** The LF programs in `modules/examples-common/lf/`, generated at build time by an `examples-*`
+  * module into one package per file (`lfs-* gen-scala --tree`): `Pipeline.lf` ->
+  * `examples.pipeline`, `conformance/lib/Count.lf` -> `examples.conformance.lib.count`.
+  */
+object Examples:
+  val lfDir: Path =
+    Path
+      .of(sys.env.getOrElse("REPO_ROOT", "."))
+      .toAbsolutePath
+      .normalize
+      .resolve("modules/examples-common/lf")
+
+  def lfFiles(dir: Path): Vector[Path] =
+    Files.walk(dir).iterator.asScala.filter(_.toString.endsWith(".lf")).toVector.sortBy(_.toString)
+
+  /** The conformance programs, without the library files in `lib/`. */
+  val conformance: Vector[Path] =
+    val dir = lfDir.resolve("conformance")
+    lfFiles(dir).filterNot(f => dir.relativize(f).startsWith("lib"))
+
+  /** `conformance/lib/Count.lf` -> `examples.conformance.lib.count`. */
+  def packageOf(f: Path): String =
+    val rel = lfDir.relativize(f.toAbsolutePath.normalize)
+    val parts = rel.iterator.asScala.map(_.toString).toVector
+    val last = parts.last.stripSuffix(".lf").toLowerCase.filter(_.isLetterOrDigit)
+    ("examples" +: parts.init.map(_.toLowerCase) :+ last).mkString(".")
+
+  /** A fresh program and its config, from the generated `<Main>Main` object of an LF file. */
+  def mainOf(f: Path, main: String): (() => Reactor, RunConfig) =
+    val c = Class.forName(s"${packageOf(f)}.${main}Main$$")
+    val obj = c.getField("MODULE$").get(null)
+    (
+      () => c.getMethod("program").invoke(obj).asInstanceOf[Reactor],
+      c.getMethod("config").invoke(obj).asInstanceOf[RunConfig]
+    )
+
+  /** The top-level examples with a main reactor of the same name. */
+  val named: Vector[String] = Vector("HelloWorld", "Pipeline", "Modes", "BankMesh", "Spacing")
+
+  def example(name: String): (() => Reactor, RunConfig) = mainOf(lfDir.resolve(s"$name.lf"), name)
+
+/** Behaviour of the examples on one runtime; each `examples-*` module runs it with a blocking
+  * `runSync` and its LF parser.
+  */
+abstract class ExamplesContract extends munit.FunSuite:
+  import Examples.*
+
+  given parser: LfParser
+
+  /** Runs `main` to the end and returns the result, or throws the run's error. */
+  def runSync(main: Reactor, cfg: RunConfig): RunResult
+
+  private def ms(n: Long) = Tag(n * 1000000L, 0)
+
+  private def run(name: String): RunResult =
+    val (make, cfg) = example(name)
+    runSync(make(), cfg)
+
+  private def load(f: Path): LfProgram =
+    LfProgram.load(f).fold(ds => fail(ds.mkString("\n")), identity)
+
+  test("all examples and conformance programs validate"):
+    val files = lfFiles(lfDir)
+    assert(files.size >= 90, files.size.toString)
+    files.foreach { f =>
+      assertEquals(Validator.validate(load(f)).filter(_.isError), Vector.empty, f.toString)
+    }
+
+  test("HelloWorld runs"):
+    assertEquals(
+      run("HelloWorld").valuesOf("main.greeting").map(_._2),
+      Vector(
+        "Hello World #1 at 0",
+        "Hello World #2 at 1 s",
+        "Hello World #3 at 2 s",
+        "Hello World #4 at 3 s"
+      )
+    )
+
+  test("Pipeline: after 10 ms, scaled by 3"):
+    val logs = run("Pipeline").valuesOf("main.p.log").map(_._2)
+    assertEquals(logs.head, "(10000000, 0) 3")
+    assertEquals(logs.size, 10)
+
+  test("Modes: history and reset"):
+    val got = run("Modes").valuesOf("main.m.out").map((t, v) => (t.time / 1000000L, t.microstep, v))
+    assertEquals(
+      got.map(_._3),
+      Vector("one", "one", "one", "two", "two", "two", "one", "one", "one", "two")
+    )
+    assertEquals(got(3), (250L, 1L, "two"))
+    assertEquals(got(6), (550L, 0L, "one"))
+
+  test("BankMesh: interleaved mesh, broadcast, pure reaction"):
+    val r = run("BankMesh")
+    assertEquals(r.valuesOf("main.nodes[0].got").map(_._2), Vector("0,10,20"))
+    assertEquals(r.valuesOf("main.nodes[2].got").map(_._2), Vector("2,12,22"))
+    assertEquals(r.valuesOf("main.sum.total").map(_._2), Vector(21))
+
+  test("Spacing: min_spacing defer and shutdown at starvation"):
+    val r = run("Spacing")
+    assertEquals(r.valuesOf("main.out"), Vector(ms(100) -> 1, ms(110) -> 2, ms(120) -> 3))
+    assertEquals(r.valuesOf("main.late").map(_._2), Vector("done at 120 ms"))
+
+  test("Scala -> LF round trip: exported LF equals the source LF (normalized)"):
+    named.foreach { name =>
+      val file = s"$name.lf"
+      val (make, cfg) = example(name)
+      val text = LfExporter.toLf(make(), Some(cfg)).fold(es => fail(es.mkString("\n")), identity)
+      val exported = parser.parse(text).fold(e => fail(s"$file: ${e.message}\n$text"), identity)
+      val source = load(lfDir.resolve(file))
+      val sourceClasses = source.classes.values.map(_.cls).map(c => c.name -> c).toMap
+      val canon = Canon(sourceClasses.values)
+      exported.reactors.foreach { c =>
+        val orig = sourceClasses.getOrElse(c.name, fail(s"$file: no class ${c.name}"))
+        assertEquals(canon.reactor(c), canon.reactor(orig), s"$file: class ${c.name}\n$text")
+      }
+      assertEquals(
+        canon.target(exported.target),
+        canon.target(source.model.target),
+        s"$file: target"
+      )
+    }
+
+  test("all conformance programs are found"):
+    assert(conformance.size >= 80, conformance.size.toString)
+
+  /** LF tests ported from the C target. Each program checks itself and throws on a wrong result. */
+  conformance.foreach { f =>
+    test(s"conformance: ${f.getFileName.toString.stripSuffix(".lf")}"):
+      val main = load(f).mainClass.getOrElse(fail(s"$f: no main reactor")).name
+      val (make, cfg) = mainOf(f, main)
+      runSync(make(), cfg.copy(fast = true))
+  }

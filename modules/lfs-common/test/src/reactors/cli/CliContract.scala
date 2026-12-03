@@ -81,3 +81,29 @@ abstract class CliContract extends FunSuite:
     Files.writeString(f, "target Scala\nmain reactor R { timer t }\n")
     val out = lfs.run(List("gen-scala", f.toString)).out
     assert(out.contains(s"$runtime.LfMain.run("), out)
+
+  tmp.test("gen-scala --tree: one package per file, imports resolved, same tree"): d =>
+    Files.createDirectories(d.resolve("src/lib"))
+    write(d, "src/lib/Src.lf", "target Scala\nreactor Src { output out: Int }\n")
+    write(
+      d,
+      "src/Top.lf",
+      "target Scala\nimport Src from \"lib/Src.lf\"\nmain reactor Top { s = new Src() }\n"
+    )
+    val out = d.resolve("gen")
+    val o = lfs.run(
+      List(
+        "gen-scala",
+        "--tree",
+        d.resolve("src").toString,
+        "--package",
+        "p",
+        "--out",
+        out.toString
+      )
+    )
+    assertEquals(o.code, 0, o.err)
+    val top = Files.readString(out.resolve("Top.scala"))
+    assert(top.contains("package p.top"), top)
+    assert(top.contains("p.lib.src"), top)
+    assert(Files.readString(out.resolve("lib/Src.scala")).contains("package p.lib.src"))

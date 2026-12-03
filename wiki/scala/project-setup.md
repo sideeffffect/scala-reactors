@@ -24,13 +24,16 @@ munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.
 | `lfs-common` | lf | `lfs` commands: `reactors.cli.Lfs(name, parser, runtime)`; abstract `CliContract` |
 | `lfs-typelevel` | lfs-common, lfparser-typelevel (test: + lfs-common.test, lf.test) | tool, `mainClass = reactors.cli.typelevel.Main` |
 | `lfs-zio` | lfs-common, lfparser-zio (test: + lfs-common.test, lf.test) | tool, `mainClass = reactors.cli.zio.Main` |
-| `examples` | runtime-typelevel (test: + lf, lfparser-typelevel) | LF examples, generated Scala (golden files), run tests |
-| `crosscheck` | test only: examples, runtime-zio, lfs-typelevel, lfs-zio, lfsyntax.test | both runtimes and both parsers against each other |
+| `examples-common` | none; `lfSources` = `lf/` (test: + lf) | LF example and conformance programs; abstract `ExamplesContract` |
+| `examples-typelevel` | runtime-typelevel; generated sources from `lfs-typelevel` (test: + examples-common.test, lfs-typelevel) | the examples on cats-effect |
+| `examples-zio` | runtime-zio; generated sources from `lfs-zio`; `-experimental` (test: + examples-common.test, lfs-zio) | the examples on zio-blocks |
+| `crosscheck` | test only: examples-typelevel, examples-common.test, runtime-zio, lfs-typelevel, lfs-zio, lfsyntax.test | both runtimes and both parsers against each other |
 
 Rule (2026-12-03, owner): a module depends on one library family (Typelevel: cats-effect, fs2,
 cats-parse; ZIO: zio-blocks) or on none. Only `crosscheck` uses both. Shared code goes into
 `*-common` (or the family-free `core`, `lfsyntax`, `lf`) modules; `lfs-typelevel` and `lfs-zio`
-are one `trait LfsModule` in `build.mill`.
+are one `trait LfsModule` in `build.mill`, `examples-typelevel` and `examples-zio` one
+`trait ExamplesModule`.
 
 Shared settings are in traits: `Common` (Scala version, flags, `ScalafmtModule`, `moduleDir`),
 `CommonTests` (munit, munit-scalacheck) and `TypelevelTests` (+ munit-cats-effect, cats-effect
@@ -43,7 +46,6 @@ testkit, scalacheck-effect). Flags: `-deprecation -feature -unchecked -Wunused:a
 - one suite: `./mill core.test.testOnly reactors.RuntimeSuite`;
 - CLI binary: `./mill lfs-typelevel.launcher`, then `out/lfs-typelevel/launcher.dest/run <command>`
   (same for `lfs-zio`);
-- regenerate golden files: `UPDATE_GOLDEN=1 ./mill examples.test`.
 - CI (`.github/workflows/ci.yml`): `actions/setup-java@v4` (Temurin 21),
   `coursier/cache-action@v6`, `./mill __.checkFormat`, `./mill __.test`, wiki lint.
 
@@ -59,8 +61,11 @@ testkit, scalacheck-effect). Flags: `-deprecation -feature -unchecked -Wunused:a
 - Mill has no `-q` flag. Filter `settings.xml` noise with `grep -v`.
 - `./mill __.reformat` formats all modules, including files another agent works on. Use
   `./mill <module>.reformat` when several agents share a checkout.
-- Generated golden files must not be formatted, or the golden test fails. `.scalafmt.conf` has
-  `project.excludePaths = ["glob:**/examples/src/examples/gen/**"]`.
+- Run a module's `main` inside another module's task (code generation at build time):
+  `lfs.runner().run(args = Seq(...))` in a `Task`; it forks a JVM with `lfs`'s run classpath.
+  Put the output in `Task.dest` and return `super.generatedSources() :+ PathRef(Task.dest)`.
+  An LF source folder of another module is a `Task.Source(moduleDir / "lf")` there.
+  `checkFormat` does not check generated sources.
 - After scalafmt reformats a file, re-read it before a text replacement; old snippets no longer
   match.
 

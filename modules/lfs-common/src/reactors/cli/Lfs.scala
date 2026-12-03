@@ -5,6 +5,7 @@ import reactors.lf as ast
 import reactors.tools.*
 
 import java.nio.file.{Files, Path}
+import scala.jdk.CollectionConverters.*
 
 /** Result of one command: exit code, standard output, standard error. */
 final case class Outcome(code: Int, out: String, err: String)
@@ -27,6 +28,9 @@ final class Lfs(name: String, parser: ast.LfParser, runtime: String):
       |  gen-scala <file.lf> [--package p] [--out dir]
       |                                       generate Scala for a `target Scala` file and its imports;
       |                                       `main` runs on the $runtime runtime
+      |  gen-scala --tree <dir> --out dir [--package p]
+      |                                       generate Scala for every `.lf` file under <dir>; one
+      |                                       package per file: `a/B.lf` -> `p.a.b`
       |  gen-lf <class> [--out file.lf]       export a Scala reactor program on the classpath to LF;
       |                                       <class> is a Reactor with a no-arg constructor or a
       |                                       generated `...Main` object
@@ -147,6 +151,44 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
   }
 
   private def genScala(rest: List[String]): Outcome =
+    (opt(rest, "--tree"), opt(rest, "--out")) match
+      case (Some(dir), Some(out)) => genTree(rest, Path.of(dir), Path.of(out))
+      case (Some(_), None)        => Outcome(2, "", usage)
+      case (None, _)              => genFile(rest)
+
+  /** Every `.lf` file under `root`, each in its own package, written to `out` with the same tree.
+    */
+  private def genTree(rest: List[String], dir: Path, out: Path): Outcome =
+    val root = dir.toAbsolutePath.normalize
+    val base = opt(rest, "--package").getOrElse("generated")
+    def packageOf(file: String): String =
+      val rel = root.relativize(Path.of(file).toAbsolutePath.normalize)
+      val parts = rel.iterator.asScala.map(_.toString).toVector
+      val last = parts.last.stripSuffix(".lf").toLowerCase.filter(_.isLetterOrDigit)
+      (base +: parts.init.map(_.toLowerCase) :+ last).mkString(".")
+    val lfFiles =
+      Files.walk(root).iterator.asScala.filter(_.toString.endsWith(".lf")).toVector.sorted
+    val results = lfFiles.map { f =>
+      LfProgram
+        .load(f)
+        .flatMap { prog =>
+          val o = ScalaGenerator.Options(runtime, packageOf(prog.file), Some(packageOf))
+          ScalaGenerator.generate(prog, o)
+        }
+        .map(root.relativize(f) -> _)
+    }
+    val errs = results.collect { case Left(ds) => ds }.flatten
+    if errs.exists(_.isError) then Outcome(1, "", show(errs))
+    else
+      val written = results.collect { case Right((rel, src)) =>
+        val target = out.resolve(rel.toString.stripSuffix(".lf") + ".scala")
+        Files.createDirectories(target.getParent)
+        Files.writeString(target, src)
+        target.toString
+      }
+      Outcome(0, written.mkString("", "\n", "\n"), if errs.isEmpty then "" else show(errs))
+
+  private def genFile(rest: List[String]): Outcome =
     one(rest, Set("--package", "--out")) { p =>
       load(p) { prog =>
         val o = ScalaGenerator.Options(runtime, opt(rest, "--package").getOrElse("generated"))

@@ -31,13 +31,15 @@ All modules are under `modules/`. Build: [Mill](https://mill-build.org/) (`build
 | `lfsyntax`           | shared    | LF AST, formatter, `LfParser` interface                        |
 | `lf`                 | shared    | validator, generators, diagrams                                |
 | `lfs-common`         | shared    | the `lfs` commands, for any parser and runtime                 |
+| `examples-common`    | shared    | example and conformance LF programs; abstract example suites   |
 | `runtime-typelevel`  | Typelevel | driver on cats-effect `IO` + fs2; `TestControl` virtual time   |
 | `lfparser-typelevel` | Typelevel | LF parser on cats-parse                                        |
 | `lfs-typelevel`      | Typelevel | tool `lfs-typelevel`                                           |
+| `examples-typelevel` | Typelevel | the examples, generated at build time, on `runtime-typelevel`  |
 | `runtime-zio`        | ZIO       | driver on zio-blocks `Async`, `Scope` / `Resource`, `Stream`   |
 | `lfparser-zio`       | ZIO       | hand-written recursive-descent LF parser (zio-blocks has none) |
 | `lfs-zio`            | ZIO       | tool `lfs-zio`                                                 |
-| `examples`           | Typelevel | example and conformance LF programs, generated Scala (golden)  |
+| `examples-zio`       | ZIO       | the examples, generated at build time, on `runtime-zio`        |
 | `crosscheck`         | both      | tests only: both runtimes and both parsers must agree          |
 
 The two library families are Typelevel (cats-effect, fs2, cats-parse) and ZIO (zio-blocks only).
@@ -77,12 +79,13 @@ the `main` that `gen-scala` generates runs on the runtime of its family.
 ```sh
 ./mill lfs-typelevel.launcher             # builds out/lfs-typelevel/launcher.dest/run
 L=out/lfs-typelevel/launcher.dest/run
-$L check modules/examples/lf/Pipeline.lf          # validate (names, widths, causality)
-$L levels modules/examples/lf/Pipeline.lf         # reactions with their levels
-$L diagram --mermaid modules/examples/lf/Modes.lf # Graphviz (default) or Mermaid
-$L fmt --write modules/examples/lf/*.lf           # format LF
-$L gen-scala modules/examples/lf/Pipeline.lf --package my.pkg --out gen/
-$L gen-lf examples.gen.PipelineMain       # Scala reactor program -> LF
+$L check modules/examples-common/lf/Pipeline.lf          # validate (names, widths, causality)
+$L levels modules/examples-common/lf/Pipeline.lf         # reactions with their levels
+$L diagram --mermaid modules/examples-common/lf/Modes.lf # Graphviz (default) or Mermaid
+$L fmt --write modules/examples-common/lf/*.lf           # format LF
+$L gen-scala modules/examples-common/lf/Pipeline.lf --package my.pkg --out gen/
+$L gen-scala --tree modules/examples-common/lf --package examples --out gen/
+$L gen-lf examples.pipeline.PipelineMain  # Scala reactor program on the classpath -> LF
 ```
 
 ## Checks
@@ -95,7 +98,8 @@ CI runs the same:
 python3 scripts/wiki-lint.py
 ```
 
-Regenerate the golden Scala files of `examples`: `UPDATE_GOLDEN=1 ./mill examples.test`.
+Generated Scala is not committed: `examples-typelevel` and `examples-zio` generate it at build
+time from `modules/examples-common/lf/` (into `out/examples-*/generatedSources.dest/`).
 
 ## Known limits
 

@@ -388,3 +388,10 @@
 
 ## [2026-12-03] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → clean.
+
+## [2026-12-03] learn | Split `examples` into `examples-common`, `examples-typelevel`, `examples-zio`
+- Updated: LF Tools, Project Setup (no committed generated Scala; `generatedSources` runs `lfs-*` `gen-scala --tree`; abstract `ExamplesContract`; the zio runtime now runs all 86 conformance programs too; Mill skill: run another module's `main` in a task via `runner().run`)
+
+## [2026-12-03] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → clean; no other article mentions golden files or `modules/examples/`.
+- Updated: Runtime Implementation (the busy-wait CPU test is flaky under parallel load)

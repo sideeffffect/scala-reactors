@@ -185,7 +185,9 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   both runtimes, now 40 to 360 ms (no enclaves: 30 to 50 ms). Side effects: EnclaveSuite 5.3 s
   to 1.0 s, cross-check 12.3 s to 2.0 s. This busy-wait was the root of the zio-blocks livelock.
   Test: "an enclave that waits for its upstream does not busy-wait" in `RuntimeContract` (fails on
-  the old engine in both runtimes).
+  the old engine in both runtimes). Flaky under load: it measures the CPU time of the whole test
+  JVM (`getProcessCpuTime`, limit 1000 ms), and other suites of the module run in parallel in that
+  JVM. 2026-12-03: 1240 ms once in a full `./mill __.test`; 3 of 3 passes when run alone.
 - LF: `@enclave` on an instance or a bank ([LF Tools](lf-tools.md)); 13 C enclave tests are in
   the conformance suite.
 - Tests: `modules/runtime-typelevel/test/src/reactors/EnclaveSuite.scala` (same tags as without enclaves, delays,

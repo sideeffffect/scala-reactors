@@ -9,7 +9,7 @@ Research plan, decisions, open questions and status.
 | [Research Plan](project/research-plan.md) | Goal, seed talks, status (phase 2 implemented), key findings, open decisions, next steps | 2026-12-03 |
 | [Scala 3 Reactor Runtime: Design Options](project/scala-design-options.md) | Four architecture options with API sketches, trade-offs, recommendation, owner answers | 2026-12-02 |
 | [Build Tool Decision](project/build-tool-decision.md) | sbt → Scala CLI → Mill 1.4.0 (current); never sbt; why | 2026-12-03 |
-| [Runtime Implementation](project/runtime-implementation.md) | The Scala 3 runtime as built: effect-free engine with Typelevel and zio-blocks drivers, shared contract and cross-check tests, DSL, pure/imperative reactions, assembly, scheduler, actions, modes, watchdogs, enclaves (coordinator, races found, busy-wait fix, EOT scaling), parallel levels | 2026-12-02 |
+| [Runtime Implementation](project/runtime-implementation.md) | The Scala 3 runtime as built: effect-free engine with Typelevel and zio-blocks drivers, shared contract and cross-check tests, DSL, pure/imperative reactions, assembly, scheduler, actions, modes, watchdogs, enclaves (coordinator, races found, busy-wait fix, EOT scaling), parallel levels | 2026-12-03 |
 | [LF Tools](project/lf-tools.md) | Two LF parsers (cats-parse, hand-written; differential on 1304-file corpus), formatter (full grammar), validator, LF→Scala and Scala→LF generators, diagrams, `lfs` CLI, Scala target conventions (traits for inheritance, generics, banks), conformance suite | 2026-12-03 |
 
 ## reactors
