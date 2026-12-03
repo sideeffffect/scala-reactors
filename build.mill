@@ -56,7 +56,7 @@ object `runtime-typelevel` extends Common:
 /** Reactor runtime on zio-blocks (`async`, `scope`, `streams`): no effect system, no cats. On
   * Scala 3.10 zio-blocks publishes `zio-blocks-next-*`, compiled with `-experimental`.
   */
-object `runtime-zioblocks` extends Common:
+object `runtime-zio` extends Common:
   def moduleDeps = Seq(core)
   // The `Async.async` and `Async.attempt` macros expand to code with an unused parameter and a
   // `catch Throwable`; both warnings point into zio-blocks code.
@@ -85,7 +85,7 @@ object `lfparser-typelevel` extends Common:
     def moduleDeps = super.moduleDeps ++ Seq(lfsyntax.test)
 
 /** LF parser, hand-written recursive descent; no dependencies. */
-object `lfparser-zioblocks` extends Common:
+object `lfparser-zio` extends Common:
   def moduleDeps = Seq(lfsyntax)
   object test extends CommonTests:
     // The cats-parse parser is the reference of the differential tests.
@@ -99,7 +99,7 @@ object lf extends Common:
 
 /** Command-line tool `lfs`. */
 object cli extends Common:
-  def moduleDeps = Seq(lf, `lfparser-typelevel`, `lfparser-zioblocks`)
+  def moduleDeps = Seq(lf, `lfparser-typelevel`, `lfparser-zio`)
   def mainClass = Some("reactors.cli.Main")
   object test extends CommonTests
 
@@ -121,10 +121,10 @@ object crosscheck extends Common:
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(
       examples,
-      `runtime-zioblocks`,
+      `runtime-zio`,
       lf,
       `lfparser-typelevel`,
-      `lfparser-zioblocks`
+      `lfparser-zio`
     )
     def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
     def forkEnv = Task {

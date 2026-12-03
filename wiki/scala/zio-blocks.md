@@ -1,6 +1,6 @@
 # ZIO Blocks
 
-> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zioblocks`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; zio-parser and zio-blocks repos, 2026-12-02
+> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; zio-parser and zio-blocks repos, 2026-12-02
 > Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md); [zio-parser and zio-blocks parsers](../../raw/scala/2026-12-02-zio-parser-and-zio-blocks-parsers.md)
 
 ## Overview
@@ -8,8 +8,8 @@
 [zio-blocks](https://github.com/zio/zio-blocks) (v0.0.56) is a family of small Scala 3 libraries
 without an effect system: `async` (`Async[A]`), `scope` (`Scope`, `Resource`, `Wire`),
 `streams`, `ringbuffer`, `chunk`, `schema` and more. This project uses `async`, `scope` and
-`streams` in `runtime-zioblocks` (`modules/runtime-zioblocks/src/reactors/zioblocks/Runtime.scala`).
-It has **no parser library**, so the "zio-blocks side" LF parser (`lfparser-zioblocks`) is
+`streams` in `runtime-zio` (`modules/runtime-zio/src/reactors/zio/Runtime.scala`).
+It has **no parser library**, so the "zio-blocks side" LF parser (`lfparser-zio`) is
 hand-written and has no dependencies ([LF Tools](../project/lf-tools.md)). Plain ZIO was not
 needed.
 
@@ -24,7 +24,7 @@ needed.
   printer. Scala 2.12/2.13/3, JVM/JS/Native. It depends on `zio` and `zio-streams` (not on
   zio-blocks), so using it would add ZIO core to the "zio-blocks side". Small project (29 stars),
   stage "Development", releases were idle 2024-11 to 2026-11.
-- Decision stands: the hand-written parser keeps `lfparser-zioblocks` free of ZIO core. zio-parser
+- Decision stands: the hand-written parser keeps `lfparser-zio` free of ZIO core. zio-parser
   is the candidate if a "ZIO side" parser is wanted later (open question).
 
 ## Build
@@ -80,7 +80,7 @@ needed.
   cross-check suites (3 and 5 runs), but a chain of 1000 enclaves runs on one thread with 36+
   nested drivers and gave no result in 390 s (81 s with the pool hop, 42 s on cats-effect). So
   the driver still completes every `Completer` in a new pool task (`later` in
-  `modules/runtime-zioblocks/src/reactors/zioblocks/Runtime.scala`).
+  `modules/runtime-zio/src/reactors/zio/Runtime.scala`).
 - **Upstream: issue [zio/zio-blocks#2039](https://github.com/zio/zio-blocks/issues/2039), PRs
   [zio/zio-blocks#2041](https://github.com/zio/zio-blocks/pull/2041) (merged 2026-12-02) and
   [zio/zio-blocks#2040](https://github.com/zio/zio-blocks/pull/2040) (open)** (filed 2026-12-02).
@@ -124,7 +124,7 @@ needed.
   only the `Resource` release cancels.
 - `Resource.use(f)` needs `Unscoped[B]` for the result. Instances exist for primitives and
   collections of `Unscoped`; a case class with `Any` fields needs an explicit
-  `given Unscoped[RunResult]` (at package level, so `import reactors.zioblocks.given` works).
+  `given Unscoped[RunResult]` (at package level, so `import reactors.zio.given` works).
 - `new Completer[A]`, not `Completer[A]()` (a class without a universal apply).
 
 ## Scope and streams

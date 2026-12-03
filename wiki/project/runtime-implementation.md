@@ -10,8 +10,8 @@ The Scala 3 Reactor runtime is an embedded DSL with run-time graph analysis (opt
 API. A program is a tree of `Reactor` objects. `Assembly.of(main)` checks it and computes levels.
 Module `core` (package `reactors`, no dependencies) holds the DSL, assembly and the effect-free
 **engine**; two runtime modules drive the engine (see Engine and drivers below):
-`runtime-typelevel` (`reactors.typelevel.Runtime`, cats-effect + fs2) and `runtime-zioblocks`
-(`reactors.zioblocks.Runtime`, zio-blocks; on `main` since commit `03355f9`).
+`runtime-typelevel` (`reactors.typelevel.Runtime`, cats-effect + fs2) and `runtime-zio`
+(`reactors.zio.Runtime`, zio-blocks; on `main` since commit `03355f9`).
 Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `StructureSuite.scala`
 (10) and the property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, and
 `modules/core/test/src/reactors/TimePropertySuite.scala`
@@ -39,7 +39,7 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   `IO.parTraverseN(workers)` per level, `Platform` through a `Dispatcher` (work submitted after
   release is dropped). API: `Runtime.run: IO[RunResult]`, `Runtime.start: Resource[IO, Running]`,
   `Running.schedule: IO[Unit]`, `Running.feed(fs2.Stream)`.
-- **zio-blocks driver** (`modules/runtime-zioblocks/src/reactors/zioblocks/Runtime.scala`): one
+- **zio-blocks driver** (`modules/runtime-zio/src/reactors/zio/Runtime.scala`): one
   `Async.async` direct-style `while` loop per enclave, started with
   `Async.start(()).flatMap(_ => loop).start` (runs on `ForkJoinPool.commonPool()` tasks, no thread
   held while waiting). Waits are `Completer`s, completed by a timer thread or a wake, always from
@@ -51,7 +51,7 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   `Running.schedule: Unit`, `Running.feed(zio.blocks.streams.Stream)`, `Running.cancel()`.
   No virtual time: its tests use fast mode or short real-time runs.
 - **Shared tests**: `modules/core/test/src/reactors/RuntimeContract.scala`, an abstract suite
-  both runtimes run (`TypelevelContractSuite`, `ZioBlocksContractSuite`): random networks vs the
+  both runtimes run (`TypelevelContractSuite`, `ZioContractSuite`): random networks vs the
   reference simulator, workers, real time = fast mode, error propagation, physical actions from
   outside, and an enclave stress test (100 runs, 8 in parallel, with timeouts).
 - **Cross-check** (`modules/crosscheck/test/src/crosscheck/CrossRuntimeSuite.scala`): all 86

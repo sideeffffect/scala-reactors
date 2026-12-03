@@ -74,10 +74,10 @@ class CliParserSuite extends munit.FunSuite:
   test("--parser selects the LF parser; both accept and reject the same input"):
     val f = java.nio.file.Files.createTempFile("p", ".lf")
     java.nio.file.Files.writeString(f, "target C\nmain reactor { timer t }\n")
-    for p <- List("typelevel", "zio-blocks") do
+    for p <- List("typelevel", "zio") do
       assertEquals(Cli.run(List("--parser", p, "parse", f.toString)), Outcome(0, "ok\n", ""), p)
     java.nio.file.Files.writeString(f, "target C\nreactor R {\n")
-    for p <- List("typelevel", "zio-blocks") do
+    for p <- List("typelevel", "zio") do
       assertEquals(Cli.run(List("--parser", p, "parse", f.toString)).code, 1, p)
     assertEquals(Cli.run(List("--parser", "nope", "parse", f.toString)).code, 2)
 
@@ -86,5 +86,5 @@ class CliParserSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(f, "target Scala\nmain reactor R { timer t }\n")
     def gen(extra: String*) = Cli.run(List("gen-scala", f.toString) ++ extra).out
     assert(gen().contains("reactors.typelevel.LfMain.run("), gen())
-    assert(gen("--runtime", "zio-blocks").contains("reactors.zioblocks.LfMain.run("))
+    assert(gen("--runtime", "zio").contains("reactors.zio.LfMain.run("))
     assertEquals(Cli.run(List("gen-scala", f.toString, "--runtime", "x")).code, 2)

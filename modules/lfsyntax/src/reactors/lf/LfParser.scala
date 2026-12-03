@@ -5,7 +5,7 @@ final case class ParseError(line: Int, column: Int, message: String, lineText: S
   def show: String = s"$line:$column: $message\n$lineText\n${" " * (column - 1)}^"
 
 /** A Lingua Franca parser, after `LinguaFranca.xtext`. Implementations: `lfparser-typelevel`
-  * (cats-parse) and `lfparser-zioblocks` (hand-written).
+  * (cats-parse) and `lfparser-zio` (hand-written).
   *
   * Contract: comments directly before a top-level element or a reactor/mode member are kept as its
   * `comments`; other comments are dropped. `parse(Formatter.format(m)) == Right(m)`.

@@ -1,9 +1,9 @@
-package reactors.zioblocks
+package reactors.zio
 
 import reactors.*
-import zio.blocks.async.*
+import _root_.zio.blocks.async.*
 
-class ZioBlocksContractSuite extends RuntimeContract:
+class ZioContractSuite extends RuntimeContract:
   def runSync(main: Reactor, cfg: RunConfig): RunResult = Runtime.run(main, cfg).block
 
   def startSync(main: Reactor, cfg: RunConfig)(

@@ -29,10 +29,10 @@ All modules are under `modules/`. Build: [Mill](https://mill-build.org/) (`build
 | -------------------- | ---------- | ----------------------------------------------------------------- |
 | `core`               | shared     | DSL, assembly, effect-free `Engine`, `Platform` SPI               |
 | `runtime-typelevel`  | Typelevel  | driver on cats-effect `IO` + fs2; `TestControl` virtual time      |
-| `runtime-zioblocks`  | zio-blocks | driver on zio-blocks `Async`, `Scope` / `Resource`, `Stream`      |
+| `runtime-zio`  | zio-blocks | driver on zio-blocks `Async`, `Scope` / `Resource`, `Stream`      |
 | `lfsyntax`           | shared     | LF AST, formatter, `LfParser` interface                           |
 | `lfparser-typelevel` | Typelevel  | LF parser on cats-parse                                           |
-| `lfparser-zioblocks` | none       | hand-written recursive-descent LF parser (zio-blocks has none)    |
+| `lfparser-zio` | none       | hand-written recursive-descent LF parser (zio-blocks has none)    |
 | `lf`                 | shared     | validator, generators, diagrams                                   |
 | `cli`                | both       | `lfs` tool; `--parser` and `--runtime` choose the stack           |
 | `examples`           | Typelevel  | example and conformance LF programs, generated Scala (golden)     |
@@ -57,7 +57,7 @@ zio-blocks (`Async`):
 
 ```scala
 import reactors.*
-import reactors.zioblocks.Runtime
+import reactors.zio.Runtime
 
 val result: RunResult = Runtime.run(MyMain(), RunConfig(fast = true)).block
 ```
@@ -75,13 +75,13 @@ $L levels modules/examples/lf/Pipeline.lf         # reactions with their levels
 $L diagram --mermaid modules/examples/lf/Modes.lf # Graphviz (default) or Mermaid
 $L fmt --write modules/examples/lf/*.lf           # format LF
 $L gen-scala modules/examples/lf/Pipeline.lf --package my.pkg --out gen/
-$L gen-scala modules/examples/lf/Pipeline.lf --runtime zio-blocks --out gen/
+$L gen-scala modules/examples/lf/Pipeline.lf --runtime zio --out gen/
 $L gen-lf examples.gen.PipelineMain       # Scala reactor program -> LF
-$L --parser zio-blocks check modules/examples/lf/Pipeline.lf  # other LF parser
+$L --parser zio check modules/examples/lf/Pipeline.lf  # other LF parser
 ```
 
-`--parser` is `typelevel` (default) or `zio-blocks`. `gen-scala --runtime` is `typelevel`
-(default) or `zioblocks`; it selects the `LfMain` that the generated `main` calls.
+`--parser` is `typelevel` (default) or `zio`. `gen-scala --runtime` is `typelevel`
+(default) or `zio`; it selects the `LfMain` that the generated `main` calls.
 
 ## Checks
 

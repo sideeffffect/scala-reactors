@@ -20,7 +20,7 @@ files in the LF test corpus (all targets), with round trip and idempotence.
   (`LfProgram.load/parse/fromString`); `lfs --parser typelevel|zio-blocks` picks one.
   - `lfparser-typelevel`: `reactors.lf.typelevel.Parser`, cats-parse
     ([cats-parse gotchas](../scala/cats-parse-gotchas.md)). The reference.
-  - `lfparser-zioblocks`: `reactors.lf.zioblocks.Parser`, hand-written recursive descent without
+  - `lfparser-zio`: `reactors.lf.zio.Parser`, hand-written recursive descent without
     dependencies (zio-blocks has no parser library): `Cursor.scala` (scanners, errors,
     choice/commit), `Grammar.scala` (one method per cats-parse rule), ~840 lines. Failure via
     `scala.util.boundary`; each helper that can fail takes its own `(using Fail)`, or it captures

@@ -1,4 +1,4 @@
-package reactors.lf.zioblocks
+package reactors.lf.zio
 
 import reactors.lf.{LfParser, ParseError, Pos}
 import scala.annotation.tailrec
@@ -7,7 +7,7 @@ import scala.util.boundary
 import scala.util.boundary.{Label, break}
 
 /** Where a failing production breaks to. */
-private[zioblocks] type Fail = Label[None.type]
+private[zio] type Fail = Label[None.type]
 
 /** Input, offset and furthest failure of one parse run, with the lexical scanners and the control
   * combinators of the grammar.
@@ -17,7 +17,7 @@ private[zioblocks] type Fail = Label[None.type]
   * alternative, an option gives `None`. Otherwise the production has committed and the enclosing
   * choice fails too. Scanners only look ahead; they return the end offset, or -1 for no match.
   */
-private[zioblocks] class Cursor(val text: String):
+private[zio] class Cursor(val text: String):
   final val n: Int = text.length
 
   /** Current offset. */
@@ -242,7 +242,7 @@ private[zioblocks] class Cursor(val text: String):
       else s"expected ${expected.toList.sorted.mkString(", ")}"
     ParseError(l + 1, at - start + 1, message, text.substring(start, end))
 
-private[zioblocks] object Cursor:
+private[zio] object Cursor:
   /** Nesting limit of expressions, types and target properties. */
   val MaxDepth = 256
 

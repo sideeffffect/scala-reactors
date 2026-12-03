@@ -13,9 +13,9 @@ final case class Outcome(code: Int, out: String, err: String)
 object Cli:
 
   val usage: String =
-    """usage: lfs [--parser typelevel|zio-blocks] <command> [options]
+    """usage: lfs [--parser typelevel|zio] <command> [options]
       |
-      |  --parser: LF parser (default typelevel: cats-parse; zio-blocks: hand-written)
+      |  --parser: LF parser (default typelevel: cats-parse; zio: hand-written)
       |
       |  parse <file.lf>                      parse; print `ok` or the error
       |  fmt [--check] [--write] <file.lf>... format (print, check, or rewrite in place)
@@ -23,7 +23,7 @@ object Cli:
       |  levels <file.lf> [--class C]         print reactions with their levels
       |  diagram <file.lf> [--mermaid] [--precedence] [--class C]
       |                                       Graphviz (default) or Mermaid diagram
-      |  gen-scala <file.lf> [--package p] [--out dir] [--runtime typelevel|zio-blocks]
+      |  gen-scala <file.lf> [--package p] [--out dir] [--runtime typelevel|zio]
       |                                       generate Scala for a `target Scala` file and its imports;
       |                                       `main` runs on the given runtime (default typelevel)
       |  gen-lf <class> [--out file.lf]       export a Scala reactor program on the classpath to LF;
@@ -33,7 +33,7 @@ object Cli:
 
   private val parsers: Map[String, ast.LfParser] = Map(
     "typelevel" -> reactors.lf.typelevel.Parser,
-    "zio-blocks" -> reactors.lf.zioblocks.Parser
+    "zio" -> reactors.lf.zio.Parser
   )
 
   def run(args: List[String]): Outcome = args match
@@ -153,9 +153,8 @@ private final class Commands(using ast.LfParser):
     val runtime = opt(rest, "--runtime").fold(Option(ScalaGenerator.Runtime.Typelevel))(
       ScalaGenerator.Runtime.named
     )
-    runtime.fold(Outcome(2, "", s"unknown runtime; use typelevel or zio-blocks\n$Cli.usage")) {
-      rt =>
-        genScalaWith(rest, rt)
+    runtime.fold(Outcome(2, "", s"unknown runtime; use typelevel or zio\n$Cli.usage")) { rt =>
+      genScalaWith(rest, rt)
     }
 
   private def genScalaWith(rest: List[String], rt: ScalaGenerator.Runtime): Outcome =

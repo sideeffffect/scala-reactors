@@ -1,14 +1,14 @@
-package reactors.zioblocks
+package reactors.zio
 
 import reactors.*
 import reactors.Engine.{Buffer, Next, Scheduler}
-import zio.blocks.async.*
-import zio.blocks.scope.{Resource, Unscoped}
-import zio.blocks.streams.Stream
+import _root_.zio.blocks.async.*
+import _root_.zio.blocks.scope.{Resource, Unscoped}
+import _root_.zio.blocks.streams.Stream
 
 import java.util.concurrent.{Executors, ForkJoinPool, ScheduledExecutorService, TimeUnit}
 
-/** A run result is plain data: it may leave a `Scope` (`import reactors.zioblocks.given`). */
+/** A run result is plain data: it may leave a `Scope` (`import reactors.zio.given`). */
 given Unscoped[RunResult] = new Unscoped[RunResult] {}
 
 /** A program that is running. */
@@ -58,7 +58,7 @@ object Runtime:
   /** Timer for physical waits; tasks only complete a `Completer`. */
   private lazy val timer: ScheduledExecutorService =
     Executors.newSingleThreadScheduledExecutor { r =>
-      val t = Thread(r, "reactors-zioblocks-timer")
+      val t = Thread(r, "reactors-zio-timer")
       t.setDaemon(true)
       t
     }
@@ -157,7 +157,7 @@ object Runtime:
       s.onWake(() => later(c.succeed(())))
       c.peek
 
-/** Entry point used by generated `main` objects of the zio-blocks runtime. */
+/** Entry point used by generated `main` objects of the zio runtime. */
 object LfMain:
   def run(main: Reactor, base: RunConfig, args: Array[String]): Unit =
     LfOptions.main(base, args)(cfg => Runtime.run(main, cfg).block)

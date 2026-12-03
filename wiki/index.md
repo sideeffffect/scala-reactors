@@ -87,7 +87,7 @@ Scala 3 skills, library APIs, idioms and gotchas.
 |---------|---------|---------|
 | [Scala Project Setup](scala/project-setup.md) | Mill modules under modules/ (shared core/lfsyntax, typelevel and zio-blocks runtimes and parsers, crosscheck), versions, flags, commands, CI, Mill gotchas | 2026-12-02 |
 | [cats-parse Gotchas](scala/cats-parse-gotchas.md) | Backtracking, `~` vs `*>` precedence, error offsets, LF time ambiguity, corpus testing skill | 2026-12-02 |
-| [Scala Implementation Gotchas](scala/implementation-gotchas.md) | Macros (val names, source capture of closures/constants), name clashes, trait initialization order, unused context bounds, eager IO, blocking reactions vs IO.sleep timers, race hunting | 2026-12-02 |
+| [Scala Implementation Gotchas](scala/implementation-gotchas.md) | Macros (val names, source capture of closures/constants), name clashes, trait initialization order, unused context bounds, eager IO, blocking reactions vs IO.sleep timers, race hunting | 2026-12-03 |
 | [ZIO Blocks](scala/zio-blocks.md) | zio-blocks async/scope/streams: next- artifacts and -experimental, eager Async, inline nested wake on commonPool (starvation, swallowed StackOverflowError; upstream issue #2039, PRs #2041 (NonFatal, merged) and #2040 (stacked fix, open)), cancel-in-ensuring hang, Unscoped, macro warnings, parser options (no parser module; zio-parser needs ZIO core) | 2026-12-02 |
 | [JVM Reactor Landscape](scala/jvm-reactor-landscape.md) | No JVM LF runtime/target exists; Akka/Pekko, cats-effect, fs2, ZIO, Gears and their test kits | 2026-12-02 |
 | [Cats Effect TestControl](scala/cats-effect-testcontrol.md) | Virtual time, seeded random fiber order, API, gotchas, use for a reactor runtime | 2026-12-02 |

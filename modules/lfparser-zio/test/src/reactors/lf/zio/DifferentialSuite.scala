@@ -1,4 +1,4 @@
-package reactors.lf.zioblocks
+package reactors.lf.zio
 
 import java.nio.file.{Files, Path, Paths}
 import munit.ScalaCheckSuite

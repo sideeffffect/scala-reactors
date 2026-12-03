@@ -39,8 +39,8 @@ trait Platform:
   def submitBlocking(f: Long => Unit): Unit
 
 /** The effect-free reactor engine: event queue, levels, modes, watchdogs, enclave coordination.
-  * Effect-system modules (`runtime-typelevel`, `runtime-zioblocks`) drive it: they read the clock,
-  * wait, run a level's reactions (maybe in parallel) and expose start, stop and schedule.
+  * Effect-system modules (`runtime-typelevel`, `runtime-zio`) drive it: they read the clock, wait,
+  * run a level's reactions (maybe in parallel) and expose start, stop and schedule.
   *
   * Driver loop of one enclave `s` (see both runtime modules):
   * {{{

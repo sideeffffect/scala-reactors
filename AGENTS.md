@@ -17,7 +17,7 @@ The repository has two parts:
 1. **Scala 3 code**: Mill build (`build.mill`), modules under `modules/`. Shared, no third-party
    dependencies: `core` (DSL, effect-free engine), `lfsyntax` (LF AST, formatter, `LfParser`),
    `lf` (validator, generators, diagrams). Typelevel stack: `runtime-typelevel`,
-   `lfparser-typelevel`. zio-blocks stack: `runtime-zioblocks`, `lfparser-zioblocks`. Both:
+   `lfparser-typelevel`. zio-blocks stack: `runtime-zio`, `lfparser-zio`. Both:
    `cli` (`lfs` tool), `examples`, `crosscheck` (tests that both stacks agree).
    Sources in `modules/<module>/src/`, tests in `modules/<module>/test/src/`.
    Shared behaviour goes in shared modules; tests for it are abstract suites that each stack extends.

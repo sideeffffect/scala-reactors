@@ -1,4 +1,4 @@
-package reactors.lf.zioblocks
+package reactors.lf.zio
 
 import reactors.lf.*
 

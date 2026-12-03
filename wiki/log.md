@@ -375,3 +375,10 @@
 
 ## [2026-12-02] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → clean.
+
+## [2026-12-03] learn | Rename zioblocks to zio
+- Updated: Scala Implementation Gotchas, Project Setup, LF Tools, Runtime Implementation, Research Plan, zio-blocks (modules `runtime-zio`, `lfparser-zio`; packages `reactors.zio`, `reactors.lf.zio`; CLI values `zio`)
+- Gotcha: `package reactors.zio` hides the root `zio` package for code in `reactors.zio` and for files that `import reactors.*`; write `import _root_.zio.blocks...` there.
+
+## [2026-12-03] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → clean.

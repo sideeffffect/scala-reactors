@@ -16,14 +16,14 @@ munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.
 |---|---|---|
 | `core` | none | Reactor DSL, assembly, effect-free engine ([Runtime Implementation](../project/runtime-implementation.md)) |
 | `runtime-typelevel` | core, cats-effect, fs2 (test: + core.test) | engine driver on `IO`, `Running`, `LfMain` |
-| `runtime-zioblocks` | core, zio-blocks-next async/scope/streams; `-experimental` (test: + core.test) | engine driver on `Async` ([ZIO Blocks](zio-blocks.md)) |
+| `runtime-zio` | core, zio-blocks-next async/scope/streams; `-experimental` (test: + core.test) | engine driver on `Async` ([ZIO Blocks](zio-blocks.md)) |
 | `lfsyntax` | none | LF AST, formatter, `LfParser` trait, keywords; abstract test suites |
 | `lfparser-typelevel` | lfsyntax, cats-parse (test: + lfsyntax.test) | cats-parse `LfParser` (`reactors.lf.typelevel.Parser`) |
-| `lfparser-zioblocks` | lfsyntax (test: + lfsyntax.test, lfparser-typelevel as reference) | hand-written `LfParser` (`reactors.lf.zioblocks.Parser`) |
+| `lfparser-zio` | lfsyntax (test: + lfsyntax.test, lfparser-typelevel as reference) | hand-written `LfParser` (`reactors.lf.zio.Parser`) |
 | `lf` | core, lfsyntax (test: + core.test, lfparser-typelevel) | validator, elaborator, generators, diagrams ([LF Tools](../project/lf-tools.md)) |
-| `cli` | lf, lfparser-typelevel, lfparser-zioblocks | `lfs` command-line tool, `mainClass = reactors.cli.Main` |
+| `cli` | lf, lfparser-typelevel, lfparser-zio | `lfs` command-line tool, `mainClass = reactors.cli.Main` |
 | `examples` | runtime-typelevel (test: + lf, lfparser-typelevel) | LF examples, generated Scala (golden files), run tests |
-| `crosscheck` | test only: examples, runtime-zioblocks, lf, both parsers | both runtimes and both parsers against each other |
+| `crosscheck` | test only: examples, runtime-zio, lf, both parsers | both runtimes and both parsers against each other |
 
 Shared settings are in traits: `Common` (Scala version, flags, `ScalafmtModule`, `moduleDir`),
 `CommonTests` (munit, munit-scalacheck) and `TypelevelTests` (+ munit-cats-effect, cats-effect

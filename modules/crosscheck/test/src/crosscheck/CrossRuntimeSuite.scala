@@ -3,7 +3,7 @@ package crosscheck
 import cats.effect.unsafe.implicits.global
 import reactors.*
 import reactors.tools.LfProgram
-import zio.blocks.async.*
+import _root_.zio.blocks.async.*
 
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
@@ -12,7 +12,7 @@ import scala.jdk.CollectionConverters.*
   * mode both runtimes give the same trace and final tag.
   */
 class CrossRuntimeSuite extends munit.FunSuite:
-  given reactors.lf.LfParser = reactors.lf.zioblocks.Parser
+  given reactors.lf.LfParser = reactors.lf.zio.Parser
 
   private val root = Path.of(sys.env.getOrElse("REPO_ROOT", ".")).toAbsolutePath.normalize
   private val lfDir = root.resolve("modules/examples/lf/conformance")
@@ -36,8 +36,8 @@ class CrossRuntimeSuite extends munit.FunSuite:
 
   private def typelevel(r: Reactor, cfg: RunConfig): RunResult =
     reactors.typelevel.Runtime.run(r, cfg).unsafeRunSync()
-  private def zioBlocks(r: Reactor, cfg: RunConfig): RunResult =
-    reactors.zioblocks.Runtime.run(r, cfg).block
+  private def zio(r: Reactor, cfg: RunConfig): RunResult =
+    reactors.zio.Runtime.run(r, cfg).block
 
   /** Programs whose fast-mode trace depends on thread timing: enclaves that run free and stop at
     * the max started tag (see the wiki, Runtime Implementation, Enclaves), and physical actions
@@ -52,7 +52,7 @@ class CrossRuntimeSuite extends munit.FunSuite:
   ): Unit =
     val fast = cfg.copy(fast = true)
     val t = typelevel(make(), fast)
-    val z = zioBlocks(make(), fast)
+    val z = zio(make(), fast)
     if sameTrace then
       assertEquals(z.trace, t.trace, name)
       assertEquals(z.finalTag, t.finalTag, name)

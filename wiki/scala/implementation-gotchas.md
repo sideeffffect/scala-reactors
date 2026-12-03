@@ -1,6 +1,6 @@
 # Scala Implementation Gotchas
 
-> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-02
+> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03
 > Raw: none (first-hand experience)
 
 ## Overview
@@ -35,6 +35,9 @@ has the symptom and the fix.
   `Deadline`. Import only `FiniteDuration` and `TimeUnit`.
 - A case class field named like a method (`source`) clashes with a `def source`; rename the field.
 - Wildcard types in `bank.ports(_.ports(...))` need an explicit cast to `[Any]`.
+- A package named `reactors.zio` hides the root `zio` package: in files of `reactors.zio` and in
+  files that `import reactors.*`, `import zio.blocks.async.*` fails with "value blocks is not a
+  member of reactors.zio". Write `import _root_.zio.blocks...`.
 
 ## Traits and initialization
 

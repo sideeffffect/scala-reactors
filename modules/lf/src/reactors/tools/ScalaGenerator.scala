@@ -14,7 +14,7 @@ object ScalaGenerator:
   /** The runtime module that a generated `main` runs on. */
   enum Runtime(val name: String, val pkg: String):
     case Typelevel extends Runtime("typelevel", "reactors.typelevel")
-    case ZioBlocks extends Runtime("zio-blocks", "reactors.zioblocks")
+    case Zio extends Runtime("zio", "reactors.zio")
 
   object Runtime:
     def named(n: String): Option[Runtime] = values.find(_.name == n)

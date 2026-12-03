@@ -1,4 +1,4 @@
-package reactors.lf.zioblocks
+package reactors.lf.zio
 
 import reactors.lf.*
 import scala.annotation.tailrec
@@ -7,7 +7,7 @@ import scala.util.boundary.break
 /** Recursive-descent productions, one per rule of the cats-parse grammar in `lfparser-typelevel`,
   * with the same choices, commits and positions. See [[Cursor]] for the failure protocol.
   */
-private[zioblocks] final class Grammar(text: String) extends Cursor(text):
+private[zio] final class Grammar(text: String) extends Cursor(text):
   private type K[A] = (List[Comment], Pos) => A
   private type MemberK = K[Member]
   private type AttrMemberK = List[Attribute] => MemberK
