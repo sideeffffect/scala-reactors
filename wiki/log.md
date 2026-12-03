@@ -407,3 +407,9 @@
 
 ## [2026-12-03] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → clean; no other article claims that a watchdog keeps a program alive.
+
+## [2026-12-03] lint | 2 issues found, 2 fixed
+- Script: `python3 scripts/wiki-lint.py` → 54 articles, 0 errors; backticked-path check clean (`lf/` in the module table is relative to `examples-common`); every article has a `> Raw:` line.
+- Checked 3 upstream commits (zioblocks → zio rename, `lfs-*` and `examples-*` split, build-time generation): no remaining `zioblocks` module or package names; no remaining golden-file claims.
+- Fixed stale commands: Skill: Property-Based Testing "How to run" used `core.test`, `lf.test`, `lfsyntax.test`; the suites now run in `runtime-typelevel.test`, `lfs-typelevel.test` (`TypelevelDifferentialPropertySuite`) and `lfparser-typelevel.test` (`reactors.lf.typelevel.*`). All three commands run green.
+- Fixed stale command: Scala Project Setup "one suite" example used `core.test` for `RuntimeSuite`; it is in `runtime-typelevel.test`.

@@ -120,10 +120,13 @@ constraint has a comment in `AstGen.scala`. Never add one without such a reason.
 ## How to run
 
 ```sh
-./mill core.test.testOnly reactors.NetworkPropertySuite reactors.ActionPropertySuite
-./mill lf.test.testOnly reactors.tools.DifferentialPropertySuite
-./mill lfsyntax.test.testOnly reactors.lf.ParserPropertySuite reactors.lf.ParserFuzzSuite
+./mill runtime-typelevel.test.testOnly reactors.NetworkPropertySuite reactors.ActionPropertySuite
+./mill lfs-typelevel.test.testOnly reactors.cli.typelevel.TypelevelDifferentialPropertySuite
+./mill lfparser-typelevel.test.testOnly reactors.lf.typelevel.ParserPropertySuite reactors.lf.typelevel.ParserFuzzSuite
 ```
+
+The `lf` and `lfsyntax` suites are abstract; the parser and `lfs-*` modules run them (zio side:
+`lfparser-zio.test`, `reactors.lf.zio.*`; `lfs-zio.test`, `ZioDifferentialPropertySuite`).
 
 A failure prints `Failing seed: ...`. To replay it, temporarily add
 `override def scalaCheckInitialSeed = "<seed>"` to the suite.

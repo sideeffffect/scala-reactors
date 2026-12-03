@@ -43,7 +43,7 @@ testkit, scalacheck-effect). Flags: `-deprecation -feature -unchecked -Wunused:a
 
 - format: `./mill __.reformat`; check: `./mill __.checkFormat`;
 - test all: `./mill __.test`; one module: `./mill core.test`;
-- one suite: `./mill core.test.testOnly reactors.RuntimeSuite`;
+- one suite: `./mill runtime-typelevel.test.testOnly reactors.RuntimeSuite`;
 - CLI binary: `./mill lfs-typelevel.launcher`, then `out/lfs-typelevel/launcher.dest/run <command>`
   (same for `lfs-zio`);
 - CI (`.github/workflows/ci.yml`): `actions/setup-java@v4` (Temurin 21),
