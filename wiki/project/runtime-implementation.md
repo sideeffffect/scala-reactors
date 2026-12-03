@@ -129,10 +129,18 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
     reaction can observe the difference.
     The fiber sleeps on `Engine.watchdogTimer` (a daemon thread outside the compute pool), so a
     blocking reaction body cannot delay the expiry
-    ([Implementation Gotchas](../scala/implementation-gotchas.md)). An armed watchdog is no event:
-    without `keepalive` the program may starve and stop before the expiry, as in reactor-c.
+    ([Implementation Gotchas](../scala/implementation-gotchas.md)).
+  - Starvation rule (decided 2026-12-03, both modes): an armed watchdog is no event. Without
+    `keepalive`, a program whose only pending work is armed watchdogs stops at the next microstep;
+    the handler does not run. Evidence: reactor-c `lf_watchdog_start` queues nothing, and the
+    starvation check in `_lf_next_locked` reads only `event_q` and `keepalive`; every upstream C
+    watchdog test adds a timer or `keepalive`
+    ([raw](../../raw/runtimes/2026-12-03-reactor-c-watchdog-starvation.md)). An expiry that has
+    fired is a real event in both runtimes.
   - Fast mode: physical time has no meaning, so the expiry is a logical event that a restart or
-    stop replaces. The handler runs in the loop at the expiry tag. Deterministic.
+    stop replaces. The handler runs in the loop at the expiry tag. Deterministic. The queue holds
+    the unfired expiry, so `Engine.Scheduler.armedOnly` makes a queue of only expiries count as
+    empty for starvation; fast and real-time mode then end at the same tag.
   - The handler may read and write its reactor's state, schedule actions in its effects (logical
     ones relative to the expiry tag) and request stop; ports and modes are refused.
   - Tests: `modules/runtime-typelevel/test/src/reactors/WatchdogSuite.scala`; LF ports `Watchdog*.lf` in the

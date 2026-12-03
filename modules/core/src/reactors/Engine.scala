@@ -911,14 +911,26 @@ object Engine:
     /** Drains inboxes at physical time `now` and decides the next step. Throws an error raised on
       * another thread (a watchdog handler).
       */
+    /** Fast mode: the queue holds only armed watchdogs. As in reactor-c, an armed watchdog is no
+      * event, so the program may starve (real time never queues an unfired expiry).
+      */
+    private def armedOnly: Boolean =
+      cfg.fast && queue.nonEmpty && queue.valuesIterator.forall(_.keysIterator.forall {
+        case Key.WatchdogK(_) => true
+        case _                => false
+      })
+
     def next(now: Long): Next =
       asyncError.get.foreach(e => throw e)
       drainInbox(now)
       (queue.headOption.map(_._1), finalTag) match
-        case (Some(t), fin) if fin.forall(Ordering[Tag].lteq(t, _)) =>
+        case (Some(t), fin)
+            if fin.forall(Ordering[Tag].lteq(t, _)) &&
+              (!armedOnly || cfg.keepalive || pending || !coord.noMoreInput(me, Some(t), now)) =>
           Next.Step(t, last = fin.contains(t))
+        case (Some(_), None) => Next.Finish(current.nextMicrostep)
         case (_, Some(fin))
-            if cfg.keepalive || queue.nonEmpty || pending || !coord.noMoreInput(
+            if cfg.keepalive || (queue.nonEmpty && !armedOnly) || pending || !coord.noMoreInput(
               me,
               Some(fin),
               now

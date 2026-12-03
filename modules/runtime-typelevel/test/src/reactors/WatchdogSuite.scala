@@ -33,12 +33,14 @@ class WatchdogSuite extends CatsEffectSuite:
       val w = watchdog(10.ms)(())
       val v = watchdog(10.ms)(())
       val t = timer(5.ms)
+      val keep = timer(50.ms) // an armed watchdog is no event
       val out = output[String]
       reaction(startup).effects(w, v) {
         w.start()
         v.start(extra = 7.ms)
       }
       reaction(t).effects(w)(w.stop())
+      reaction(keep)(())
       reaction(w).effects(out)(out.set("w"))
       reaction(v).effects(out)(out.set("v"))
     Runtime.run(Top(), RunConfig(fast = true)).map { r =>
@@ -48,12 +50,28 @@ class WatchdogSuite extends CatsEffectSuite:
   test("fast mode: pure start and stop effects"):
     final class Top extends Reactor:
       val w = watchdog(3.ms)(())
+      val keep = timer(50.ms)
       val out = output[Long]
       reaction(startup).effects(w).pure(_ => w.started())
+      reaction(keep)(())
       reaction(w).effects(out).pure(v => out := v.elapsed.toNanos)
     Runtime.run(Top(), RunConfig(fast = true)).map { r =>
       assertEquals(r.valuesOf("main.out").map(_._2), Vector(3000000L))
     }
+
+  test("fast mode: an armed watchdog alone does not keep the program alive (reactor-c)"):
+    final class Top extends Reactor:
+      val w = watchdog(3.ms)(())
+      val out = output[Int]
+      reaction(startup).effects(w)(w.start())
+      reaction(w).effects(out)(out.set(1))
+    for
+      starved <- Runtime.run(Top(), RunConfig(fast = true))
+      kept <- Runtime.run(Top(), RunConfig(fast = true, keepalive = true, timeout = Some(10.ms)))
+    yield
+      assertEquals(starved.finalTag, Tag(0, 1))
+      assertEquals(starved.valuesOf("main.out"), Vector.empty)
+      assertEquals(kept.valuesOf("main.out"), Vector(ms(3) -> 1))
 
   test("a reaction cannot start a watchdog it does not declare"):
     final class Top extends Reactor:

@@ -395,3 +395,15 @@
 ## [2026-12-03] lint | 0 issues found
 - Script: `python3 scripts/wiki-lint.py` → clean; no other article mentions golden files or `modules/examples/`.
 - Updated: Runtime Implementation (the busy-wait CPU test is flaky under parallel load)
+
+## [2026-12-03] ingest | reactor-c watchdog starvation
+- Raw: `raw/runtimes/2026-12-03-reactor-c-watchdog-starvation.md` (`_lf_next_locked` starvation check; keep-alive of the upstream C watchdog tests).
+
+## [2026-12-03] learn | an armed watchdog is no event, in both modes
+- Decision: without `keepalive`, armed watchdogs alone do not keep a program alive. Matches reactor-c.
+- Fast mode used to queue the unfired expiry and so kept the program alive; real time did not. Now `armedOnly` treats a queue of only expiries as empty. Fast and real time end at the same tag.
+- Two fast-mode tests in `WatchdogSuite` got a keep-alive timer, as the C tests have; a new test checks starvation at `(0, 1)` and the `keepalive` case.
+- Updated: Runtime Implementation.
+
+## [2026-12-03] lint | 0 issues found
+- Script: `python3 scripts/wiki-lint.py` → clean; no other article claims that a watchdog keeps a program alive.
