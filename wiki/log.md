@@ -413,3 +413,9 @@
 - Checked 3 upstream commits (zioblocks → zio rename, `lfs-*` and `examples-*` split, build-time generation): no remaining `zioblocks` module or package names; no remaining golden-file claims.
 - Fixed stale commands: Skill: Property-Based Testing "How to run" used `core.test`, `lf.test`, `lfsyntax.test`; the suites now run in `runtime-typelevel.test`, `lfs-typelevel.test` (`TypelevelDifferentialPropertySuite`) and `lfparser-typelevel.test` (`reactors.lf.typelevel.*`). All three commands run green.
 - Fixed stale command: Scala Project Setup "one suite" example used `core.test` for `RuntimeSuite`; it is in `runtime-typelevel.test`.
+
+## [2026-12-04] learn | zio-blocks follow-up PR #2057
+- Opened https://github.com/zio/zio-blocks/pull/2057 from the #2041 review: JVM `driveUntilWait` swallowed a fatal waker error in its outer catch-all. Updated ZIO Blocks article and index row.
+
+## [2026-12-04] lint | 0 issues
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: ZIO Blocks article states #2040 as merged (user said so); no new concepts without a page.
