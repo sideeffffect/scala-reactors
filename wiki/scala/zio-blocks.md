@@ -1,6 +1,6 @@
 # ZIO Blocks
 
-> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PR #2057, 2026-12-04; zio-parser and zio-blocks repos, 2026-12-02
+> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; zio-parser and zio-blocks repos, 2026-12-02
 > Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md); [zio-parser and zio-blocks parsers](../../raw/scala/2026-12-02-zio-parser-and-zio-blocks-parsers.md)
 
 ## Overview
@@ -83,7 +83,7 @@ needed.
   `modules/runtime-zio/src/reactors/zio/Runtime.scala`).
 - **Upstream: issue [zio/zio-blocks#2039](https://github.com/zio/zio-blocks/issues/2039), PRs
   [zio/zio-blocks#2041](https://github.com/zio/zio-blocks/pull/2041) (merged 2026-12-02) and
-  [zio/zio-blocks#2040](https://github.com/zio/zio-blocks/pull/2040) (merged by 2026-12-04)** (filed 2026-12-02).
+  [zio/zio-blocks#2040](https://github.com/zio/zio-blocks/pull/2040) (merged 2026-12-03, `5f5ce814`)** (filed 2026-12-02).
   #2041 only changes `Completer.settle` and `runWaker` to catch `NonFatal`; its test makes a
   `Completer` waker throw a `StackOverflowError` and expects `succeed` to rethrow it. #2040 is
   stacked on it. A fork PR cannot use another fork branch as its base, so #2040 targets `main`
@@ -98,16 +98,6 @@ needed.
   test hooks call `reader.close().start` and then `.block` inside a driver. 3 new tests in `AsyncConcurrencySpec`; 2 of them fail without the
   fix. Checks run: `asyncJVM/test`, `asyncJS/test`, `streamsJVM/test`, `scaladoc-check/test` on
   Scala 3.9.0, `asyncJVM/test` on 3.10.0. JMH benchmarks not run.
-- **Follow-up PR [zio/zio-blocks#2057](https://github.com/zio/zio-blocks/pull/2057)** (opened
-  2026-12-04, from the #2041 review). Gotcha: a `NonFatal` catch at the waker is not enough if an
-  outer `catch Throwable` wraps the call. JVM `driveUntilWait` called `publish` → `wakeAll` inside
-  its catch-all; the run was already settled, so the catch's `publish(Failure(...))` lost its CAS
-  and the fatal error vanished. Fix: `publish` returns whether it won; `wakeAll` runs after the
-  `try`. Test: start the run on a commonPool worker (it drives inline and suspends on a
-  `Completer`), register a waker that throws `StackOverflowError`, complete the `Completer` on a
-  commonPool worker (the wake drives inline there), expect `succeed` to rethrow. The JS runner
-  `complete` also changed from `Throwable` to `NonFatal`. Checks: `asyncJVM/test` (1068),
-  `asyncJS/test` (895), `scaladoc-check/test` (53) on Scala 3.9.0.
   CI on the fix commit `96e52dee`: `testJVM (17, JVM, 3.10.x)` (40 min) and `testJS (17, JS, 3.9.x)`
   (55 min) hit their time limits; all other checks green. The fix changes only JVM code (plus
   Scaladoc), so the JS hang cannot come from it: zio-blocks CI has flaky hangs. A fork author
@@ -121,6 +111,16 @@ needed.
   and a second empty commit (`144f5342`) made all CI checks green. So the timeouts were flaky.
   Until a release has it, user code must not complete a `Completer` while it holds a lock or
   breaks an invariant on a commonPool worker.
+- **Follow-up PR [zio/zio-blocks#2057](https://github.com/zio/zio-blocks/pull/2057)** (opened
+  2026-12-04, from the #2041 review). Gotcha: a `NonFatal` catch at the waker is not enough if an
+  outer `catch Throwable` wraps the call. JVM `driveUntilWait` called `publish` → `wakeAll` inside
+  its catch-all; the run was already settled, so the catch's `publish(Failure(...))` lost its CAS
+  and the fatal error vanished. Fix: `publish` returns whether it won; `wakeAll` runs after the
+  `try`. Test: start the run on a commonPool worker (it drives inline and suspends on a
+  `Completer`), register a waker that throws `StackOverflowError`, complete the `Completer` on a
+  commonPool worker (the wake drives inline there), expect `succeed` to rethrow. The JS runner
+  `complete` also changed from `Throwable` to `NonFatal`. Checks: `asyncJVM/test` (1068),
+  `asyncJS/test` (895), `scaladoc-check/test` (53) on Scala 3.9.0.
 - `zio-blocks-async_3` (no `next-`) 0.0.56 is built on Scala 3.3.8 (LTS) and has the same
   `Completer`/`start` API and the same bug; the issue repro uses it, because Scastie's Scala-CLI
   runner timed out on Scala 3.10.1 (see [Share a Scala Reproducer](../skills/share-scala-repro.md)).

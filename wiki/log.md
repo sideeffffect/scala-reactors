@@ -419,3 +419,8 @@
 
 ## [2026-12-04] lint | 0 issues
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: ZIO Blocks article states #2040 as merged (user said so); no new concepts without a page.
+
+## [2026-12-04] lint | ZIO Blocks: #2057 bullet placement, #2040 merge date
+- Checked upstream commit 27abd5f. The new #2057 bullet was inserted in the middle of the #2040 story, so #2040's CI history (`96e52dee`, `d502dc8f`, `144f5342`) read as #2057's. Moved the #2057 bullet after the #2040 story.
+- #2040 "merged by 2026-12-04" → "merged 2026-12-03, `5f5ce814`" (verified with `gh pr view 2040 --repo zio/zio-blocks`). #2057 is open (verified).
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
