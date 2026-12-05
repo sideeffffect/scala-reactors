@@ -42,9 +42,9 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
 - **zio-blocks driver** (`modules/runtime-zio/src/reactors/zio/Runtime.scala`): one
   `Async.async` direct-style `while` loop per enclave, started with
   `Async.start(()).flatMap(_ => loop).start` (runs on `ForkJoinPool.commonPool()` tasks, no thread
-  held while waiting). Waits are `Completer`s, completed by a timer thread or a wake, always from
-  a pool task (an inline wake runs the woken enclave nested on the waker's stack; see
-  [ZIO Blocks](../scala/zio-blocks.md)).
+  held while waiting). Waits are `Completer`s, completed directly by a timer thread or a wake.
+  Since zio-blocks 0.0.57 a wake inside a driver is scheduled, not run nested (0.0.56 needed a
+  pool hop; see [ZIO Blocks](../scala/zio-blocks.md)).
   Parallel levels: at most `workers` groups, each in `Async.start`, joined with `collectAll`.
   `Platform.submit` runs inline (it only enqueues and wakes). Clock: `Instant.now()`. API:
   `Runtime.run: Async[RunResult]`, `Runtime.start: zio.blocks.scope.Resource[Running]`,

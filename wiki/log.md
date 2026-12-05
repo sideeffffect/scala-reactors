@@ -424,3 +424,9 @@
 - Checked upstream commit 27abd5f. The new #2057 bullet was inserted in the middle of the #2040 story, so #2040's CI history (`96e52dee`, `d502dc8f`, `144f5342`) read as #2057's. Moved the #2057 bullet after the #2040 story.
 - #2040 "merged by 2026-12-04" → "merged 2026-12-03, `5f5ce814`" (verified with `gh pr view 2040 --repo zio/zio-blocks`). #2057 is open (verified).
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
+
+## [2026-12-05] learn | zio-blocks 0.0.57, pool hop removed
+- zio-blocks release 0.0.57 contains #2040 and #2041. `build.mill` moved from 0.0.56 to 0.0.57; `later` (pool hop before each `Completer.succeed`) removed from `modules/runtime-zio/src/reactors/zio/Runtime.scala`. Chain of 1000 enclaves: 75 s (0.0.56 + hop) vs 71 s (0.0.57, no hop). Updated ZIO Blocks (release, snapshot repo), Runtime Implementation, Scala Project Setup.
+
+## [2026-12-05] lint | 0 issues
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: no remaining claim that the zio driver uses a pool hop; 0.0.56 mentions left only where they describe the old version or the issue repro.

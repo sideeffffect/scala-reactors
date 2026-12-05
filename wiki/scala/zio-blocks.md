@@ -5,7 +5,7 @@
 
 ## Overview
 
-[zio-blocks](https://github.com/zio/zio-blocks) (v0.0.56) is a family of small Scala 3 libraries
+[zio-blocks](https://github.com/zio/zio-blocks) (v0.0.57) is a family of small Scala 3 libraries
 without an effect system: `async` (`Async[A]`), `scope` (`Scope`, `Resource`, `Wire`),
 `streams`, `ringbuffer`, `chunk`, `schema` and more. This project uses `async`, `scope` and
 `streams` in `runtime-zio` (`modules/runtime-zio/src/reactors/zio/Runtime.scala`).
@@ -31,7 +31,7 @@ needed.
 
 - Scala 3.10 needs the `zio-blocks-next-<module>` artifacts; they are compiled with
   `-experimental`, so the calling module needs `-experimental` too (Mill:
-  `mvn"dev.zio::zio-blocks-next-async:0.0.56"`). `zio-blocks-<module>` is for Scala 2.13 / 3.9.
+  `mvn"dev.zio::zio-blocks-next-async:0.0.57"`). `zio-blocks-<module>` is for Scala 2.13 / 3.9.
 - `async` pulls in `dotty-cps-async` (direct style) and `combinators`.
 - Under `-Werror`, the `Async.async` and `Async.attempt` macros give "unused explicit parameter"
   and "Catching Throwable" warnings that point into zio-blocks code. Fix:
@@ -79,7 +79,7 @@ needed.
   BLOCKED on the lock). After the engine fix the inline variant passes the contract and
   cross-check suites (3 and 5 runs), but a chain of 1000 enclaves runs on one thread with 36+
   nested drivers and gave no result in 390 s (81 s with the pool hop, 42 s on cats-effect). So
-  the driver still completes every `Completer` in a new pool task (`later` in
+  on 0.0.56 the driver completed every `Completer` in a new pool task (`later`, removed 2026-12-05, in
   `modules/runtime-zio/src/reactors/zio/Runtime.scala`).
 - **Upstream: issue [zio/zio-blocks#2039](https://github.com/zio/zio-blocks/issues/2039), PRs
   [zio/zio-blocks#2041](https://github.com/zio/zio-blocks/pull/2041) (merged 2026-12-02) and
@@ -109,8 +109,19 @@ needed.
   `testJS (17, JS, 3.9.x)` then timed out on `d502dc8f` too (logs of timed-out jobs are not
   kept: `BlobNotFound`), but `asyncJS/test` + `streamsJS/test` on 3.9.0 passed locally in 4 min,
   and a second empty commit (`144f5342`) made all CI checks green. So the timeouts were flaky.
-  Until a release has it, user code must not complete a `Completer` while it holds a lock or
-  breaks an invariant on a commonPool worker.
+  On 0.0.56 user code must not complete a `Completer` while it holds a lock or breaks an
+  invariant on a commonPool worker.
+- **Release 0.0.57 contains #2040 and #2041** (`git tag --contains 5f5ce814` → `v0.0.57`). The
+  project moved to it on 2026-12-05 and dropped the `later` pool hop: a wake inside a driver is now
+  scheduled by zio-blocks itself. Chain of 1000 enclaves (fast mode, 1 ms timer, 5 ms timeout,
+  temporary munit test, same machine): 75 s on 0.0.56 with the hop, 71 s on 0.0.57 without it.
+  `CrossRuntimeSuite` (91) and `ZioContractSuite` (7) green in 3 of 3 runs. A release was chosen
+  over a snapshot: a snapshot needs an extra repository and is not reproducible.
+- **Snapshots**: every push to `main` publishes `0.0.<next>+<n>-<sha>-SNAPSHOT` (sbt-ci-release,
+  CI jobs "release (Scala 3.9/3.10 snapshots)") to
+  `https://central.sonatype.com/repository/maven-snapshots/` (list:
+  `dev/zio/zio-blocks-next-async_3/maven-metadata.xml`). Use one only when a needed fix is not
+  yet in a release.
 - **Follow-up PR [zio/zio-blocks#2057](https://github.com/zio/zio-blocks/pull/2057)** (opened
   2026-12-04, from the #2041 review). Gotcha: a `NonFatal` catch at the waker is not enough if an
   outer `catch Throwable` wraps the call. JVM `driveUntilWait` called `publish` → `wakeAll` inside

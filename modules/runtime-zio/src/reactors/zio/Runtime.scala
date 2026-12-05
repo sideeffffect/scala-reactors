@@ -6,7 +6,7 @@ import _root_.zio.blocks.async.*
 import _root_.zio.blocks.scope.{Resource, Unscoped}
 import _root_.zio.blocks.streams.Stream
 
-import java.util.concurrent.{Executors, ForkJoinPool, ScheduledExecutorService, TimeUnit}
+import java.util.concurrent.{Executors, ScheduledExecutorService, TimeUnit}
 
 /** A run result is plain data: it may leave a `Scope` (`import reactors.zio.given`). */
 given Unscoped[RunResult] = new Unscoped[RunResult] {}
@@ -62,13 +62,6 @@ object Runtime:
       t.setDaemon(true)
       t
     }
-
-  /** Completes a `Completer` in a new pool task. Called on a commonPool worker, `Completer.succeed`
-    * runs the woken loop inline and nested (zio-blocks 0.0.56, `AsyncRunner.requestDrive`): one
-    * enclave's wake then runs the next enclave on its stack, so a chain of enclaves runs on one
-    * thread with a deep stack (1000 enclaves: no result in 390 s, 81 s with this hop).
-    */
-  private def later(complete: => Unit): Unit = ForkJoinPool.commonPool().execute(() => complete)
 
   /** `submit` runs at once on the caller (it only enqueues and wakes); blocking work gets its own
     * worker through `Async.start`.
@@ -142,9 +135,9 @@ object Runtime:
       if s.fast || d <= 0 then Async.succeed(false)
       else
         val c = new Completer[Boolean]
-        val wake = () => later(c.succeed(true))
+        val wake = () => c.succeed(true)
         s.onWake(wake)
-        val f = timer.schedule((() => later(c.succeed(false))): Runnable, d, TimeUnit.NANOSECONDS)
+        val f = timer.schedule((() => c.succeed(false)): Runnable, d, TimeUnit.NANOSECONDS)
         c.peek.map { early =>
           s.cancelWake(wake)
           val _ = f.cancel(false)
@@ -154,7 +147,7 @@ object Runtime:
     /** Completes after a wake since the last `resetSignal`. */
     private def awaitSignal(): Async[Unit] =
       val c = new Completer[Unit]
-      s.onWake(() => later(c.succeed(())))
+      s.onWake(() => c.succeed(()))
       c.peek
 
 /** Entry point used by generated `main` objects of the zio runtime. */

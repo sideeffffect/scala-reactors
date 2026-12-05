@@ -16,7 +16,7 @@ object Versions:
   val munitCatsEffect = "2.2.1"
   val munitScalacheck = "1.3.1"
   val scalacheckEffect = "2.1.0"
-  val zioBlocks = "0.0.56"
+  val zioBlocks = "0.0.57"
 
 /** Modules live under `modules/<name>`. */
 trait Common extends ScalaModule with ScalafmtModule:

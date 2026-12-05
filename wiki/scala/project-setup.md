@@ -7,7 +7,7 @@
 
 The build uses **Mill 1.4.0** (see [build tool decision](../project/build-tool-decision.md)).
 All config is in `build.mill`; the launcher script `./mill` is committed. Versions: Scala
-`3.10.1`, JVM `21`, zio-blocks `0.0.56`, cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`,
+`3.10.1`, JVM `21`, zio-blocks `0.0.57`, cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`,
 munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.1.0`, scalafmt `3.11.5`.
 
 ## Modules
