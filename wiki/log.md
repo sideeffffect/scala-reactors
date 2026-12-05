@@ -445,3 +445,9 @@
 
 ## [2026-12-05] lint | 0 issues
 - Script: `python3 scripts/wiki-lint.py`; heuristic: ZIO Blocks no longer calls the eager-finalizer hang a bug; index row matches.
+
+## [2026-12-05] lint | ZIO Blocks: warning causes, dotty-cps-async status
+- Checked upstream commits 9291753, ac7594a, 6376a7c. The Build bullet in ZIO Blocks (and the `runtime-zio` comment in `build.mill`) still said both warnings come from zio-blocks macros; the Gotchas bullet of 6376a7c says "unused explicit parameter" comes from dotty-cps-async. Rewrote both to match; Build bullet now points to the Gotchas bullet.
+- Verified with `gh`: zio-blocks latest release `v0.0.57`; #2064 open, #2065 open draft, #2057 open; dotty-cps-async #143 closed, PR #146 merged 2026-11-11 (`5474f3c7`), not in tags 1.4.0 or next-1.1.2 (compare: diverged). Added "#143 closed" and the tag check.
+- Sources-jar path example 0.0.56 → 0.0.57; Sources line gained the 2026-12-05 upstream items.
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.

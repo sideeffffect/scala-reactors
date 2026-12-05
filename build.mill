@@ -58,8 +58,8 @@ object `runtime-typelevel` extends Common:
   */
 object `runtime-zio` extends Common:
   def moduleDeps = Seq(core)
-  // The `Async.async` and `Async.attempt` macros expand to code with an unused parameter and a
-  // `catch Throwable`; both warnings point into zio-blocks code.
+  // Unused parameter: dotty-cps-async's `cps.async` (fixed upstream, unreleased). `Catching
+  // Throwable`: zio-blocks inline `Async.attempt` etc. under Scala 3.10.1 (zio/zio-blocks#2064).
   def scalacOptions = super.scalacOptions() ++ Seq(
     "-experimental",
     "-Wconf:msg=unused explicit parameter:s",

@@ -1,6 +1,6 @@
 # ZIO Blocks
 
-> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; zio-parser and zio-blocks repos, 2026-12-02
+> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; release v0.0.57, issue #2064, PR #2065, dotty-cps-async #143 and PR #146, 2026-12-05; zio-parser and zio-blocks repos, 2026-12-02
 > Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md); [zio-parser and zio-blocks parsers](../../raw/scala/2026-12-02-zio-parser-and-zio-blocks-parsers.md)
 
 ## Overview
@@ -33,11 +33,13 @@ needed.
   `-experimental`, so the calling module needs `-experimental` too (Mill:
   `mvn"dev.zio::zio-blocks-next-async:0.0.57"`). `zio-blocks-<module>` is for Scala 2.13 / 3.9.
 - `async` pulls in `dotty-cps-async` (direct style) and `combinators`.
-- Under `-Werror`, the `Async.async` and `Async.attempt` macros give "unused explicit parameter"
-  and "Catching Throwable" warnings that point into zio-blocks code. Fix:
-  `-Wconf:msg=unused explicit parameter:s` and `-Wconf:msg=Catching Throwable:s` on that module.
+- Under `-Werror`, code that calls `Async.async` and the inline `Async.attempt` (and
+  `catchAll`, `mapError`, `foldCause`) gets "unused explicit parameter" (from dotty-cps-async's
+  `cps.async`) and "Catching Throwable" (from zio-blocks inline code, Scala 3.10.1 lint)
+  warnings. Fix: `-Wconf:msg=unused explicit parameter:s` and `-Wconf:msg=Catching Throwable:s`
+  on that module. Causes and upstream status: see the 0.0.57 bullet under Gotchas.
 - `cellar` cannot read these jars (TASTy from a newer compiler). Read the sources jar from the
-  coursier cache instead (`~/.cache/coursier/.../zio-blocks-next-async_3-0.0.56-sources.jar`).
+  coursier cache instead (`~/.cache/coursier/.../zio-blocks-next-async_3-0.0.57-sources.jar`).
 
 ## Async
 
@@ -159,7 +161,8 @@ needed.
   - `unused explicit parameter`: from dotty-cps-async's `cps.async` context lambda
     (`evidence$5`), not zio-blocks; plain `async[Future] { await(x) + 1 }` warns too. Fixed on
     dotty-cps-async `main` ([#143](https://github.com/dotty-cps-async/dotty-cps-async/issues/143),
-    PR #146, 2026-11-11), not in release 1.4.0; release requested in a comment on #143.
+    PR #146, 2026-11-11; #143 closed), not in any tag (1.4.0, next-1.1.2) as of 2026-12-05;
+    release requested in a comment on #143.
 - `Resource.use(f)` needs `Unscoped[B]` for the result. Instances exist for primitives and
   collections of `Unscoped`; a case class with `Any` fields needs an explicit
   `given Unscoped[RunResult]` (at package level, so `import reactors.zio.given` works).
