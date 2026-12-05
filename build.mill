@@ -135,7 +135,8 @@ trait ExamplesModule extends Common:
   def lfs: ModuleRef[LfsModule]
   def runtime: ModuleRef[Common]
   def moduleDeps = Seq(runtime())
-  // Generated code may leave a context bound of a base trait unused.
+  // An LF program's own context bound may be unused (`Base` in `GenericBounds.lf`). Generated code
+  // cannot use `@nowarn` instead: under `-Wunused:all` an unneeded `@nowarn` is itself a warning.
   def scalacOptions = super.scalacOptions() ++ Seq("-Wconf:msg=unused implicit parameter:s")
   def generatedSources = Task {
     val dir = `examples-common`.lfSources().path

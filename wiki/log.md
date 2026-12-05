@@ -436,3 +436,12 @@
 
 ## [2026-12-05] lint | 0 issues
 - Script: `python3 scripts/wiki-lint.py`; heuristic: ZIO Blocks gotchas now state their 0.0.57 status.
+
+## [2026-12-05] learn | remaining workarounds: tickets and PRs
+- Cancel-in-ensuring "bug" was our misuse: eager `ensuring` finalizer. Comment in `Runtime.scala` and ZIO Blocks article corrected; no upstream ticket.
+- "Catching Throwable" (Scala 3.10.1 lint) from zio-blocks inline methods: https://github.com/zio/zio-blocks/issues/2064, draft PR https://github.com/zio/zio-blocks/pull/2065.
+- "unused explicit parameter" from dotty-cps-async: fixed upstream (PR #146), unreleased; asked for a release on https://github.com/dotty-cps-async/dotty-cps-async/issues/143.
+- `examples-*` `-Wconf`: not a bug; `@nowarn` in generated code fails under `-Wunused:all`. Comment in `build.mill`; Scala Implementation Gotchas updated.
+
+## [2026-12-05] lint | 0 issues
+- Script: `python3 scripts/wiki-lint.py`; heuristic: ZIO Blocks no longer calls the eager-finalizer hang a bug; index row matches.

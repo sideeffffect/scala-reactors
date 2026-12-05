@@ -92,6 +92,16 @@ has the symptom and the fix.
 - After `scalafmt` changes a file, text-based patches made from the old text do not apply.
   Re-read the file first; make patch scripts assert that each replacement matched.
 
+## Warnings (Scala 3.10.1, `-Wunused:all -Werror`)
+
+- An `@nowarn("msg=...")` that suppresses nothing is itself an error ("@nowarn annotation does
+  not suppress any warnings"). So generated code cannot add `@nowarn` for a warning that may or
+  may not happen (an LF program's context bound, used in one reactor and unused in another);
+  `examples-*` keep a module-level `-Wconf` instead (`build.mill`, `ExamplesModule`).
+- `catch { case t: Throwable => }` warns "Catching Throwable" from 3.10.1; `case t =>` does
+  not, and catches the same. Inside an `inline def` the warning lands in the caller's code (see
+  [ZIO Blocks](zio-blocks.md)).
+
 ## See Also
 
 - [Scala 3 Features for a Reactor DSL](scala3-features-for-reactor-dsl.md)

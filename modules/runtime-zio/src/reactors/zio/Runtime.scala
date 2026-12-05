@@ -40,7 +40,8 @@ object Runtime:
   def run(main: Reactor, cfg: RunConfig = RunConfig()): Async[RunResult] =
     Async.attempt(Assembly.of(main)).flatMap(run(_, cfg))
 
-  // No `ensuring(cancel)`: cancelling a `Running` from its own completion leaves it unsettled.
+  // No `ensuring(cancel)`: `Async` is eager, so the finalizer would cancel the run at once, before
+  // it ends. A finished run needs no cancel.
   def run(asm: Assembly, cfg: RunConfig): Async[RunResult] = launch(asm, cfg).join
 
   /** Starts a program in the background. The resource cancels it on release. */

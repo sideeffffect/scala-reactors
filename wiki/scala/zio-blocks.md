@@ -140,14 +140,26 @@ needed.
   `lock.synchronized { c.succeed(1) }`: `f` runs on that worker with the lock held. Chain: `n`
   completers, run i is `cs(i).peek.map(v => cs(i + 1).succeed(v + 1)).start`; complete `cs(0)` on
   the pool; `n = 500` hangs.
-- **Cancelling a `Running` from its own completion leaves it unsettled**:
-  `r.join.ensuring(Async.attempt(r.cancel()))` never completed. A finished run needs no cancel;
-  only the `Resource` release cancels. Still on 0.0.57 (2026-12-05, zio-blocks alone, scala-cli:
-  `r = c.peek.start; r.ensuring(Async.attempt(r.cancel())).start; c.succeed(1)` → the outer run
-  stays pending after 3 s, on 0.0.56 and 0.0.57). Not reported upstream yet.
-- The `-Wconf` suppressions in `build.mill` for `runtime-zio` (`unused explicit parameter`,
-  `Catching Throwable`, from the `Async.async` / `Async.attempt` macro expansions) are still
-  needed on 0.0.57: without them `runtime-zio.compile` fails under `-Werror` (4 warnings).
+- **`ensuring` builds its finalizer at once** (not a zio-blocks bug; corrected 2026-12-05):
+  `r.join.ensuring(Async.attempt(r.cancel()))` never completed because `Async.attempt` is eager:
+  it ran `r.cancel()` while building the value, before `r` settled, so `r` never settled. The
+  `ensuring` Scaladoc says so ("`finalizer` is a value, not a function"). Experiment (scala-cli,
+  0.0.57): the hang happens only when `r` is pending at that moment;
+  `r.flatMap(_ => Async.attempt(r.cancel()))` completes. Put cleanup that must wait in `flatMap`,
+  `tap` or `foldCause`. A finished run needs no cancel; only the `Resource` release cancels.
+- The `-Wconf` suppressions in `build.mill` for `runtime-zio` are still needed on 0.0.57:
+  without them `runtime-zio.compile` fails under `-Werror` (4 warnings). Causes (2026-12-05):
+  - `Catching Throwable`: a lint **new in Scala 3.10.1** (3.9.0 and 3.10.0: none). The inline
+    `Async.attempt`, `catchAll`, `mapError`, `foldCause` contain `case t: Throwable =>`, which is
+    type-checked in the caller. `case t =>` catches the same and does not warn. Issue
+    [zio/zio-blocks#2064](https://github.com/zio/zio-blocks/issues/2064), draft PR
+    [zio/zio-blocks#2065](https://github.com/zio/zio-blocks/pull/2065). Checked with
+    `publishLocal` (`set ThisBuild / version := "..."` in the same sbt session for `combinators`
+    and `async`, else sbt-dynver gives each a different timestamped version): 4 warnings → 0.
+  - `unused explicit parameter`: from dotty-cps-async's `cps.async` context lambda
+    (`evidence$5`), not zio-blocks; plain `async[Future] { await(x) + 1 }` warns too. Fixed on
+    dotty-cps-async `main` ([#143](https://github.com/dotty-cps-async/dotty-cps-async/issues/143),
+    PR #146, 2026-11-11), not in release 1.4.0; release requested in a comment on #143.
 - `Resource.use(f)` needs `Unscoped[B]` for the result. Instances exist for primitives and
   collections of `Unscoped`; a case class with `Any` fields needs an explicit
   `given Unscoped[RunResult]` (at package level, so `import reactors.zio.given` works).
