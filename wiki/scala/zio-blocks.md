@@ -142,7 +142,12 @@ needed.
   the pool; `n = 500` hangs.
 - **Cancelling a `Running` from its own completion leaves it unsettled**:
   `r.join.ensuring(Async.attempt(r.cancel()))` never completed. A finished run needs no cancel;
-  only the `Resource` release cancels.
+  only the `Resource` release cancels. Still on 0.0.57 (2026-12-05, zio-blocks alone, scala-cli:
+  `r = c.peek.start; r.ensuring(Async.attempt(r.cancel())).start; c.succeed(1)` → the outer run
+  stays pending after 3 s, on 0.0.56 and 0.0.57). Not reported upstream yet.
+- The `-Wconf` suppressions in `build.mill` for `runtime-zio` (`unused explicit parameter`,
+  `Catching Throwable`, from the `Async.async` / `Async.attempt` macro expansions) are still
+  needed on 0.0.57: without them `runtime-zio.compile` fails under `-Werror` (4 warnings).
 - `Resource.use(f)` needs `Unscoped[B]` for the result. Instances exist for primitives and
   collections of `Unscoped`; a case class with `Any` fields needs an explicit
   `given Unscoped[RunResult]` (at package level, so `import reactors.zio.given` works).

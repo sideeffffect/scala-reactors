@@ -430,3 +430,9 @@
 
 ## [2026-12-05] lint | 0 issues
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: no remaining claim that the zio driver uses a pool hop; 0.0.56 mentions left only where they describe the old version or the issue repro.
+
+## [2026-12-05] query | remaining workarounds after zio-blocks 0.0.57
+- Rechecked on 0.0.57: cancel-from-own-completion hang still reproduces (zio-blocks alone); macro `-Wconf` suppressions still needed. Own code: `examples-*` `-Wconf:msg=unused implicit parameter` still needed (generated `GenericBounds.scala:10`). Updated ZIO Blocks.
+
+## [2026-12-05] lint | 0 issues
+- Script: `python3 scripts/wiki-lint.py`; heuristic: ZIO Blocks gotchas now state their 0.0.57 status.
