@@ -149,3 +149,4 @@ replay a failure, copy the counterexample into a fixed-input scenario (a regress
 - [Cats Effect TestControl](../scala/cats-effect-testcontrol.md)
 - [Deterministic Simulation Testing](../concurrency/deterministic-simulation-testing.md)
 - [Precedence Graph](../reactors/precedence-graph.md)
+- [Deflake Real-Time Scenarios](deflake-real-time-scenarios.md): real-time scenarios that fail under load

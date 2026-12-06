@@ -125,3 +125,4 @@ has the symptom and the fix.
 - [Scala Project Setup](project-setup.md)
 - [ZIO Blocks](zio-blocks.md)
 - [Deterministic Supervision](../project/deterministic-supervision.md)
+- [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md): physical races in tests, cold-JVM first runs
