@@ -36,6 +36,14 @@ Feature: Cross-family conformance
     Then every example LF file, parsed by the family's parser, gives the reference AST
     And every example LF file gives the reference generated Scala
 
+  @obligation:rule-success.MissingReferenceFails
+  Scenario: rule MissingReferenceFails — a check against a missing reference fails and writes nothing
+    Then a check of a trace against a missing reference fails and writes no reference
+
+  @obligation:rule-failure.MissingReferenceFails.1
+  Scenario: rule MissingReferenceFails — a regeneration writes the reference; then a check passes, and a different trace fails
+    Then a regeneration writes a missing reference, a check of the same trace passes, and a check of another trace fails
+
   @obligation:rule-success.ToolAcceptsLikeReference
   Scenario: rule ToolAcceptsLikeReference — lfs parse accepts and rejects like the reference
     Given the conformance input file "Ok.lf":

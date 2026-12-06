@@ -113,6 +113,16 @@ rule TimingDependentProgramRuns {
     )
 }
 
+-- A check compares with a stored reference and never writes one, so a family cannot make its
+-- own reference: a missing reference fails the check. Only an explicit regeneration by the
+-- reference family (Typelevel) writes references, which are then reviewed as a diff.
+rule MissingReferenceFails {
+    when: ReferenceChecked(family, program, regenerate)
+    requires: program.reference_trace = null and not regenerate
+    ensures: reference_check_fails(family, program)
+    ensures: program.reference_trace = null
+}
+
 -- Each family's LF parser gives the reference AST for every LF file, and the Scala generated
 -- from that AST is the reference Scala.
 rule ParserMatchesReference {
