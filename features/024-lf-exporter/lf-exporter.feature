@@ -4,7 +4,7 @@ Feature: Scala to LF exporter
   Spec: specs/024-lf-exporter.allium. Document: docs/features/024-lf-exporter.md.
 
   @obligation:rule-success.FederationExportsAsFederatedReactor @obligation:rule-entity-creation.FederationExportsAsFederatedReactor.1 @obligation:rule-failure.ReactorExportsAsMainReactor.1
-  Scenario: rule FederationExportsAsFederatedReactor — a Federation exports as a federated reactor and generates back
+  Scenario: rule FederationExportsAsFederatedReactor, ReactorExportsAsMainReactor — a Federation exports as a federated reactor and generates back
     Given the Scala program "Fed": a centralized federation at 10.0.0.1:15100 with federate s at 10.0.0.2:15101 and maxwait 10 ms, federate d with a tardy handler, and a link s.out to d.in after 5 ms with absent_after 2 ms
     When the LF exporter exports it
     Then the exported LF contains these lines:
@@ -19,14 +19,14 @@ Feature: Scala to LF exporter
       """
     And the exported LF parses back to the exported model, validates without errors, and the Scala generator generates it back
 
-  @obligation:invariant.CoordinationIsExplicit @obligation:rule-failure.FederationExportsAsFederatedReactor.1
+  @obligation:invariant.CoordinationIsExplicit
   Scenario: invariant CoordinationIsExplicit — decentralized coordination is written although it is this project's default
     Given the Scala program "OneFed": a federation with the default coordination and one federate a
     When the LF exporter exports it
     Then the exported LF contains "coordination: decentralized"
 
-  @obligation:rule-success.ReactorExportsAsMainReactor @obligation:rule-entity-creation.ReactorExportsAsMainReactor.1
-  Scenario: rule ReactorExportsAsMainReactor — a hand-written Scala reactor round-trips through the parser and the validator
+  @obligation:rule-success.ReactorExportsAsMainReactor @obligation:rule-entity-creation.ReactorExportsAsMainReactor.1 @obligation:rule-failure.FederationExportsAsFederatedReactor.1
+  Scenario: rule ReactorExportsAsMainReactor, FederationExportsAsFederatedReactor — a hand-written Scala reactor round-trips through the parser and the validator
     Given the Scala program "Top": a main reactor with a child Hello that has a timer t(0, 10 ms), a counter state n and a reaction that counts and sets out
     When the LF exporter exports it
     Then the exported LF declares the reactor classes "Hello, Top"
@@ -60,6 +60,7 @@ Feature: Scala to LF exporter
     Then the exported LF contains "@enclave\n  s = new Leaf()"
     And the exported LF does not contain "@maxwait"
 
+  @obligation:rule-success.EnclaveIsExported
   Scenario: rule EnclaveIsExported — an enclave with a maxwait exports @maxwait
     Given the Scala program "MaxwaitTop": a main reactor with an enclave child a with maxwait 20 ms
     When the LF exporter exports it

@@ -6,8 +6,14 @@ Feature: LF parser
 
   # ------------------------------------------------------------ accept
 
-  @obligation:rule-success.ParseAccepts @obligation:rule-entity-creation.ParseAccepts.1 @obligation:rule-success.TargetIsParsed @obligation:rule-failure.ParseRejects.1
-  Scenario: rule TargetIsParsed — the target configuration keeps keys in order and types each value
+  @obligation:rule-failure.ParseRejects.1
+  Scenario: rule ParseRejects — a text in the grammar gives no parse error
+    Given the LF text "target C\nreactor R {}"
+    When the LF text is parsed
+    Then the parser gives no parse error
+
+  @obligation:rule-success.ParseAccepts @obligation:rule-entity-creation.ParseAccepts.1 @obligation:rule-success.TargetIsParsed
+  Scenario: rule ParseAccepts, TargetIsParsed — the target configuration keeps keys in order and types each value
     Given the LF text:
       """
       target C {
@@ -28,6 +34,7 @@ Feature: LF parser
     Then the parser gives no parse error
     And the AST matches the parser check "target with nested config"
 
+  @obligation:rule-success.TargetIsParsed
   Scenario: rule TargetIsParsed — a target without configuration may end with a semicolon
     Given the LF text:
       """
@@ -37,6 +44,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "target without config"
 
+  @obligation:rule-success.TargetIsParsed
   Scenario: rule TargetIsParsed — a file without a target declaration has no target
     Given the LF text "reactor R {}"
     When the LF text is parsed
@@ -84,9 +92,11 @@ Feature: LF parser
       | realtime after main                          | main realtime reactor A {}                                        | realtime main       |
       | type parameters, a code type parameter, extends | reactor D<T, {= typename U =}>(x: T) extends A, B {}           | generic with extends |
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — realtime may come before or after main
     Then the LF texts "realtime main reactor A {}" and "main realtime reactor A {}" give equal ASTs
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — attributes on reactors, members and parameters
     Given the LF text:
       """
@@ -100,6 +110,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "attributes"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario Outline: rule ReactorsAreParsed — members: <what>
     Given the LF reactor body "<body>"
     When the LF text is parsed
@@ -116,6 +127,7 @@ Feature: LF parser
       | the time values never and forever                                     | timer t(never, forever)                                                                  | forever and never  |
       | an int before a member that starts with an identifier is not a time   | state x = 0\ns = new S()\nstate y = 0\ns.out -> b.in                                      | int before identifier |
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — state variables: reset, types, initializers
     Given the LF reactor body:
       """
@@ -129,6 +141,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "state variables"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — methods and const methods
     Given the LF reactor body:
       """
@@ -138,6 +151,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "methods"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — inputs and outputs with width specifications
     Given the LF reactor body:
       """
@@ -150,6 +164,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "ports with widths"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — actions: origin, min delay, min spacing, policy, type
     Given the LF reactor body:
       """
@@ -160,6 +175,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "actions"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — instantiations: banks, type arguments, assignments, host
     Given the LF reactor body:
       """
@@ -170,6 +186,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "instantiations"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — connections: lists, iterated, after, physical, serializer
     Given the LF reactor body:
       """
@@ -182,6 +199,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "connections"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — reactions: name, built-in triggers, sources, effects, transitions, no body
     Given the LF reactor body:
       """
@@ -192,6 +210,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "reactions"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — STP, STAA and tardy handlers
     Given the LF reactor body:
       """
@@ -203,6 +222,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "lateness handlers"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — modes: initial, members, instances inside modes
     Given the LF reactor body:
       """
@@ -220,6 +240,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "modes"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — literals: negative ints, floats, booleans, chars, strings, lists
     Given the LF reactor body:
       """
@@ -236,6 +257,7 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "literals"
 
+  @obligation:rule-success.ReactorsAreParsed
   Scenario: rule ReactorsAreParsed — a triple-quoted string spans lines
     Given the LF reactor body:
       """
@@ -339,8 +361,8 @@ Feature: LF parser
 
   # ------------------------------------------------------------ reject
 
-  @obligation:rule-success.ParseRejects @obligation:rule-entity-creation.ParseRejects.1 @obligation:rule-failure.ParseAccepts.1 @obligation:invariant.ParseError.PointsIntoText
-  Scenario Outline: rule ParseRejects — <what>: the error is at line <line>, column <column>
+  @obligation:rule-success.ParseRejects @obligation:rule-entity-creation.ParseRejects.1 @obligation:rule-failure.ParseAccepts.1
+  Scenario Outline: rule ParseRejects, ParseAccepts — <what>: the error is at line <line>, column <column>
     Given the LF text "<text>"
     When the LF text is parsed
     Then the parser gives no AST
@@ -380,7 +402,7 @@ Feature: LF parser
 
   # ------------------------------------------------------------ limits (a deviation)
 
-  @obligation:rule-success.LimitExceeded @obligation:rule-entity-creation.LimitExceeded.1 @obligation:rule-failure.LimitExceeded.2 @obligation:rule-failure.ParseAccepts.2 @obligation:derived.LfSource.within_limits
+  @obligation:rule-success.LimitExceeded @obligation:rule-entity-creation.LimitExceeded.1 @obligation:rule-failure.LimitExceeded.2
   Scenario Outline: rule LimitExceeded — <what> is an error, not an overflow
     Given the LF text "<text>"
     When the LF text is parsed
@@ -394,7 +416,7 @@ Feature: LF parser
       | an array size beyond 32 bits | reactor R { state x: int[99999999999] }        | 26     |
 
   @obligation:rule-success.LimitExceeded @obligation:rule-failure.LimitExceeded.2 @obligation:rule-failure.ParseAccepts.2
-  Scenario Outline: rule LimitExceeded — 5000 levels of <form> are an error, not a stack overflow
+  Scenario Outline: rule LimitExceeded, ParseAccepts — 5000 levels of <form> are an error, not a stack overflow
     Given the LF text "<prefix>" nested 5000 levels deep in "<form>"
     When the LF text is parsed
     Then the parser gives no AST
@@ -406,7 +428,7 @@ Feature: LF parser
       | type arguments | reactor R { state x:   |
       | target pairs   | target C {             |
 
-  @obligation:rule-failure.LimitExceeded.1 @obligation:config-default.max_nesting_depth
+  @obligation:rule-failure.LimitExceeded.1 @obligation:config-default.max_nesting_depth @obligation:derived.LfSource.within_limits
   Scenario: rule LimitExceeded — nesting up to the limit of 256 levels parses
     Given the LF text nested as deep as the nesting limit allows
     When the LF text is parsed
@@ -433,6 +455,6 @@ Feature: LF parser
     Then 500 mutated corpus files give the reference result
 
   # Runs only when the corpus exists; otherwise the runner skips @lf-corpus with a notice.
-  @lf-corpus
-  Scenario: the LF test corpus (LF_CORPUS) gives the result of the other family's parser
+  @lf-corpus @obligation:invariant.SameResultAsReference
+  Scenario: invariant SameResultAsReference — the LF test corpus (LF_CORPUS) gives the result of the other family's parser
     Then every file of LF_CORPUS gives the reference result

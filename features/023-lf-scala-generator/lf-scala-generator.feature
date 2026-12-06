@@ -4,7 +4,7 @@ Feature: LF to Scala generator
   Spec: specs/023-lf-scala-generator.allium. Document: docs/features/023-lf-scala-generator.md.
 
   @obligation:rule-success.NonScalaTargetIsRejected @obligation:rule-entity-creation.NonScalaTargetIsRejected.1 @obligation:rule-failure.ScalaSourceIsEmitted.1
-  Scenario: rule NonScalaTargetIsRejected — a program with target C is not generated
+  Scenario: rule NonScalaTargetIsRejected, ScalaSourceIsEmitted — a program with target C is not generated
     Given the LF program for the tools:
       """
       target C
@@ -15,7 +15,17 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the Scala generator fails with an error that mentions "only `target Scala` can be generated"
 
-  @obligation:rule-failure.NonScalaTargetIsRejected.1 @obligation:rule-success.ScalaSourceIsEmitted @obligation:rule-entity-creation.ScalaSourceIsEmitted.1 @obligation:invariant.SourceUsesRequestedPackage
+  @obligation:rule-failure.NonScalaTargetIsRejected.1
+  Scenario: rule NonScalaTargetIsRejected — a program with target Scala is generated without an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor Pipeline { }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator reports no errors
+
+  @obligation:rule-success.ScalaSourceIsEmitted @obligation:rule-entity-creation.ScalaSourceIsEmitted.1 @obligation:invariant.SourceUsesRequestedPackage
   Scenario: rule ScalaSourceIsEmitted — classes, a main object and the package
     Given the LF program for the tools:
       """
@@ -35,8 +45,8 @@ Feature: LF to Scala generator
       def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args)
       """
 
-  @obligation:rule-failure.FederatedReactorBecomesFederation.1 @obligation:rule-success.CoordinationDefaultsToDecentralized @obligation:config-default.default_coordination @obligation:rule-success.FederateKeepsHostAndMaxwait @obligation:rule-failure.FederateKeepsHostAndMaxwait.1 @obligation:rule-success.TardyHandlerIsGenerated
-  Scenario: rule CoordinationDefaultsToDecentralized — a federated reactor with at, @maxwait, @absent_after and tardy
+  @obligation:rule-success.CoordinationDefaultsToDecentralized @obligation:config-default.default_coordination @obligation:rule-failure.FederatedReactorBecomesFederation.1
+  Scenario: rule CoordinationDefaultsToDecentralized, FederatedReactorBecomesFederation — without the coordination property a federated reactor is decentralized
     Given the LF program for the tools:
       """
       target Scala
@@ -53,15 +63,48 @@ Feature: LF to Scala generator
       """
       class Fed() extends Federation(Coordination.Decentralized, Host("10.0.0.1", 15100)), Fed.Body
       trait Body extends Federation:
-      val s = federateNamed("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
-      val d = federateNamed("d", Dst(), Host("::1", 15102), None)
       link(s.out(_.out), d.in(_.in), Some(5.ms), absentAfter = Duration.Forever)
-      }.tardy {
       LfMain.runFederation(program(), config, args)
       """
 
+  @obligation:rule-success.FederateKeepsHostAndMaxwait @obligation:rule-failure.FederateKeepsHostAndMaxwait.1
+  Scenario: rule FederateKeepsHostAndMaxwait — at and @maxwait give the host and the bound; @maxwait(forever) gives no bound
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+      reactor Dst { input in: int  reaction(in) {= () =} tardy {= println(intendedTag(in)) =} }
+      federated reactor Fed at 10.0.0.1:15100 {
+        @maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;
+        @maxwait(forever) d = new Dst() at [::1]:15102;
+        @absent_after(forever) s.out -> d.in after 5 ms
+      }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains these lines:
+      """
+      val s = federateNamed("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
+      val d = federateNamed("d", Dst(), Host("::1", 15102), None)
+      """
+
+  @obligation:rule-success.TardyHandlerIsGenerated
+  Scenario: rule TardyHandlerIsGenerated — a tardy handler becomes a tardy handler of the reaction
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+      reactor Dst { input in: int  reaction(in) {= () =} tardy {= println(intendedTag(in)) =} }
+      federated reactor Fed at 10.0.0.1:15100 {
+        @maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;
+        @maxwait(forever) d = new Dst() at [::1]:15102;
+        @absent_after(forever) s.out -> d.in after 5 ms
+      }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "}.tardy {"
+
   @obligation:rule-success.FederatedReactorBecomesFederation @obligation:rule-failure.CoordinationDefaultsToDecentralized.1
-  Scenario: rule FederatedReactorBecomesFederation — the target property coordination: centralized
+  Scenario: rule FederatedReactorBecomesFederation, CoordinationDefaultsToDecentralized — the target property coordination: centralized
     Given the LF program for the tools:
       """
       target Scala { coordination: centralized }
@@ -96,7 +139,7 @@ Feature: LF to Scala generator
     Then the Scala generator fails with an error that mentions "only federates"
 
   @obligation:rule-failure.FederationHoldsOnlyFederates.1 @obligation:rule-failure.BankOfFederatesIsError.1 @obligation:rule-failure.BankOfFederatesIsError.2
-  Scenario: rule FederationHoldsOnlyFederates — single federates and a connection between them are valid
+  Scenario: rule FederationHoldsOnlyFederates, BankOfFederatesIsError — single federates and a connection between them are valid
     Given the LF program for the tools:
       """
       target Scala
@@ -108,7 +151,7 @@ Feature: LF to Scala generator
     Then the Scala generator reports no errors
 
   @obligation:rule-success.BankOfFederatesIsError @obligation:rule-entity-creation.BankOfFederatesIsError.1 @obligation:rule-failure.ScalaSourceIsEmitted.2
-  Scenario: rule BankOfFederatesIsError — a bank of federates is an error, and no source is emitted
+  Scenario: rule BankOfFederatesIsError, ScalaSourceIsEmitted — a bank of federates is an error, and no source is emitted
     Given the LF program for the tools:
       """
       target Scala
@@ -182,7 +225,7 @@ Feature: LF to Scala generator
     Then the Scala generator fails with an error that mentions "unknown scope"
 
   @obligation:rule-success.PhysicalActionImpliesKeepalive @obligation:rule-entity-creation.PhysicalActionImpliesKeepalive.1 @obligation:rule-failure.KeepaliveFromTarget.1
-  Scenario: rule PhysicalActionImpliesKeepalive — a physical action without the keepalive property sets keepalive, with a warning (as lfc)
+  Scenario: rule PhysicalActionImpliesKeepalive, KeepaliveFromTarget — a physical action without the keepalive property sets keepalive, with a warning (as lfc)
     Given the LF program for the tools:
       """
       target Scala
@@ -198,7 +241,7 @@ Feature: LF to Scala generator
     And the Scala generator warns "Setting keepalive to true because of the physical action a."
 
   @obligation:rule-failure.PhysicalActionImpliesKeepalive.1 @obligation:rule-success.KeepaliveFromTarget
-  Scenario: rule KeepaliveFromTarget — an explicit keepalive: false is kept, also with a physical action
+  Scenario: rule KeepaliveFromTarget, PhysicalActionImpliesKeepalive — an explicit keepalive: false is kept, also with a physical action
     Given the LF program for the tools:
       """
       target Scala { keepalive: false }
@@ -285,7 +328,7 @@ Feature: LF to Scala generator
       """
 
   @obligation:rule-success.ExplicitAbsentAfterIsKept @obligation:rule-failure.StpValueIsAbsentAfterFallback.1 @obligation:rule-failure.ExplicitAbsentAfterIsKept.1
-  Scenario: rule ExplicitAbsentAfterIsKept — @absent_after wins over STP; @absent_after(0) is no attribute (as upstream)
+  Scenario: rule ExplicitAbsentAfterIsKept, StpValueIsAbsentAfterFallback — @absent_after wins over STP; @absent_after(0) is no attribute (as upstream)
     Given the LF program for the tools:
       """
       target Scala
@@ -305,7 +348,7 @@ Feature: LF to Scala generator
       """
 
   @obligation:rule-failure.StpValueIsAbsentAfterFallback.2 @obligation:rule-failure.PhysicalLinkKeepsAfter.1
-  Scenario: rule StpValueIsAbsentAfterFallback — with centralized coordination the STP value is not used; a logical link keeps its after
+  Scenario: rule StpValueIsAbsentAfterFallback, PhysicalLinkKeepsAfter — with centralized coordination the STP value is not used; a logical link keeps its after
     Given the LF program for the tools:
       """
       target Scala { coordination: centralized }
@@ -319,7 +362,7 @@ Feature: LF to Scala generator
     And the generated Scala does not contain "linkPhysical"
 
   @obligation:rule-success.PhysicalLinkKeepsAfter @obligation:rule-failure.AbsentAfterOnPhysicalLinkIsError.1 @obligation:rule-failure.UnsupportedSerializerIsError.1
-  Scenario: rule PhysicalLinkKeepsAfter — a physical link keeps its after; serializer "native" is the Codec in scope
+  Scenario: rule PhysicalLinkKeepsAfter, AbsentAfterOnPhysicalLinkIsError, UnsupportedSerializerIsError — a physical link keeps its after; serializer "native" is the Codec in scope
     Given the LF program for the tools:
       """
       target Scala

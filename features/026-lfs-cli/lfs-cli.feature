@@ -33,7 +33,7 @@ Feature: The lfs command-line tool
     And the lfs output is the usage of the family's tool
 
   @obligation:rule-success.UsageError @obligation:rule-failure.HelpShown.1 @obligation:config-default.commands
-  Scenario: rule UsageError — no command, an unknown command or a wrong file count gives code 2
+  Scenario: rule UsageError, HelpShown — no command, an unknown command or a wrong file count gives code 2
     When lfs runs ""
     Then lfs exits with code 2
     And the lfs error output is the usage
@@ -49,15 +49,21 @@ Feature: The lfs command-line tool
     When lfs runs "gen-lf"
     Then lfs exits with code 2
 
-  @obligation:rule-success.ParseAccepts @obligation:rule-failure.ParseRejects.1 @obligation:rule-failure.UsageError.1 @obligation:rule-failure.InputNotFound.1
-  Scenario: rule ParseAccepts — a file that parses prints ok
+  @obligation:rule-success.ParseAccepts @obligation:rule-failure.ParseRejects.1
+  Scenario: rule ParseAccepts, ParseRejects — a file that parses prints ok
     When lfs runs "parse Top.lf"
     Then lfs exits with code 0
     And the lfs output is the line "ok"
     And the lfs error output is empty
 
+  @obligation:rule-failure.UsageError.1 @obligation:rule-failure.InputNotFound.1
+  Scenario: rule UsageError, InputNotFound — a known command with one existing file is no usage error and finds its input
+    When lfs runs "parse Top.lf"
+    Then lfs exits with code 0
+    And the lfs error output is empty
+
   @obligation:rule-success.ParseRejects @obligation:rule-failure.ParseAccepts.1
-  Scenario: rule ParseRejects — a parse error gives code 1 and the error with its position
+  Scenario: rule ParseRejects, ParseAccepts — a parse error gives code 1 and the error with its position
     Given the lfs input file "Bad.lf":
       """
       target Scala
@@ -84,7 +90,7 @@ Feature: The lfs command-line tool
     And the lfs error output contains "nowhere: directory not found"
 
   @obligation:rule-success.FmtPrints @obligation:rule-failure.FmtRejectsParseErrors.1
-  Scenario: rule FmtPrints — fmt prints the formatted text of each file
+  Scenario: rule FmtPrints, FmtRejectsParseErrors — fmt prints the formatted text of each file
     Given the lfs input file "Ugly.lf":
       """
       target Scala
@@ -107,7 +113,7 @@ Feature: The lfs command-line tool
     And the lfs input file "Ugly.lf" is unchanged
 
   @obligation:rule-success.FmtRejectsParseErrors @obligation:rule-failure.FmtPrints.1 @obligation:rule-failure.FmtWrites.1
-  Scenario: rule FmtRejectsParseErrors — a file that does not parse gives code 1 and is not rewritten
+  Scenario: rule FmtRejectsParseErrors, FmtPrints, FmtWrites — a file that does not parse gives code 1 and is not rewritten
     Given the lfs input file "Bad.lf":
       """
       target Scala
@@ -123,14 +129,14 @@ Feature: The lfs command-line tool
     Then lfs exits with code 1
 
   @obligation:rule-success.FmtCheckPasses @obligation:rule-failure.FmtCheckFails.1
-  Scenario: rule FmtCheckPasses — fmt --check on formatted files succeeds and prints nothing
+  Scenario: rule FmtCheckPasses, FmtCheckFails — fmt --check on formatted files succeeds and prints nothing
     When lfs runs "fmt --check Top.lf"
     Then lfs exits with code 0
     And the lfs output is empty
     And the lfs error output is empty
 
   @obligation:rule-success.FmtCheckFails @obligation:rule-failure.FmtCheckPasses.1
-  Scenario: rule FmtCheckFails — fmt --check names each file that is not formatted
+  Scenario: rule FmtCheckFails, FmtCheckPasses — fmt --check names each file that is not formatted
     Given the lfs input file "Ugly.lf" is "Top.lf" with "  s = new Src()" replaced by "s=new Src( )"
     When lfs runs "fmt --check Top.lf Ugly.lf"
     Then lfs exits with code 1
@@ -148,13 +154,13 @@ Feature: The lfs command-line tool
     And the lfs input file "Ugly.lf" equals the lfs input file "Top.lf"
 
   @obligation:rule-success.CheckAccepts @obligation:rule-failure.CheckRejects.1
-  Scenario: rule CheckAccepts — a valid file prints ok
+  Scenario: rule CheckAccepts, CheckRejects — a valid file prints ok
     When lfs runs "check Top.lf"
     Then lfs exits with code 0
     And the lfs output is the line "ok"
 
   @obligation:rule-success.CheckRejects @obligation:rule-failure.CheckAccepts.1
-  Scenario: rule CheckRejects — an invalid file gives code 1 and one diagnostic per problem
+  Scenario: rule CheckRejects, CheckAccepts — an invalid file gives code 1 and one diagnostic per problem
     Given the lfs input file "Unknown.lf":
       """
       target Scala
@@ -166,7 +172,7 @@ Feature: The lfs command-line tool
     And the lfs error output is the line "error: Unknown.lf:2:27: unknown trigger nope"
 
   @obligation:rule-success.LevelsListed @obligation:rule-failure.AssemblyFails.1
-  Scenario: rule LevelsListed — levels prints each reaction with its level
+  Scenario: rule LevelsListed, AssemblyFails — levels prints each reaction with its level
     When lfs runs "levels Top.lf"
     Then lfs exits with code 0
     And the lfs output contains "L0 main.s.reaction_1"
@@ -175,7 +181,7 @@ Feature: The lfs command-line tool
     And the lfs output is the line "L0 main.reaction_1"
 
   @obligation:rule-success.AssemblyFails @obligation:rule-failure.LevelsListed.1 @obligation:rule-failure.DiagramDrawn.1
-  Scenario: rule AssemblyFails — levels and diagram of a causality loop give code 1
+  Scenario: rule AssemblyFails, LevelsListed, DiagramDrawn — levels and diagram of a causality loop give code 1
     Given the lfs input file "Loop.lf":
       """
       target Scala
@@ -212,7 +218,7 @@ Feature: The lfs command-line tool
     And the lfs output starts with "digraph"
 
   @obligation:rule-success.ScalaGenerated @obligation:rule-failure.OtherTargetRejected.2 @obligation:config-default.default_package
-  Scenario: rule ScalaGenerated — gen-scala prints the Scala, in package generated by default
+  Scenario: rule ScalaGenerated, OtherTargetRejected — gen-scala prints the Scala, in package generated by default
     When lfs runs "gen-scala Top.lf"
     Then lfs exits with code 0
     And the lfs output contains "package generated"
@@ -238,7 +244,7 @@ Feature: The lfs command-line tool
     And the lfs generated file "gen/Src.scala" contains "package p"
 
   @obligation:rule-failure.ScalaGenerated.1 @obligation:rule-failure.OtherTargetRejected.1
-  Scenario: rule ScalaGenerated — a file that does not parse gives code 1 and a parse error
+  Scenario: rule ScalaGenerated, OtherTargetRejected — a file that does not parse gives code 1 and a parse error
     Given the lfs input file "Bad.lf":
       """
       target Scala
@@ -250,7 +256,7 @@ Feature: The lfs command-line tool
     And the lfs error output does not contain "is not Scala"
 
   @obligation:rule-success.OtherTargetRejected @obligation:rule-failure.ScalaGenerated.2
-  Scenario: rule OtherTargetRejected — gen-scala rejects a target other than Scala
+  Scenario: rule OtherTargetRejected, ScalaGenerated — gen-scala rejects a target other than Scala
     Given the lfs input file "C.lf":
       """
       target C
@@ -260,7 +266,8 @@ Feature: The lfs command-line tool
     Then lfs exits with code 1
     And the lfs error output contains "target C is not Scala"
 
-  Scenario: gen-scala does not run the validator; check finds the error
+  @obligation:rule-success.ScalaGenerated @obligation:rule-success.CheckRejects
+  Scenario: rule ScalaGenerated, CheckRejects — gen-scala does not run the validator; check finds the error
     Given the lfs input file "Unknown.lf":
       """
       target Scala
@@ -315,7 +322,7 @@ Feature: The lfs command-line tool
     And lfs wrote no file under "gen"
 
   @obligation:rule-success.LfExported @obligation:rule-failure.ExportFails.1
-  Scenario: rule LfExported — gen-lf exports a generated Main object or a Reactor class to LF
+  Scenario: rule LfExported, ExportFails — gen-lf exports a generated Main object or a Reactor class to LF
     When lfs runs "gen-lf examples.helloworld.HelloWorldMain"
     Then lfs exits with code 0
     And the lfs output contains "main reactor HelloWorld {"
@@ -327,7 +334,7 @@ Feature: The lfs command-line tool
     Then lfs exits with code 0
 
   @obligation:rule-success.ExportFails @obligation:rule-failure.LfExported.1
-  Scenario: rule ExportFails — gen-lf of an unknown class or a class that is not a reactor gives code 1
+  Scenario: rule ExportFails, LfExported — gen-lf of an unknown class or a class that is not a reactor gives code 1
     When lfs runs "gen-lf no.such.Clazz"
     Then lfs exits with code 1
     And the lfs error output contains "no.such.Clazz"

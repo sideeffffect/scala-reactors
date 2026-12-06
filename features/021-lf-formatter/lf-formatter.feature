@@ -68,6 +68,7 @@ Feature: LF formatter
     And the formatted text parses back to the same AST
     And formatting the formatted text again changes nothing
 
+  @obligation:rule-success.FormatWritesCanonicalLayout
   Scenario: rule FormatWritesCanonicalLayout — modes indent their members; code keeps its nested indentation
     Given the LF reactor body:
       """
@@ -93,6 +94,7 @@ Feature: LF formatter
     And the formatted text parses back to the same AST
     And formatting the formatted text again changes nothing
 
+  @obligation:rule-success.FormatWritesCanonicalLayout
   Scenario: rule FormatWritesCanonicalLayout — Python code keeps its relative indentation
     Given the LF text:
       """
@@ -117,6 +119,7 @@ Feature: LF formatter
     And the formatted text parses back to the same AST
     And formatting the formatted text again changes nothing
 
+  @obligation:rule-success.FormatWritesCanonicalLayout
   Scenario: rule FormatWritesCanonicalLayout — a long header without parameters gets no empty parameter list
     Given the LF text "reactor Rxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx {}\nreactor G<{=\n  a\n  b\n=}> {}"
     When the LF text is formatted
@@ -125,6 +128,7 @@ Feature: LF formatter
     And the formatted text parses back to the same AST
     And formatting the formatted text again changes nothing
 
+  @obligation:rule-success.FormatWritesCanonicalLayout
   Scenario: rule FormatWritesCanonicalLayout — an attribute without arguments before an iterated connection gets ()
     Given the LF reactor body:
       """
@@ -139,18 +143,27 @@ Feature: LF formatter
 
   # ------------------------------------------------------------ code
 
-  @obligation:rule-success.CodeStaysInline @obligation:rule-failure.CodeGoesOnItsOwnLines.1 @obligation:rule-failure.CodeStaysInline.1 @obligation:rule-success.CodeGoesOnItsOwnLines
-  Scenario: rule CodeStaysInline — single-line code stays inline, multi-line code goes on its own lines
+  @obligation:rule-success.CodeStaysInline @obligation:rule-failure.CodeGoesOnItsOwnLines.1
+  Scenario: rule CodeStaysInline, CodeGoesOnItsOwnLines — single-line code stays inline
     Given the LF reactor body:
       """
       reaction(a) {= x(); =}
+      """
+    When the LF text is formatted
+    Then the formatted text contains "reaction(a) {= x(); =}"
+    And the formatted text parses back to the same AST
+    And formatting the formatted text again changes nothing
+
+  @obligation:rule-success.CodeGoesOnItsOwnLines @obligation:rule-failure.CodeStaysInline.1
+  Scenario: rule CodeGoesOnItsOwnLines, CodeStaysInline — multi-line code goes on its own lines
+    Given the LF reactor body:
+      """
       reaction(b) {=
        x();
       =}
       """
     When the LF text is formatted
-    Then the formatted text contains "reaction(a) {= x(); =}"
-    And the formatted text contains "reaction(b) {=\n    x();\n  =}"
+    Then the formatted text contains "reaction(b) {=\n    x();\n  =}"
     And the formatted text parses back to the same AST
     And formatting the formatted text again changes nothing
 
@@ -325,5 +338,6 @@ Feature: LF formatter
   Scenario: invariant RoundTrip — every vendored corpus file parses, round-trips and formats idempotently
     Then every vendored corpus file parses, round-trips and formats idempotently
 
-  Scenario: the LF test corpus (LF_CORPUS, optional) parses, round-trips and formats idempotently
+  @obligation:invariant.RoundTrip
+  Scenario: invariant RoundTrip — the LF test corpus (LF_CORPUS, optional) parses, round-trips and formats idempotently
     Then every file of LF_CORPUS parses, round-trips and formats idempotently, when the directory exists

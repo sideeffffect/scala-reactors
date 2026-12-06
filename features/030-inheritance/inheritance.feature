@@ -38,12 +38,12 @@ Feature: Inheritance
       | main.a.reaction_4 |
 
   @obligation:rule-failure.InheritanceRejected.1 @obligation:rule-failure.NameConflictRejected.1
-  Scenario: rule InheritanceRejected — a diamond is not a cycle and its repeated base is not a name conflict
+  Scenario: rule InheritanceRejected, NameConflictRejected — a diamond is not a cycle and its repeated base is not a name conflict
     When the LF validator checks the program
     Then the validator reports no errors
 
   @obligation:rule-success.InheritanceRejected @obligation:rule-entity-creation.InheritanceRejected.1 @obligation:rule-failure.ChainLinearized.1
-  Scenario: rule InheritanceRejected — classes that extend each other are an error
+  Scenario: rule InheritanceRejected, ChainLinearized — classes that extend each other are an error
     Given the LF program for the tools:
       """
       target Scala
@@ -67,7 +67,7 @@ Feature: Inheritance
     Then the validator reports an error that mentions "cyclic inheritance through A"
 
   @obligation:rule-success.InheritanceRejected @obligation:rule-failure.ChainLinearized.2
-  Scenario: rule InheritanceRejected — a base class that is not defined is an error
+  Scenario: rule InheritanceRejected, ChainLinearized — a base class that is not defined is an error
     Given the LF program for the tools:
       """
       target Scala

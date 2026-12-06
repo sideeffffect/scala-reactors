@@ -22,13 +22,13 @@ Feature: LF diagrams
     And the elaborator assembles the program
 
   @obligation:rule-success.GraphvizDiagramIsDigraph @obligation:rule-failure.MermaidDiagramIsFlowchart.1 @obligation:invariant.EveryInstanceIsDrawn
-  Scenario: rule GraphvizDiagramIsDigraph — Graphviz source mentions every instance
+  Scenario: rule GraphvizDiagramIsDigraph, MermaidDiagramIsFlowchart — Graphviz source mentions every instance
     When the diagram tool draws the program as Graphviz
     Then the diagram starts with "digraph"
     And the diagram mentions every reactor instance, each bank member too
 
   @obligation:rule-success.MermaidDiagramIsFlowchart @obligation:rule-failure.GraphvizDiagramIsDigraph.1
-  Scenario: rule MermaidDiagramIsFlowchart — Mermaid source mentions every instance
+  Scenario: rule MermaidDiagramIsFlowchart, GraphvizDiagramIsDigraph — Mermaid source mentions every instance
     When the diagram tool draws the program as Mermaid
     Then the diagram starts with "flowchart"
     And the diagram mentions every reactor instance, each bank member too
@@ -44,7 +44,7 @@ Feature: LF diagrams
       | Mermaid  |
 
   @obligation:rule-failure.PrecedenceEdgesAreDrawn.1 @obligation:invariant.NoPrecedenceEdgesByDefault
-  Scenario Outline: invariant NoPrecedenceEdgesByDefault — without the option, no precedence edge is drawn
+  Scenario Outline: invariant NoPrecedenceEdgesByDefault, rule PrecedenceEdgesAreDrawn — without the option, no precedence edge is drawn
     When the diagram tool draws the program as <format>
     Then the diagram draws no precedence edge
 
