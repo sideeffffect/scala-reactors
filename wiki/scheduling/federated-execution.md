@@ -234,6 +234,7 @@ Conjectures and design notes (own assumptions, not from sources):
 
 ## See Also
 
+- [Federation Implementation](../project/federation-implementation.md): the Scala runtime's version
 - [PTIDES and Spanner](ptides.md)
 - [Maxwait coordination patterns](maxwait-patterns.md)
 - [CAL theorem](../determinism/cal-theorem.md)

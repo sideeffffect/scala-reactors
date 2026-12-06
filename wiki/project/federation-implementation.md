@@ -1,0 +1,205 @@
+# Federation Implementation
+
+> Sources: First-hand implementation and tests, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
+> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md)
+
+## Overview
+
+The Scala runtime runs LF federations: **explicit location**. A `Federation` is a top-level
+reactor whose children are **federates**. Each federate runs as its own program; values cross
+between federates only through **links**. A link has a `Codec` (bytes on the wire) and a timing
+contract: `after` (logical delay), `absentAfter` (receiver side), and the receiver's `maxwait`.
+Both coordinations of LF exist: **decentralized** (federates talk directly, PTIDES style) and
+**centralized** (an RTI grants `TAG`/`PTAG`). The theory is in
+[Federated Execution](../scheduling/federated-execution.md); the knobs in
+[Maxwait Coordination Patterns](../scheduling/maxwait-patterns.md). This article records how the
+Scala code does it, and why.
+
+Code: `modules/core/src/reactors/Federation.scala` (API), `Transport.scala` (`Frame`, `Transport`,
+`InMemoryTransport`), `FederateLink.scala`, `Rti.scala`, `Engine.scala` (`Coordinator`,
+`Scheduler`); drivers `runFederation`/`runFederate`/`rti` (Typelevel) and
+`runFederation`/`runFederate`/`startRti` (ZIO) in `modules/runtime-*/src/.../Runtime.scala`.
+
+## API
+
+```scala
+final class Pipeline extends Federation(Coordination.Decentralized):
+  val src   = federate(Source())                          // at = Host.local
+  val relay = federate(Relay(), at = Host("10.0.0.2"))
+  val sink  = federate(Sink(), maxwait = Some(10.ms))     // None = wait forever
+  link(src.out(_.out), relay.in(_.in))                    // needs a given Codec[Int]
+  link(relay.out(_.out), sink.in(_.in), after = Some(5.ms), absentAfter = 2.ms)
+
+// receiver side
+reaction(in).effects(out)(out.set(in.get))
+  .tardy(log(intendedTag(in)))                            // LF `tardy { =}` handler
+```
+
+- `federate(r, at, maxwait)` returns a `Federate[R]`. Its ports are reachable only through
+  `out(_.port)` / `in(_.port)`. So `connect(a.out, b.in)` across federates cannot be written by
+  accident; `Assembly` also rejects a plain connection in a federation ("use `link`").
+- `link` needs a `Codec[T]` at compile time (givens for Int, Long, Double, Boolean, String, Unit;
+  `Codec.via` for others). `linkPhysical` is LF `~>`.
+- Run: `Runtime.runFederation(main, cfg, transport)` runs all federates and the RTI in one JVM;
+  `runFederate(asm, index, cfg, transport)` runs one federate; `rti`/`startRti` runs the RTI. A
+  plain `Runtime.run` of a federation is an error ("run it with runFederation or runFederate").
+
+## Architecture
+
+- **Same program everywhere.** Each process builds the whole `Assembly` (same ids, levels, edges)
+  but runs only the enclaves of its own federate. A federate is marked as an enclave, so the
+  existing enclave machinery (one `Scheduler` per enclave, a shared `Coordinator`) is reused.
+  The `Coordinator` gets an optional `FederateLink`.
+- **Frames** (`enum Frame`) follow reactor-c `net_common.h`: `Hello`/`Start` (start time),
+  `Msg(edge, tag, payload)`, `Known(edge, below)` (PORT_ABSENT and null messages), `Net`, `Ltc`,
+  `Grant(tag, provisional)` (TAG/PTAG), the four stop-consensus frames, `Done` (RESIGN). Each has
+  a binary form (`Frame.toBytes`/`fromBytes`); the in-memory transport serializes too by default,
+  so tests exercise the codec.
+- **Transport** = `join(me, deliver): Endpoint`. Contract: reliable, FIFO per pair of nodes, one
+  frame at a time per sender (as TCP). `InMemoryTransport(latency)` injects latency per frame and
+  keeps per-pair order even when latencies differ (each scheduled task delivers the head of its
+  pair queue).
+- **Link knowledge.** For each incoming link edge e, `known(e)` is an exclusive bound: no more
+  messages arrive on e below that tag. It grows from `Msg` (tag⁺), `Known`, and grants. Initial:
+  `e.shift(startTag)` (an `after` link is known up to start + delay).
+
+## Decentralized coordination
+
+Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
+
+1. **Advance.** An enclave may start tag t when every link input is known strictly below t, or
+   when physical time ≥ t.time + maxwait (real time only; fast mode treats maxwait as forever).
+   While waiting, the coordinator arms a wake at the expiry.
+2. **Inside a tag.** Before running level L, every incoming link read at a level ≤ L
+   (`linkReadLevel`) must be known at t, or its deadline must pass:
+   t.time + maxwait + max(0, absentAfter − delay) (the STAA thread rule). Fast mode and
+   centralized have no deadline.
+3. **Outputs per level.** A link output is sent as soon as its last writer level
+   (`linkFinalLevel`) has run: `Msg` if present, else `Known(e, t.nextMicrostep)` (absent). This is
+   what lets a zero-delay cycle between federates make progress inside one tag. The flush bound is
+   min(next triggered level, min read level of unresolved incoming links): a relay must not
+   declare its output absent before its own input at this tag is resolved.
+4. **Horizons.** At the end of a tag and on a 5 ms heartbeat (only federates with physical
+   sources), the coordinator publishes `Known(e, h)` where h is the earliest tag at which it may
+   still send on e (its next event tag plus the link delay). This is the null-message part of
+   Chandy–Misra.
+
+## Centralized coordination
+
+`Rti` follows reactor-c `rti_common.c`. Federates send `Net` (next event tag) and `Ltc` (latest
+tag completed); all `Msg`/`Known` go through the RTI, which forwards them and lowers the
+receiver's NET on a `Msg`.
+
+- `eot()` = fixed point of min(NET(i), EOT(upstream) + delay) over the static upstream sets.
+- **TAG(g)** when every upstream has LTC + delay ≥ g, or EIMT > g.
+- **PTAG(g)** when EIMT ≥ g: the federate may start g but must wait inside the tag for links whose
+  status at g is unknown (rule 2 above, without a deadline). This handles zero-delay cycles.
+- The RTI calls `grants()` right after `Start`: NET does not change at start, so no `Net` frame
+  would trigger the first grant.
+
+## Tardy messages
+
+A message for a tag below the current one, or for the current tag after its link was resolved, is
+**tardy**. It is delivered at `current.nextMicrostep`, wrapped as `Tardy(intended, value)`. The
+receiving port gets an `intended` marker. A reaction with a `.tardy { }` handler runs the handler
+instead of the body; `intendedTag(port)` gives the intended tag. A reaction without one runs its
+body and the runtime prints an error to stderr (LF prints a warning and runs the body). This is
+the reactor-c rule (`handle_message_now`, tardy tag = current + 1 microstep).
+
+## Start and stop
+
+- **Start.** Each federate sends `Hello(clock)`; the RTI answers `Start(max(clocks) + startDelay)`.
+  `startDelay` defaults to zero in tests (LF uses about 1 s). No clock synchronization: all nodes
+  in one JVM or on one host share the clock (open question below).
+- **Stop consensus** (both coordinations): `StopRequest(t)` → RTI `StopQuery(t)` to all → each
+  answers `StopReply(max(t, granted.next, existing bound))` and from then on does not begin a tag
+  above its reply → RTI `StopGranted(max)` → every federate ends at the same final tag. The test
+  "stop consensus matches the twin" checks that the final tag equals the unfederated program's.
+
+## Alignment with PR #4 (enclave `@maxwait`, `Fault.Tardy`)
+
+Sibling PR #4 (deterministic supervision) adds `Reactor.maxwait: Option[Duration]`,
+`enclave(r, maxwait)`, an engine check `maxwaitPassed(me, t, now)` (start t once physical time
+passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, intended, actual)`.
+
+- **Same type and meaning.** `federate(r, at, maxwait: Option[Duration] = None)`: `None` = wait
+  forever; start t once physical time ≥ t.time + maxwait; fast mode ignores it. Same as PR #4.
+- **Difference (reasoned).** PR #4's maxwait guards enclave-to-enclave messages in one process;
+  here it guards link inputs, and it also has the intra-tag deadline with `absentAfter`, which
+  enclaves do not have (they have no network latency to wait for inside a tag).
+- **Tardy.** Both deliver a tardy message at the next microstep with the intended tag. When both
+  PRs are merged, the tardy branch in `Scheduler.runOne` should also raise `Fault.Tardy` for a
+  supervised reactor, so a federation's tardy message surfaces as the same fault. The `.tardy`
+  handler stays: LF has it, and it is local handling, not supervision.
+
+## Decisions and rejected alternatives
+
+- **Explicit `Federate` handles and `link`, not location-transparent `connect`.** A link needs a
+  codec and a timing contract that a local connection does not have; making it a different call
+  keeps that visible (see [Why reactors limit dynamism and location transparency](../concurrency/dynamism-location-supervision.md)).
+- **Codec at compile time** (a `using Codec[T]`), not Java serialization at run time: a missing
+  codec is a compile error, not a crash on the first message.
+- **Rejected: send link outputs only at the end of a tag.** Simpler, but a zero-delay cycle
+  between federates then deadlocks even in centralized mode. Per-level sends are needed.
+- **Rejected: LTC-only grants.** Without EIMT/PTAG a zero-delay cycle waits forever.
+- **Rejected: NET gossip in decentralized mode.** reactor-c decentralized has no NET; horizons
+  (`Known`) carry the same information directly to the receiver.
+- **Reuse enclaves.** A federate is an enclave whose neighbours are remote; one `Coordinator`
+  handles both, so local enclaves inside a federate keep working.
+
+## Gotchas
+
+- **Decentralized, fast mode, zero-delay cycle between federates deadlocks.** Inherent: with
+  maxwait forever and zero lookahead, Chandy–Misra null messages make no progress. reactor-c has
+  the same behaviour. Use centralized (PTAG), or real time with `maxwait = Some(0)` and
+  `absentAfter = Forever` (test "maxwait 0 + absent_after forever keeps a zero-delay loop
+  exact"), or add an `after` delay.
+- **`Assembly` lazy vals.** New `Assembly` fields that read `outEdges` must be `lazy`: a strict
+  val initialized before `outEdges` gave an NPE.
+- **Join under the lock.** `Rti` and `FederateLink` call `transport.join` inside `synchronized`:
+  a frame that comes at once must wait until the constructor is done.
+- **InMemoryTransport ordering.** Scheduling one task per frame at its due time is not FIFO when
+  latencies differ; deliver the head of a per-pair queue instead. Register a joining node on the
+  delivery thread, so frames that came before keep their order.
+- **zio-blocks: start each federate.** `Async.collectAll(feds)` over un-started `Async` values hung:
+  an un-started `Async` resumes only while it is awaited, and `collectAll` awaited federate 0,
+  which needs the others. `.start` each `runFederate` (see [zio-blocks](../scala/zio-blocks.md)).
+- **Top-level names in package `reactors` clash with test classes.** A new `object Node` in core
+  and a test `class Node` in `StructureSuite` compiled (different modules) but failed at run time
+  with `NoSuchMethodError: reactors.Node.<init>(int, int)`; the CE suite then hung. The RTI id is
+  now `Transport.Rti`. Before adding a top-level name, grep all `test/src` directories.
+- **CPU-time test under load.** "an enclave that waits for its upstream does not busy-wait"
+  failed once in a full `./mill __.test` (1000 and 1210 ms of process CPU, limit 1000); alone it
+  uses 60 to 250 ms, and the next full run passed. Load-sensitive, not caused by federation.
+- **munit timeouts do not stop blocking code.** The contract runs each federation on a daemon
+  thread with a 20 s limit (`federationSync`), so a hang fails the test instead of the build.
+
+## Tests
+
+`modules/core/test/src/reactors/FederationContract.scala` (abstract), extended by
+`TypelevelFederationSuite` and `ZioFederationSuite`. 19 tests each, per coordination where it
+applies: same trace as the unfederated twin (fast, no-after, real time), stop consensus (one final
+tag, equal to the twin's), centralized zero-delay cycle (PTAG), after-delay values, maxwait forever
+with 15 ms latency (no tardy), maxwait 0 with latency (tardy, handler sees the intended tag),
+maxwait 200 ms vs 10 ms latency (no tardy; 40 ms was too tight under full-suite load), zero-delay loop with maxwait 0 + absentAfter forever
+(exact) and with absentAfter 0 (tardy), plain connect rejected, plain run rejected.
+
+Command: `./mill runtime-typelevel.test.testOnly reactors.TypelevelFederationSuite` (19/19, about
+1.6 s) and `./mill runtime-zio.test.testOnly reactors.zio.ZioFederationSuite` (19/19, about 1.1 s),
+2026-12-06.
+
+## Open questions
+
+- **Clock synchronization.** Start time uses raw clock readings; correct only on one host. LF uses
+  PTP-like sync. How much clock error can maxwait absorb before results differ?
+- **Optimal heartbeat period.** 5 ms horizons trade traffic for latency in decentralized mode with
+  physical sources; LF has no heartbeat (it relies on STA expiry). Is there a principled bound?
+- **Tardy as a fault.** Should a tardy message without a handler be a supervised fault (PR #4) or a
+  stderr error as in LF? (See alignment section.)
+
+## See Also
+
+- [Federated Execution](../scheduling/federated-execution.md)
+- [Maxwait Coordination Patterns](../scheduling/maxwait-patterns.md)
+- [Runtime Implementation](runtime-implementation.md)
+- [zio-blocks](../scala/zio-blocks.md)

@@ -167,6 +167,11 @@ needed.
   collections of `Unscoped`; a case class with `Any` fields needs an explicit
   `given Unscoped[RunResult]` (at package level, so `import reactors.zio.given` works).
 - `new Completer[A]`, not `Completer[A]()` (a class without a universal apply).
+- **`.start` independent runs before `Async.collectAll`** (seen 2026-12-06, 0.0.57): three federates,
+  each `completer.peek.flatMap(launch)`; all completers were completed, but only the first
+  continuation ran and the run hung. Observed: an un-started `Async` after its first wait went on
+  only while awaited, and `collectAll` awaited the first one, which needed the others. Fix:
+  `runFederate(...).start` for each (see [Federation Implementation](../project/federation-implementation.md)).
 
 ## Scope and streams
 
@@ -178,6 +183,7 @@ needed.
 ## See Also
 
 - [Runtime Implementation](../project/runtime-implementation.md)
+- [Federation Implementation](../project/federation-implementation.md)
 - [JVM Reactor Landscape](jvm-reactor-landscape.md)
 - [Cats Effect TestControl](cats-effect-testcontrol.md)
 - [Scala Project Setup](project-setup.md)

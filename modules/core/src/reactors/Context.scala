@@ -25,6 +25,11 @@ trait ReactionContext:
   def watchdogStop(w: Watchdog): Unit
   def watchdogPresent(w: Watchdog): Boolean
 
+  /** LF `in->intended_tag`: the tag a message on `p` was sent for. It differs from [[tag]] only for
+    * a tardy message. None if `p` is absent.
+    */
+  def intendedTag[T](p: Port[T]): Option[Tag] = read(p).map(_ => tag)
+
 /** Read-only snapshot given to a pure reaction. */
 trait View:
   def tag: Tag
@@ -71,6 +76,9 @@ def physicalTime(using ctx: ReactionContext): Long = ctx.physicalTime
 def setMode(m: Mode)(using ctx: ReactionContext): Unit = ctx.setMode(m)
 def requestStop()(using ctx: ReactionContext): Unit = ctx.requestStop()
 def startTime(using ctx: ReactionContext): Long = ctx.startTime
+
+/** LF `in->intended_tag`, absolute. See [[ReactionContext.intendedTag]]. */
+def intendedTag[T](p: Port[T])(using ctx: ReactionContext): Option[Tag] = ctx.intendedTag(p)
 
 /** Current tag relative to the start time. */
 def elapsedTag(using ctx: ReactionContext): Tag = ctx.tag.relativeTo(ctx.startTime)

@@ -1,0 +1,62 @@
+package reactors
+
+import scala.collection.mutable
+
+/** The network side of one federate in this process: joins the transport, says hello to the RTI,
+  * learns the start time and hands later frames to the engine's coordinator. Frames that come
+  * before the program exists wait here.
+  *
+  * @param clock
+  *   physical time in ns since the epoch, sent to the RTI for the start time.
+  */
+final class FederateLink(val asm: Assembly, val me: Int, transport: Transport, clock: Long):
+  if me < 0 || me >= asm.federates.size then throw ReactorError(s"no federate $me in ${asm.main}")
+  val federation: Federation = asm.federation.get
+  val spec: FederateSpec = asm.federates(me).federateSpec.get
+  private var start: Option[Long] = None
+  private var onStartCbs = Vector.empty[Long => Unit]
+  private var target: Option[Engine.Coordinator] = None
+  private val early = mutable.ArrayBuffer.empty[(Int, Frame)]
+
+  // Joined under the lock: a frame that comes at once waits for the constructor.
+  private val endpoint: Endpoint = synchronized(transport.join(me, receive))
+  endpoint.send(Transport.Rti, Frame.Hello(me, clock))
+
+  /** Calls `cb` with the start time once the RTI has sent it (at once if it has). */
+  def onStart(cb: Long => Unit): Unit =
+    val now = synchronized {
+      if start.isEmpty then onStartCbs :+= cb
+      start
+    }
+    now.foreach(cb)
+
+  /** Name of this federate. */
+  def name: String = asm.federates(me).name
+
+  /** Sends `f` to node `to`. */
+  def send(to: Int, f: Frame): Unit = endpoint.send(to, f)
+
+  def close(): Unit = endpoint.close()
+
+  private[reactors] def attach(c: Engine.Coordinator): Unit = synchronized {
+    target = Some(c)
+    early.foreach((from, f) => c.receive(from, f))
+    early.clear()
+  }
+
+  // Frames are handled under this lock (then the coordinator's): order holds across `attach`.
+  private def receive(from: Int, f: Frame): Unit =
+    val started = synchronized {
+      f match
+        case Frame.Start(t) =>
+          start = Some(t)
+          val cbs = onStartCbs
+          onStartCbs = Vector.empty
+          cbs.map(cb => () => cb(t))
+        case other =>
+          target match
+            case Some(c) => c.receive(from, other)
+            case None    => early += ((from, other))
+          Vector.empty
+    }
+    started.foreach(_())

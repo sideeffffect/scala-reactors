@@ -18,6 +18,12 @@ final case class ChannelEdge(
 ):
   def isDelayed: Boolean = delay.isDefined || physical
 
+  /** A connection between federates (see [[Federation.link]]). */
+  def link: Option[LinkSpec] = connection.link
+
+  /** Receiver tag of a message sent at sender tag `t`. */
+  def shift(t: Tag): Tag = delay.fold(t)(t.delay)
+
 /** Facts about one reaction instance after assembly. */
 final case class ReactionInfo(
     rid: Int,
@@ -82,6 +88,77 @@ final class Assembly private (
 
   /** Number of levels. */
   val levels: Int = reactions.map(_.level + 1).maxOption.getOrElse(0)
+
+  // Federation
+
+  /** The federation, if `main` is one. */
+  lazy val federation: Option[Federation] = main match
+    case f: Federation => Some(f)
+    case _             => None
+
+  /** Federate roots in instance order. */
+  lazy val federates: Vector[Reactor] = federation.fold(Vector.empty)(_ =>
+    reactors.filter(r => r.federateSpec.isDefined && r.parent.exists(_ eq main))
+  )
+
+  /** Federate of each enclave; -1 for the federation itself (enclave 0) or without federation. */
+  lazy val federateOfEnclave: Vector[Int] =
+    val m = Array.fill(enclaveCount)(-1)
+    reactors.foreach { r =>
+      def root(x: Reactor): Option[Reactor] =
+        if x.parent.exists(_ eq main) && federation.isDefined then Some(x)
+        else x.parent.flatMap(root)
+      root(r).foreach(f => m(enclaveOf(r)) = federates.indexWhere(_ eq f))
+    }
+    m.toVector
+
+  def federateOf(r: Reactor): Int = federateOfEnclave(enclaveOf(r))
+
+  /** Connections between federates. */
+  lazy val links: Vector[ChannelEdge] = edges.filter(_.link.isDefined)
+
+  private def undelayedOut(p: Int): Vector[Int] = outEdges(p).filterNot(_.isDelayed).map(_.dst)
+
+  /** Ports that one value written to `p` reaches in the same tag. */
+  private def reach(p: Int): Set[Int] =
+    val seen = mutable.Set(p)
+    val stack = mutable.Stack(p)
+    while stack.nonEmpty do
+      undelayedOut(stack.pop()).foreach(q => if seen.add(q) then stack.push(q))
+    seen.toSet
+
+  /** For each link: the lowest level of a reaction that reads its destination. Before that level
+    * runs, the receiver must know whether the link carries a message at the current tag.
+    */
+  lazy val linkReadLevel: Map[Int, Int] =
+    val readers: Map[Int, Vector[Int]] =
+      reactions
+        .flatMap(ri => (ri.readPorts -- ri.writePorts).toVector.map(_ -> ri.level))
+        .groupMap(_._1)(_._2)
+    links.flatMap { e =>
+      reach(e.dst).toVector.flatMap(readers.getOrElse(_, Vector.empty)).minOption.map(e.id -> _)
+    }.toMap
+
+  /** For each link: the level from which its source port is final in a tag (all writers ran), or
+    * None if another link feeds it (then it is final at the end of the tag).
+    */
+  lazy val linkFinalLevel: Map[Int, Option[Int]] =
+    val inEdges = edges.filterNot(_.isDelayed).groupMap(_.dst)(_.src)
+    val writers: Map[Int, Vector[Int]] =
+      reactions.flatMap(ri => ri.writePorts.toVector.map(_ -> ri.level)).groupMap(_._1)(_._2)
+    links.map { e =>
+      val seen = mutable.Set(e.src)
+      val stack = mutable.Stack(e.src)
+      var fed = false
+      while stack.nonEmpty do
+        val q = stack.pop()
+        inEdges.getOrElse(q, Vector.empty).foreach { s =>
+          if edges.exists(x => x.src == s && x.dst == q && x.link.isDefined) then fed = true
+          if seen.add(s) then stack.push(s)
+        }
+      val lvl = seen.toVector.flatMap(writers.getOrElse(_, Vector.empty)).maxOption.fold(0)(_ + 1)
+      e.id -> Option.unless(fed)(lvl)
+    }.toMap
 
   /** Modes that enclose a reactor instance, innermost first. */
   def chainOf(r: Reactor): List[Mode] = Assembly.reactorChain(r)
@@ -358,7 +435,37 @@ object Assembly:
         if e.chain.nonEmpty then
           errors += s"connection ${ports(e.src)} -> ${ports(e.dst)} " +
             "between enclaves cannot be inside a mode"
-        if e.delay.isEmpty && !e.physical then zeroDelay(s) += d
+        // Links may form zero-delay cycles: federates start a tag provisionally (PTAG).
+        if e.delay.isEmpty && !e.physical && e.link.isEmpty then zeroDelay(s) += d
+    }
+
+    // Federation: only federates and links at the top; links exactly between federates.
+    def federateRoot(r: Reactor): Option[Reactor] =
+      if r.parent.exists(_ eq main) then Some(r) else r.parent.flatMap(federateRoot)
+    val isFederation = main match
+      case _: Federation => true
+      case _             => false
+    if isFederation then
+      main.decls.foreach {
+        case Decl.ChildDecl(_, _, ms, _) =>
+          ms.foreach(m =>
+            if m.federateSpec.isEmpty then errors += s"$m in a federation must be a federate"
+          )
+        case Decl.ConnectionDecl(c) if c.link.isDefined => ()
+        case Decl.ConnectionDecl(_)                     =>
+          errors += s"connection in federation $main: use `link` (codec and timing contract)"
+        case Decl.ParamDecl(_, _, _, _) | Decl.PreambleDecl(_) => ()
+        case d => errors += s"federation $main may contain only federates and links, not $d"
+      }
+    rs.foreach {
+      case f: Federation if f ne main => errors += s"federation $f must be the top-level reactor"
+      case _                          => ()
+    }
+    edges.foreach { e =>
+      val (a, b) = (federateRoot(ports(e.src).owner), federateRoot(ports(e.dst).owner))
+      val crosses = isFederation && a != b
+      if e.link.isDefined && !crosses then
+        errors += s"link ${ports(e.src)} -> ${ports(e.dst)} must connect two different federates"
     }
     def reaches(from: Int, to: Int): Boolean =
       val seen = mutable.Set(from)

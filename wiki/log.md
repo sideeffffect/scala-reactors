@@ -461,3 +461,10 @@
 
 ## [2026-12-06] lint | new article
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: quotes spot-checked against raw files (Lee & Li "node failure is a timing property", Bateni cycle-weight condition, Jerad & Lee serialization, Modal Reactors "statically present"); ICFP mutation remark marked as paraphrase.
+
+## [2026-12-06] learn | Federation implementation (branch feat/federation)
+- New article: project/federation-implementation.md. Raw: reactor-c federate.c (decentralized), rti_common.c (grants).
+- Updated: scala/zio-blocks.md (start runs before collectAll), See Also in federated-execution, runtime-implementation, zio-blocks.
+
+## [2026-12-06] lint | federation article
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: new article linked from index and three See Also sections; PR #4 alignment stated in one place.
