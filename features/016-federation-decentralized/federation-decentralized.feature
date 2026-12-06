@@ -237,6 +237,19 @@ Feature: Federation and decentralized coordination
       | decentralized |
       | centralized   |
 
+  @obligation:rule-success.FederateKeepsAlive
+  Scenario Template: rule FederateKeepsAlive — a federate with an empty queue waits: a value from a physical action 50 ms after the start reaches the receiver, without keepalive in the run configuration (<coordination>)
+    Given the federation LateSender with <coordination> coordination
+    When the federation runs in memory in real time until it stops
+    Then federated port "main.sink.got" has, at any tags, the values "7"
+    And the federate with port "main.sink.got" ends one microstep after its last value there
+    And the federation stops without a timeout, every federate at one tag
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
   @obligation:rule-success.PhysicalLinkNeverBlocks
   Scenario: rule PhysicalLinkNeverBlocks — LF DecentralizedP2PUnbalancedTimeoutPhysical: a 10 us clock over a physical link; the receiver gets a prefix of the values in order
     Given the federation DecentralizedP2PUnbalancedTimeoutPhysical ported from LF, with decentralized coordination

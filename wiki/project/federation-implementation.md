@@ -210,18 +210,30 @@ receiver's NET on a `Msg`.
 `linkPhysical(from, to, after)` (LF `~>`, `after` since 2026-12-06). The message has no tag;
 `Scheduler.deliverRemote` tags it with the receiver's clock at arrival plus `after` (or current + 1
 microstep). Physical edges are outside `linkIn`/`linkOut` and the RTI's `upstream`, so they never
-block a tag or a grant. `Coordinator.physIn`/`physOut`/`physOpen`: a physical input is live until
-the sender's end marker (`Known(e, Forever)`, sent after its last message when the federate
-finishes); `noMoreInput` waits for it. Without this, a receiver whose only input was physical
-ended at once (PingPong and CountPhysicalAfterDelay ports failed with no values). reactor-c gets
-it from `keepalive` (lfc `FedGenerator` overrides it to true for every federate) and waits
-forever. Since 2026-12-06 lfs does the same for a federated LF program (023
-`FederatedProgramKeepsAlive`, [raw](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)).
-A DSL federation keeps `RunConfig.keepalive` explicit; without it the engine's starvation
-analysis ends federates when no input can come (reactor-c's centralized FIXME), which keeps
-the twin comparisons bounded. Documented deviation in 016. The exporter (024
-`FederationExportsNoKeepalive`) writes no `keepalive` for a federation, so the 027 round trip
-holds: federated example sources no longer state `keepalive: true`.
+block a tag or a grant. A receiver whose only input is physical stays alive because every federate
+keeps alive (next section).
+
+## Keepalive
+
+Spec 016 rule `FederateKeepsAlive` (2026-12-06). lfc `FedGenerator`/`CExtension` override
+`keepalive` to true for every federate ([raw](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)),
+so a reactor-c federate never starves. `Scheduler.keepalive = cfg.keepalive || coord.link.isDefined`:
+the runtime does the same for every federate, whatever `RunConfig.keepalive` says. lfs still
+writes `keepalive = true` for a federated program (023 `FederatedProgramKeepsAlive`).
+
+- **Before** (until 2026-12-06), a DSL federation without `keepalive` ran a starvation analysis
+  (`noMoreInput`: inputs known to forever, physical links closed by an end marker, upstream done).
+  A federate whose only events came from its own physical action ended at once and lost them. The
+  `physOpen` set and the physical-link end markers (`Known(e, Forever)` at `Done`, and from the RTI
+  for a lost federate) existed only for this analysis and are gone.
+- **Gotcha: publish the NET before the keepalive test.** `noMoreInput` also publishes the
+  enclave's next tag. With `keepalive || ... || !noMoreInput(...)` the short circuit skipped it, so
+  an idle centralized federate never told the RTI its NET, and LF `PingPongDistributed`
+  (centralized, stop consensus) hung. Now `next` calls `noMoreInput` first and ORs `keepalive`
+  after it. lfs-generated centralized programs had the same latent hang (they run with keepalive).
+- Scenario: `LateSender` (`FedPorts`): a source's physical action fires from a thread 50 ms after
+  the start; the receiver gets 7 and stops; both coordinations, real time. Without the change both
+  rows failed (no value). A federation without a timeout now ends only by a stop.
 
 ## Tardy messages
 
@@ -264,8 +276,7 @@ Spec 018 rule `LostConnectionResigns` (2026-12-06). `Frame.Lost(f)` is made by t
 transport after the last frame from f, never sent: `InMemoryTransport.close(me)` (to each node `me`
 sent to; later sends from `me` are dropped), and the TCP read loops at end of stream (ZIO: only
 while the transport is open; Typelevel: the read fiber is canceled on release). `Rti.receive`:
-`Lost(i)` before `Done` → `lostSet`, `resign(i)` (as `Done`), end markers for i's physical links,
-and no more forwarding to i (reactor-c drops messages to a `NOT_CONNECTED` federate).
+`Lost(i)` before `Done` → `lostSet`, `resign(i)` (as `Done`), and no more forwarding to i (reactor-c drops messages to a `NOT_CONNECTED` federate).
 `Coordinator.receive`: decentralized, every link from f gets `known = Forever` (reactor-c
 `mark_inputs_known_absent`); centralized relies on the grants. Scenarios in
 `features/018-transports/`: hand-fed RTI, and `FederationSupport.crashAfter`, a transport wrapper
@@ -280,8 +291,7 @@ RTI `termination`).
 
 - `Frame.Failed(node)` (kind 13). A federate whose run fails sends `Failed(me)` instead of `Done`:
   `FederateLink.fail()` (ZIO `runFederate`: `NonFatal` catch; Typelevel: `Resource.makeCase`,
-  any exit but `Succeeded`). The RTI: `failedSet`, then the same `disconnect(i)` as `Lost`
-  (physical-link end markers, `resign`). `Rti.failed` lists them.
+  any exit but `Succeeded`). The RTI: `failedSet`, then `resign(i)` as for `Lost`. `Rti.failed` lists them.
 - `Rti.abort()`: `Failed(RTI)` to every federate not done, then close (reactor-c `termination` on
   a signal).
 - Federate side, `Coordinator.receive` on `Lost(RTI)` or `Failed(RTI)` before `sentDone`: stop tag

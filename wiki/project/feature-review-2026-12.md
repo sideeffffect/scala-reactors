@@ -65,7 +65,8 @@ are the HIGH and MEDIUM ones. Each is a claim from code reading; it was not run.
 | Cross-cutting | Tag lint (all features); 019 rules use event triggers; determinism feature 029 with an oracle test (bad scheduler); features 030–032; the rest in "Not covered" |
 
 Kept deviations are in each feature document's "Deviations from upstream" section. DSL federations
-without `keepalive` can still starve (016 deviation; lfs-generated programs force keepalive as lfc).
+without `keepalive` could starve (016 deviation). **Fixed 2026-12-06**: every federate keeps alive
+as lfc (016 rule `FederateKeepsAlive`, [Federation Implementation](federation-implementation.md)).
 
 ## Resolution of the 020–028 findings (2026-12-06)
 

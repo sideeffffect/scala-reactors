@@ -256,20 +256,6 @@ object Engine:
       else asm.links.filter(e => !e.physical && enclaveOfPort(e.src) == i)
     }
 
-    /** Physical links (LF `~>`) into each local enclave, and out of it. An input on one stays live
-      * until its sender has finished (reactor-c keeps such a receiver alive: its network action is
-      * physical, so lfc turns `keepalive` on).
-      */
-    private val physIn: Vector[Vector[ChannelEdge]] = Vector.tabulate(n) { i =>
-      if link.isEmpty || !isLocal(i) then Vector.empty
-      else asm.links.filter(e => e.physical && enclaveOfPort(e.dst) == i)
-    }
-    private val physOut: Vector[Vector[ChannelEdge]] = Vector.tabulate(n) { i =>
-      if link.isEmpty || !isLocal(i) then Vector.empty
-      else asm.links.filter(e => e.physical && enclaveOfPort(e.src) == i)
-    }
-    private val physOpen = mutable.Set.from(physIn.flatten.map(_.id))
-
     /** Enclaves that can receive events from outside logical time. */
     private val physicalSources: Array[Boolean] =
       val ids = Coordinator.physicalOwners(asm).map(asm.enclaveOf).toSet ++
@@ -497,9 +483,7 @@ object Engine:
           net(me) = next
           others(wake, me)
           publish(now)
-        linkIn(me).forall(e => known(e.id) == Tag.Forever) && physIn(me).forall(e =>
-          !physOpen(e.id)
-        ) && (upstream(me).isEmpty || {
+        linkIn(me).forall(e => known(e.id) == Tag.Forever) && (upstream(me).isEmpty || {
           val e = eot(now)
           upstream(me).forall((u, _) => done(u) || e(u).isEmpty)
         })
@@ -609,8 +593,6 @@ object Engine:
             l.send(Transport.Rti, Frame.Ltc(l.me, c))
       if !sentDone && locals.nonEmpty && locals.forall(done) then
         sentDone = true
-        // After the last message on each physical link (same channel, so in order).
-        for i <- locals; x <- physOut(i) do l.send(to(x), Frame.Known(x.id, Tag.Forever))
         l.send(Transport.Rti, Frame.Done(l.me))
     }
 
@@ -635,7 +617,6 @@ object Engine:
           wake += d
         case Frame.Known(id, below) =>
           if known.contains(id) then known(id) = Ordering[Tag].max(known(id), below)
-          else if below == Tag.Forever then physOpen -= id
           wake += enclaveOfPort(asm.edges(id).dst)
         // reactor-c `handle_rti_failed_message`: the RTI sends no more grant (TAG forever), unknown
         // inputs no longer hold a level, and every enclave stops one microstep after its current
@@ -658,10 +639,9 @@ object Engine:
             wake ++= runs.keys
         case Frame.Lost(j) =>
           // reactor-c `mark_inputs_known_absent`: decentralized, no input from `j` comes any more
-          // (centralized: the RTI's grants say so). A physical link from `j` ends.
+          // (centralized: the RTI's grants say so).
           asm.links.filter(e => asm.federateOf(asm.ports(e.src).owner) == j).foreach { e =>
             if known.contains(e.id) && !centralized then known(e.id) = Tag.Forever
-            if physOpen(e.id) then physOpen -= e.id
             if isLocal(enclaveOfPort(e.dst)) then wake += enclaveOfPort(e.dst)
           }
         case Frame.Grant(t, provisional) =>
@@ -833,6 +813,9 @@ object Engine:
     /** Messages from other enclaves. */
     private[reactors] val remote = ConcurrentLinkedQueue[Remote]()
     private val startTag = Tag(startTime, 0)
+    // A federate always keeps alive (lfc `FedGenerator` overrides `keepalive` to true): it ends at
+    // the timeout, a stop consensus or a lost RTI, never because its queue is empty.
+    private val keepalive = cfg.keepalive || coord.link.isDefined
     private var current = startTag
     private var begun = false // `current` has been processed
     private var epoch = 0L
@@ -2487,16 +2470,20 @@ object Engine:
       (queue.headOption.map(_._1), finalTag) match
         case (Some(t), fin)
             if fin.forall(Ordering[Tag].lteq(t, _)) &&
-              (!armedOnly || cfg.keepalive || pending || !coord.noMoreInput(me, Some(t), now)) =>
+              (!armedOnly || pending || !coord.noMoreInput(me, Some(t), now) || keepalive) =>
           Next.Step(t, last = fin.contains(t))
         case (Some(_), None) => Next.Finish(current.nextMicrostep)
         case (_, Some(fin))
             // A federate ends at the final tag (timeout or stop) even with nothing left to do, so
             // every federate runs shutdown where the program without federates does. With enclaves,
             // reactor-c (LF_ENCLAVES) starves only when the next tag is FOREVER, never with a final tag.
-            if cfg.keepalive || (queue.nonEmpty && !armedOnly) || pending ||
-              !coord.noMoreInput(me, Some(fin), now) || coord.link.isDefined ||
-              asm.enclaveCount > 1 =>
+            // `noMoreInput` comes before `keepalive`: it also publishes the next tag (NET).
+            if (queue.nonEmpty && !armedOnly) || pending || !coord.noMoreInput(
+              me,
+              Some(fin),
+              now
+            ) ||
+              keepalive || asm.enclaveCount > 1 =>
           Next.Step(fin, last = true)
-        case _ if cfg.keepalive || pending || !coord.noMoreInput(me, None, now) => Next.Await
+        case _ if pending || !coord.noMoreInput(me, None, now) || keepalive => Next.Await
         case _ => Next.Finish(current.nextMicrostep)

@@ -218,16 +218,23 @@ rule PhysicalLinkTagsAtArrival {
 }
 
 -- A physical link adds no coordination: the receiver never waits for it to start or run a tag (no
--- maxwait, no absent_after, no RTI grant; reactor-c skips physical ports, `is_physical`). Its
--- input is live until the sender has finished, so a receiver whose only input is physical stays
--- alive for it (reactor-c: lfc turns `keepalive` on for every federate, 023
--- FederatedProgramKeepsAlive). Deviation (docs/features/016-federation-decentralized.md): without
--- keepalive (a DSL federation only) this runtime ends such a receiver once every physical-link
--- sender has finished; reactor-c always has keepalive and waits forever.
+-- maxwait, no absent_after, no RTI grant; reactor-c skips physical ports, `is_physical`). A
+-- receiver whose only input is physical stays alive for it (rule FederateKeepsAlive).
 rule PhysicalLinkNeverBlocks {
     when: InputStatusNeeded(link, tag)
     requires: link.physical
     ensures: InputAssumedAbsent(link, tag)
+}
+
+-- A federate always runs with keepalive, in either coordination: lfc `FedGenerator` and
+-- `CExtension` override `keepalive` to true for every federate, also over `keepalive: false`
+-- (raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md; 023 FederatedProgramKeepsAlive). With
+-- an empty event queue a federate waits for input: a link message, a physical-link value or an
+-- event of its own physical actions. It ends only at the timeout, at a stop-consensus tag or when
+-- the RTI is lost (018), never because its queue is empty.
+rule FederateKeepsAlive {
+    when: EventQueueEmpty(federate)
+    ensures: FederateWaitsForInput(federate)
 }
 
 -- `--rti` or `--federate <i|name>` selects what one process runs; without them it runs all

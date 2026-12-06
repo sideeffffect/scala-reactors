@@ -412,6 +412,30 @@ object FedPorts:
     val d = federate(Print(stopOnReceive = false))
     linkPhysical(c0.out(_.y), d.in(_.in))
 
+  // Keepalive (lfc `FedGenerator`): a federate with an empty queue waits for input. The source's
+  // physical action fires from a thread 50 ms after the start; both federates are idle then (their
+  // queues emptied after the startup tag). The 50 ms is no correctness margin: a federate that
+  // starved ended within microseconds of its startup tag, so the value was lost and the scenario
+  // failed; with keepalive it passes however late the thread runs.
+  final class LateSource extends Reactor:
+    val out = output[Int]
+    val a = physicalAction[Int]()
+    reaction(startup) {
+      val h = a.handle
+      val th = Thread { () =>
+        Thread.sleep(50)
+        h.schedule(7)
+      }
+      th.setDaemon(true)
+      th.start()
+    }
+    reaction(a).effects(out)(out.set(a.get))
+
+  final class LateSender(c: Coordination) extends Federation(c):
+    val src = federate(LateSource())
+    val sink = federate(Print(stopOnReceive = true))
+    link(src.out(_.out), sink.in(_.in))
+
   // DistributedLoopedPhysicalAction.lf: a logical link fed from a physical action; bursts of 10
   // values with a 550 ms break, timeout 1 s (here 55 ms, 100 ms).
   final class PhysicalLoopedSender(breakAfter: Int = 10, breakInterval: Duration = 55.ms)
@@ -795,6 +819,7 @@ object FedPorts:
     "DistributedCountPhysicalAfterDelay" ->
       Port((c, _) => DistributedCountPhysicalAfterDelay(c), None),
     "PingPongDistributedPhysical" -> Port((c, _) => PingPongDistributedPhysical(c), None),
+    "LateSender" -> Port((c, _) => LateSender(c), None),
     "DecentralizedP2PUnbalancedTimeoutPhysical" ->
       Port((c, _) => DecentralizedP2PUnbalancedTimeoutPhysical(c), None),
     "DistributedLoopedPhysicalAction" ->
