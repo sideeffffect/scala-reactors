@@ -782,3 +782,9 @@
 - Updated: Deterministic Supervision (Tardy scenario now single-message, double-latched; lag oracle via physicalNow)
 - Flakes fixed with latches or derived margins in 003, 007, 013, 014, 015 and 023; 016/019 flake under load (open, owned by the federation branch).
 ## [2026-12-06] lint | 1 issue found (index row for skills/deflake-real-time-scenarios.md, added on merge), 0 open
+
+## [2026-12-06] lint | deflake merge (c1dd83f..266fbb2)
+- New article Deflake Real-Time Scenarios: names checked (`physicalNow`, `Buffer.after`, `BodyTime.Virtual`, `runVirtual`, `CONFORMANCE_REFERENCE_UPDATE`); consistent with Deterministic Supervision's new Tardy text.
+- Missing cross-links: its See Also targets did not link back. Added links from Property-Based Testing, Implementation Gotchas and Federation Implementation (open 016/019 flakes).
+- Own mistake in c97c10e: a `sed "/(dir/file.md)/s/...//"` address with a slash in the path became an `i` (insert) command and added 7 junk lines to `wiki/index.md`; removed. `scripts/wiki-lint.py` does not flag non-table lines in the index. Lesson: edit index rows with Python, not sed addresses that contain paths.
+- Script: `python3 scripts/wiki-lint.py` clean (62 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
