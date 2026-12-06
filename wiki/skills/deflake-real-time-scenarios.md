@@ -75,6 +75,22 @@ property is about physical time by nature; then derive it in a comment. Applied 
   can fail with "Reference to constructor proxy ... shadows outer reference"; `./mill clean
   core.test` fixes it (a clean build compiles).
 
+## Open: flaky real-time scenarios of 016 and 019 (2026-12-06)
+
+Seen in `./mill features-typelevel.test + features-zio.test` with 16 burners on top of a load
+average of about 25 (branch `test/deflake-realtime-scenarios`, after f135aea), Typelevel only,
+in 3 of 3 loaded runs; not in scope of this work:
+
+- 016 `DistributedLoopedPhysicalAction` (centralized): "1 breaks 11 messages" instead of
+  "2 breaks 20 messages".
+- 016 `TagStartsAfterMaxwait` (maxwait 0, absent_after 60 ms): one tardy message (70 ms, 1)
+  for 60 ms.
+- 019 `UnhandledFederateFaultStopsFederation` (decentralized and centralized, over TCP): final
+  tags 40, 50 or 110 ms instead of 20 to 30 ms; the "connection across federates" case ended
+  at 30 ms instead of 0 to 10 ms.
+
+Without added load both suites passed.
+
 ## See Also
 
 - [Property-Based Testing](property-based-testing.md)
