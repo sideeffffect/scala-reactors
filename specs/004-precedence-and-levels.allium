@@ -79,12 +79,16 @@ rule DeclarationOrderEdge {
 -- writes or that receives the written value through connections without a logical delay and
 -- without `~>`: a physical connection makes no edge (`Assembly` `isDelayed`). The path may pass
 -- through the ports of composites at any depth.
--- Deviation: lfc (`addDownstreamReactions`) also drops a data edge between two reactions of one
--- reactor in different modes. This project keeps it; it can only add a level or reject a loop
--- through two exclusive modes that lfc accepts (docs/features/004-precedence-and-levels.md).
+-- Two reactions of one reactor in different modes of that reactor are mutually exclusive: as in lfc
+-- (`addDownstreamReactions`), no data edge joins them, so a loop through two exclusive modes is no
+-- causality loop. Only the direct mode counts (lfc `getMode(true)`): reactions of two reactors in
+-- different modes of their parent stay ordered.
+-- Deviation: lfc has one instance for a whole bank, so it also drops the edge between two different
+-- members of one bank. Members switch modes independently; this project keeps that edge.
 rule DataDependencyEdge {
     when: ReactionsCompared(a, b)
     requires: undelayed_path(a.reaction, b.reaction)
+    requires: not (a.reaction.owner = b.reaction.owner and in_different_modes(a.reaction, b.reaction))
     ensures: PrecedenceEdge.created(before: a, after: b, cause: data_dependency)
 }
 

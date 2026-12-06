@@ -69,6 +69,28 @@ Feature: Precedence and levels
     Given an echo reactor whose output is connected to its own input
     Then assembly rejects the program with an error that contains "causality loop: main.e.reaction_1"
 
+  @obligation:rule-failure.DataDependencyEdge.2 @obligation:rule-failure.CausalityLoopRejected.1
+  Scenario: rule DataDependencyEdge — a loop through two exclusive modes of one reactor is no causality loop (lfc addDownstreamReactions)
+    Given a reactor whose two reactions in two exclusive modes feed each other without delay
+    Then the program has no precedence edges
+    And the levels are "main.m.reaction_1: 0, main.m.reaction_2: 0"
+    When the program runs in fast mode with timeout 3 ms
+    Then the run writes 1, 3 to port "main.m.outB" at the tags (0 ms, 0), (2 ms, 0)
+    And the run writes 2, 4 to port "main.m.outA" at the tags (1 ms, 0), (3 ms, 0)
+    And runs with 1 and with 4 workers and timeout 3 ms give the same trace
+
+  @obligation:rule-success.CausalityLoopRejected
+  Scenario: rule CausalityLoopRejected — a loop through two reactions of one mode is a causality loop
+    Given a reactor whose two reactions in one mode feed each other without delay
+    Then assembly rejects the program with an error that contains "causality loop"
+    And assembly rejects the program with an error that contains "main.m.reaction_1"
+
+  @obligation:rule-success.DataDependencyEdge @obligation:rule-success.CausalityLoopRejected
+  Scenario: rule DataDependencyEdge — reactors in two different modes of their parent stay ordered, so their ring is a causality loop (lfc uses the direct mode only)
+    Given two echo reactors in two different modes of their parent, connected in a ring without delay
+    Then assembly rejects the program with an error that contains "causality loop"
+    And assembly rejects the program with an error that contains "main.a.reaction_1"
+
   @obligation:rule-success.CausalityLoopRejected
   Scenario: rule CausalityLoopRejected — for any ring size, a ring of undelayed connections is a causality loop
     Then for any ring of 1 to 6 reactors without a delay, assembly reports a causality loop

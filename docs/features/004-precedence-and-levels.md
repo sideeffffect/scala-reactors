@@ -37,7 +37,11 @@ flowchart LR
   ([Modes](010-modes.md); lfc `addNodesAndEdges` does the same).
 - **DataDependencyEdge**: a reaction precedes every reaction that has, as a trigger **or as a
   source**, a port that it writes, directly or through connections without a logical delay. The
-  path may pass up and down through the ports of composites at any depth.
+  path may pass up and down through the ports of composites at any depth. Exception, as in lfc
+  (`addDownstreamReactions`): no data edge joins two reactions of one reactor in different modes
+  of that reactor. Only one of the two modes is active at a tag, so the two reactions never run
+  at the same tag. Only the direct mode counts (lfc `getMode(true)`): reactions of two reactors
+  in different modes of their parent stay ordered.
 - A logical delay (`after d`, `after 0`, an action, a timer) makes no edge: the value arrives at a
   later tag. A physical connection (`~>`) makes no edge either: its tag comes from the physical
   clock, always later than the sending tag.
@@ -94,6 +98,33 @@ flowchart LR
 A composite with one path, `in -> p -> out`, and `m.out -> m.in` outside, is a true loop:
 `causality loop: main.m.p.reaction_1`.
 
+Modes break loops. Below, mode `a` of `m` reads `inA` and writes `outB`; mode `b` reads `inB` and
+writes `outA`; the parent connects `outA -> inA` and `outB -> inB`. Through the ports this is a
+cycle, but the two reactions are in exclusive modes of one reactor, so there is no edge and both
+have level 0. With both reactions in mode `a`, the same program is a causality loop.
+
+```mermaid
+flowchart LR
+  subgraph m["main.m"]
+    subgraph a["mode a (initial)"]
+      ra["reaction_1<br/>level 0"]
+    end
+    subgraph b["mode b"]
+      rb["reaction_2<br/>level 0"]
+    end
+    inA["inA"] --> ra --> outB["outB"]
+    inB["inB"] --> rb --> outA["outA"]
+  end
+  outB -- "no edge: exclusive modes" --> inB
+  outA -- "no edge: exclusive modes" --> inA
+```
+
+Implementation: ports are nodes of the graph, and other readers share them. So
+`Assembly.exclusiveModeEdges` replaces each edge `port -> reader` of an affected reader by
+edges from the writers that reach the port through ports only, except the exclusive writers.
+Ports have weight 0, so the levels of all other pairs stay the same. A mutation in a program with
+such replaced edges rebuilds the whole graph (no incremental update).
+
 ## Determinism
 
 ```mermaid
@@ -134,12 +165,11 @@ failing case shrinks to a valid, smaller network.
 - **Ports are graph nodes.** The Scala graph has ports as zero-weight nodes; a connection is one
   edge. The levels equal those of the reaction-only graph of lfc. `Assembly.precedence` gives the
   reaction-only edges.
-- **Data edges between modes.** lfc (`addDownstreamReactions`) also drops a data edge between two
-  reactions of one reactor in different modes. This project keeps it, because its graph has ports
-  as nodes, which a data edge passes through. The extra edge can only add a level, or reject a
-  loop through two exclusive modes of one reactor that lfc accepts (one mode writes `out`, fed back
-  to an input that triggers the other mode, and back). Open: implement on the reaction graph.
-  (Also a comment in the spec.)
+- **Data edges between modes of bank members.** lfc has one `ReactorInstance` for a whole bank,
+  so `addDownstreamReactions` also drops a data edge between reactions of two *different* members
+  of one bank in different modes. The members switch modes independently, so both modes can be
+  active at one tag. This project keeps that edge: each bank member is its own reactor. (Also a
+  comment in the spec.)
 - **Cycle report.** lfc keeps all nodes left after Kahn's algorithm (all cycles) and shows them in
   the diagram; this project reports one cycle, as a path of reaction names.
 - **Level barrier.** As in the C schedulers, the runtime finishes a level before it starts the
