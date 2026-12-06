@@ -1,6 +1,6 @@
 # Federation Implementation
 
-> Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
+> Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018 and 029, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
 > Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md)
 
 ## Overview
@@ -143,6 +143,19 @@ receiving port gets an `intended` marker. A reaction with a `.tardy { }` handler
 instead of the body; `intendedTag(port)` gives the intended tag. A reaction without one runs its
 body and the runtime prints an error to stderr (LF prints a warning and runs the body). This is
 the reactor-c rule (`handle_message_now`, tardy tag = current + 1 microstep).
+
+**Colliding microsteps (fixed 2026-12-06, found by feature 029).** A link with `after d > 0`
+drops the sender's microstep, so the sender tags (t, 0) and (t, 1) both map to (t + d, 0). The
+second message used to arrive for a tag already processed and became tardy: the trace depended
+on placement, against 029 `PlacementIrrelevant`. Now, as in one program (006 pile-up):
+
+- the sender remembers the last receiver tag per link (`lastMsg`) and moves a colliding message
+  to one microstep later;
+- safe-to-process is strict: after LTC `l`, an upstream may still send from `l.nextMicrostep`,
+  so t is safe only if t < l.nextMicrostep + d (reactor-c `lf_delay_strict`; `Coordinator`
+  and `Rti.byLtc`);
+- an absent horizon on such a link stays at t (not t.nextMicrostep), and never below the last
+  piled tag.
 
 ## Start and stop
 
