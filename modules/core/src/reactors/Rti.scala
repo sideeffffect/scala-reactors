@@ -32,6 +32,9 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   private var start: Option[Long] = None
   private val net = Array.fill[Option[Tag]](n)(None)
   private val ltc = Array.fill[Option[Tag]](n)(None)
+  // Tags of messages forwarded to each federate and not yet completed there (reactor-c
+  // `in_transit_message_tags`): a `Net` sent before such a message arrived must not hide it.
+  private val inTransit = Array.fill(n)(mutable.ArrayBuffer.empty[Tag])
   private val done = Array.fill(n)(false)
   private val granted = Array.fill[Option[Tag]](n)(None)
   private val provisional = Array.fill[Option[Tag]](n)(None)
@@ -65,7 +68,7 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
             grants()
         case m @ Frame.Msg(e, tag, _) =>
           val to = federateOfPort(asm.edges(e).dst)
-          tag.foreach(t => net(to) = (net(to).toList :+ t).minOption)
+          tag.foreach(inTransit(to) += _)
           endpoint.send(to, m)
         case k @ Frame.Known(e, _) => endpoint.send(federateOfPort(asm.edges(e).dst), k)
         case Frame.Net(i, t)       =>
@@ -73,6 +76,7 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
           grants()
         case Frame.Ltc(i, t) =>
           ltc(i) = Some(t)
+          inTransit(i).filterInPlace(lt(t, _))
           grants()
         case Frame.StopRequest(_, t) =>
           if stopRound.isEmpty && stopTag.isEmpty then
@@ -84,6 +88,7 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
         case Frame.Done(i) =>
           done(i) = true
           net(i) = None
+          inTransit(i).clear()
           stopReady()
           grants()
         case other => throw ReactorError(s"RTI: unexpected $other from $from")
@@ -101,9 +106,12 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
       all(Frame.StopGranted(s))
   }
 
-  /** Earliest tag at which each federate may still send: `min(NET, upstream EOT + delay)`. */
+  /** Earliest tag at which each federate may still send: `min(NET, in-transit messages, upstream
+    * EOT + delay)`.
+    */
   private def eot(): Array[Option[Tag]] =
-    val e = Array.tabulate(n)(i => if done(i) then None else net(i))
+    val e =
+      Array.tabulate(n)(i => if done(i) then None else (net(i).toList ++ inTransit(i)).minOption)
     var changed = true
     var rounds = 0
     while changed && rounds <= n do

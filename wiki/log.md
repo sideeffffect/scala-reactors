@@ -479,3 +479,9 @@
 
 ## [2026-12-06] lint | federation gotcha
 - Script: `python3 scripts/wiki-lint.py`: clean.
+
+## [2026-12-06] learn | RTI in-transit message tags
+- Centralized bug found by the TCP suite: a stale NET hid a forwarded message; fixed as in reactor-c (in-transit tags). Recorded in project/federation-implementation.md; regression test `RtiSuite`.
+
+## [2026-12-06] lint | RTI gotcha
+- Script: `python3 scripts/wiki-lint.py`: clean.

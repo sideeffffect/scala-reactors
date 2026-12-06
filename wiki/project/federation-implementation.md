@@ -90,7 +90,8 @@ Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
 tag completed); all `Msg`/`Known` go through the RTI, which forwards them and lowers the
 receiver's NET on a `Msg`.
 
-- `eot()` = fixed point of min(NET(i), EOT(upstream) + delay) over the static upstream sets.
+- `eot()` = fixed point of min(NET(i), tags of messages in transit to i, EOT(upstream) + delay)
+  over the static upstream sets.
 - **TAG(g)** when every upstream has LTC + delay ≥ g, or EIMT > g.
 - **PTAG(g)** when EIMT ≥ g: the federate may start g but must wait inside the tag for links whose
   status at g is unknown (rule 2 above, without a deadline). This handles zero-delay cycles.
@@ -164,6 +165,13 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
 - **zio-blocks: start each federate.** `Async.collectAll(feds)` over un-started `Async` values hung:
   an un-started `Async` resumes only while it is awaited, and `collectAll` awaited federate 0,
   which needs the others. `.start` each `runFederate` (see [zio-blocks](../scala/zio-blocks.md)).
+- **RTI: count messages in transit** (reactor-c `in_transit_message_tags`). The RTI lowered a
+  federate's NET when it forwarded a message, but a `Net` that the federate sent before that
+  message reached it then overwrote the lower value. The RTI over-estimated that federate's EOT
+  and granted its downstream too early: a tardy message in centralized mode (seen once over TCP,
+  fast mode). Now `Rti` keeps the tags of forwarded messages per federate until its `Ltc` passes
+  them, and EOT uses min(NET, in-transit). Unit test `RtiSuite` feeds the frames by hand (an
+  end-to-end test with injected latency did not reproduce the race).
 - **A federate ends at the final tag.** A federate without timers (a relay) got `Known(Forever)`
   when its upstream finished and ended at its own last tag + 1 microstep, so its shutdown ran
   earlier than in the program without federates. The contract compared only the merged final tag
