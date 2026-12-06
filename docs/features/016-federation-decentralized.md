@@ -90,7 +90,7 @@ sequenceDiagram
   S->>R: 42 at (1 us, 0)
   R->>R: starts (1 us, 1): inputs known up to (1 us, 0)
   R->>R: input unknown at (1 us, 1): absent at once; ends
-  S--xR: 42 at (1 us, 1), 500 ms late: lost
+  S--xR: 42 at (1 us, 1), 50 ms late: lost
 ```
 
 ```mermaid
@@ -263,7 +263,7 @@ needs a value; an unknown name lists the federates.
   t + maxwait + absent_after is assumed absent (no subtraction of `after`).
 - **InputAbsentAtRequestedStopTag**: in real time, at a stop tag from a stop request
   (microstep > 0), an unknown input is assumed absent at once (reactor-c STAA thread waits 0). A
-  value sent 500 ms late at (1 us, 1) is lost there; in fast mode, and at the timeout's stop tag
+  value sent 50 ms late at (1 us, 1) is lost there; in fast mode, and at the timeout's stop tag
   (1 us, 0), it comes on time.
 - **TardyMessageDeliveredLate**: a message for a passed tag (tag order), or for the current tag
   after its port is resolved, is delivered one microstep after the later of the current tag and

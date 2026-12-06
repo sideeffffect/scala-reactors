@@ -188,11 +188,17 @@ object Runtime:
         if ok then IO.unit else awaitSignal *> ready
       }
 
-    /** Runs one reaction, then waits the virtual time its body slept (`BodyTime.Virtual`). */
+    /** Runs one reaction, then waits the virtual time its body slept (`BodyTime.Virtual`). A body
+      * in real time may block (`sleep`, I/O): `IO.blocking` hands the worker's queued fibers to
+      * another thread. Without it a fiber queued on that worker waited for the body (a federate
+      * missed a stop grant for the 500 ms of its peer's `sleep`).
+      */
     private def runOne(rid: Int): IO[(Int, Buffer)] =
-      now.flatMap(t => IO(s.runOne(rid, t))).flatTap { (_, b) =>
-        IO.sleep(FiniteDuration(b.slept, TimeUnit.NANOSECONDS)).whenA(b.slept > 0)
-      }
+      now
+        .flatMap(t => if s.realBodies then IO.blocking(s.runOne(rid, t)) else IO(s.runOne(rid, t)))
+        .flatTap { (_, b) =>
+          IO.sleep(FiniteDuration(b.slept, TimeUnit.NANOSECONDS)).whenA(b.slept > 0)
+        }
 
     private def runLevels: IO[Unit] = ready *> IO(s.nextBatch()).flatMap { batch =>
       if batch.isEmpty then IO.unit

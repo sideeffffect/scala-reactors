@@ -119,14 +119,14 @@ Feature: Federation and decentralized coordination
     And the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent and Gather may report a missing input
 
   @obligation:rule-success.InputAbsentAtRequestedStopTag
-  Scenario: rule InputAbsentAtRequestedStopTag — at the stop tag (1 us, 1) of a stop request the receiver does not wait: the value its sender sends there 500 ms late is lost, although maxwait is forever
+  Scenario: rule InputAbsentAtRequestedStopTag — at the stop tag (1 us, 1) of a stop request the receiver does not wait: the value its sender sends there 50 ms late is lost, although maxwait is forever
     Given the federation SlowAtRequestedStop with decentralized coordination
     When the federation runs in memory in real time until it stops
     Then every federate ends at (1 us, 1)
     And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42"
 
   @obligation:rule-failure.InputAbsentAtRequestedStopTag.1
-  Scenario: rule InputAbsentAtRequestedStopTag — fast mode keeps the wait at the stop tag: the value sent 500 ms late at (1 us, 1) comes on time
+  Scenario: rule InputAbsentAtRequestedStopTag — fast mode keeps the wait at the stop tag: the value sent 50 ms late at (1 us, 1) comes on time
     Given the federation SlowAtRequestedStop with decentralized coordination
     When the federation runs in memory in fast mode until it stops
     Then every federate ends at (1 us, 1)
@@ -134,7 +134,7 @@ Feature: Federation and decentralized coordination
     And the federation trace equals the trace of the program without federates
 
   @obligation:rule-failure.InputAbsentAtRequestedStopTag.2
-  Scenario: rule InputAbsentAtRequestedStopTag — the stop tag of a timeout (microstep 0) keeps the wait: the value sent 500 ms late at the timeout 1 us comes on time
+  Scenario: rule InputAbsentAtRequestedStopTag — the stop tag of a timeout (microstep 0) keeps the wait: the value sent 50 ms late at the timeout 1 us comes on time
     Given the federation SlowAtTimeout with decentralized coordination
     When the federation runs in memory in real time with timeout 1 us
     Then every federate ends at (1 us, 0)

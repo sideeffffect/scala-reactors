@@ -2444,6 +2444,9 @@ object Engine:
     /** Fast mode: no waiting for physical time. */
     def fast: Boolean = cfg.fast
 
+    /** Reaction bodies take real time: a `sleep` blocks the calling thread. */
+    def realBodies: Boolean = platform.bodyTime == BodyTime.Real
+
     /** Ends the run at `t` after its last tag was processed. */
     def finishRun(t: Tag): RunResult =
       asm.watchdogs.foreach(gen(_).incrementAndGet())
