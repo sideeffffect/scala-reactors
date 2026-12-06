@@ -18,7 +18,7 @@ static. Code: `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `res
 
 ## Interaction matrix
 
-| Pair | Behaviour | Tests (`InterplayContract`, both runtimes; `crosscheck`) |
+| Pair | Behaviour | Tests (`features/019-feature-interplay/` scenarios, both families, formerly `InterplayContract`; `crosscheck`) |
 |------|-----------|-----------------------------------------------------------|
 | Mutation × watchdog | Armed watchdogs survive a reassembly; created reactors' watchdogs work; a deleted reactor's watchdog never fires; real time gives the fast-mode tags | "a reassembly keeps armed watchdogs…", "(real time): watchdog handler threads across reassemblies", "(real time): a blocked watchdog timer thread neither loses nor moves expiries"; crosscheck `watchdog-nursery` |
 | Mutation × enclave | Mutations inside an enclave; trace equals the program without enclaves (workers 1 and 4) | "mutations inside an enclave give the trace…"; crosscheck `enclave-bank` |
@@ -54,6 +54,13 @@ Tests (`ExamplesContract`, both `examples-*` suites): behaviour; the Scala DSL t
 names and reaction order) gives the same trace; LF → Scala → LF and formatter round trips;
 validator. `crosscheck/CrossFederationSuite` "federated example on both runtimes (in memory):
 ResilientFederation" compares the two families.
+
+Since 2026-12-06 the interplay tests are the scenarios of `features/019-feature-interplay/`
+(spec `specs/019-feature-interplay.allium`, steps `InterplaySteps.scala`), which also run
+ResilientFederation and its DSL twin. They keep every old case and add two: an exception in a
+mutation without a supervisor fails the run, and a guarded pipeline in fast mode gets no `Tardy`
+fault. The old enclave-bank test compared only milliseconds; the scenario pins the answer at
+(5 ms, 1).
 
 ## Decisions
 
