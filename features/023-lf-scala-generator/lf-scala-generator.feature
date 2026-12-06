@@ -474,6 +474,17 @@ Feature: LF to Scala generator
     And the example port "main.d.got2" carries the values:
       | 2 |
 
+  @obligation:rule-success.FederateKeepsUnhandledFaultPolicy
+  Scenario: rule FederateKeepsUnhandledFaultPolicy — run: a federate with @on_unhandled_fault("fail_federate") fails alone; the other federate counts to the timeout
+    When the example "generator/FailingFederate" runs and federate "f" fails alone with an error containing "crash at 10 ms"
+    Then the example port "main.c.got" carries, at times in ms:
+      | 0  | 1 |
+      | 10 | 2 |
+      | 20 | 3 |
+      | 30 | 4 |
+      | 40 | 5 |
+      | 50 | 6 |
+
   @obligation:rule-success.StpValueIsAbsentAfterFallback @obligation:rule-success.StpHandlerIsTardy
   Scenario: rule StpValueIsAbsentAfterFallback — run: STP(2 s) waits for a slow federate; STAA(0) does not, and its handler runs
     # Physical by nature: n must pass tag 0 within the 300 ms busy-wait of s; w waits 2 s for it.

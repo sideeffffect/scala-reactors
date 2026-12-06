@@ -43,6 +43,24 @@ trait ExampleSteps extends World:
     result = Some(runExample(name))
   }
 
+  When(
+    """the example {string} runs and federate {string} fails alone with an error containing {string}"""
+  ) { (name: String, federate: String, text: String) =>
+    val (make, _) = Examples.example(name)
+    val idx = make() match
+      case f: Federation => Assembly.of(f).federates.indexWhere(_.name == federate)
+      case _             => throw AssertionError(s"$name is not a federation")
+    Steps.check(idx >= 0, s"no federate $federate")
+    try
+      val r = runExample(name)
+      throw AssertionError(s"no federate failed; final tag ${r.finalTag}")
+    catch
+      case FederationFailed(failed, results) =>
+        Steps.equal(failed.keySet, Set(idx), "failed federates")
+        Steps.check(failed(idx).getMessage.contains(text), failed(idx).getMessage)
+        result = Some(reactors.features.Observer.merge(results.toVector.sortBy(_._1).map(_._2)))
+  }
+
   Then("""the example port {string} carries the values:""") { (port: String, t: DataTable) =>
     Steps.equal(valuesOf(port).map(_._2.toString), rows(t).map(_.head), s"values of $port")
   }

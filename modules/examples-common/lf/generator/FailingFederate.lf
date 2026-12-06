@@ -1,0 +1,32 @@
+// Feature 023: @on_unhandled_fault("fail_federate") (project extension, feature 019). `f` throws at
+// 10 ms and fails alone; `c` has no link to it and counts to the timeout.
+target Scala {
+  timeout: 50 ms,
+  fast: true,
+  coordination: decentralized
+}
+
+reactor Crashes {
+  timer t(10 ms)
+
+  reaction(t) {=
+    throw IllegalStateException("crash at 10 ms")
+  =}
+}
+
+reactor Counts {
+  timer t(0, 10 ms)
+  state n: Int = 0
+  output got: Int
+
+  reaction(t) -> got {=
+    n.set(n.get + 1)
+    got.set(n.get)
+  =}
+}
+
+federated reactor FailingFederate {
+  @on_unhandled_fault("fail_federate")
+  f = new Crashes()
+  c = new Counts()
+}

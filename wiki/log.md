@@ -836,3 +836,9 @@
 - Feature Review 2026-12: keepalive and `StpViolation` marked fixed.
 ## [2026-12-06] lint | federation open items merge
 - Script: `python3 scripts/wiki-lint.py` clean. Heuristic: stale "starve" and "end marker" claims rewritten by the branch; no orphans.
+
+## [2026-12-06] learn | LF attribute @on_unhandled_fault
+- LF Tools: `@on_unhandled_fault("fail_federate"|"stop_federation")` on a federate (own extension) carries 019's per-federate `OnUnhandledFault`; validator 022 (`UnhandledFaultPolicyNeedsFederate`, `UnknownUnhandledFaultPolicyIsError`), generator 023 (`FederateKeepsUnhandledFaultPolicy`), exporter 024 (`FailingFederatePolicyIsExported`, `DefaultFederatePolicyIsNotExported`); the exporter dropped it before.
+- 023 runs a generated program with it (`examples-common/lf/generator/FailingFederate.lf`); with `"stop_federation"` the scenario fails (mutation check). 028 golden gained one row.
+## [2026-12-06] lint | LF attribute merge
+- Script: `python3 scripts/wiki-lint.py` clean; no orphans; LF Tools row date already 2026-12-06.

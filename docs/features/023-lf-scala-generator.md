@@ -154,6 +154,9 @@ by each family's examples module, like the programs of [Examples](027-examples.m
 time by nature. Their margins (900 ms for the arrival, 300 ms for `n` to pass tag 0, 1.7 s for
 `w`) are wide because a cold JVM under CPU load lagged more than the first margins (200 ms and
 50 ms) on 2026-12-06.
+`FailingFederate.lf` runs in fast mode: `f` (with `@on_unhandled_fault("fail_federate")`) throws at
+10 ms and fails alone, while `c` counts to the 50 ms timeout. With `"stop_federation"` the run
+stops at the fault, so the scenario fails (checked 2026-12-06).
 
 The generated `main` calls `LfMain.runFederation`: without flags all federates run in one process
 (in memory); `--rti` or `--federate <i|name>` runs one node over TCP at the `at` addresses.
