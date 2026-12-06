@@ -35,6 +35,26 @@ static. Code: `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `res
 | … local handling | Faults handled inside the federate; trace equals the twin | FedBank tests above |
 | … escalation beyond the top | `RunResult.unhandled`, stop consensus, all federates end at one tag; `runFederation` fails | "(c): an escalation beyond a federate stops the federation" (+ tcp) |
 
+## Example: all features together
+
+`modules/examples-common/lf/ResilientFederation.lf` (decentralized, fast, timeout 90 ms):
+
+- `src` (Requests) sends 3, 13, 2, 1, 0, 4, 5, 6 every 5 ms.
+- `pool` (`@maxwait(10 ms)`): a `Bank` that spawns a `Job` per request with a `mutation` (the LF
+  form of `DynamicBank`) under `@supervise(children = "bank", max_restarts = 5, within = 1 sec)`.
+  Job 13 throws at startup: `Crashed(main.pool.bank.r1, …)` at (5 ms, 1); the bank restarts
+  with its declared structure and state (`spawned` back to 0, so the next job is `r0` again).
+  All other requests are answered with 2 × req 5 ms later.
+- `ctl` (`@maxwait(forever)`): Primary/Backup with a watchdog and a supervisor with
+  `on_watchdog_expired = "reset(Degraded)"`. The primary hangs from 40 ms; the watchdog armed at
+  30 ms expires at (55 ms, 1); the backup's commands are applied from 60 ms.
+
+Tests (`ExamplesContract`, both `examples-*` suites): behaviour; the Scala DSL twin
+`modules/examples-common/test/src/examples/ResilientDsl.scala` (library `DynamicBank`, same
+names and reaction order) gives the same trace; LF → Scala → LF and formatter round trips;
+validator. `crosscheck/CrossFederationSuite` "federated example on both runtimes (in memory):
+ResilientFederation" compares the two families.
+
 ## Decisions
 
 - **Restart restores the declared structure.** OTP restarts a child from its child spec (the
@@ -89,6 +109,8 @@ static. Code: `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `res
 - `Coordinator.sendLink` read the destination of a scheduler's edge with its own (static) port
   ids; after a mutation in a federate, port ids differ → `IndexOutOfBoundsException`. Fix: look
   the link up by its stable id.
+- `LfExporter` left out `coordination: decentralized` (this generator's default) although
+  upstream LF defaults to centralized. Now always explicit.
 
 ## Gotchas
 

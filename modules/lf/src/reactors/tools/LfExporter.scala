@@ -115,9 +115,12 @@ object LfExporter:
       ast.Model(Some(target(cfg, main)), Nil, Nil, classes)
 
     private def target(cfg: Option[RunConfig], main: Reactor): ast.TargetDecl =
+      // Always explicit: upstream LF defaults to centralized, this generator to decentralized.
       val coordination = main match
-        case f: Federation if f.coordination == Coordination.Centralized =>
-          List(ast.KeyValue("coordination", ast.Element.Path("centralized")))
+        case f: Federation =>
+          val c =
+            if f.coordination == Coordination.Centralized then "centralized" else "decentralized"
+          List(ast.KeyValue("coordination", ast.Element.Path(c)))
         case _ => Nil
       val pairs = coordination ++ cfg.toList.flatMap { c =>
         c.timeout.toList.map(d =>

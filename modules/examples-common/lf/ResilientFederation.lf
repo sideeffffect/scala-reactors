@@ -1,0 +1,160 @@
+// All features together (see the wiki: Feature Interplay). A federation of three federates:
+// requests -> a pool that spawns one job per request (mutations, like DynamicBank) under a
+// supervisor -> a controller with a Primary/Backup fallback (watchdog, supervisor, modes).
+// Request 13 crashes its job: the supervisor restarts the bank empty. The primary hangs from
+// hang_at: its watchdog expires and the controller switches to the backup.
+target Scala {
+  timeout: 90 ms,
+  fast: true,
+  coordination: decentralized
+}
+
+reactor Requests {
+  output out: Int
+  timer t(0, 5 ms)
+  state i: Int = 0
+
+  reaction(t) -> out {=
+    val reqs = Vector(3, 13, 2, 1, 0, 4, 5, 6)
+    if i.get < reqs.size then out.set(reqs(i.get))
+    i.update(_ + 1)
+  =}
+}
+
+// Answers 2 * req 5 ms after it is created; request 13 crashes at startup.
+reactor Job(req: Int = 0) {
+  output response: Int
+  timer done(5 ms)
+
+  reaction(startup) {=
+    if req == 13 then throw IllegalArgumentException(s"bad request $req")
+  =}
+
+  reaction(done) -> response {= response.set(2 * req) =}
+}
+
+reactor Gather(capacity: Int = 2) {
+  input[capacity] in: Int
+  output out: {= Vector[(Int, Int)] =}
+
+  reaction(in) -> out {= out.set(in.presentChannels.map(i => i -> in(i).get)) =}
+}
+
+// DynamicBank in LF: a job per request in a free slot, FIFO when full, deleted after it answers.
+reactor Bank(capacity: Int = 2) {
+  input in: Int
+  output out: {= Vector[Int] =}
+  gather = new Gather(capacity = capacity)
+  logical action release: {= Vector[Int] =}
+  state slots: {= Vector[Option[Job]] =} = {= Vector.fill(capacity)(None) =}
+  state pending: {= Vector[Int] =} = {= Vector.empty =}
+  state spawned: Long = 0
+
+  mutation spawn(in, release) {= v =>
+    val freed = v(release).getOrElse(Vector.empty)
+    val afterRelease = v(slots).zipWithIndex.map((s, i) => if freed.contains(i) then None else s)
+    val queue = v(pending) ++ v(in).toVector
+    val free = afterRelease.indices.filter(afterRelease(_).isEmpty).toVector
+    val (now, later) = queue.splitAt(free.size)
+    val n0 = v(spawned)
+    for
+      _ <- Mutation.traverse(freed)(i =>
+        v(slots)(i).fold(Mutation.unit)(r =>
+          Mutation.disconnect(r.response, gather.in(i)) *> Mutation.delete(r)
+        )
+      )
+      made <- Mutation.traverse(now.zip(free).zipWithIndex) { case ((req, slot), k) =>
+        for
+          r <- Mutation.create(s"r${n0 + k}", Job(req))
+          _ <- Mutation.connect(r.response, gather.in(slot))
+        yield slot -> r
+      }
+      next = made.foldLeft(afterRelease)((s, sr) => s.updated(sr._1, Some(sr._2)))
+      _ <- Mutation.effects(
+        (slots := next) ++ (pending := later) ++ (spawned := n0 + made.size)
+      )
+    yield ()
+  =}
+
+  reaction(gather.out) -> out, release {=
+    val rs = gather.out.get
+    out.set(rs.map(_._2))
+    release.schedule(rs.map(_._1))
+  =}
+}
+
+// The bank under a supervisor: a crashed job restarts the bank (declared structure, empty).
+reactor Pool {
+  input in: Int
+  output out: Int
+  output log: String
+  bank = new Bank(capacity = 2)
+
+  @supervise(children = "bank", max_restarts = 5, within = 1 sec)
+  logical action sup: Vector<Fault>
+  in -> bank.in
+
+  reaction(sup) -> log {= log.set(sup.get.mkString("; ")) =}
+
+  reaction(bank.out) -> out {= out.set(bank.out.get.sum) =}
+}
+
+reactor Primary(hang_at: time = 40 ms) {
+  input value: Int
+  output command: Int
+  timer t(0, 10 ms)
+  state last: Int = 0
+  watchdog alive(25 ms) {=  =}
+
+  reaction(value) {= last.set(value.get) =}
+
+  reaction(t) -> command, alive {=
+    if elapsed < hang_at then
+      alive.start()
+      command.set(last.get * 2)
+  =}
+}
+
+reactor Backup {
+  input value: Int
+  output command: Int
+  timer t(0, 10 ms)
+  state last: Int = 0
+
+  reaction(value) {= last.set(value.get) =}
+
+  reaction(t) -> command {= command.set(last.get) =}
+}
+
+reactor Controller {
+  input value: Int
+  output applied: Int
+  output log: String
+  p = new Primary()
+  b = new Backup()
+
+  @supervise(children = "p", watch = "p.alive", on_watchdog_expired = "reset(Degraded)")
+  logical action sup: Vector<Fault>
+  value -> p.value
+  value -> b.value
+
+  reaction(sup) -> log {= log.set(sup.get.mkString("; ")) =}
+
+  initial mode Normal {
+    reaction(p.command) -> applied {= applied.set(p.command.get) =}
+  }
+
+  mode Degraded {
+    reaction(b.command) -> applied {= applied.set(b.command.get) =}
+  }
+}
+
+federated reactor ResilientFederation at 127.0.0.1:15210 {
+  src = new Requests() at 127.0.0.1:15211;
+  @maxwait(10 ms)
+  pool = new Pool() at 127.0.0.1:15212;
+  @maxwait(forever)
+  ctl = new Controller() at 127.0.0.1:15213;
+  src.out -> pool.in
+  pool.out -> ctl.value
+}

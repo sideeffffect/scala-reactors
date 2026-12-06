@@ -1,7 +1,7 @@
 package examples
 
 import reactors.*
-import reactors.lf.LfParser
+import reactors.lf.{Formatter, LfParser}
 import reactors.tools.*
 
 import java.nio.file.{Files, Path}
@@ -57,7 +57,7 @@ object Examples:
     )
 
   /** Federated examples: they run only through the federated runners. */
-  val federated: Vector[String] = Vector("FederatedPipeline")
+  val federated: Vector[String] = Vector("FederatedPipeline", "ResilientFederation")
 
   def example(name: String): (() => Reactor, RunConfig) = mainOf(lfDir.resolve(s"$name.lf"), name)
 
@@ -110,6 +110,72 @@ abstract class ExamplesContract extends munit.FunSuite:
     val seen = r.valuesOf("main.sink.seen").map((t, v) => t.time / 1000000L -> v)
     assertEquals(seen, (0 until 10).toVector.map(k => (10L * k + 5) -> 3 * (k + 1)))
     assertEquals(r.valuesOf("main.sink.late"), Vector.empty)
+
+  private def norm(r: RunResult): Vector[TraceEntry] =
+    r.trace.sortBy(e => (e.tag.time, e.tag.microstep, e.reaction))
+
+  private def resilient(): RunResult =
+    val (make, cfg) = example("ResilientFederation")
+    runFederationSync(make().asInstanceOf[Federation], cfg)
+
+  test("ResilientFederation: a crashed job restarts the bank; a hang switches to the backup"):
+    val r = resilient()
+    assertEquals(r.unhandled, Vector.empty)
+    def at(port: String) =
+      r.valuesOf(port).map((t, v) => (t.time / 1000000L, t.microstep, v))
+    // Request 13 crashes its job at 5 ms: the bank restarts empty; every other request is
+    // answered (2 * req) 5 ms after it arrives.
+    assertEquals(
+      at("main.pool.log"),
+      Vector(
+        (
+          5L,
+          1L,
+          Fault
+            .Crashed(
+              "main.pool.bank.r1",
+              "main.pool.bank.r1.reaction_1",
+              "java.lang.IllegalArgumentException: bad request 13"
+            )
+            .toString
+        )
+      )
+    )
+    assertEquals(
+      r.valuesOf("main.pool.out").map((t, v) => (t.time / 1000000L, v)),
+      Vector(5L -> 6, 15L -> 4, 20L -> 2, 25L -> 0, 30L -> 8, 35L -> 10, 40L -> 12)
+    )
+    // The primary hangs from 40 ms; its watchdog (armed at 30 ms) expires at 55 ms.
+    assertEquals(
+      at("main.ctl.log"),
+      Vector((55L, 1L, Fault.WatchdogExpired("main.ctl.p", "main.ctl.p.alive").toString))
+    )
+    assertEquals(
+      r.valuesOf("main.ctl.applied").map((t, v) => (t.time / 1000000L, v)),
+      Vector(0L -> 0, 10L -> 12, 20L -> 4, 30L -> 16) ++ (60L to 90L by 10L).map(_ -> 12)
+    )
+
+  test("ResilientFederation: the Scala DSL twin with the library DynamicBank gives the same trace"):
+    val (_, cfg) = example("ResilientFederation")
+    val dsl = runFederationSync(ResilientDsl.ResilientFederation(), cfg)
+    assertEquals(norm(dsl), norm(resilient()))
+    val asm = Assembly.of(ResilientDsl.ResilientFederation())
+    assertEquals(asm.federates.map(_.name), Vector("src", "pool", "ctl"))
+
+  test("formatter round trip: formatted LF parses to the same program (normalized)"):
+    (named ++ federated).foreach { name =>
+      val file = s"$name.lf"
+      val source = load(lfDir.resolve(file))
+      val text = Formatter.format(source.model)
+      val again = parser.parse(text).fold(e => fail(s"$file: ${e.message}\n$text"), identity)
+      val canon = Canon(source.classes.values.map(_.cls))
+      assertEquals(
+        again.reactors.map(canon.reactor),
+        source.model.reactors.map(canon.reactor),
+        s"$file\n$text"
+      )
+      assertEquals(canon.target(again.target), canon.target(source.model.target), file)
+    }
 
   test("HelloWorld runs"):
     assertEquals(
@@ -190,7 +256,7 @@ abstract class ExamplesContract extends munit.FunSuite:
     )
 
   test("Scala -> LF round trip: exported LF equals the source LF (normalized)"):
-    named.foreach { name =>
+    (named ++ federated).foreach { name =>
       val file = s"$name.lf"
       val (make, cfg) = example(name)
       val text = LfExporter.toLf(make(), Some(cfg)).fold(es => fail(es.mkString("\n")), identity)

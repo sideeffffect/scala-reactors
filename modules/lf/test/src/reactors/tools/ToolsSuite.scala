@@ -163,6 +163,15 @@ abstract class ToolsSuite extends FunSuite:
     val back = ScalaGenerator.generate(exported, ScalaGenerator.Options("my.runtime"))
     assert(back.isRight, back.left.toOption.mkString)
 
+  test("LF exporter: decentralized coordination is explicit (upstream LF defaults to centralized)"):
+    final class One extends Reactor:
+      val out = output[Int]
+      reaction(startup).effects(out)(out.set(1))
+    final class Fed extends Federation():
+      val a = federate(One())
+    val text = LfExporter.toLf(Fed(), None).fold(es => fail(es.mkString("\n")), identity)
+    assert(text.contains("coordination: decentralized"), text)
+
   test("LF exporter: hand-written Scala reactor round-trips through the parser"):
     final class Hello extends Reactor:
       val out = output[Int]

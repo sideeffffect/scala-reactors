@@ -148,7 +148,9 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - PR #4 alignment (done after the merge): `Elaborator.maxwaitOf(i, federate)` reads `@maxwait`
   as the federate form inside a federated reactor and as the enclave form elsewhere (a federate
   elaborates as a plain child). Same time syntax (`10 ms`, `0`).
-- Example: `modules/examples-common/lf/FederatedPipeline.lf`, run by both `examples-*` suites and
+- Examples: `modules/examples-common/lf/FederatedPipeline.lf` and
+  `ResilientFederation.lf` (federated + `mutation` + `@supervise` + `@maxwait` + watchdog +
+  modes; see [Feature Interplay](feature-interplay.md)), run by both `examples-*` suites and
   across runtimes in `crosscheck/CrossFederationSuite`.
 
 ## Scala → LF (`LfExporter.toLf`)
@@ -161,9 +163,13 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - Limits: inheritance is flattened (a subclass exports all inherited members, no `extends`);
   one class per Scala class (instances that differ in structure are not separate
   classes); a reference to one bank member is an error.
-- `ExamplesContract` checks the round trip LF → Scala → LF on 5 programs after normalization
-  (times in ns, member order ignored except reactions, default arguments dropped, comments
-  ignored).
+- `coordination` is always written for a federation (`decentralized` too): this generator
+  defaults to decentralized, upstream LF to centralized, so an omitted key would change the
+  meaning for `lfc` (bug found 2026-12-06 by the federated round trip).
+- `ExamplesContract` checks the round trip LF → Scala → LF on the named and the federated
+  examples after normalization (times in ns, member order ignored except reactions, default
+  arguments dropped, comments ignored). "formatter round trip" checks `Formatter.format` →
+  parse gives the same classes and target for the same files.
 
 ## Diagrams and CLI
 

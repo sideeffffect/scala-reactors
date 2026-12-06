@@ -13,7 +13,7 @@ Research plan, decisions, open questions and status.
 | [LF Tools](project/lf-tools.md) | Two LF parsers (cats-parse, hand-written; differential on 1304-file corpus), formatter (full grammar), validator, LF→Scala and Scala→LF generators, diagrams, `lfs` CLI, Scala target conventions (traits for inheritance, generics, banks), conformance suite, mutations | 2026-12-06 |
 | [Deterministic Supervision](project/deterministic-supervision.md) | Faults (crash, deadline miss, watchdog expiry, tardy) as logical events; OTP-style restart/stop/escalate, one-for-one/all/rest, intensity in logical time, fallback mode; `@supervise`, `@deadline_fault`, `@maxwait`; Primary/Backup example; decisions, gotchas | 2026-12-06 |
 | [Federation Implementation](project/federation-implementation.md) | Scala federations: `Federation`/`federate`/`link` (Codec, after, absentAfter, maxwait), frames and transports, decentralized and centralized (RTI, TAG/PTAG) coordination, tardy, stop consensus; PR #4 alignment; decisions, gotchas | 2026-12-06 |
-| [Feature Interplay](project/feature-interplay.md) | How mutations, supervision, enclaves, watchdogs and federation compose: interaction matrix with tests, restart restores declared structure, static enclave/federate edges, federate faults stop the federation, concurrency design (StructureLog, RW lock), bugs, gotchas | 2026-12-06 |
+| [Feature Interplay](project/feature-interplay.md) | How mutations, supervision, enclaves, watchdogs and federation compose: interaction matrix with tests, restart restores declared structure, static enclave/federate edges, federate faults stop the federation, concurrency design (StructureLog, RW lock), ResilientFederation example (all features in LF and DSL), bugs, gotchas | 2026-12-06 |
 
 ## reactors
 

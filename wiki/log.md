@@ -551,3 +551,9 @@
 
 ## [2026-12-06] lint | feature interplay
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: removed stale "no mutations with enclaves/watchdogs" claims in Mutations and Runtime Implementation; "Tardy as a fault" open question in Federation Implementation marked decided; new article linked from all four.
+
+## [2026-12-06] learn | ResilientFederation example and exporter coordination fix
+- Updated: project/feature-interplay.md (example section, exporter bug), project/lf-tools.md (examples, exporter writes `coordination` always, formatter and federated round trips), project/deterministic-supervision.md (example link).
+
+## [2026-12-06] lint | ResilientFederation
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: new example linked from Feature Interplay, LF Tools and Deterministic Supervision; round-trip claim "5 programs" replaced by "named and federated examples".
