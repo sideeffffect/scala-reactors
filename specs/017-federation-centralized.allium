@@ -85,6 +85,9 @@ entity FederateState {
     done: Boolean
     -- The latest physical time the federate claimed as a bound of its NET (null: none).
     claimed_floor: Duration?
+    -- The least delay from a physical source of the federate to an output link (reactor-c
+    -- `min_delay_from_physical_action_to_federate_output`; null: no such path).
+    physical_to_output: Duration?
 }
 
 -- The end of the run of one federate.
@@ -163,14 +166,28 @@ rule RtiGrantsProvisionalTag {
     ensures: state.provisionally_granted = g
 }
 
--- A federate with a physical action claims as NET at most its physical clock (reactor-c
--- `bounded_NET`): the action may still produce an output then. A physical event scheduled later gets
--- a tag at or above every bound already claimed (reactor-c reads the clock for `lf_schedule` under
--- the mutex that `bounded_NET` holds). So the NET never goes back, and a PTAG granted on it stays
--- safe. Without this, LF `StpViolation.lf` hung: an event read its clock, a NET above that time
--- went out, and then the event came below it.
--- Deviation (docs/features/017-federation-centralized.md): the bound is the physical clock;
--- reactor-c adds the least delay from a physical action to an output, minus 1 ns.
+-- A federate with a path from a physical source to an output link claims as NET at most
+-- (clock + least delay on that path - 1 ns, 0) (reactor-c `bounded_NET`): an event of that source
+-- cannot reach an output earlier. The path follows reactions, ports, local connections and logical
+-- actions (with their delays), as LF `FederateInstance.findOutputsConnectedToPhysicalActions`.
+-- Without such a path the NET is the earliest queued tag.
+-- Deviation (docs/features/017-federation-centralized.md): physical sources are physical actions
+-- (as reactor-c), watchdogs and receivers of physical links: they too schedule from a physical
+-- clock outside the event queue. Decentralized federates bound the horizons of their outputs the
+-- same way (LF generates the delay for centralized federates only).
+rule NetBoundedByPhysicalPath {
+    when: NetComputed(state, queued, clock, bound)
+    requires: state.physical_to_output != null
+        and bound.time = clock + state.physical_to_output - 1.nanosecond and bound.microstep = 0
+    let at = if queued != null and queued.precedes(bound): queued else: bound
+    ensures: NetSent(state, at)
+}
+
+-- A physical event gets a tag at or above every NET bound already claimed (reactor-c reads the
+-- clock for `lf_schedule` under the mutex that `bounded_NET` holds). So the NET never goes back,
+-- and a PTAG granted on it stays safe. Without this, LF `StpViolation.lf` hung: an event read its
+-- clock, a NET above that time went out, and then the event came below it. A watchdog expiry
+-- counts as a physical event.
 rule PhysicalEventNotBelowClaimedNet {
     when: PhysicalEventScheduled(state, physical)
     let at = if state.claimed_floor != null and physical < state.claimed_floor: state.claimed_floor else: physical

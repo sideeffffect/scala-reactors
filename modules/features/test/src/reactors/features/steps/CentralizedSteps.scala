@@ -245,6 +245,44 @@ trait CentralizedSteps extends FederationSteps:
 
   // Stop consensus end to end
 
+  // reactor-c `bounded_NET`.
+  private var recording: Option[Recording] = None
+
+  Given("""every frame sent is recorded with the sender's clock""") { () =>
+    transport = () =>
+      val r = Recording(InMemoryTransport())
+      recording = Some(r)
+      r
+  }
+
+  private def nets(i: Int): Vector[(Long, Tag)] =
+    val ns = recording.getOrElse(sys.error("no recording")).nets(i)
+    Steps.check(ns.nonEmpty, s"no NET from federate $i")
+    ns
+
+  Then("""federate {int} sends a NET above its clock""") { (i: Int) =>
+    val ns = nets(i)
+    Steps.check(ns.exists((at, t) => t.time > at), s"NETs (clock, tag): $ns")
+  }
+
+  Then("""every NET of federate {int} is below its clock plus {duration}""") {
+    (i: Int, d: Duration) =>
+      val ns = nets(i)
+      val over = ns.filter((at, t) => t.time > at + d.toNanos - 1)
+      Steps.equal(over, Vector.empty, s"NETs (clock, tag) at or above the clock + $d")
+  }
+
+  Then("""federate {int} sends NET {duration} while its clock is below {duration}""") {
+    (i: Int, net: Duration, clock: Duration) =>
+      val start = fedResults.head.startTime
+      val ns = nets(i)
+      Steps.check(
+        ns.exists((at, t) => t == Tag(start + net.toNanos, 0) && at < start + clock.toNanos),
+        s"NETs (clock, tag) relative to the start: ${ns
+            .map((a, t) => (a - start, t.relativeTo(start)))}"
+      )
+  }
+
   Given("""every stop-consensus frame takes {duration} on the in-memory transport""") {
     (d: Duration) =>
       transport = () => stopLatency(d)

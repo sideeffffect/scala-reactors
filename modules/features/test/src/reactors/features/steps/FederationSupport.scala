@@ -66,6 +66,24 @@ object FederationSupport:
               e.close()
           }
 
+  /** `base`, recording each frame a node sends with the wall clock (ns) at the send. */
+  final class Recording(base: Transport) extends Transport:
+    val sent = java.util.concurrent.ConcurrentLinkedQueue[(Long, Int, Int, Frame)]()
+    def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint =
+      val e = base.join(me, deliver)
+      new Endpoint:
+        def send(to: Int, f: Frame): Unit =
+          sent.add((Engine.wallNanos(), me, to, f))
+          e.send(to, f)
+        def close(): Unit = e.close()
+
+    /** NETs sent by federate `i`: (clock at the send, tag), without `forever`. */
+    def nets(i: Int): Vector[(Long, Tag)] =
+      import scala.jdk.CollectionConverters.*
+      sent.asScala.toVector.collect {
+        case (at, `i`, _, Frame.Net(_, t)) if t != Tag.Forever => at -> t
+      }
+
   /** An in-memory transport where each stop-consensus frame takes `d`. */
   def stopLatency(d: Duration): InMemoryTransport = InMemoryTransport((_, _, f) =>
     f match

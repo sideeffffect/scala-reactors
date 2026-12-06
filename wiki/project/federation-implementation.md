@@ -1,7 +1,7 @@
 # Federation Implementation
 
 > Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018 and 029, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
-> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md)
+> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md); [reactor-c tag helpers and LF physical min delay](../../raw/distributed/2026-12-06-reactor-c-tag-helpers-and-physical-min-delay.md)
 
 ## Overview
 
@@ -157,12 +157,31 @@ receiver's NET on a `Msg`.
   `FedPorts.SourcedLoop`).
 - The RTI calls `grants()` right after `Start`: NET does not change at start, so no `Net` frame
   would trigger the first grant.
-- **Physical floor.** A federate with physical sources sends NET ≤ its clock (reactor-c
-  `bounded_NET`). `Coordinator.claimed`/`physFloor` record the floor claimed per enclave;
-  `stampPhysical` tags a new physical event at max(its clock reading, claimed floor), under the
-  coordinator lock; `Scheduler.drained`/`settle` keep events polled from the inbox in the floor
-  until the coordinator has taken the next tag. Before (2026-12-06) the NET could go back: LF
-  `StpViolation.lf` hung (spec 017 rule `PhysicalEventNotBelowClaimedNet`).
+- **Physical floor.** A federate with physical sources sends NET ≤ (clock + d - 1 ns, 0), d = the
+  least delay from a physical source to an output link (reactor-c `bounded_NET` with
+  `min_delay_from_physical_action_to_federate_output`; LF `FederateInstance.minDelayFromPhysicalActionTo`).
+  `Coordinator.physicalToOutput` computes d per enclave (Dijkstra over reactions, ports, local
+  connections and logical actions with their min delay; sources: physical actions, watchdogs,
+  physical-link inputs). No path: no bound, the NET is the next queued event. `outFloor` gives the
+  bound; the centralized NET and the decentralized output horizons (`eot(now, outputs = true)`) use
+  it. LF generates d only for centralized; reactor-c counts physical actions only.
+  `Coordinator.claimed`/`physFloor` record the clock floor claimed per enclave; `stampPhysical`
+  tags a new physical event at max(its clock reading, claimed floor), under the coordinator lock;
+  `Scheduler.drained`/`settle` keep events polled from the inbox in the floor until the coordinator
+  has taken the next tag. Before (2026-12-06) the NET could go back: LF `StpViolation.lf` hung
+  (spec 017 rules `PhysicalEventNotBelowClaimedNet`, `NetBoundedByPhysicalPath`).
+- **Watchdog expiries are physical events.** A real-time watchdog expires on a timer thread.
+  `Scheduler.inboxFloor` counts pending expiries (`wdInbox`, `armed` with a current `gen`) in the
+  floor; `fireWatchdog`/`claimExpired` take the `gen` CAS and queue the expiry under the
+  coordinator lock. A logical action scheduled by the handler goes to `HandlerCtx.queued` and then
+  into the inbox with the expiry, so it is stamped like a physical event (at or above the claimed
+  floor). Before, its tag came from the expiry alone and could fall below a NET already sent
+  (scenario "WatchdogNet": a handler of 8 ms, downstream timer 1 ms).
+- **Cold-JVM start lag.** A federate says hello before it builds its engine (reactor-c: after it
+  initialized). Cold: build about 80 ms, startup reaction about 130 ms after the start time
+  (measured 2026-12-06 with debug prints, `StpViolation` alone, start delay 0). It then failed 10
+  of 10 at 0417b92 (all ten physical events past its 200 ms timeout); with a 500 ms start delay the
+  lag was 25 ms and it passed. In the full suite the JVM is warm. Open: send hello after the build.
 - **Unread links resolve before the tag ends.** `Scheduler.readLevel`: centralized, a link with no
   reader still holds the tag at level `Int.MaxValue`. Else the federate sent LTC past a message
   on its way, the RTI kept it in transit for good, and LF `DisconnectedInput.lf` hung.

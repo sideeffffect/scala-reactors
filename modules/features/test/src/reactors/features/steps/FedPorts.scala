@@ -638,6 +638,34 @@ object FedPorts:
   // For the RTI fed by hand: src -> m, and m <-> d without delays (a zero-delay cycle with an
   // upstream outside it).
 
+  // reactor-c `bounded_NET`: a physical action with min delay 30 ms. `toOutput`: its reaction
+  // writes the federate's linked output; else only a local port (no path to an output).
+  final class Sensed(toOutput: Boolean) extends Reactor:
+    val out = output[Int]
+    val local = output[Int]
+    val a = physicalAction[Int](minDelay = 30.ms)
+    if toOutput then reaction(a).effects(out)(out.set(a.get))
+    else reaction(a).effects(local)(local.set(a.get))
+
+  final class PhysicalNet(c: Coordination, toOutput: Boolean) extends Federation(c):
+    val p = federate(Sensed(toOutput))
+    val s = federate(FedPrograms.FedSink(10.ms))
+    link(p.out(_.out), s.in(_.in))
+
+  // A watchdog of 5 ms, restarted every 10 ms; its handler takes 8 ms; its expiry reaction writes
+  // the linked output. While the handler runs, the federate's NET must not pass the expiry.
+  final class SlowWatchdog extends Reactor:
+    val out = output[Int]
+    val t = timer(Duration.Zero, 10.ms)
+    val wd = watchdog(5.ms)(Thread.sleep(8))
+    reaction(t).effects(wd)(wd.start())
+    reaction(wd).effects(out)(out.set(1))
+
+  final class WatchdogNet(c: Coordination) extends Federation(c):
+    val w = federate(SlowWatchdog())
+    val s = federate(FedPrograms.FedSink(1.ms))
+    link(w.out(_.out), s.in(_.in))
+
   final class Merge extends Reactor:
     val in1 = input[Int]
     val in2 = input[Int]
@@ -666,6 +694,9 @@ object FedPorts:
     "DecentralizedMicrosteps" ->
       Port(DecentralizedMicrosteps(_, _), Some(() => DecentralizedMicrostepsTwin())),
     "BusyMicrosteps" -> Port(BusyMicrosteps(_, _), None),
+    "PhysicalActionToOutput" -> Port((c, _) => PhysicalNet(c, toOutput = true), None),
+    "PhysicalActionWithoutOutput" -> Port((c, _) => PhysicalNet(c, toOutput = false), None),
+    "WatchdogNet" -> Port((c, _) => WatchdogNet(c), None),
     "DecentralizedLagging" ->
       plain(DecentralizedLagging(_), () => DecentralizedLaggingTwin()),
     "MultipleSTP" -> Port((c, _) => MultipleSTP(c), None),

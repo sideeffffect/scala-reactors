@@ -210,6 +210,28 @@ Feature: Centralized coordination, the RTI and stop consensus
     Then federated port "main.r0.r.count" has the values "200 ms: 10"
     And federated port "main.r1.r.count" has the values "200 ms: 10"
 
+  @obligation:rule-success.PhysicalEventNotBelowClaimedNet
+  Scenario: rule PhysicalEventNotBelowClaimedNet — a watchdog expiry is a physical event: while its handler runs 8 ms, the NET does not pass the expiry, and the message of its reaction is on time at a downstream federate with a 1 ms timer
+    Given the federation WatchdogNet with centralized coordination
+    When the federation runs in memory in real time with timeout 50 ms
+    Then federated port "main.s.seen" has the values "5 ms: 1, 15 ms: 1, 25 ms: 1, 35 ms: 1, 45 ms: 1"
+    And federated port "main.s.late" has no value
+
+  @obligation:rule-success.NetBoundedByPhysicalPath
+  Scenario: rule NetBoundedByPhysicalPath — a physical action with min delay 30 ms that reaches an output bounds the NET by the clock plus 30 ms minus 1 ns (reactor-c bounded_NET)
+    Given the federation PhysicalActionToOutput with centralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federate 0 sends a NET above its clock
+    And every NET of federate 0 is below its clock plus 30 ms
+
+  @obligation:rule-failure.NetBoundedByPhysicalPath.1
+  Scenario: rule NetBoundedByPhysicalPath — a physical action that reaches no output does not bound the NET: it is the next event, the timeout
+    Given the federation PhysicalActionWithoutOutput with centralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federate 0 sends NET 100 ms while its clock is below 50 ms
+
   @obligation:rule-success.RtiFixesStartTime
   Scenario: rule RtiFixesStartTime — the start time is the latest clock, sent to every federate
     Given the RTI of the federated pipeline with centralized coordination, fed by hand

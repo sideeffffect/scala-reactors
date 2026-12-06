@@ -85,9 +85,22 @@ sequenceDiagram
 
 ## Physical actions and the NET
 
-A federate with a physical action may produce an output at any physical time. So its NET is at
-most its physical clock (reactor-c `bounded_NET`); a 5 ms heartbeat republishes it as the clock
-moves. A physical event scheduled later gets a tag at or above every bound the federate already
+A federate with a physical action may produce an output at any physical time. An event of the
+action reaches an output link no earlier than the least delay d on a path from the action to that
+output (min delays of physical and logical actions, `after` of local connections). So its NET is
+at most (clock + d - 1 ns, 0) (reactor-c `bounded_NET` with
+`min_delay_from_physical_action_to_federate_output`); a 5 ms heartbeat republishes it as the clock
+moves. A physical action without a path to an output does not bound the NET: the federate claims
+its next queued event. A watchdog expiry and the input of a physical link are physical sources too
+(d from them on). Decentralized federates bound the horizons of their outputs the same way.
+
+```mermaid
+flowchart LR
+  P["physical action<br/>min delay 30 ms"] --> R[reaction] --> O[output link]
+  O -. "NET ≤ clock + 30 ms - 1 ns" .-> RTI
+```
+
+A physical event scheduled later gets a tag at or above every bound the federate already
 claimed: reactor-c reads the clock for `lf_schedule` under the mutex that `bounded_NET` holds. This
 runtime records the claimed bound under the coordinator lock. It stamps each physical event no
 lower, and counts events drained from the inbox but not yet in the NET.
@@ -164,8 +177,13 @@ sequenceDiagram
   pipeline relay with EIMT = NET gets no PTAG; it waits for its upstream's LTC and then gets TAG.
   Ported LF test: `LoopDistributedCentralizedPrecedence.lf` (period 10 ms here), fast and real
   time: in the cycle, reaction(in) runs before the later reaction(t) at every tag.
+- **NetBoundedByPhysicalPath**: a federate with a path from a physical source to an output link
+  claims as NET at most (clock + least delay on the path - 1 ns, 0); a min delay of 30 ms gives
+  NETs above the clock and below clock + 30 ms. Without such a path, the NET is the next queued
+  event (here the timeout).
 - **PhysicalEventNotBelowClaimedNet**: a physical event gets a tag at or above every NET bound
-  its federate claimed; the NET never goes back. Ported LF test: `StpViolation.lf`.
+  its federate claimed; the NET never goes back. A watchdog expiry counts as a physical event: its
+  logical actions and its reaction stay at or above the bound. Ported LF test: `StpViolation.lf`.
 - **StopRequestOpensRound**, **StopGrantedAtLargestReply**: stop consensus, both coordinations.
 
 Invariants:
@@ -195,13 +213,21 @@ Invariants:
   matrix and sends downstream-next-event-tags so that federates skip useless NETs. This RTI
   computes EOT as a fixed point over the direct upstream sets each time. Same grants, more work.
 - **Start delay 0 in tests.** LF waits about 1 s after the latest clock. Tests use 0 because all
-  nodes share one clock.
+  nodes share one clock. A federate also says hello before it builds its engine (reactor-c: after
+  it initialized). In a cold JVM the build takes about 80 ms and the startup reaction runs about
+  130 ms after the start time; a real-time scenario that runs alone (as `StpViolation` with a
+  200 ms timeout) can lose its physical events past the timeout then. In the full suite the JVM
+  is warm.
 - **No clock synchronization, no federation id, no transient federates.**
-- **NET bound by the clock alone.** reactor-c bounds the NET of a federate with physical actions
-  by the clock plus the least delay from a physical action to an output, minus 1 ns, and inserts
-  dummy events every `ADVANCE_MESSAGE_INTERVAL`. This runtime bounds it by the clock (or the
-  oldest physical event not yet queued) and republishes on a 5 ms heartbeat. More grants, same
-  tags.
+- **More physical sources.** reactor-c computes the bound from physical actions only (LF
+  `FederateInstance.findOutputsConnectedToPhysicalActions`). This runtime also counts watchdogs
+  and inputs of physical links as sources: they schedule from a physical clock outside the event
+  queue, as a physical action does. Without them the NET could pass a watchdog expiry. reactor-c
+  also inserts dummy events every `ADVANCE_MESSAGE_INTERVAL`; this runtime republishes the NET on
+  a 5 ms heartbeat. Same tags.
+- **Decentralized horizons.** LF generates the minimum delay only for centralized federates. This
+  runtime also bounds the output horizons of decentralized federates by it, so that an output
+  of a federate with a slow physical path is known absent sooner. Same tags.
 - **Stop cap.** While a stop is pending, a federate caps its horizons and NET at the stop bound so
   that zero-delay paths cannot run past it. reactor-c has no such cap; it reduces how far past the
   twin's stop tag a decentralized federation may end.
