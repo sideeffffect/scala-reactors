@@ -1,7 +1,7 @@
 # Feature Review 2026-12: Specs and Scenarios vs Literature
 
 > Sources: Independent review by six read-only agents, 2026-12-06 (specs/, docs/features/, features/, step definitions, engine); LF checkout f98cfbe (2026-11-25): test/*/src, LFValidator.java, GeneratorUtils.java; reactor-c core/tag.c (GitHub main, 2026-12-06)
-> Raw: [reactor-c schedule trigger](../../raw/lingua-franca/reactor-c-schedule-trigger.md); [RTI grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [LF validator checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md)
+> Raw: [reactor-c schedule trigger](../../raw/lingua-franca/reactor-c-schedule-trigger.md); [RTI grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [LF validator checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md); [lfc keepalive accommodation](../../raw/lingua-franca/2026-12-06-lfc-keepalive-accommodation.md)
 
 ## Overview
 
@@ -28,7 +28,7 @@ are the HIGH and MEDIUM ones. Each is a claim from code reading; it was not run.
 
 - 004: `~>` breaks loops (`Assembly.isDelayed`) but the spec says only `after` and actions. No hierarchical networks in `RandomNetworks.genNet`.
 - 002/003: no scenario for one reaction with two present triggers (`DoubleTrigger.lf`); `after` tested for one message only (`AfterOverlapped.lf`); no pass-through connections across hierarchy levels.
-- 007/008 keepalive: the doc says reactor-c stops on an empty queue. But lfc turns `keepalive` on with a warning when a program has a physical action (`GeneratorUtils.accommodatePhysicalActionsIfPresent`, C/Python/TS; not Cpp/Rust). This resolves the open question in [log 2026-12-06](../log.md). Physical actions scheduled from a reaction read physical time after the reaction (deviation, undocumented).
+- 007/008 keepalive: the doc says reactor-c stops on an empty queue. But lfc turns `keepalive` on with a warning when a program has a physical action (`GeneratorUtils.accommodatePhysicalActionsIfPresent`, C/Python/TS; not Cpp/Rust; only when `keepalive` is not set explicitly; checked 2026-12-06). This resolves the open question in [log 2026-12-06](../log.md). Physical actions scheduled from a reaction read physical time after the reaction (deviation, undocumented).
 - 009: no `DeadlineZero.lf` scenario; no same-level slow reaction; `lf_update_deadline` missing and undocumented.
 - 010: no self-transition with reset, `ModalAfter`, `ModalCycleBreaker`, modes × banks, modes × watchdog.
 - 011: hierarchy, `after` on banks, `DualBanks`, `bank_index` in initializers, nested banks, channel iteration order (`Sparse.lf`).

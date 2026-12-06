@@ -619,3 +619,11 @@
 
 ## [2026-12-06] lint | feature review
 - Script: `python3 scripts/wiki-lint.py`; heuristic: new article linked from index and See Also.
+
+## [2026-12-06] ingest | lfc automatic keepalive
+- Raw: `raw/lingua-franca/2026-12-06-lfc-keepalive-accommodation.md` (GeneratorUtils, Target, GeneratorBase at lingua-franca 804bb6f).
+- Confirms the Feature Review claim: lfc sets `keepalive: true` with a warning for a physical action unless keepalive is set explicitly; all targets except C++ and Rust. Recorded in Actions and Timers and Allium Features (facts of the open question resolved; adopting it in the Scala generator is still an owner decision).
+
+## [2026-12-06] lint | Feature Review 2026-12
+- Checked 030f3a7. New article Feature Review 2026-12 was an orphan (index and log only): now linked from Allium Features and Actions and Timers.
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.

@@ -107,7 +107,9 @@ Found while specifying (each with a scenario):
 Open question (no decision recorded): keepalive with physical actions. The LF handbook says a
 program with a physical action does not starve; reactor-c `_lf_next_locked` and this runtime stop
 on an empty queue unless `keepalive`. Documented in `docs/features/007-physical-actions.md` and
-[Actions and Timers](../reactors/actions-and-timers.md).
+[Actions and Timers](../reactors/actions-and-timers.md). Facts since resolved: `lfc` turns
+`keepalive` on (with a warning) for a physical action unless keepalive is set explicitly, on all
+targets except C++ and Rust; whether the Scala generator copies this is still undecided.
 
 ## How the specs were written (skill)
 
@@ -176,3 +178,4 @@ on an empty queue unless `keepalive`. Documented in `docs/features/007-physical-
 - [Runtime Implementation](runtime-implementation.md)
 - [LF Tools](lf-tools.md)
 - [Skill: Property-Based Testing](../skills/property-based-testing.md)
+- [Feature Review 2026-12](feature-review-2026-12.md): open HIGH/MEDIUM findings against literature and upstream

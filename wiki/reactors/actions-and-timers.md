@@ -1,7 +1,7 @@
 # Actions and Timers
 
-> Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/reactor-c lib/schedule.c, 2026-11-13; lf-lang/lingua-franca test/C/src/LastTimeUpdate.lf and LFValidator.java, commit f98cfbe, 2026-11-25
-> Raw: [Actions](../../raw/lingua-franca/lf-handbook-actions.md); [Time and timers](../../raw/lingua-franca/lf-handbook-time-and-timers.md); [Superdense time](../../raw/lingua-franca/lf-handbook-superdense-time.md); [reactor-c schedule excerpt](../../raw/lingua-franca/reactor-c-schedule-trigger.md); [C target details](../../raw/lingua-franca/lf-handbook-target-language-details.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md)
+> Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/reactor-c lib/schedule.c, 2026-11-13; lf-lang/lingua-franca test/C/src/LastTimeUpdate.lf and LFValidator.java, commit f98cfbe, 2026-11-25; lingua-franca GeneratorUtils.java and Target.java at 804bb6f, 2026-12-06
+> Raw: [Actions](../../raw/lingua-franca/lf-handbook-actions.md); [Time and timers](../../raw/lingua-franca/lf-handbook-time-and-timers.md); [Superdense time](../../raw/lingua-franca/lf-handbook-superdense-time.md); [reactor-c schedule excerpt](../../raw/lingua-franca/reactor-c-schedule-trigger.md); [C target details](../../raw/lingua-franca/lf-handbook-target-language-details.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md); [lfc keepalive accommodation](../../raw/lingua-franca/2026-12-06-lfc-keepalive-accommodation.md)
 
 ## Overview
 
@@ -100,6 +100,14 @@ main reactor {
   actions"; reactor-c's `_lf_next_locked` reads only the queue and `keepalive`. This project
   follows the runtime code (keepalive must be set); no decision recorded (open question,
   2026-12-06, feature 007/008 documents).
+- The conflict is resolved in the compiler: `lfc` sets `keepalive: true` with a warning ("Setting
+  keepalive to true because of the physical action ...") when a program has a physical action and
+  `keepalive` is not set explicitly (`GeneratorUtils.accommodatePhysicalActionsIfPresent`). All
+  targets except C++ and Rust do this (`Target.setsKeepAliveOptionAutomatically`). An explicit
+  `keepalive: false` stays false. So the handbook describes C/Python/TS programs as compiled; the
+  runtime alone stops. Found by the [Feature Review](../project/feature-review-2026-12.md);
+  source checked 2026-12-06 (lingua-franca 804bb6f). Whether this runtime's generator should
+  copy it is an owner decision.
 
 ```lf
 target C { keepalive: true }
