@@ -2,19 +2,14 @@ package reactors
 
 import reactors.typelevel.Runtime
 
-import cats.effect.IO
-import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import munit.{CatsEffectSuite, ScalaCheckEffectSuite}
 import org.scalacheck.effect.PropF
 import org.scalacheck.Gen
 import reactors.RandomNetworks.{*, given}
 
-import java.util.Base64
-
 /** Properties of random reactor networks: model-based (runtime vs. reference simulator),
-  * metamorphic (workers, virtual clock and scheduler seeds, banks, hierarchy, modes), and a graph
-  * oracle for assembly.
+  * metamorphic (workers, banks, hierarchy, modes), and a graph oracle for assembly.
   */
 class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
 
@@ -31,27 +26,6 @@ class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
   private def assertNodes(got: Map[Int, String], exp: Map[Int, String], spec: NetSpec): Unit =
     exp.keys.toVector.sorted.foreach(j => assertEquals(got(j), exp(j), s"n$j in $spec"))
 
-  /** Scheduler settings; no `Shrink`, so a failure keeps them as generated. */
-  private final case class Sched(workers: Int, seed: String)
-
-  /** `TestControl` seeds are Base64 of a decimal `Long`; the seed permutes tasks that are ready at
-    * the same virtual time.
-    */
-  private val genSched: Gen[Sched] =
-    for
-      w <- Gen.oneOf(1, 2, 4)
-      l <- Gen.long
-    yield Sched(w, Base64.getEncoder.encodeToString(l.toString.getBytes))
-
-  test("real time under a virtual clock: same trace as fast mode, for any scheduler seed"):
-    PropF.forAllF(genNet(maxNodes = 5), genSched) { (spec, sched) =>
-      val rtCfg = RunConfig(timeout = Some(timeout), workers = sched.workers)
-      for
-        f <- Runtime.run(RNet(spec), fast)
-        rt <- TestControl.executeEmbed(Runtime.run(RNet(spec), rtCfg), seed = Some(sched.seed))
-      yield
-        assertEquals(rt.trace, f.trace, s"$sched\n$spec")
-        assertEquals(rt.finalTag, f.finalTag)
     }
 
   /** `k` copies of the network in a bank, one level deeper. */
@@ -151,14 +125,3 @@ class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
         }
     }
 
-  test("deadlines are never missed when the runtime keeps up with a virtual clock"):
-    PropF.forAllF(genNet(maxNodes = 5), fixed(Gen.choose(0L, 5L))) { (spec, d) =>
-      val net = RNet(spec, deadline = Some(d.value.ms))
-      val rtCfg = RunConfig(timeout = Some(timeout))
-      for
-        plain <- Runtime.run(RNet(spec), fast)
-        rt <- TestControl.executeEmbed(Runtime.run(net, rtCfg))
-      yield
-        assert(!rt.trace.exists(_.writes.exists(_._2 == RNode.Late)), spec.toString)
-        assertEquals(rt.trace, plain.trace, spec.toString)
-    }

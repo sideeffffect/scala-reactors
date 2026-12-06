@@ -13,7 +13,7 @@ Module `core` (package `reactors`, no dependencies) holds the DSL, assembly and 
 `runtime-typelevel` (`reactors.typelevel.Runtime`, cats-effect + fs2) and `runtime-zio`
 (`reactors.zio.Runtime`, zio-blocks; on `main` since commit `03355f9`).
 Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `StructureSuite.scala`
-(10) and the property suites `NetworkPropertySuite.scala`, `ActionPropertySuite.scala`, and
+(10) and the property suites `NetworkPropertySuite.scala` and
 `modules/core/test/src/reactors/TimePropertySuite.scala`
 ([Property-Based Testing](../skills/property-based-testing.md)).
 
@@ -49,7 +49,14 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   `Platform.submit` runs inline (it only enqueues and wakes). Clock: `Instant.now()`. API:
   `Runtime.run: Async[RunResult]`, `Runtime.start: zio.blocks.scope.Resource[Running]`,
   `Running.schedule: Unit`, `Running.feed(zio.blocks.streams.Stream)`, `Running.cancel()`.
-  No virtual time: its tests use fast mode or short real-time runs.
+  No virtual time in zio-blocks (`Async` runs on the common pool, clock `Instant.now()`). The
+  feature scenarios (`Family.runVirtual`) run the Typelevel runtime under `TestControl` and, for
+  the ZIO family, drive the shared engine with `VirtualClock`
+  (`modules/features/test/src/reactors/features/VirtualTime.scala`): one thread, virtual
+  physical time that jumps to the earliest wanted tag or outside step when no task can progress,
+  a seed that permutes ready tasks, enclaves and the reactions of a batch (`workers > 1`). It
+  needs only the public `Engine.Program`/`Scheduler` API; federates and real-time watchdogs are
+  not supported (2026-12-06).
 - **Shared tests**: `modules/core/test/src/reactors/RuntimeContract.scala`, an abstract suite
   both runtimes run (`TypelevelContractSuite`, `ZioContractSuite`): random networks vs the
   reference simulator, workers, real time = fast mode, error propagation, physical actions from

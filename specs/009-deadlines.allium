@@ -1,0 +1,98 @@
+-- allium: 3
+-- Deadlines: a bound on the lag of physical time behind the tag when a reaction starts. On a
+-- violation the deadline handler runs instead of the reaction body.
+-- Sources: Lingua Franca handbook "Deadlines" (raw/lingua-franca/lf-handbook-deadlines.md);
+-- Lohstroh 2020 thesis (deadlines, EDF) (raw/papers/2020-12-21-lohstroh-phd-thesis-reactors.md);
+-- lfc ReactionInstanceGraph `assignInferredDeadlines` (raw/lingua-franca/lfc-reaction-instance-graph.md).
+-- Implementation: modules/core/src/reactors/Model.scala `Reaction.deadline`, `deadlineHint`,
+-- `deadlineFault`; Engine.scala `Scheduler.runOne`; Assembly.scala `inferDeadlines`,
+-- `ReactionInfo.inferredDeadline`.
+-- `deadlineFault` (a violation becomes a fault for a supervisor) belongs to 013-supervision.
+--
+-- Deviation: upstream (GEDF_NP in reactor-c) uses the inferred deadline to order the reactions of
+-- one level. Here the inferred deadline is computed and shown (`lfs`), but every reaction of a
+-- level runs (in reaction order, or in parallel); there is no deadline priority. This changes
+-- only physical timing, never tags or values.
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+entity Reaction {
+    -- LF `deadline(d)`; null without a deadline.
+    deadline: Duration?
+    -- handler: `deadline(d) {= handler =}`; hint: `deadline(d)` without a body (scheduling hint
+    -- only); fault: `deadlineFault(d)` (see 013-supervision).
+    deadline_kind: handler | hint | fault
+    -- The minimum of its own deadline and the deadlines of the reactions that depend on it
+    -- without a logical delay.
+    inferred_deadline: Duration?
+}
+
+-- Reaction `downstream` depends on reaction `upstream` (a precedence edge, see
+-- 004-precedence-and-levels), or would, without the logical delay of the connection.
+entity Dependency {
+    upstream: Reaction
+    downstream: Reaction
+    delayed: Boolean
+}
+
+-- One start of a reaction at a tag: the lag of physical time behind the tag, and which body ran.
+entity ReactionStart {
+    reaction: Reaction
+    tag_time: Duration
+    physical_time: Duration
+    handler_ran: Boolean
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- The check is lazy: when the reaction is about to start at tag time t and physical time T, the
+-- deadline is violated if T - t > deadline. Then the handler runs instead of the body, with the
+-- same triggers, sources and effects.
+rule DeadlineHandlerRuns {
+    when: ReactionAboutToStart(reaction, tag_time, physical_time)
+    requires: reaction.deadline != null
+    requires: physical_time - tag_time > reaction.deadline
+    requires: reaction.deadline_kind = handler
+    ensures: HandlerRuns(reaction: reaction)
+}
+
+-- Without a deadline, within it, or with a hint only, the body runs.
+rule ReactionBodyRuns {
+    when: ReactionAboutToStart(reaction, tag_time, physical_time)
+    requires:
+        reaction.deadline = null or physical_time - tag_time <= reaction.deadline
+            or reaction.deadline_kind = hint
+    ensures: BodyRuns(reaction: reaction)
+}
+
+-- Deadline inference (lfc `assignInferredDeadlines`): a deadline passes upstream along every
+-- dependency without a logical delay; a reaction keeps the minimum.
+rule DeadlinePassesUpstream {
+    when: ProgramAssembled(program)
+    for d in Dependencies:
+        requires: not d.delayed
+        ensures:
+            d.upstream.inferred_deadline =
+                min_deadline(d.upstream.deadline, d.downstream.inferred_deadline)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- An inferred deadline is never longer than the reaction's own deadline.
+invariant InferredNotLonger {
+    for r in Reactions:
+        r.deadline != null implies r.inferred_deadline <= r.deadline
+}
+
+-- When the runtime keeps up with physical time (zero lag, as under a virtual clock that moves only
+-- while every task waits), no deadline handler runs, whatever the deadline.
+invariant NeverLateWithoutLag {
+    for s in ReactionStarts:
+        s.reaction.deadline != null and s.physical_time <= s.tag_time implies not s.handler_ran
+}

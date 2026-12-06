@@ -176,6 +176,11 @@ So the result does not depend on thread interleaving. For a formal treatment, se
   4. **External signal** (Ctrl-C, kill): immediate stop. Federates resign from the RTI.
 - Messages on physical connections (`~>`) near the timeout are likely lost: their tag can be
   after the final tag.
+- Consequence of "events after the stop tag are discarded" (`lf_schedule_trigger`) plus the
+  starvation check of `_lf_next_locked`: with a timer of period 10 ms and a timeout of 25 ms,
+  the timer event at 30 ms is rejected, the queue is empty after 20 ms, and the run starves at
+  (20 ms, 1), before the timeout. This project does the same (checked first-hand 2026-12-06,
+  feature 008 scenario "with a timeout, the run starves after the last event before it").
 
 ## Notes for a Scala 3 embedded DSL
 

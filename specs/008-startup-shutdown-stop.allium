@@ -1,0 +1,163 @@
+-- allium: 3
+-- Startup, shutdown and the end of a run: timeout, stop request, starvation, keepalive; fast mode
+-- versus real time; the run options that change a run.
+-- Sources: Lingua Franca handbook "Termination" (raw/lingua-franca/lf-handbook-termination.md),
+-- "Target Declaration" (timeout, fast, keepalive); Lohstroh 2020 thesis, Algorithm "next"
+-- (raw/runtimes/2020-12-21-lohstroh-thesis-runtime-excerpts.md); reactor-c `_lf_next_locked`,
+-- `next`, `wait_until`, `lf_request_stop` (raw/runtimes/reactor-c-source-excerpts.md).
+-- Implementation: modules/core/src/reactors/Engine.scala `RunConfig`, `Scheduler.next`,
+-- `finalTag`, `afterStop`, `beginTag`, `Coordinator.requestStop`; the driver loops in
+-- runtime-typelevel / runtime-zio `Runtime.Driver` (`waitUntil`).
+--
+-- Deviation (reported, no recorded decision): the handbook says that a program with physical
+-- actions does not starve. reactor-c's runtime code stops on an empty event queue whenever
+-- `keepalive` is false. This project follows the runtime code: a program with a physical action
+-- needs `keepalive = true` (RunConfig or the LF target property) to wait for outside events.
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- A run of a reactor program. Times are relative to the start time. `current_*` is the last tag
+-- that started; `final_*` is the last tag of the run, null while unknown.
+entity Program {
+    -- The reactors, reactions and connections of the program.
+    source: String
+    timeout: Duration?
+    keepalive: Boolean
+    fast: Boolean
+    trace: Boolean
+    physical_time: Duration
+    current_time: Duration
+    current_microstep: Integer
+    final_time: Duration?
+    final_microstep: Integer?
+    queue_empty: Boolean
+    stopped: Boolean
+
+    has_timeout: timeout != null
+}
+
+-- One run of a reaction at a tag, as the trace records it.
+entity ReactionRun {
+    program: Program
+    time: Duration
+    microstep: Integer
+    is_shutdown: Boolean
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- The first tag is (0, 0) at the start time. `startup` is present there; every reaction it
+-- triggers runs, together with timers of offset 0.
+rule StartupAtStartTag {
+    when: ProgramStarts(program)
+    ensures: program.current_time = 0.seconds
+    ensures: program.current_microstep = 0
+    ensures: BuiltinPresent(program: program, trigger: startup, time: 0.seconds, microstep: 0)
+}
+
+-- With a timeout, the final tag is (timeout, 0): reactions at that tag still run.
+rule TimeoutSetsFinalTag {
+    when: ProgramStarts(program)
+    requires: program.has_timeout
+    ensures: program.final_time = program.timeout
+    ensures: program.final_microstep = 0
+}
+
+-- `requestStop()` in a reaction: the current tag completes; the final tag is its next microstep,
+-- unless the final tag is already earlier (the earliest request or the timeout wins).
+rule StopRequested {
+    when: ReactionRequestsStop(program)
+    requires:
+        program.final_time = null or program.current_time < program.final_time
+            or (program.current_time = program.final_time
+                and program.current_microstep + 1 < program.final_microstep)
+    ensures: program.final_time = program.current_time
+    ensures: program.final_microstep = program.current_microstep + 1
+}
+
+-- Starvation: after a tag the event queue is empty and keepalive is false. Nothing can happen
+-- any more; the run ends one microstep after the last tag (reactor-c `_lf_next_locked`).
+rule Starvation {
+    when: TagCompleted(program)
+    requires: program.queue_empty
+    requires: not program.keepalive
+    ensures: program.final_time = program.current_time
+    ensures: program.final_microstep = program.current_microstep + 1
+}
+
+-- keepalive: an empty event queue does not end the run. The program waits for physical actions
+-- until a stop request or the timeout.
+rule KeepaliveWaits {
+    when: TagCompleted(program)
+    requires: program.queue_empty
+    requires: program.keepalive
+    ensures: ProgramWaitsForOutside(program: program)
+}
+
+-- Real time (fast = false): logical time chases physical time. A tag (t, m) starts only when the
+-- physical clock has reached t; an outside event wakes the wait early.
+rule RealTimeWaits {
+    when: NextTagKnown(program, time, microstep)
+    requires: not program.fast
+    ensures: TagStarts(program: program, time: time, microstep: microstep,
+        physical_time: max(time, program.physical_time))
+}
+
+-- Fast mode: the next tag starts at once; logical time runs ahead of physical time.
+rule FastModeDoesNotWait {
+    when: NextTagKnown(program, time, microstep)
+    requires: program.fast
+    ensures: TagStarts(program: program, time: time, microstep: microstep,
+        physical_time: program.physical_time)
+}
+
+-- At the final tag `shutdown` is present: shutdown reactions run, with every other reaction of
+-- that tag, in precedence order. Then the run ends; later events are discarded.
+rule ShutdownAtFinalTag {
+    when: LogicalTimeReachesFinalTag(program)
+    ensures: BuiltinPresent(program: program, trigger: shutdown, time: program.final_time,
+        microstep: program.final_microstep)
+    ensures: program.stopped = true
+}
+
+-- With the trace option (default on), each reaction run is recorded with its tag and the port
+-- values it set. Without it the result has no trace (for long or performance runs).
+rule TraceRecorded {
+    when: ReactionRuns(program, time, microstep)
+    requires: program.trace
+    ensures: ReactionRun.created(program: program, time: time, microstep: microstep,
+        is_shutdown: false)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- No reaction runs after the final tag.
+invariant NothingAfterFinalTag {
+    for r in ReactionRuns:
+        r.program.final_time != null
+            implies r.time < r.program.final_time
+                or (r.time = r.program.final_time and r.microstep <= r.program.final_microstep)
+}
+
+-- Shutdown reactions run once, at the final tag.
+invariant ShutdownOnlyAtFinalTag {
+    for r in ReactionRuns:
+        r.is_shutdown implies r.time = r.program.final_time and r.microstep = r.program.final_microstep
+}
+
+-- Real time gives the tags and port values of fast mode: physical time changes when a tag runs,
+-- never which tags run or what they compute (unless the program reads physical time, has
+-- physical actions or deadline handlers).
+invariant RealTimeMatchesFastMode {
+    for a in Programs:
+        for b in Programs:
+            a.source = b.source and a.fast != b.fast and a.timeout = b.timeout
+                and a.keepalive = b.keepalive
+                implies a.final_time = b.final_time and a.final_microstep = b.final_microstep
+}

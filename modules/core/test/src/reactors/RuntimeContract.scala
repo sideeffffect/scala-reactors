@@ -18,12 +18,6 @@ abstract class RuntimeContract extends ScalaCheckSuite:
   override def scalaCheckTestParameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(100).withMaxSize(8)
 
-  test("contract: real time gives the tags and values of fast mode"):
-    val cfg = RunConfig(timeout = Some(30.ms))
-    val rt = runSync(Pipeline(Some(5.ms)), cfg)
-    val fa = runSync(Pipeline(Some(5.ms)), cfg.copy(fast = true))
-    assertEquals(rt.trace, fa.trace)
-    assertEquals(rt.finalTag, fa.finalTag)
 
   test("contract: enclaves in parallel repeated runs give one trace (coordination races)"):
     final class Src extends Reactor:
@@ -99,19 +93,3 @@ abstract class RuntimeContract extends ScalaCheckSuite:
     val cpuMs = appCpu().map((id, t) => t - cpu0.getOrElse(id, 0L)).sum / 1_000_000
     assert(cpuMs < 1000, s"$cpuMs ms of CPU in a 1 s run")
 
-  test("contract: physical actions from outside, then stop"):
-    final class Phys extends Reactor:
-      val a = physicalAction[Int]()
-      val out = output[Int]
-      reaction(a).effects(out)(out.set(a.get))
-    val p = Phys()
-    val r = startSync(p, RunConfig(keepalive = true, timeout = Some(5.sec))) { (schedule, stop) =>
-      Thread.sleep(20)
-      schedule(p.a.asInstanceOf[Action[Any]], 1)
-      Thread.sleep(20)
-      schedule(p.a.asInstanceOf[Action[Any]], 2)
-      Thread.sleep(20)
-      stop()
-    }
-    assertEquals(r.valuesOf("main.out").map(_._2), Vector(1, 2))
-    assert(r.finalTag.time < 5.sec.toNanos, r.finalTag.toString)

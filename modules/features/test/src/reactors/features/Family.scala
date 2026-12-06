@@ -27,6 +27,18 @@ trait Family:
       drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
   ): RunResult
 
+  /** Runs `main` under a virtual clock that starts at 0 and moves only when every task waits.
+    * `outside` runs beside the program; its sleeps follow the virtual clock. `seed` orders the
+    * tasks that are ready at one instant. Typelevel: the runtime under cats-effect `TestControl`;
+    * ZIO (no virtual time in zio-blocks): [[VirtualClock]] drives the shared engine.
+    */
+  def runVirtual(
+      main: Reactor,
+      cfg: RunConfig,
+      seed: Long = 0L,
+      outside: Vector[Outside] = Vector.empty
+  ): VirtualRun
+
   /** Runs every federate of `main` over `transport`; one result per federate. */
   def runFederation(main: Federation, cfg: RunConfig, transport: Transport): Vector[RunResult]
 
