@@ -26,10 +26,11 @@ backtracking rules and operator precedence. See [LF Tools](../project/lf-tools.m
 
 ## Testing skill
 
-1. Unit tests per grammar rule (`ParserSuite`).
-2. Formatter round trip and idempotence (`FormatterSuite`).
-3. A real corpus: clone `https://github.com/lf-lang/lingua-franca`, run `CorpusSuite` with
-   `LF_CORPUS=<clone>/test`. Vendor a small sample into test resources so CI covers it.
+1. Scenarios per grammar rule (`features/020-lf-parser`).
+2. Formatter round trip and idempotence (`features/021-lf-formatter`).
+3. A real corpus: clone `https://github.com/lf-lang/lingua-franca`, run the feature tests with
+   `LF_CORPUS=<clone>/test` (default `~/Projects/lingua-franca/test`). Vendor a small sample into
+   test resources so CI covers it.
 
 ## See Also
 

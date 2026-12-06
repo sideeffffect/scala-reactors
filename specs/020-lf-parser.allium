@@ -1,0 +1,211 @@
+-- allium: 3
+-- LF parser: Lingua Franca source text to an abstract syntax tree (AST), or a parse error.
+-- Sources: the LF grammar LinguaFranca.xtext (raw/lingua-franca/lf-grammar-xtext.md, commit
+-- f98cfbe); LF handbook (raw/lingua-franca/lf-handbook-*.md); the LF test corpus
+-- (lingua-franca/test, 1304 files).
+-- Implementation: modules/lfsyntax/src/reactors/lf/Ast.scala (`Model`), LfParser.scala
+-- (`LfParser`, `ParseError`); modules/lfparser-typelevel (cats-parse, the reference) and
+-- modules/lfparser-zio (hand-written recursive descent). Both implement this one spec.
+--
+-- Deviations from upstream (see docs/features/020-lf-parser.md):
+-- * Comments are part of the AST (upstream Xtext hides them from the AST), so that the
+--   formatter (021-lf-formatter) can write them back.
+-- * A parse stops at the first error (upstream Xtext recovers and lists several errors).
+-- * Nesting and number limits: upstream has none in the grammar. The hand-written parser stops
+--   at `max_nesting_depth` and rejects numbers beyond 64 bits (times) or 32 bits (widths) with a
+--   parse error. The cats-parse parser throws in these cases (a recorded, intended difference,
+--   wiki/project/lf-tools.md "Intended differences").
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- The parser of one library family (`family.parser`): cats-parse (Typelevel) or hand-written
+-- (ZIO).
+external entity Parser {
+    -- True for the hand-written parser: it checks nesting depth and number sizes.
+    checks_limits: Boolean
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- An LF source text.
+entity LfSource {
+    text: String
+    -- The text is a sentence of the LF grammar (LinguaFranca.xtext).
+    in_grammar: Boolean
+    -- The deepest nesting of brackets in an expression, a type or the target configuration.
+    nesting_depth: Integer
+    -- Every time value fits 64 bits and every width or array size fits 32 bits.
+    numbers_fit: Boolean
+
+    within_limits: nesting_depth <= config.max_nesting_depth and numbers_fit
+}
+
+-- The AST of an accepted source. Equality ignores source positions and the indentation of
+-- target code.
+entity LfModel {
+    source: LfSource
+    parser: Parser
+    target: String?
+    imports: List<String>
+    preambles: List<String>
+    reactors: List<String>
+    comments: List<String>
+    positions: List<String>
+}
+
+-- A rejected source: the first error, with a 1-based line and column, a message and the text of
+-- that line.
+entity ParseError {
+    source: LfSource
+    parser: Parser
+    line: Integer
+    column: Integer
+    message: String
+    line_text: String
+
+    invariant PointsIntoText {
+        line >= 1 and column >= 1 and line_text = line_of(source.text, line)
+    }
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- Cursor.MaxDepth of the hand-written parser.
+    max_nesting_depth: Integer = 256
+}
+
+------------------------------------------------------------
+-- Rules: accept or reject
+------------------------------------------------------------
+
+-- A text of the grammar, within the limits, gives an AST.
+rule ParseAccepts {
+    when: ParseRequested(parser, source)
+    requires: source.in_grammar
+    requires: source.within_limits
+    ensures: LfModel.created(
+        source: source,
+        parser: parser,
+        target: target_of(source.text),
+        imports: imports_of(source.text),
+        preambles: preambles_of(source.text),
+        reactors: reactors_of(source.text),
+        comments: comments_of(source.text),
+        positions: positions_of(source.text)
+    )
+}
+
+-- A text outside the grammar gives a parse error at the first token that cannot continue a
+-- sentence of the grammar. Reserved words are not identifiers; a mode has no ports.
+rule ParseRejects {
+    when: ParseRequested(parser, source)
+    requires: not source.in_grammar
+    ensures: ParseError.created(
+        source: source,
+        parser: parser,
+        line: error_line(source.text),
+        column: error_column(source.text),
+        message: expected_tokens(source.text),
+        line_text: line_of(source.text, error_line(source.text))
+    )
+}
+
+-- Deviation: limits that upstream does not have. A parser that checks limits reports a parse
+-- error; the cats-parse parser throws instead (NumberFormatException, StackOverflowError).
+rule LimitExceeded {
+    when: ParseRequested(parser, source)
+    requires: source.in_grammar and not source.within_limits
+    requires: parser.checks_limits
+    ensures: ParseError.created(
+        source: source,
+        parser: parser,
+        line: error_line(source.text),
+        column: error_column(source.text),
+        message: limit_message(source.text),
+        line_text: line_of(source.text, error_line(source.text))
+    )
+}
+
+------------------------------------------------------------
+-- Rules: what the AST holds
+------------------------------------------------------------
+
+-- `target Name { key: value, ... }` or `target Name;`: the target name and its configuration
+-- pairs in order; values are times, literals, arrays, nested pairs or paths.
+rule TargetIsParsed {
+    when: model: LfModel.created
+    ensures: model.target = target_of(model.source.text)
+}
+
+-- `import A, B as C from "file.lf"` and `import X from <package/path.lf>`.
+rule ImportsAreParsed {
+    when: model: LfModel.created
+    ensures: model.imports = imports_of(model.source.text)
+}
+
+-- Top-level and member `preamble {= =}`, with optional `private` or `public`.
+rule PreamblesAreParsed {
+    when: model: LfModel.created
+    ensures: model.preambles = preambles_of(model.source.text)
+}
+
+-- Reactor headers (main, federated, realtime, generics, parameters, `extends`, `at` host,
+-- attributes) and every member kind: state, method, input, output (widths), timer, action,
+-- watchdog, instantiation (banks), connection, reaction (triggers, sources, effects,
+-- transitions, STP, STAA, tardy, deadline), mutation, mode.
+rule ReactorsAreParsed {
+    when: model: LfModel.created
+    ensures: model.reactors = reactors_of(model.source.text)
+}
+
+-- Comments (`//`, `#`, `/* */`, `''' '''`) directly before a top-level element or a member are
+-- its leading comments; a comment on the same line after a member trails it; comments before a
+-- closing brace or at the end of the file are kept there.
+rule CommentsAreKept {
+    when: model: LfModel.created
+    ensures: model.comments = comments_of(model.source.text)
+}
+
+-- Every reactor, member and reference records its line and column.
+rule PositionsAreRecorded {
+    when: model: LfModel.created
+    ensures: model.positions = positions_of(model.source.text)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- A parse never throws within the limits: every text gives an AST or a parse error.
+invariant NeverCrashes {
+    for s in LfSources:
+        s.within_limits implies parses_or_errs(s.text)
+}
+
+-- Target code between `{=` and `=}` is kept exactly; `=}` inside a string, a character literal
+-- or a comment does not end it. Two ASTs that differ only in code indentation are equal.
+invariant CodeIsKeptExactly {
+    for m in LfModels:
+        code_of(m) = code_text(m.source.text)
+}
+
+-- Equality of ASTs ignores positions.
+invariant EqualityIgnoresPositions {
+    for a in LfModels:
+        for b in LfModels:
+            same_structure(a, b) implies a = b
+}
+
+-- Both parsers give the same result as the reference (the cats-parse parser): same acceptance,
+-- same AST, same positions, same code text.
+invariant SameResultAsReference {
+    for m in LfModels:
+        digest(m) = reference_digest(m.source.text)
+}
