@@ -104,16 +104,13 @@ rule CommandLineValueRejected {
     ensures: Diagnostic.created(parameter: parameter, subject: "invalid")
 }
 
--- A parameter without a default needs an argument in every instantiation; a main reactor's
--- parameter, which has no instantiation, needs a default. Deviation: upstream requires a default
--- for every parameter ("Parameter must have a default value."), with a TODO to drop the rule
--- (lingua-franca#623). Scala checks the arguments of a class without defaults at compile time, and
--- a generic parameter (`expected: T`) has no literal default.
+-- Every parameter needs a default, also when every instantiation gives an argument (upstream
+-- LFValidator.checkParameter: "Parameter must have a default value."; lingua-franca#623 keeps the
+-- rule). A generic parameter takes a code default (`expected: T = {= ??? =}`).
 rule ParameterNeedsDefault {
-    when: InstantiationChecked(parameter, argument)
+    when: ParameterChecked(parameter)
     requires: not parameter.has_default
-    requires: argument = null
-    ensures: Diagnostic.created(parameter: parameter, subject: "must have a default value")
+    ensures: Diagnostic.created(parameter: parameter, subject: "Parameter must have a default value")
 }
 
 -- A default cannot be another parameter (upstream: "Parameter cannot be initialized using
@@ -121,16 +118,17 @@ rule ParameterNeedsDefault {
 rule DefaultNotFromParameter {
     when: ParameterChecked(parameter)
     requires: parameter.default_is_parameter
-    ensures: Diagnostic.created(parameter: parameter, subject: "cannot be initialized using parameter")
+    ensures: Diagnostic.created(parameter: parameter, subject: "Parameter cannot be initialized using parameter")
 }
 
 -- A main parameter cannot take the name of a flag of the generated program: fast, timeout,
--- keepalive, workers, id, rti, help (upstream C) and trace, federate (this project).
+-- keepalive, workers, id, rti, help (upstream C: "Parameter 'x' name conflicts with a built-in
+-- command-line option.") and trace, federate (this project).
 rule ReservedMainParameterName {
     when: ParameterChecked(parameter)
     requires: parameter.of_main
     requires: reserved(parameter.name)
-    ensures: Diagnostic.created(parameter: parameter, subject: "built-in command-line option")
+    ensures: Diagnostic.created(parameter: parameter, subject: "name conflicts with a built-in command-line option")
 }
 
 ------------------------------------------------------------

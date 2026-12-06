@@ -88,12 +88,13 @@ sequenceDiagram
 
 ## Validation
 
-- **ParameterNeedsDefault**: a parameter without a default needs an argument in every
-  instantiation (`parameter p must have a default value or an argument in a`); a main reactor's
-  parameter needs a default (`parameter p must have a default value`).
-- **DefaultNotFromParameter**: `parameter q cannot be initialized using parameter p`.
+- **ParameterNeedsDefault**: every parameter needs a default, also when every instantiation gives
+  an argument (upstream: `Parameter must have a default value: p`). A generic parameter takes a code
+  default: `reactor R<T>(expected: T = {= ??? =})`.
+- **DefaultNotFromParameter**: `Parameter cannot be initialized using parameter: q`.
 - **ReservedMainParameterName**: a main parameter named `fast`, `timeout`, `keepalive`, `workers`,
-  `id`, `rti`, `help`, `trace` or `federate`: `conflicts with a built-in command-line option`.
+  `id`, `rti`, `help`, `trace` or `federate`:
+  `Parameter 'fast' name conflicts with a built-in command-line option.`
 
 ## Invariants
 
@@ -103,11 +104,6 @@ sequenceDiagram
   `CommandLineParamTuned.lf`, whose defaults are those values.
 
 ## Deviations from upstream
-
-- **Defaults.** Upstream requires a default for every parameter ("Parameter must have a default
-  value.", with a TODO to drop the rule: lingua-franca#623). This project requires one only where
-  no argument can supply it: Scala checks the arguments at compile time, and a generic parameter
-  (`expected: T`) has no literal default (`conformance/GenericMultipleInstantiations.lf`).
 
 - **Kinds.** Upstream C settable types are time, int, double, float, bool, string; this project
   adds `Long` (the Scala target has it as a separate type).

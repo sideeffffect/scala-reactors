@@ -249,7 +249,10 @@ object Validator:
           Validator.checkTime(e, c.cls.pos, s"parameter ${p.name}", paramDecls, err)
         case _ => ()
       if isMain && reservedParams(p.name) then
-        err(s"parameter ${p.name} conflicts with a built-in command-line option", c.cls.pos)
+        err(
+          s"Parameter '${p.name}' name conflicts with a built-in command-line option.",
+          c.cls.pos
+        )
     }
 
     // Names: one scope per class, mode members included (upstream scopes state variables, timers,
@@ -331,19 +334,6 @@ object Validator:
           i.args.foreach(a =>
             if !ps(a.param) then err(s"${i.reactorClass} has no parameter ${a.param}", i.pos)
           )
-          // A parameter without a default needs an argument (upstream: a default is required).
-          elab
-            .linearize(k, k.file)
-            .flatMap(_.cls.params)
-            .filter(p => p.init.isEmpty && p.name != "bank_index")
-            .filterNot(p => i.args.exists(_.param == p.name))
-            .distinctBy(_.name)
-            .foreach(p =>
-              err(
-                s"parameter ${p.name} must have a default value or an argument in ${i.name}",
-                i.pos
-              )
-            )
           if k.cls.kind != ast.ReactorKind.Plain then
             err(s"Cannot instantiate a main (or federated) reactor: ${i.reactorClass}", i.pos)
     }

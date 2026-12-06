@@ -146,15 +146,15 @@ Feature: Parameters
       | CommandLineParam      | --expected            | --expected needs a value                   |
 
   @obligation:rule-success.ParameterNeedsDefault @obligation:rule-entity-creation.ParameterNeedsDefault.1
-  Scenario: rule ParameterNeedsDefault — a parameter without a default and without an argument is an error
+  Scenario: rule ParameterNeedsDefault — a parameter without a default is an error, also when every instantiation gives an argument
     Given the LF program for the tools:
       """
       target Scala
       reactor A(p: Int, q: Int = 2) { }
-      main reactor { a = new A(q = 3) }
+      main reactor { a = new A(p = 1, q = 3) }
       """
     When the LF validator checks the program
-    Then the validator reports an error that mentions "parameter p must have a default value or an argument in a"
+    Then the validator reports an error that mentions "Parameter must have a default value: p"
 
   @obligation:rule-success.ParameterNeedsDefault
   Scenario: rule ParameterNeedsDefault — a main reactor's parameter needs a default
@@ -164,14 +164,14 @@ Feature: Parameters
       main reactor (p: Int) { }
       """
     When the LF validator checks the program
-    Then the validator reports an error that mentions "parameter p must have a default value"
+    Then the validator reports an error that mentions "Parameter must have a default value: p"
 
-  @obligation:rule-failure.ParameterNeedsDefault.2
-  Scenario: rule ParameterNeedsDefault — an argument supplies a parameter without a default (a generic parameter)
+  @obligation:rule-failure.ParameterNeedsDefault.1
+  Scenario: rule ParameterNeedsDefault — a generic parameter takes a code default
     Given the LF program for the tools:
       """
       target Scala
-      reactor R<T>(expected: T) { }
+      reactor R<T>(expected: T = {= ??? =}) { }
       main reactor { r1 = new R<Int>(expected = 1)  r2 = new R<String>(expected = "x") }
       """
     When the LF validator checks the program
@@ -186,7 +186,7 @@ Feature: Parameters
       main reactor { a = new A() }
       """
     When the LF validator checks the program
-    Then the validator reports an error that mentions "parameter q cannot be initialized using parameter p"
+    Then the validator reports an error that mentions "Parameter cannot be initialized using parameter: q"
 
   @obligation:rule-success.ReservedMainParameterName @obligation:rule-entity-creation.ReservedMainParameterName.1
   Scenario Outline: rule ReservedMainParameterName — a main parameter cannot take the name of a flag (<name>)
@@ -196,7 +196,7 @@ Feature: Parameters
       main reactor (<name>: Int = 1) { }
       """
     When the LF validator checks the program
-    Then the validator reports an error that mentions "parameter <name> conflicts with a built-in command-line option"
+    Then the validator reports an error that mentions "Parameter '<name>' name conflicts with a built-in command-line option."
 
     Examples:
       | name      |
