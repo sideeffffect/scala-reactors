@@ -94,7 +94,9 @@ object Validator:
       insts.map(i => i.name -> classes.get(i.reactorClass)).toMap
 
     insts.foreach { i =>
-      Elaborator.maxwaitOf(i).foreach(_.left.foreach(err(_, i.pos)))
+      Elaborator
+        .maxwaitOf(i, c.cls.kind == ast.ReactorKind.Federated)
+        .foreach(_.left.foreach(err(_, i.pos)))
       classes.get(i.reactorClass) match
         case None    => err(s"unknown reactor class ${i.reactorClass}", i.pos)
         case Some(k) =>

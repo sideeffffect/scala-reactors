@@ -521,6 +521,12 @@
 ## [2026-12-06] lint | TCP section
 - Script: `python3 scripts/wiki-lint.py`: clean. Heuristic: zio-blocks claim limited to the modules used (async, scope, streams).
 
+## [2026-12-06] learn | LF mapping for federations (branch feat/federation-lf)
+- Updated project/lf-tools.md (Federations section, open question) and project/federation-implementation.md (LF mapping). Learned: LF grammar needs `;` after `at host` on an instance.
+
+## [2026-12-06] lint | LF mapping
+- Script: `python3 scripts/wiki-lint.py`: clean. Heuristic: "federation not executed" claim in lf-tools updated.
+
 ## [2026-12-06] learn | TCP transports drain on close
 - Updated project/federation-implementation.md: gotcha, a lost `Done` on close hangs the RTI; both TCP transports now drain queued frames (bounded) before closing.
 

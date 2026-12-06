@@ -33,15 +33,19 @@ object SupervisionPrograms:
     val log = output[Vector[Fault]]
     reaction(sup.faults).effects(log)(log.set(sup.faults.get))
 
-  /** Kicks a watchdog on each tick until `hangAt`, then stops kicking and outputting. */
-  final class Primary(hangAt: Duration, timeout: Duration) extends Reactor:
+  /** Kicks a watchdog on each tick until `hangAt`, then stops kicking and outputting. With
+    * `recordLag` (real time only), `lag` is the physical lag (ns) of each kick behind its tag.
+    */
+  final class Primary(hangAt: Duration, timeout: Duration, recordLag: Boolean) extends Reactor:
     val t = timer(Duration.Zero, 10.ms)
     val wd = watchdog(timeout)(())
     val out = output[Int]
-    reaction(t).effects(out, wd) {
+    val lag = output[Long]
+    reaction(t).effects(out, wd, lag) {
       if elapsed < hangAt then
         wd.start()
         out.set(1)
+        if recordLag then lag.set(physicalTime - tag.time)
     }
 
   final class Backup extends Reactor:
@@ -50,8 +54,9 @@ object SupervisionPrograms:
     reaction(t).effects(out)(out.set(2))
 
   /** Forwards the primary in mode `normal`; a watchdog expiry switches to the backup. */
-  final class Controller(hangAt: Duration, timeout: Duration = 25.ms) extends Reactor:
-    val p = child(Primary(hangAt, timeout))
+  final class Controller(hangAt: Duration, timeout: Duration = 25.ms, recordLag: Boolean = false)
+      extends Reactor:
+    val p = child(Primary(hangAt, timeout, recordLag))
     val b = child(Backup())
     val normal = initialMode
     val degraded = mode
@@ -118,7 +123,7 @@ object SupervisionPrograms:
     val log = output[Vector[Fault]]
     reaction(sup.faults).effects(log)(log.set(sup.faults.get))
 
-  final class Sink extends Reactor:
+  final class TardySink extends Reactor:
     val in = input[Int]
     val n = state(0)
     val out = output[Int]
@@ -131,12 +136,14 @@ object SupervisionPrograms:
   final class TardyReceiver extends Reactor:
     val in = input[Int]
     val t = timer(Duration.Zero, 50.ms)
-    val k = child(Sink())
+    val k = child(TardySink())
     connect(in, k.in)
     val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), k)
     val log = output[Vector[Fault]]
     reaction(sup.faults).effects(log)(log.set(sup.faults.get))
-    reaction(t)(())
+    // Physical lag (ns) of the start of each tick behind its tag (real-time tests).
+    val lag = output[Long]
+    reaction(t).effects(lag)(lag.set(physicalTime - tag.time))
 
   /** A sender enclave that blocks at 50 ms; the receiver enclave may wait at most `maxwait`. */
   final class TardyHost(block: Long, maxwait: Option[Duration]) extends Reactor:

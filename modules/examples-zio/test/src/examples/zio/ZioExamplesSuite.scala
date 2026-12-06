@@ -9,3 +9,6 @@ class ZioExamplesSuite extends examples.ExamplesContract:
 
   def runSync(main: Reactor, cfg: RunConfig): RunResult =
     reactors.zio.Runtime.run(main, cfg).block
+
+  def runFederationSync(main: Federation, cfg: RunConfig): RunResult =
+    reactors.zio.Runtime.runFederation(main, cfg).block

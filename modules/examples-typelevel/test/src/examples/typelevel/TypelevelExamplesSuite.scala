@@ -9,3 +9,6 @@ class TypelevelExamplesSuite extends examples.ExamplesContract:
 
   def runSync(main: Reactor, cfg: RunConfig): RunResult =
     reactors.typelevel.Runtime.run(main, cfg).unsafeRunSync()
+
+  def runFederationSync(main: Federation, cfg: RunConfig): RunResult =
+    reactors.typelevel.Runtime.runFederation(main, cfg).unsafeRunSync()

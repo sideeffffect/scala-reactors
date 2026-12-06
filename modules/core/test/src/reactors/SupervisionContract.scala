@@ -108,9 +108,14 @@ abstract class SupervisionContract extends munit.FunSuite:
 
   test("supervision: watchdog expiry in real time switches to the fallback mode"):
     // Physical expiry: a wide margin (80 ms watchdog, 10 ms kicks) against CPU load.
-    val r = runSync(Controller(30.ms, 80.ms), RunConfig(timeout = Some(250.ms)))
+    val r = runSync(Controller(30.ms, 80.ms, recordLag = true), RunConfig(timeout = Some(250.ms)))
     val faults = r.valuesOf("main.log").flatMap(_._2.asInstanceOf[Vector[Fault]])
-    assertEquals(faults, Vector(Fault.WatchdogExpired("main.p", "main.p.wd")))
+    val expired = Fault.WatchdogExpired("main.p", "main.p.wd")
+    // A kick more than 70 ms (80 - 10) behind its tag lets the previous kick expire: correct
+    // watchdog behaviour on a stalled machine (seen under full-suite load), not an engine bug.
+    val lags = r.valuesOf("main.p.lag").map(_._2.asInstanceOf[Long])
+    if lags.forall(_ < 70.ms.toNanos) then assertEquals(faults, Vector(expired), lags)
+    else assert(faults.nonEmpty && faults.forall(_ == expired), (faults, lags))
     assertEquals(ints(r, "main.out").last._2, 2)
 
   test("supervision: a failing watchdog handler is a fault; its writes are lost"):
@@ -145,17 +150,27 @@ abstract class SupervisionContract extends munit.FunSuite:
     val faults = log.flatMap(_._2.asInstanceOf[Vector[Fault]])
     assert(faults.forall(_.kind == FaultKind.Tardy), faults)
     val late = faults.collect { case t: Fault.Tardy if t.intended == at(50) => t }
-    assertEquals(late.map(t => (t.reactor, t.port)), Vector(("main.r.k", "main.r.k.in")), faults)
-    val actual = late.head.actual
-    assert(Ordering[Tag].lt(at(50), actual), actual)
-    // Faults come one microstep after the receiver's tag, with the first late message (late
-    // messages of one drain pile up at later microsteps).
-    assert(
-      log.exists((t, fs) => t == actual && fs.asInstanceOf[Vector[Fault]].contains(late.head)),
-      log
-    )
-    // The late value is processed at `actual`.
-    assert(r.valuesOf("main.r.k.out").exists(_._1 == actual), r.valuesOf("main.r.k.out"))
+    // The receiver starts 50 ms at 70 ms (maxwait). Only if it started more than 80 ms late (the
+    // sender's block) was the message on time: a stalled machine (seen under full-suite load).
+    val lag50 = r.valuesOf("main.r.lag").collectFirst { case (t, l: Long) if t == at(50) => l }
+    if late.isEmpty && lag50.exists(_ >= 80.ms.toNanos) then
+      assertEquals(r.valuesOf("main.r.k.out").map(_._1).filter(_ == at(50)), Vector(at(50)))
+    else
+      assertEquals(
+        late.map(t => (t.reactor, t.port)),
+        Vector(("main.r.k", "main.r.k.in")),
+        (faults, lag50)
+      )
+      val actual = late.head.actual
+      assert(Ordering[Tag].lt(at(50), actual), actual)
+      // Faults come one microstep after the receiver's tag, with the first late message (late
+      // messages of one drain pile up at later microsteps).
+      assert(
+        log.exists((t, fs) => t == actual && fs.asInstanceOf[Vector[Fault]].contains(late.head)),
+        log
+      )
+      // The late value is processed at `actual`.
+      assert(r.valuesOf("main.r.k.out").exists(_._1 == actual), r.valuesOf("main.r.k.out"))
 
   test("supervision: without maxwait the receiver waits; nothing is tardy"):
     val r = runSync(TardyHost(80, None), RunConfig(timeout = Some(160.ms)))

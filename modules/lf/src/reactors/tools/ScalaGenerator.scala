@@ -297,6 +297,55 @@ object ScalaGenerator:
         timersActions: Set[String]
     )
 
+    /** True while generating the body of a `federated reactor`. */
+    private var inFederation = false
+
+    /** LF target property `coordination` as a `Coordination` case. */
+    private def coordination: String =
+      prog.model.target.flatMap(_.config).map(_.pairs).getOrElse(Nil).collectFirst {
+        case kv if kv.key == "coordination" => kv.value
+      } match
+        case None                                    => "Coordination.Decentralized"
+        case Some(ast.Element.Path("decentralized")) => "Coordination.Decentralized"
+        case Some(ast.Element.Path("centralized"))   => "Coordination.Centralized"
+        case Some(other)                             =>
+          err(s"coordination must be centralized or decentralized, not $other", ast.Pos.none)
+          "Coordination.Decentralized"
+
+    /** LF host `user@address:port` (user ignored) as a `Host`; no port: the default. */
+    private def hostExpr(h: String, pos: ast.Pos): String =
+      val noUser = h.substring(h.indexOf('@') + 1)
+      val (addr, port) =
+        if noUser.startsWith("[") then
+          val end = noUser.indexOf(']')
+          (noUser.substring(1, end), noUser.substring(end + 1).stripPrefix(":"))
+        else if noUser.count(_ == ':') == 1 then
+          (noUser.takeWhile(_ != ':'), noUser.dropWhile(_ != ':').drop(1))
+        else (noUser, "")
+      if port.isEmpty then s"Host(${lit(addr)})"
+      else
+        port.toIntOption match
+          case Some(n) => s"Host(${lit(addr)}, $n)"
+          case None    =>
+            err(s"bad port in host $h", pos)
+            s"Host(${lit(addr)})"
+
+    /** `@name(d)` with one time: `forever` gives None. Also `@name(0)`. */
+    private def timeAttr(
+        attrs: List[ast.Attribute],
+        name: String,
+        pos: ast.Pos
+    ): Option[Option[String]] =
+      attrs.find(_.name == name).map { a =>
+        a.params match
+          case List(ast.AttrParam(_, Some(ast.Time.Forever)))             => None
+          case List(ast.AttrParam(_, Some(t: ast.Time)))                  => Some(time(t))
+          case List(ast.AttrParam(_, Some(ast.Literal.Int(z)))) if z == 0 => Some("Duration.Zero")
+          case _                                                          =>
+            err(s"@$name needs one time, e.g. @$name(10 ms) or @$name(forever)", pos)
+            None
+      }
+
     private def portRef(ref: ast.VarRef, s: Scope): String =
       val base = ref.container match
         case None                  => ident(ref.variable)
@@ -357,9 +406,17 @@ object ScalaGenerator:
           case a: ast.Action => a.name
         }.toSet
       )
-      if r.kind == ast.ReactorKind.Federated then
-        warn("federated reactor: runs as a single program in Scala", r.pos)
-      r.host.foreach(_ => warn("`at host` is ignored", r.pos))
+      val federated = r.kind == ast.ReactorKind.Federated
+      if !federated then r.host.foreach(_ => warn("`at host` is ignored", r.pos))
+      if federated then
+        all.foreach {
+          case _: (ast.Instantiation | ast.Connection | ast.Preamble | ast.Method) => ()
+          case _                                                                   =>
+            err(
+              "a federated reactor holds only federates, connections, preambles and methods",
+              r.pos
+            )
+        }
       val tparams = r.typeParams.map(typeParamText)
       val tnames = tparams.map(typeParamName)
       val tp = if tparams.isEmpty then "" else tparams.mkString("[", ", ", "]")
@@ -380,11 +437,15 @@ object ScalaGenerator:
         val targs = if names.isEmpty then "" else names.mkString("[", ", ", "]")
         s"${ident(b.name)}.Body$targs"
       }
+      val base =
+        if federated then
+          s"Federation($coordination${r.host.fold("")(h => ", " + hostExpr(h, r.pos))})"
+        else "Reactor"
       line(0, "")
       r.comments.foreach(c => line(0, s"// ${c.text}"))
       line(
         0,
-        s"class ${ident(name)}$tp(${params.mkString(", ")}) extends Reactor, ${ident(name)}.Body$tn" +
+        s"class ${ident(name)}$tp(${params.mkString(", ")}) extends ${base}, ${ident(name)}.Body$tn" +
           (if tparams.isEmpty then "" else ":")
       )
       if tparams.nonEmpty then
@@ -394,7 +455,8 @@ object ScalaGenerator:
         )
       line(0, "")
       line(0, s"object ${ident(name)}:")
-      line(1, s"trait Body$tp extends ${("Reactor" +: mixins).mkString(", ")}:")
+      val bodyBase = if federated then "Federation" else "Reactor"
+      line(1, s"trait Body$tp extends ${(bodyBase +: mixins).mkString(", ")}:")
       val header = out.length
       r.params.foreach(p => checkName(p.name, r.pos))
       val own = r.params.filterNot(p => inherited(p.name))
@@ -406,7 +468,9 @@ object ScalaGenerator:
         val lfType = p.tpe.fold("")(TypeText.of)
         line(2, s"paramNamed(${lit(p.name)}, ${lit(lfType)}, ${ident(p.name)}, ${lit(src)})")
       }
+      inFederation = federated
       body(2, all, scope, inMode = false)
+      inFederation = false
       if out.length == header then // empty body: drop the ":"
         out.setLength(header - 2)
         out ++= "\n"
@@ -550,7 +614,7 @@ object ScalaGenerator:
 
     private def instance(ind: Int, i: ast.Instantiation): Unit =
       checkName(i.name, i.pos)
-      i.host.foreach(_ => warn("`at host` is ignored", i.pos))
+      if !inFederation then i.host.foreach(_ => warn("`at host` is ignored", i.pos))
       val cls = classOf(i.reactorClass)
       val generic = cls.forall(_.typeParams.nonEmpty)
       if !generic && i.typeArgs.nonEmpty then
@@ -567,14 +631,25 @@ object ScalaGenerator:
         s"arg:$p" -> Some(e)
       }
       val enclave = i.attributes.exists(_.name == "enclave")
-      val maxwait = Elaborator.maxwaitOf(i) match
+      def maxwait = Elaborator.maxwaitOf(i) match
         case Some(Right(d)) => s", Some(Duration.nanos(${d.toNanos}L))"
         case Some(Left(e))  =>
           err(e, i.pos)
           ""
         case None => ""
       i.width match
-        case None =>
+        case None if inFederation =>
+          if enclave then warn("@enclave on a federate is ignored: a federate is one", i.pos)
+          val at = i.host.fold("Host.local")(hostExpr(_, i.pos))
+          val maxwait =
+            timeAttr(i.attributes, "maxwait", i.pos).flatten.fold("None")(d => s"Some($d)")
+          line(
+            ind,
+            s"val ${ident(i.name)} = federateNamed(${lit(i.name)}, ${ident(i.reactorClass)}$targs(${args.mkString(", ")}), $at, $maxwait)"
+          )
+          sources(ind, s"${ident(i.name)}.reactor", argSources*)
+        case Some(_) if inFederation => err("a bank of federates is not supported", i.pos)
+        case None                    =>
           val make = if enclave then "enclaveNamed" else "childNamed"
           line(
             ind,
@@ -639,6 +714,33 @@ object ScalaGenerator:
           )
 
     private def connection(ind: Int, c: ast.Connection, s: Scope): Unit =
+      if inFederation then link(ind, c) else localConnection(ind, c, s)
+
+    /** A connection between federates: `link`, with a `Codec` and `@absent_after`. */
+    private def link(ind: Int, c: ast.Connection): Unit =
+      c.serializer.foreach(_ => warn("serializers are ignored: a link uses a given Codec", c.pos))
+      val after = c.delay.map(expr(_, asTime = true))
+      val absent = timeAttr(c.attributes, "absent_after", c.pos) match
+        case None          => ""
+        case Some(None)    => ", absentAfter = Duration.Forever"
+        case Some(Some(d)) => s", absentAfter = $d"
+      def side(r: ast.VarRef, dir: String): Option[String] = r match
+        case ast.VarRef(Some(f), port, false, None) => Some(s"${ident(f)}.$dir(_.${ident(port)})")
+        case _                                      => None
+      (c.left, c.right) match
+        case (List(l), List(r)) if !c.iterated =>
+          (side(l, "out"), side(r, "in")) match
+            case (Some(a), Some(b)) if c.physical =>
+              if after.isDefined || absent.nonEmpty then
+                warn("after and @absent_after are ignored on a physical link", c.pos)
+              line(ind, s"linkPhysical($a, $b)")
+            case (Some(a), Some(b)) =>
+              line(ind, s"link($a, $b, ${after.fold("None")(d => s"Some($d)")}$absent)")
+            case _ =>
+              err("a link connects an output of one federate to an input of another", c.pos)
+        case _ => err("multiports and banks are not supported between federates", c.pos)
+
+    private def localConnection(ind: Int, c: ast.Connection, s: Scope): Unit =
       c.serializer.foreach(_ => warn("serializers are ignored", c.pos))
       val l = c.left.map(portRef(_, s))
       val r = c.right.map(portRef(_, s))
@@ -667,7 +769,18 @@ object ScalaGenerator:
       }
 
     private def reaction(ind: Int, r: ast.Reaction, s: Scope): Unit =
-      r.lateness.foreach(_ => warn("tardy/STP handlers are ignored (federated only)", r.pos))
+      val tardy = r.lateness.flatMap {
+        case ast.Lateness.Tardy(Some(code)) => Some(code)
+        case ast.Lateness.Tardy(None)       =>
+          warn("a tardy clause without a body is ignored", r.pos)
+          None
+        case ast.Lateness.Stp(false, _, code) =>
+          warn("STP(value): the value is ignored, use @maxwait on the federate", r.pos)
+          Some(code)
+        case ast.Lateness.Stp(true, _, _) =>
+          warn("STAA handlers are ignored: use @absent_after on the connection", r.pos)
+          None
+      }
       val trig = r.triggers.map {
         case ast.Trigger.Startup  => "startup"
         case ast.Trigger.Shutdown => "shutdown"
@@ -701,18 +814,25 @@ object ScalaGenerator:
         case None               =>
           line(ind, s"$head.declared" + dl.fold("")((d, _) => s".deadlineHint($d)") + dlSrc)
           dl.flatMap(_._2).foreach(_ => err("deadline handler on a reaction without a body", r.pos))
+          tardy.foreach(_ => err("tardy handler on a reaction without a body", r.pos))
         case Some(code) =>
           line(ind, s"$head${if pure then ".pure" else ""} {")
           block(ind + 1, code.raw)
-          dl match
-            case None => line(ind, "}")
+          val close = dl match
+            case None => "}"
             case Some((d, None)) if r.attributes.exists(_.name == SupervisionLf.deadlineFault) =>
-              line(ind, s"}.deadlineFault($d)$dlSrc")
-            case Some((d, None))    => line(ind, s"}.deadlineHint($d)$dlSrc")
+              s"}.deadlineFault($d)$dlSrc"
+            case Some((d, None))    => s"}.deadlineHint($d)$dlSrc"
             case Some((d, Some(h))) =>
               line(ind, s"}.deadline($d) {")
               block(ind + 1, h.raw)
-              line(ind, s"}$dlSrc")
+              s"}$dlSrc"
+          tardy match
+            case None    => line(ind, close)
+            case Some(h) =>
+              line(ind, s"$close.tardy {")
+              block(ind + 1, h.raw)
+              line(ind, "}")
 
     private def mainObject(m: ast.Model, r: ast.Reactor): Unit =
       val name = className(r)
@@ -724,16 +844,18 @@ object ScalaGenerator:
             Some(s"fast = ${b.raw.toLowerCase}")
           case ("keepalive", ast.Element.Lit(b: ast.Literal.Bool)) =>
             Some(s"keepalive = ${b.raw.toLowerCase}")
-          case ("workers", ast.Element.Lit(ast.Literal.Int(n))) => Some(s"workers = $n")
-          case (k, _)                                           =>
+          case ("workers", ast.Element.Lit(ast.Literal.Int(n)))           => Some(s"workers = $n")
+          case ("coordination", _) if r.kind == ast.ReactorKind.Federated => None
+          case (k, _)                                                     =>
             warn(s"target property $k is ignored", m.target.get.pos)
             None
       }
+      val run = if r.kind == ast.ReactorKind.Federated then "runFederation" else "run"
       line(0, "")
       line(0, s"object ${name}Main:")
       line(1, s"val config: RunConfig = RunConfig(${cfg.mkString(", ")})")
       line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
       line(
         1,
-        s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.run(program(), config, args)"
+        s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.$run(program(), config, args)"
       )

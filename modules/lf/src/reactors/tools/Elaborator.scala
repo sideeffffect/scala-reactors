@@ -342,9 +342,12 @@ final class Elaborator(prog: LfProgram):
       case Some(cls) =>
         val args = i.args.map(a => a.param -> initValue(a.init, env)).toMap
         val enclave = i.attributes.exists(_.name == "enclave")
-        val maxwait = Elaborator.maxwaitOf(i).flatMap {
-          case Right(d) => Some(d)
-          case Left(e)  =>
+        val federate = k.cls.kind == ast.ReactorKind.Federated
+        val maxwait = Elaborator.maxwaitOf(i, federate).flatMap {
+          // A federate elaborates as a plain child: its maxwait guards links, not enclaves.
+          case Right(_) if federate => None
+          case Right(d)             => Some(d)
+          case Left(e)              =>
             err(e, k.file, i.pos)
             None
         }
@@ -487,16 +490,19 @@ final class Elaborator(prog: LfProgram):
 
 object Elaborator:
 
-  /** `@maxwait(d)` of an instance: only on an `@enclave` (no federation here). */
-  def maxwaitOf(i: ast.Instantiation): Option[Either[String, Duration]] =
+  /** `@maxwait(d)` of an instance: on an `@enclave`, or on a federate (an instance in a
+    * `federated reactor`, where `forever` is [[Duration.Forever]]).
+    */
+  def maxwaitOf(i: ast.Instantiation, federate: Boolean = false): Option[Either[String, Duration]] =
     i.attributes.find(_.name == "maxwait").map { a =>
-      val enclave = i.attributes.exists(_.name == "enclave")
+      val enclave = federate || i.attributes.exists(_.name == "enclave")
       a.params match
-        case List(ast.AttrParam(_, Some(t: ast.Time))) if enclave =>
+        case List(ast.AttrParam(_, Some(ast.Time.Forever))) if federate => Right(Duration.Forever)
+        case List(ast.AttrParam(_, Some(t: ast.Time))) if enclave       =>
           SupervisionLf.duration(t).toRight(s"@maxwait: invalid time $t")
         case List(ast.AttrParam(_, Some(ast.Literal.Int(z)))) if enclave && z == 0 =>
           Right(Duration.Zero)
-        case _ if !enclave => Left("@maxwait needs @enclave (federation is not supported)")
+        case _ if !enclave => Left("@maxwait needs @enclave or a federate")
         case _             => Left("@maxwait needs one time, e.g. @maxwait(10 ms)")
     }
 
