@@ -41,6 +41,31 @@ object FederationSupport:
       case _            => Duration.Zero
   )
 
+  /** `base`, but federate `victim` crashes right after it sends its `k`-th link message: its
+    * connection closes without `Done`, its later frames are lost, and the nodes it sent to get
+    * [[Frame.Lost]]. Its program runs on alone.
+    */
+  def crashAfter(base: Transport, victim: Int, k: Int): Transport = new Transport:
+    def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint =
+      val e = base.join(me, deliver)
+      if me != victim then e
+      else
+        new Endpoint:
+          private var msgs = 0
+          private var crashed = false
+          def send(to: Int, f: Frame): Unit = synchronized {
+            if !crashed then
+              e.send(to, f)
+              if f.isInstanceOf[Frame.Msg] then
+                msgs += 1
+                if msgs == k then close()
+          }
+          def close(): Unit = synchronized {
+            if !crashed then
+              crashed = true
+              e.close()
+          }
+
   /** An in-memory transport where each stop-consensus frame takes `d`. */
   def stopLatency(d: Duration): InMemoryTransport = InMemoryTransport((_, _, f) =>
     f match

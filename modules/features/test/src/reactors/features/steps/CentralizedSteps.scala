@@ -24,6 +24,7 @@ trait CentralizedSteps extends FederationSteps:
 
   private var rtiAsm: Option[Assembly] = None
   private var capture = CaptureTransport()
+  private var rti: Option[Rti] = None
 
   private def asm: Assembly = rtiAsm.getOrElse(sys.error("no RTI"))
   private def at(d: Duration): Tag = Tag(d.toNanos, 0)
@@ -46,7 +47,7 @@ trait CentralizedSteps extends FederationSteps:
       val a = Assembly.of(federation())
       rtiAsm = Some(a)
       capture = CaptureTransport()
-      val _ = Rti(a, capture, Duration.Zero, () => ())
+      rti = Some(Rti(a, capture, Duration.Zero, () => ()))
   }
 
   When("""federate {int} says hello with clock {duration}""") { (i: Int, d: Duration) =>
@@ -80,6 +81,18 @@ trait CentralizedSteps extends FederationSteps:
 
   When("""federate {int} resigns""") { (i: Int) =>
     capture.deliver(i, Frame.Done(i))
+  }
+
+  When("""the connection to federate {int} closes""") { (i: Int) =>
+    capture.deliver(i, Frame.Lost(i))
+  }
+
+  Then("""the RTI counts federate {int} as lost""") { (i: Int) =>
+    Steps.equal(rti.get.lost, Set(i), "lost federates")
+  }
+
+  Then("""the RTI counts no federate as lost""") { () =>
+    Steps.equal(rti.get.lost, Set.empty[Int], "lost federates")
   }
 
   Then("""the RTI sends the start time {duration} to every federate, once""") { (d: Duration) =>

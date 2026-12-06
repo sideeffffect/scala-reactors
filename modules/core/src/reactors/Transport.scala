@@ -41,6 +41,12 @@ enum Frame:
   /** A federate has finished (`RESIGN`). */
   case Done(federate: Int)
 
+  /** The connection from `federate` closed without `Done` (reactor-c: the socket closed, the
+    * federate is `NOT_CONNECTED`). The receiver's transport makes it after the last frame from
+    * there; it never goes on the wire.
+    */
+  case Lost(federate: Int)
+
 object Frame:
 
   /** Binary form, as one length-prefixed record per frame on a stream. */
@@ -83,6 +89,7 @@ object Frame:
         tag(t)
       case StopGranted(t) => tag(t)
       case Done(n)        => out.writeInt(n)
+      case Lost(n)        => out.writeInt(n)
     out.flush()
     bytes.toByteArray
 
@@ -107,15 +114,22 @@ object Frame:
       case 9  => StopReply(in.readInt(), tag())
       case 10 => StopGranted(tag())
       case 11 => Done(in.readInt())
+      case 12 => Lost(in.readInt())
       case k  => throw ReactorError(s"unknown frame kind $k")
 
 /** The sending side of one node. Thread-safe and non-blocking. */
 trait Endpoint:
   def send(to: Int, f: Frame): Unit
+
+  /** The node sends no more. In memory, each node it sent to then gets [[Frame.Lost]] after its
+    * last frame; over TCP that happens when the transport closes its sockets.
+    */
   def close(): Unit
 
 /** Moves frames between the nodes of one federation. Delivery is reliable and in order for each
-  * pair of nodes (as TCP); frames from one sender reach `deliver` one at a time.
+  * pair of nodes (as TCP); frames from one sender reach `deliver` one at a time. When a federate's
+  * connection ends (its endpoint closes, its process stops), each node it sent to gets
+  * [[Frame.Lost]] after its last frame.
   */
 trait Transport:
   def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint
@@ -158,6 +172,7 @@ final class InMemoryTransport(
   private val pending = mutable.Map.empty[Int, mutable.ArrayBuffer[(Int, Frame)]]
   private val due = mutable.Map.empty[(Int, Int), Long]
   private val queues = mutable.Map.empty[(Int, Int), mutable.Queue[Frame]]
+  private val closed = mutable.Set.empty[Int]
   private val timer: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r =>
     val t = Thread(r, "reactors-in-memory-transport")
     t.setDaemon(true)
@@ -175,20 +190,33 @@ final class InMemoryTransport(
     }
     new Endpoint:
       def send(to: Int, f: Frame): Unit = InMemoryTransport.this.send(me, to, f)
-      def close(): Unit = ()
+      def close(): Unit = InMemoryTransport.this.close(me)
 
-  private def send(from: Int, to: Int, f: Frame): Unit =
+  /** Later frames from `me` are dropped; if `me` is a federate, each node it sent to gets `Lost`.
+    */
+  private def close(me: Int): Unit =
+    val peers = synchronized {
+      if !closed.add(me) then Vector.empty
+      else queues.keys.collect { case (`me`, to) => to }.toVector
+    }
+    if me >= 0 then peers.foreach(to => send(me, to, Frame.Lost(me), last = true))
+
+  private def send(from: Int, to: Int, f: Frame, last: Boolean = false): Unit =
     val frame = if serialize then Frame.fromBytes(Frame.toBytes(f)) else f
     val now = System.nanoTime()
     val at = synchronized {
-      val t = math.max(due.getOrElse((from, to), now), now + latency(from, to, f).toNanos)
-      due((from, to)) = t
-      queues.getOrElseUpdate((from, to), mutable.Queue.empty).enqueue(frame)
-      t
+      Option.unless(closed(from) && !last) {
+        val t = math.max(due.getOrElse((from, to), now), now + latency(from, to, f).toNanos)
+        due((from, to)) = t
+        queues.getOrElseUpdate((from, to), mutable.Queue.empty).enqueue(frame)
+        t
+      }
     }
     // Each task delivers the head of its pair's queue: order per pair holds even if two tasks
     // run in another order; the head is never due later than the frame of the task.
-    val _ = timer.schedule((() => deliverHead(from, to)): Runnable, at - now, TimeUnit.NANOSECONDS)
+    at.foreach(t =>
+      timer.schedule((() => deliverHead(from, to)): Runnable, t - now, TimeUnit.NANOSECONDS)
+    )
 
   private def deliverHead(from: Int, to: Int): Unit =
     val f = synchronized(queues((from, to)).dequeue())

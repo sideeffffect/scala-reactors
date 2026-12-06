@@ -5,7 +5,8 @@
 -- Bateni et al. 2022 (Xronos, section IV-B: LTC, NET, TAG, EIMT); reactor-c `rti_common.c`
 -- (`tag_advance_grant_if_safe`, `earliest_future_incoming_message_tag`, `in_transit_message_tags`;
 -- raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); reactor-c `net_common.h`
--- (raw/distributed/reactor-c-net-common-h.md).
+-- (raw/distributed/reactor-c-net-common-h.md); reactor-c `federate.c` `bounded_NET`
+-- (raw/distributed/2026-12-06-reactor-c-lost-connection.md).
 -- Implementation: modules/core/src/reactors/Rti.scala `Rti` (`grants`, `eot`, `stopReady`);
 -- Engine.scala `Coordinator`; Transport.scala `Frame`.
 

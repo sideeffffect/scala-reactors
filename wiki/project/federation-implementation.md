@@ -1,7 +1,7 @@
 # Federation Implementation
 
 > Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
-> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md)
+> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md)
 
 ## Overview
 
@@ -193,6 +193,20 @@ handler that runs on a tardy input sets `Buffer.tardyDown`; `commitOne` writes i
 `tardyNow`, so they carry the intended tag and a downstream reaction with a handler runs it
 (reactor-c `schedule_output_reactions`). A handler's own outputs are on time. Scenarios
 `OuterHandlesTardy` and `OuterWithoutTardyHandler` (`FedPorts.TwoLevelTardy`).
+
+## Lost connections
+
+Spec 018 rule `LostConnectionResigns` (2026-12-06). `Frame.Lost(f)` is made by the receiving
+transport after the last frame from f, never sent: `InMemoryTransport.close(me)` (to each node `me`
+sent to; later sends from `me` are dropped), and the TCP read loops at end of stream (ZIO: only
+while the transport is open; Typelevel: the read fiber is canceled on release). `Rti.receive`:
+`Lost(i)` before `Done` → `lostSet`, `resign(i)` (as `Done`), end markers for i's physical links,
+and no more forwarding to i (reactor-c drops messages to a `NOT_CONNECTED` federate).
+`Coordinator.receive`: decentralized, every link from f gets `known = Forever` (reactor-c
+`mark_inputs_known_absent`); centralized relies on the grants. Scenarios in
+`features/018-transports/`: hand-fed RTI, and `FederationSupport.crashAfter`, a transport wrapper
+that closes the source's endpoint after its k-th message; without the rule all four runs hung.
+A lost RTI is not detected (deviation).
 
 ## Start and stop
 

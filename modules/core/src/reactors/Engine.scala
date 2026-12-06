@@ -589,6 +589,14 @@ object Engine:
           if known.contains(id) then known(id) = Ordering[Tag].max(known(id), below)
           else if below == Tag.Forever then physOpen -= id
           wake += enclaveOfPort(asm.edges(id).dst)
+        case Frame.Lost(j) =>
+          // reactor-c `mark_inputs_known_absent`: decentralized, no input from `j` comes any more
+          // (centralized: the RTI's grants say so). A physical link from `j` ends.
+          asm.links.filter(e => asm.federateOf(asm.ports(e.src).owner) == j).foreach { e =>
+            if known.contains(e.id) && !centralized then known(e.id) = Tag.Forever
+            if physOpen(e.id) then physOpen -= e.id
+            if isLocal(enclaveOfPort(e.dst)) then wake += enclaveOfPort(e.dst)
+          }
         case Frame.Grant(t, provisional) =>
           if provisional then ptag = Some(ptag.fold(t)(Ordering[Tag].max(_, t)))
           else

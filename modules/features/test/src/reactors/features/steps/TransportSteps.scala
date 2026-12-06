@@ -17,11 +17,17 @@ object TransportSteps:
     val a = federate(FedPrograms.Relay(), at = Host("10.0.0.7", 15046))
     val b = bHost.fold(federate(FedPrograms.Relay()))(h => federate(FedPrograms.Relay(), at = h))
 
-  private val tag: Gen[Tag] =
-    for
-      t <- Gen.choose(0L, Long.MaxValue)
-      m <- Gen.choose(0L, Long.MaxValue)
-    yield Tag(t, m)
+  // Times over the whole range (NEVER = Long.MinValue, negative, FOREVER), microsteps from 0 up.
+  private val tag: Gen[Tag] = Gen.frequency(
+    8 -> Gen
+      .zip(
+        Gen.oneOf(Gen.const(Long.MinValue), Gen.const(Long.MaxValue), Arbitrary.arbitrary[Long]),
+        Gen.oneOf(Gen.const(0L), Gen.const(Long.MaxValue), Gen.choose(0L, Long.MaxValue))
+      )
+      .map(Tag.apply),
+    1 -> Gen.const(Tag.Forever),
+    1 -> Gen.const(Tag(Long.MinValue, 0L))
+  )
 
   private val int = Arbitrary.arbitrary[Int]
 
@@ -39,7 +45,8 @@ object TransportSteps:
     tag.map(Frame.StopQuery.apply),
     Gen.zip(int, tag).map(Frame.StopReply.apply),
     tag.map(Frame.StopGranted.apply),
-    int.map(Frame.Done.apply)
+    int.map(Frame.Done.apply),
+    int.map(Frame.Lost.apply)
   )
 
   /** Frame equality, with the payload of a `Msg` compared by content. */
@@ -80,6 +87,12 @@ trait TransportSteps extends FederationSteps:
         case Frame.Hello(_, k) => ((10 - k.toInt) * 5).ms
         case _                 => Duration.Zero
     )
+  }
+
+  Given(
+    """the source federate's connection closes without Done right after its message number {int}"""
+  ) { (k: Int) =>
+    transport = () => crashAfter(InMemoryTransport(), victim = 0, k)
   }
 
   Given("""an in-memory transport without latency""") { () =>
