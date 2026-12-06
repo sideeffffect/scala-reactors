@@ -129,7 +129,8 @@ object LfExporter:
             case _ => ast.KeyValue("timeout", ast.Element.Lit(ast.Literal.Int(0)))
         ) ++
           Option.when(c.fast)(ast.KeyValue("fast", ast.Element.Lit(ast.Literal.Bool("true")))) ++
-          Option.when(c.keepalive)(
+          // A federation runs with keepalive anyway (lfc, 023 FederatedProgramKeepsAlive).
+          Option.when(c.keepalive && !main.isInstanceOf[Federation])(
             ast.KeyValue("keepalive", ast.Element.Lit(ast.Literal.Bool("true")))
           ) ++
           Option.when(c.workers != 1)(

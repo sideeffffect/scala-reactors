@@ -1,7 +1,6 @@
 // Feature 023: a physical link with `after`, and a link with `serializer "native"`.
 target Scala {
   timeout: 400 ms,
-  keepalive: true,
   coordination: decentralized
 }
 

@@ -162,7 +162,11 @@ in superdense time; break 40 ms here instead of 400 ms) and `DecentralizedMicros
 zero-delay cycle through four federates, one microstep per round, stop at (0, 5)). Both give the
 trace of the program without federates, in fast mode and in real time; in real time
 `DecentralizedMicrosteps` may lose the inputs of its stop tag (0, 5), as upstream (LF checks "at
-least 5" rounds), so there the trace before the stop tag is the twin's.
+least 5" rounds), so there the trace before the stop tag is the twin's. If only some of the four
+inputs arrive in time, Gather sees a missing input at (0, 5): LF's Gather then exits with an error
+(`lf_print_error_and_exit`), a race its own comment admits ("we can't count on communication
+completing"; upstream deprecates the test for `DecentralizedMicrostepsMW.lf`, which has the same
+check). The port reports a fault there, and the scenario accepts it only at the stop tag.
 
 ### Handled or passed down
 

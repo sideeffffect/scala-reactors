@@ -34,6 +34,8 @@ entity ExportedLf {
     main_kind: main | federated
     -- The target property `coordination`; null when not written.
     coordination: String?
+    -- The target property `keepalive: true` is written (the run config has keepalive).
+    keepalive_written: Boolean
     parses: Boolean
     -- The parsed text equals, in normal form (Canon), the model the exporter built.
     reads_back_as_model: Boolean
@@ -102,6 +104,16 @@ rule ReactorExportsAsMainReactor {
             validation_errors: 0,
             generates_back: true
         )
+}
+
+-- A federation's export writes no `keepalive`: lfc and the Scala generator run every federate with
+-- keepalive (023 FederatedProgramKeepsAlive), so the key is implied. A plain reactor keeps it.
+-- Limit (docs/features/024-lf-exporter.md): a DSL federation without keepalive exports to LF that
+-- runs with keepalive; LF cannot say `keepalive: false` for federates.
+rule FederationExportsNoKeepalive {
+    when: lf: ExportedLf.created
+    requires: lf.main_kind = federated
+    ensures: lf.keepalive_written = false
 }
 
 -- Every watchdog is written with its timeout, effects and handler.

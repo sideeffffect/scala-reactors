@@ -149,16 +149,25 @@ trait FederationSteps extends World:
   // assumed absent, so the federation runs a subsequence of the twin's reactions.
   Then(
     """the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent"""
-  ) { () =>
+  )(() => equalsTwinUpToStopTag(missingInputAtStop = false))
+
+  // LF's Gather exits on a missing input; its port reports a fault. At the stop tag that is the race
+  // the LF test's comment names ("we can't count on communication completing").
+  Then(
+    """the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent and Gather may report a missing input"""
+  )(() => equalsTwinUpToStopTag(missingInputAtStop = true))
+
+  private def equalsTwinUpToStopTag(missingInputAtStop: Boolean): Unit =
     val stop = requestedStopTag
-    val f = norm(fedMerged)
+    val f = norm(fedMerged).filterNot(e =>
+      missingInputAtStop && e.tag == stop && e.toString.contains("missing input")
+    )
     val t = norm(twinResult)
     val before = (e: TraceEntry) => Ordering[Tag].lt(e.tag, stop)
     Steps.equal(f.filter(before), t.filter(before), "trace before the stop tag vs the twin")
     Steps.check(t.forall(e => Ordering[Tag].lteq(e.tag, stop)), s"the twin runs past $stop")
     val (fs, ts) = (f.filter(_.tag == stop), t.filter(_.tag == stop))
     Steps.check(subsequence(fs, ts), s"at the stop tag $fs is no subsequence of the twin's $ts")
-  }
 
   @annotation.tailrec
   private def subsequence[A](a: Vector[A], b: Vector[A]): Boolean =

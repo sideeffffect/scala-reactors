@@ -3,7 +3,6 @@
 // runs when the value arrives too late (the tardy handler).
 target Scala {
   timeout: 1 sec,
-  keepalive: true,
   coordination: decentralized
 }
 

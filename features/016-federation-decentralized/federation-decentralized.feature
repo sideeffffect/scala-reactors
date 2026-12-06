@@ -111,12 +111,12 @@ Feature: Federation and decentralized coordination
     And the federation trace equals the trace of the program without federates
 
   @obligation:invariant.DecentralizedEqualsTwin
-  Scenario: invariant DecentralizedEqualsTwin — LF DecentralizedMicrosteps in real time: the rounds before the stop tag (0, 5) are the twin's; at the stop tag inputs may be absent (reactor-c waits 0 there; LF checks "at least 5")
+  Scenario: invariant DecentralizedEqualsTwin — LF DecentralizedMicrosteps in real time: the rounds before the stop tag (0, 5) are the twin's; at the stop tag inputs may be absent (reactor-c waits 0 there; LF checks "at least 5"), and Gather may then see only some of them
     Given the federation DecentralizedMicrosteps ported from LF, with decentralized coordination
     When the federation runs in memory in real time until it stops
     Then federated port "main.g.rounds" has the values "0: 1, 0 microstep 1: 2, 0 microstep 2: 3, 0 microstep 3: 4, 0 microstep 4: 5" before the stop tag
     And every federate ends at (0 ms, 5)
-    And the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent
+    And the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent and Gather may report a missing input
 
   @obligation:rule-success.InputAbsentAtRequestedStopTag
   Scenario: rule InputAbsentAtRequestedStopTag — at the stop tag (1 us, 1) of a stop request the receiver does not wait: the value its sender sends there 50 ms late is lost, although maxwait is forever

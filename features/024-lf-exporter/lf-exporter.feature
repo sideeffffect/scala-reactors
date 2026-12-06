@@ -19,6 +19,18 @@ Feature: Scala to LF exporter
       """
     And the exported LF parses back to the exported model, validates without errors, and the Scala generator generates it back
 
+  @obligation:rule-success.FederationExportsNoKeepalive
+  Scenario: rule FederationExportsNoKeepalive — a federation with keepalive in its run config exports without keepalive (implied, as lfc)
+    Given the Scala program "OneFed": a federation with the default coordination and one federate a
+    When the LF exporter exports it with RunConfig(keepalive = true)
+    Then the exported LF does not contain "keepalive"
+
+  @obligation:rule-failure.FederationExportsNoKeepalive.1
+  Scenario: rule FederationExportsNoKeepalive — a main reactor with keepalive in its run config exports keepalive: true
+    Given the Scala program "Top": a main reactor with a child Hello that has a timer t(0, 10 ms), a counter state n and a reaction that counts and sets out
+    When the LF exporter exports it with RunConfig(keepalive = true)
+    Then the exported LF contains "keepalive: true"
+
   @obligation:invariant.CoordinationIsExplicit @obligation:rule-failure.FederationExportsAsFederatedReactor.1
   Scenario: invariant CoordinationIsExplicit — decentralized coordination is written although it is this project's default
     Given the Scala program "OneFed": a federation with the default coordination and one federate a
