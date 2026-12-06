@@ -154,10 +154,13 @@ reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
 - A real-time test must not infer the outcome from a proxy. The Tardy test used to read "the
   receiver's tick at 50 ms started ≥ 80 ms late" as "the message was on time". The tick lag is
   read after the maxwait decision, and under load the message can also arrive after the
-  receiver's last tag (dropped). It failed once in 13 full runs on main 8ea3f21. Now each
-  outcome is proven from the run: tardy (fault + value at `actual`), on time (sender's `sent`
-  ≤ receiver's begin of 50 ms) or dropped (`sent` ≥ 199 ms, after the 200 ms timeout).
-  `Slow.sent` records `Engine.wallNanos()` at the send.
+  receiver's last tag (dropped). It failed once in 13 full runs on main 8ea3f21. A later
+  version gated the 50 ms message with a latch, but the sender still sent at every tick, and
+  under load the 0 ms and 100 ms messages were late too (2 of 20 runs). Since 2026-12-06 the
+  sender sends only at 50 ms, and the receiver waits at 100 ms on a second latch until the
+  message is queued: exactly one Tardy fault on any machine. The SwitchToFallbackMode lag oracle
+  reads the lag with `physicalNow` in a second reaction, after `wd.start()` took effect. See
+  [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md).
 - Deadline misses and tardiness depend on physical time: the fault *tag* is defined, *whether*
   it happens is not (as in LF).
 - Found and fixed on the way: captured multi-line code whose first line is not on its own line

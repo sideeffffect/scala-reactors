@@ -186,9 +186,13 @@ Invariants:
 Whether a deadline miss, a tardy message or a real-time watchdog expiry happens depends on
 physical time, as in LF. Its tag does not. The scenarios for these cases use wide margins (80 ms
 watchdog with 10 ms kicks, 25 ms block for a 10 ms deadline) or force the outcome. The
-TardyMessageIsFault scenario forces it: the sender enclave waits on a latch at 50 ms, and the
-receiver enclave opens the latch when `maxwait` lets it begin 50 ms. So the message of 50 ms is
-late on any machine, and the scenario asserts only the tardy outcome.
+TardyMessageIsFault scenario forces it: the sender enclave sends only one message, at 50 ms. It
+waits on a latch, and the receiver enclave opens the latch when `maxwait` lets it begin 50 ms. So
+the message is late on any machine. The receiver then waits at 100 ms on a second latch, which the
+sender opens at (50 ms, 1), after the end of its tag 50 ms put the message in the receiver's
+queue. So the late message is delivered before the receiver leaves 100 ms, never dropped after
+the last tag. An earlier version sent at every tick: under CPU load the sender's 0 ms and 100 ms
+messages were also late (two or three `Tardy` faults), 2 of 20 runs.
 
 ## Deviations from upstream
 

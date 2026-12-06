@@ -9,14 +9,22 @@ import java.util.concurrent.{CountDownLatch, TimeUnit}
 object WatchdogSteps:
 
   /** Restarts its watchdog on every tick until `ticks` ticks; `fired` reports each expiry with the
-    * number of handler runs so far.
+    * number of handler runs so far. Each handler run opens `ran`.
     */
-  final class Watcher(period: Duration, timeout: Duration, ticks: Int) extends Reactor:
+  final class Watcher(
+      period: Duration,
+      timeout: Duration,
+      ticks: Int,
+      ran: CountDownLatch = CountDownLatch(0)
+  ) extends Reactor:
     val t = timer(Duration.Zero, period)
     val n = state(0)
     val handled = state(0)
     val fired = output[Int]
-    val w = watchdog(timeout)(handled.update(_ + 1))
+    val w = watchdog(timeout) {
+      handled.update(_ + 1)
+      ran.countDown()
+    }
     reaction(t).effects(w) {
       n.update(_ + 1)
       if n.get <= ticks then w.start()
@@ -65,14 +73,21 @@ object WatchdogSteps:
     val out = output[Int]
     val w = watchdog(3.ms, out)(())
 
-  /** A watchdog that `slow` blocks: a reaction elsewhere sleeps 400 ms at 250 ms. */
-  final class Slow extends Reactor:
-    val t = timer(250.ms)
-    reaction(t)(Thread.sleep(400))
+  /** A reaction elsewhere that blocks at 50 ms until `ran` opens (at most 5 s; `waited` tells
+    * whether it opened).
+    */
+  final class Slow(ran: CountDownLatch) extends Reactor:
+    val t = timer(50.ms)
+    val waited = output[Boolean]
+    reaction(t).effects(waited)(waited.set(ran.await(5, TimeUnit.SECONDS)))
 
+  /** The watcher's restart at 100 ms waits behind `Slow`, which waits for the watcher's handler:
+    * the start at 0 ms expires at 150 ms whatever the load of the machine.
+    */
   final class SlowElsewhere extends Reactor:
-    val w = child(Watcher(100.ms, 150.ms, 100))
-    val s = child(Slow())
+    private val ran = CountDownLatch(1)
+    val w = child(Watcher(100.ms, 150.ms, 100, ran))
+    val s = child(Slow(ran))
 
   /** The handler checks that the startup reaction (which sleeps 100 ms) has finished. */
   final class Exclusive extends Reactor:
@@ -143,7 +158,7 @@ trait WatchdogSteps extends World:
   }
 
   Given(
-    """a watcher that restarts a 150 ms watchdog every 100 ms, and a reaction elsewhere that blocks 400 ms at 250 ms"""
+    """a watcher that restarts a 150 ms watchdog every 100 ms, and a reaction elsewhere that blocks at 50 ms until the watchdog handler has run"""
   ) { () => program = Some(() => SlowElsewhere()) }
 
   Given("""a 1 ms watchdog started by a startup reaction that then blocks 100 ms""") { () =>
@@ -219,13 +234,14 @@ trait WatchdogSteps extends World:
       case other                  => throw AssertionError(s"no assembly error: $other")
   }
 
-  Then("""the nested watcher first fires at 350 ms, after 1 or 2 handler runs""") { () =>
-    // Last timely restart at 200 ms: physical time passes 350 ms while Slow blocks. The late
-    // restart at 300 ms runs after 450 ms of physical time, so its handler fires at once and may
-    // run before the reaction at 350 ms reads the count: 1 or 2.
+  Then("""the nested watcher first fires at 150 ms, after 1 or 2 handler runs""") { () =>
+    // The start at 0 ms is the only one before Slow blocks; its handler runs when physical time
+    // passes 150 ms and so lets Slow go on. The late restart at 100 ms expires at 250 ms; its
+    // handler runs before the reaction at 150 ms reads the count if the loop lags 100 ms: 1 or 2.
+    Steps.equal(run.valuesOf("main.s.waited"), Vector(ms(50) -> true), "the handler ran")
     val fired = run.valuesOf("main.w.fired")
     Steps.check(fired.nonEmpty, run.trace.mkString("\n"))
-    Steps.equal(fired.head._1, ms(350), "first expiry tag")
+    Steps.equal(fired.head._1, ms(150), "first expiry tag")
     Steps.check(Set[Any](1, 2).contains(fired.head._2), s"handler runs: $fired")
   }
 

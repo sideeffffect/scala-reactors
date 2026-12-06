@@ -120,6 +120,11 @@ after the receiver's current tag. For a supervised receiver it is a `Tardy` faul
 ([Supervision](013-supervision.md)). A message for a tag after the receiver's last tag is
 dropped. Fast mode ignores maxwait. Without maxwait no message is ever late.
 
+The real-time scenarios force these outcomes with latches, not with time margins: in the
+MessageCrosses scenario the sender holds its only message until the receiver's shutdown reaction
+opens a latch, so the message comes after the receiver's last tag on any machine. (An earlier
+version slept 200 ms and needed the receiver to lag less than 110 ms.)
+
 ## Rules
 
 - **EnclaveStartsTag**: an enclave starts tag t only when every upstream enclave is done, or

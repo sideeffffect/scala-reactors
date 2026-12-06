@@ -66,20 +66,42 @@ object SupervisionSteps:
     val r = enclaveNamed("r", BareReceiver(), Some(maxwait))
     connect(s.out, r.in)
 
-  /** Sends 1 every 50 ms; at 50 ms it waits for `gate` (at most 5 s) first and writes whether the
-    * gate opened on `gated`.
+  /** Sends one message, at 50 ms: it first waits for `gate` (at most 5 s) and writes whether the
+    * gate opened on `gated`. At (50 ms, 1), after the end of 50 ms put the message in the
+    * receiver's queue, it opens `posted`.
     */
-  final class GatedSender(gate: CountDownLatch) extends Reactor:
-    val t = timer(Duration.Zero, 50.ms)
+  final class GatedSender(gate: CountDownLatch, posted: CountDownLatch) extends Reactor:
+    val t = timer(50.ms)
+    val after = logicalAction[Unit]()
     val out = output[Int]
     val gated = output[Boolean]
-    reaction(t).effects(out, gated) {
-      if elapsed == 50.ms then gated.set(gate.await(5, TimeUnit.SECONDS))
+    reaction(t).effects(out, gated, after) {
+      gated.set(gate.await(5, TimeUnit.SECONDS))
       out.set(1)
+      after.schedule(())
+    }
+    reaction(after)(posted.countDown())
+
+  /** `TardyReceiver` that opens `gate` when it has begun 50 ms, and at 100 ms waits for `posted`
+    * (at most 5 s; `waited` tells whether it opened). So the late message is in its queue before it
+    * leaves 100 ms.
+    */
+  final class GatedReceiver(gate: CountDownLatch, posted: CountDownLatch) extends Reactor:
+    val in = input[Int]
+    val t = timer(Duration.Zero, 50.ms)
+    val k = child(TardySink())
+    connect(in, k.in)
+    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), k)
+    val log = output[Vector[Fault]]
+    val waited = output[Boolean]
+    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+    reaction(t).effects(waited) {
+      if elapsed == 50.ms then gate.countDown()
+      if elapsed == 100.ms then waited.set(posted.await(5, TimeUnit.SECONDS))
     }
 
-  /** `TardyReceiver` that opens `gate` when it has begun 50 ms. */
-  final class GatedReceiver(gate: CountDownLatch) extends Reactor:
+  /** `TardyReceiver` that opens `ended` in its shutdown reaction, at its last tag. */
+  final class ShutdownGatedReceiver(ended: CountDownLatch) extends Reactor:
     val in = input[Int]
     val t = timer(Duration.Zero, 50.ms)
     val k = child(TardySink())
@@ -87,15 +109,28 @@ object SupervisionSteps:
     val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), k)
     val log = output[Vector[Fault]]
     reaction(sup.faults).effects(log)(log.set(sup.faults.get))
-    reaction(t)(if elapsed == 50.ms then gate.countDown())
+    reaction(t)(())
+    reaction(shutdown)(ended.countDown())
 
-  /** The sender enclave holds its 50 ms message until the receiver enclave has begun 50 ms (which
-    * `maxwait` allows): the message is late whatever the load of the machine.
+  /** The sender enclave holds its only message (50 ms) until the receiver enclave has shut down:
+    * the message comes after the receiver's last tag whatever the load of the machine.
+    */
+  final class ShutdownGatedHost(maxwait: Duration) extends Reactor:
+    private val ended = CountDownLatch(1)
+    val s = enclaveNamed("s", GatedSender(ended, CountDownLatch(1)))
+    val r = enclaveNamed("r", ShutdownGatedReceiver(ended), Some(maxwait))
+    connect(s.out, r.in)
+
+  /** The sender enclave holds its only message (50 ms) until the receiver enclave has begun 50 ms
+    * (which `maxwait` allows): the message is late whatever the load of the machine. The receiver
+    * does not leave 100 ms before the message is in its queue: it is delivered by then, not after
+    * the last tag. No other message exists that load could make late.
     */
   final class GatedTardyHost(maxwait: Duration) extends Reactor:
     private val gate = CountDownLatch(1)
-    val s = enclaveNamed("s", GatedSender(gate))
-    val r = enclaveNamed("r", GatedReceiver(gate), Some(maxwait))
+    private val posted = CountDownLatch(1)
+    val s = enclaveNamed("s", GatedSender(gate, posted))
+    val r = enclaveNamed("r", GatedReceiver(gate, posted), Some(maxwait))
     connect(s.out, r.in)
 
   /** Supervises `a` twice and a grandchild. */
@@ -238,11 +273,11 @@ trait SupervisionSteps extends World:
   ) { (block: Int) => program = Some(() => PlainDeadlineHost(block.toLong)) }
 
   Given(
-    """a sender enclave that blocks {int} ms at 50 ms and a receiver enclave with maxwait {duration} whose sink is supervised"""
-  ) { (block: Int, mw: Duration) => program = Some(() => TardyHost(block.toLong, Some(mw))) }
+    """a sender enclave that holds its only message, at 50 ms, until the receiver enclave, with maxwait {duration}, has shut down; the sink is supervised"""
+  ) { (mw: Duration) => program = Some(() => ShutdownGatedHost(mw)) }
 
   Given(
-    """a sender enclave that holds its 50 ms message until the receiver enclave, with maxwait {duration}, has begun 50 ms; the sink is supervised"""
+    """a sender enclave that holds its only message, at 50 ms, until the receiver enclave, with maxwait {duration}, has begun 50 ms; the sink is supervised"""
   ) { (mw: Duration) => program = Some(() => GatedTardyHost(mw)) }
 
   Given(
@@ -387,14 +422,16 @@ trait SupervisionSteps extends World:
 
   // Then: tardy
 
-  private def sentAt50: Option[Long] =
-    run.valuesOf("main.s.sent").collectFirst { case (t, l: Long) if t == Tag(50000000L, 0) => l }
-
   Then(
     """the message of 50 ms is a tardy fault of the sink at the tag of its late delivery, where the sink processes it"""
   ) { () =>
     val at50 = Tag(50000000L, 0)
     Steps.equal(run.valuesOf("main.s.gated"), Vector(at50 -> true), "the gate opened")
+    Steps.equal(
+      run.valuesOf("main.r.waited"),
+      Vector(Tag(100000000L, 0) -> true),
+      "the message was posted"
+    )
     val log = faultsOf("main.r.log")
     val faults = log.flatMap(_._2)
     val outs = run.valuesOf("main.r.k.out").map(_._1)
@@ -413,17 +450,13 @@ trait SupervisionSteps extends World:
       case other => throw AssertionError(s"expected one Tardy fault: $other; $clue")
   }
 
-  Then("""the message of 50 ms was sent after 250 ms and is dropped without a fault""") { () =>
-    Steps.check(sentAt50.exists(_ >= 250.ms.toNanos), s"sent at $sentAt50")
-    Steps.check(
-      !run.valuesOf("main.r.k.out").exists(_._1.time == 50000000L),
-      run.trace.mkString("\n")
-    )
-    val faults = faultsOf("main.r.log").flatMap(_._2)
-    Steps.check(
-      !faults.exists { case t: Fault.Tardy => t.intended == Tag(50000000L, 0); case _ => false },
-      s"faults: $faults"
-    )
+  Then(
+    """the message of 50 ms was sent after the receiver's last tag and is dropped without a fault"""
+  ) { () =>
+    val at50 = Tag(50000000L, 0)
+    Steps.equal(run.valuesOf("main.s.gated"), Vector(at50 -> true), "the receiver shut down first")
+    Steps.equal(run.valuesOf("main.r.k.out"), Vector.empty, "sink outputs")
+    Steps.equal(faultsOf("main.r.log"), Vector.empty, "faults of the receiver")
   }
 
   Then("""the unsupervised sink counts every value it gets, in order, and nothing fails""") { () =>
