@@ -42,13 +42,84 @@ object Runtime:
     for
       dispatcher <- Dispatcher.parallel[IO](await = false)
       startTime <- Resource.eval(now)
-      prog = Engine.program(asm, cfg, startTime, platform(dispatcher))
-      fiber <- prog.schedulers.parTraverse(Driver(_).loop).map(prog.merge).background
-    yield new Running:
-      def schedule[T](a: Action[T], v: T, extra: Duration): IO[Unit] =
-        now.flatMap(t => IO(prog.schedule(a, v, extra, t)))
-      def stop: IO[Unit] = IO(prog.stop())
-      def join: IO[RunResult] = fiber.flatMap(_.embed(IO.raiseError(ReactorError("run cancelled"))))
+      prog <- Resource.eval(IO(Engine.program(asm, cfg, startTime, platform(dispatcher))))
+      running <- launch(prog)
+    yield running
+
+  private def launch(prog: Engine.Program): Resource[IO, Running] =
+    Resource
+      .make(IO.unit)(_ => IO(prog.release()))
+      .flatMap(_ => prog.schedulers.parTraverse(Driver(_).loop).map(prog.merge).background)
+      .map { fiber =>
+        new Running:
+          def schedule[T](a: Action[T], v: T, extra: Duration): IO[Unit] =
+            now.flatMap(t => IO(prog.schedule(a, v, extra, t)))
+          def stop: IO[Unit] = IO(prog.stop())
+          def join: IO[RunResult] =
+            fiber.flatMap(_.embed(IO.raiseError(ReactorError("run cancelled"))))
+      }
+
+  // Federation
+
+  /** Runs every federate of `main` and its RTI in this JVM, connected by `transport` (default: in
+    * memory, no latency). The result merges the traces of all federates.
+    */
+  def runFederation(
+      main: Federation,
+      cfg: RunConfig = RunConfig(),
+      transport: Transport = InMemoryTransport(),
+      startDelay: Duration = Duration.Zero
+  ): IO[RunResult] =
+    federationResults(main, cfg, transport, startDelay).map(rs =>
+      Engine.merge(rs.map(_.startTime).min, rs)
+    )
+
+  /** As [[runFederation]], one result per federate. */
+  def federationResults(
+      main: Federation,
+      cfg: RunConfig = RunConfig(),
+      transport: Transport = InMemoryTransport(),
+      startDelay: Duration = Duration.Zero
+  ): IO[Vector[RunResult]] =
+    IO(Assembly.of(main)).flatMap { asm =>
+      rti(asm, transport, startDelay).use { done =>
+        asm.federates.indices.toVector.parTraverse(i => runFederate(asm, i, cfg, transport)) <* done
+      }
+    }
+
+  /** Runs federate `index` of `asm` in this process. It joins `transport`, waits for the start time
+    * from the RTI, then runs until the federation stops.
+    */
+  def runFederate(asm: Assembly, index: Int, cfg: RunConfig, transport: Transport): IO[RunResult] =
+    Dispatcher.parallel[IO](await = false).use { dispatcher =>
+      Resource
+        .make(now.flatMap(t => IO(FederateLink(asm, index, transport, t))))(l => IO(l.close()))
+        .use { link =>
+          IO.async_[Long](cb => link.onStart(t => cb(Right(t)))).flatMap { startTime =>
+            val prog = Engine.federate(asm, cfg, startTime, platform(dispatcher), link)
+            launch(prog).use(_.join)
+          }
+        }
+    }
+
+  /** Starts the RTI of `asm` on `transport`. The inner `IO` completes when all federates have
+    * finished.
+    */
+  def rti(asm: Assembly, transport: Transport, startDelay: Duration): Resource[IO, IO[Unit]] =
+    for
+      finished <- Resource.eval(cats.effect.Deferred[IO, Unit])
+      dispatcher <- Dispatcher.parallel[IO](await = false)
+      _ <- Resource.make(
+        IO(
+          Rti(
+            asm,
+            transport,
+            startDelay,
+            () => dispatcher.unsafeRunAndForget(finished.complete(()))
+          )
+        )
+      )(r => IO(r.close()))
+    yield finished.get
 
   private val now: IO[Long] = IO.realTime.map(_.toNanos)
 
@@ -86,11 +157,19 @@ object Runtime:
     private def finish(t: Tag): IO[RunResult] = processTag(t, last = true) *> IO(s.finishRun(t))
 
     private def processTag(g: Tag, last: Boolean): IO[Unit] =
-      now.flatMap(t => IO(s.beginTag(g, t, last))) *> runLevels *> IO(s.endOfTag(g))
+      now.flatMap(t => IO(s.beginTag(g, t, last))) *> runLevels *> now.flatMap(t =>
+        IO(s.endOfTag(g, t))
+      )
+
+    /** Waits until the links read by the next level are known (federates only). */
+    private def ready: IO[Unit] =
+      IO(s.resetSignal()) *> now.flatMap(t => IO(s.ready(t))).flatMap { ok =>
+        if ok then IO.unit else awaitSignal *> ready
+      }
 
     private def runOne(rid: Int): IO[(Int, Buffer)] = now.flatMap(t => IO(s.runOne(rid, t)))
 
-    private def runLevels: IO[Unit] = IO(s.nextBatch()).flatMap { batch =>
+    private def runLevels: IO[Unit] = ready *> IO(s.nextBatch()).flatMap { batch =>
       if batch.isEmpty then IO.unit
       else
         val exec =

@@ -291,6 +291,24 @@ final class Reaction private[reactors] (
   private var dl: Option[Deadline] = None
   private var dlFault = false
   def deadline: Option[Deadline] = dl
+  private var td: Option[Body] = None
+
+  /** LF `tardy {= handler =}`: runs instead of the body when an input is tardy. */
+  def tardyHandler: Option[Body] = td
+
+  /** LF `tardy {= handler =}`: runs instead of the body when a triggering or used input carries a
+    * tardy message (it came after its federate passed its tag). An empty handler only silences the
+    * error. `intendedTag(port)` gives the original tag.
+    */
+  inline def tardy(inline handler: ReactionContext ?=> Unit): Reaction =
+    setTardy(
+      Body.Imperative(c => handler(using c), SourceText.of[ReactionContext ?=> Unit](handler))
+    )
+
+  private[reactors] def setTardy(b: Body): Reaction =
+    owner.checkOpen()
+    td = Some(b)
+    this
 
   /** True if a deadline violation is reported to the supervisor (see [[deadlineFault]]). */
   def deadlineIsFault: Boolean = dlFault
@@ -410,7 +428,8 @@ final case class Connection private[reactors] (
     right: Vector[PortSet[?]],
     iterated: Boolean,
     delay: Option[Duration],
-    physical: Boolean
+    physical: Boolean,
+    link: Option[LinkSpec] = None
 )
 
 /** Ordered declarations of a reactor, kept for assembly and LF export. */
@@ -447,6 +466,7 @@ abstract class Reactor:
   private var parentModeRef: Option[Mode] = None
   private var bankIdx: Option[Int] = None
   private var enclaveFlag = false
+  private var federateRef: Option[FederateSpec] = None
   private var maxwaitOpt: Option[Duration] = None
   private var currentMode: Option[Mode] = None
   private var sealedFlag = false
@@ -469,6 +489,13 @@ abstract class Reactor:
 
   /** True if this instance runs as an enclave: its own event queue and logical clock. */
   def isEnclave: Boolean = enclaveFlag
+
+  /** Where this instance runs if it is a federate (a direct child of a [[Federation]]). */
+  def federateSpec: Option[FederateSpec] = federateRef
+
+  private[reactors] def markFederate(spec: FederateSpec): Unit =
+    enclaveFlag = true
+    federateRef = Some(spec)
 
   /** LF `@maxwait`: an enclave may start a tag `t` once physical time passes `t + maxwait`, even if
     * an upstream enclave has not finished `t` (decentralized coordination, real time only).
@@ -742,6 +769,17 @@ abstract class Reactor:
       physical: Boolean
   ): Connection =
     val c = Connection(this, currentMode, from, to, iterated, after, physical)
+    add(Decl.ConnectionDecl(c), c)
+
+  private[reactors] def addLink(
+      from: Port[?],
+      to: Port[?],
+      after: Option[Duration],
+      physical: Boolean,
+      spec: LinkSpec
+  ): Connection =
+    val c =
+      Connection(this, currentMode, Vector(from), Vector(to), false, after, physical, Some(spec))
     add(Decl.ConnectionDecl(c), c)
 
   // Modes

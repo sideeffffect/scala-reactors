@@ -490,3 +490,28 @@
 
 ## [2026-12-06] lint | mutations follow-up
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: LF Tools no longer claims mutations do not run.
+
+## [2026-12-06] learn | Federation implementation (branch feat/federation)
+- New article: project/federation-implementation.md. Raw: reactor-c federate.c (decentralized), rti_common.c (grants).
+- Updated: scala/zio-blocks.md (start runs before collectAll), See Also in federated-execution, runtime-implementation, zio-blocks.
+
+## [2026-12-06] lint | federation article
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: new article linked from index and three See Also sections; PR #4 alignment stated in one place.
+
+## [2026-12-06] learn | Federates end at the final tag
+- Bug found by the cross-family TCP test: a relay federate ended at its last tag + 1 microstep, not at the timeout. Fixed in `Scheduler.next`; contract now checks each federate's final tag. Recorded in project/federation-implementation.md (Gotchas).
+
+## [2026-12-06] lint | federation gotcha
+- Script: `python3 scripts/wiki-lint.py`: clean.
+
+## [2026-12-06] learn | RTI in-transit message tags
+- Centralized bug found by the TCP suite: a stale NET hid a forwarded message; fixed as in reactor-c (in-transit tags). Recorded in project/federation-implementation.md; regression test `RtiSuite`.
+
+## [2026-12-06] lint | RTI gotcha
+- Script: `python3 scripts/wiki-lint.py`: clean.
+
+## [2026-12-06] learn | Decentralized stop tag under load
+- Stop consensus in decentralized real time may end later than the twin (LF-faithful). Added stop-bound cap on horizons/NET and a weaker, LF-level contract assertion. Recorded in project/federation-implementation.md.
+
+## [2026-12-06] lint | stop gotcha
+- Script: `python3 scripts/wiki-lint.py`: clean.

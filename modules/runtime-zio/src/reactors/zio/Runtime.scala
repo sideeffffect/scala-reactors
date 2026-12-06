@@ -73,10 +73,18 @@ object Runtime:
       val _ = Async.start(f(now()))
 
   private def launch(asm: Assembly, cfg: RunConfig): Running =
-    val prog = Engine.program(asm, cfg, now(), platform)
+    launch(Engine.program(asm, cfg, now(), platform))
+
+  private def launch(prog: Engine.Program): Running =
     // Start behind a pending value, so the loops run on the async pool, not on this thread.
     val runs = prog.schedulers.map(s => Async.start(()).flatMap(_ => Driver(s).loop).start)
-    val all = Async.collectAll(runs).map(rs => prog.merge(rs.toVector)).start
+    val all = Async
+      .collectAll(runs)
+      .map { rs =>
+        prog.release()
+        prog.merge(rs.toVector)
+      }
+      .start
     new Running:
       def schedule[T](a: Action[T], v: T, extra: Duration): Unit =
         prog.schedule(a, v, extra, now())
@@ -85,6 +93,68 @@ object Runtime:
       def cancel(): Unit =
         all.cancel()
         runs.foreach(_.cancel())
+
+  // Federation
+
+  /** Runs every federate of `main` and its RTI in this JVM, connected by `transport` (default: in
+    * memory, no latency). The result merges the traces of all federates.
+    */
+  def runFederation(
+      main: Federation,
+      cfg: RunConfig = RunConfig(),
+      transport: Transport = InMemoryTransport(),
+      startDelay: Duration = Duration.Zero
+  ): Async[RunResult] =
+    federationResults(main, cfg, transport, startDelay).map(rs =>
+      Engine.merge(rs.map(_.startTime).min, rs)
+    )
+
+  /** As [[runFederation]], one result per federate. */
+  def federationResults(
+      main: Federation,
+      cfg: RunConfig = RunConfig(),
+      transport: Transport = InMemoryTransport(),
+      startDelay: Duration = Duration.Zero
+  ): Async[Vector[RunResult]] =
+    Async.attempt(Assembly.of(main)).flatMap { asm =>
+      val (rti, done) = startRti(asm, transport, startDelay)
+      // Started: an `Async` that is not started resumes only while awaited, and `collectAll`
+      // would wait on one federate that needs the others.
+      val feds = asm.federates.indices.toVector.map(i => runFederate(asm, i, cfg, transport).start)
+      Async
+        .collectAll(feds)
+        .flatMap(rs =>
+          done.map { _ =>
+            rti.close()
+            rs.toVector
+          }
+        )
+    }
+
+  /** Runs federate `index` of `asm` in this process. It joins `transport`, waits for the start time
+    * from the RTI, then runs until the federation stops.
+    */
+  def runFederate(
+      asm: Assembly,
+      index: Int,
+      cfg: RunConfig,
+      transport: Transport
+  ): Async[RunResult] =
+    val link = FederateLink(asm, index, transport, now())
+    val started = new Completer[Long]
+    link.onStart(t => started.succeed(t))
+    started.peek.flatMap(t => launch(Engine.federate(asm, cfg, t, platform, link)).join).map { r =>
+      link.close()
+      r
+    }
+
+  /** Starts the RTI of `asm` on `transport`; the `Async` completes when all federates have
+    * finished.
+    */
+  def startRti(asm: Assembly, transport: Transport, startDelay: Duration): (Rti, Async[Unit]) =
+    val finished = new Completer[Unit]
+    val rti = Rti(asm, transport, startDelay, () => finished.succeed(()))
+    (rti, finished.peek)
 
   /** The loop of one enclave, as described in [[Engine]]. */
   private final class Driver(s: Scheduler):
@@ -111,12 +181,22 @@ object Runtime:
 
     private def processTag(g: Tag, last: Boolean): Async[Unit] = Async.async {
       s.beginTag(g, now(), last)
+      ready().await
       var batch = s.nextBatch()
       while batch.nonEmpty do
         val bufs = runBatch(batch).await
         s.commit(bufs, now())
+        ready().await
         batch = s.nextBatch()
-      s.endOfTag(g)
+      s.endOfTag(g, now())
+    }
+
+    /** Waits until the links read by the next level are known (federates only). */
+    private def ready(): Async[Unit] = Async.async {
+      s.resetSignal()
+      while !s.ready(now()) do
+        awaitSignal().await
+        s.resetSignal()
     }
 
     /** Sequential, or in at most `workers` groups on their own workers. */
