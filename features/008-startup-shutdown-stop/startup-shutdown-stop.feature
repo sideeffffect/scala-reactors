@@ -96,3 +96,21 @@ Feature: Startup, shutdown and the end of a run
   @obligation:invariant.NothingAfterFinalTag @obligation:invariant.ShutdownOnlyAtFinalTag
   Scenario: invariants NothingAfterFinalTag, ShutdownOnlyAtFinalTag — for any timer, stop request and timeout
     Then for any timer, stop request and timeout, the run ends at the expected final tag, shutdown runs once there, and nothing runs after it
+
+  @obligation:rule-failure.Starvation.3
+  Scenario: rule Starvation — a timeout of 0 ends the run at (0, 0), not one microstep later (LF test TimeoutZero.lf)
+    Given the program of LF test TimeoutZero.lf: a looped action sender to a consumer
+    When the program runs in fast mode with timeout 0 ms
+    Then the run writes 0 to port "main.c.seen" at the tags (0 ms, 0)
+    And the run writes 1 to port "main.c.bye" at the tags (0 ms, 0)
+    And the run ends at the tag (0 ms, 0)
+
+  @obligation:rule-success.StopRequested @obligation:rule-failure.StopRequested.1
+  Scenario: rule StopRequested — two stop requests at (0, 0) end the run at (0, 1); an action scheduled there still runs (LF test StopZero.lf)
+    Given the program of LF test StopZero.lf: a sender and a receiver that both request stop at (0, 0)
+    When the program runs in fast mode without timeout
+    Then the run writes 42 to port "main.s.out" at the tags (0 ms, 0)
+    And the run writes 1 to port "main.s.acted" at the tags (0 ms, 1)
+    And the run writes 1 to port "main.s.bye" at the tags (0 ms, 1)
+    And the run writes 1 to port "main.r.bye" at the tags (0 ms, 1)
+    And the run ends at the tag (0 ms, 1)

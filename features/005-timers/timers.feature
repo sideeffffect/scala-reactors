@@ -8,6 +8,13 @@ Feature: Timers
     When the program runs in fast mode with timeout 250 ms
     Then timer "t" fires at the times 30 ms, 130 ms, 230 ms
 
+  @obligation:rule-success.TimerArmsAtStart
+  Scenario: rule TimerArmsAtStart — an offset after the timeout arms no event; the run starves at (0, 1)
+    Given a timer "t" with offset 50 ms and period 10 ms
+    When the program runs in fast mode with timeout 30 ms
+    Then timer "t" never fires
+    And the run ends at the tag (0 ms, 1)
+
   @obligation:rule-success.TimerFires @obligation:derived.Timer.is_periodic
   Scenario: rule TimerFires — a periodic timer fires once per period
     Given a timer "t" with offset 0 ms and period 10 ms
@@ -17,6 +24,13 @@ Feature: Timers
   @obligation:rule-failure.TimerFires.1
   Scenario: rule TimerFires — a timer without a period fires only once
     Given a timer "t" with offset 5 ms and no period
+    When the program runs in fast mode with timeout 50 ms
+    Then timer "t" fires at the times 5 ms
+    And timer "t" fires only once
+
+  @obligation:rule-failure.TimerFires.1 @obligation:derived.Timer.is_periodic
+  Scenario: rule TimerFires — a period of 0 is one-shot, as no period
+    Given a timer "t" with offset 5 ms and period 0 ms
     When the program runs in fast mode with timeout 50 ms
     Then timer "t" fires at the times 5 ms
     And timer "t" fires only once

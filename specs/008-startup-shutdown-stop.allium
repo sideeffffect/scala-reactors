@@ -61,7 +61,9 @@ rule StartupAtStartTag {
     ensures: BuiltinPresent(program: program, trigger: startup, time: 0.seconds, microstep: 0)
 }
 
--- With a timeout, the final tag is (timeout, 0): reactions at that tag still run.
+-- With a timeout, the final tag is at most (timeout, 0): reactions at that tag still run. An
+-- event after it is dropped (006 EventQueued). A stop request or starvation can end the run
+-- earlier; then they set a smaller final tag.
 rule TimeoutSetsFinalTag {
     when: ProgramStarts(program)
     requires: program.has_timeout
@@ -82,11 +84,17 @@ rule StopRequested {
 }
 
 -- Starvation: after a tag the event queue is empty and keepalive is false. Nothing can happen
--- any more; the run ends one microstep after the last tag (reactor-c `_lf_next_locked`).
+-- any more; the run ends one microstep after the last tag (reactor-c `_lf_next_locked`). Not at
+-- the final tag itself: that tag already ends the run (LF test TimeoutZero.lf: timeout 0 ends
+-- at (0, 0), not (0, 1)).
 rule Starvation {
     when: TagCompleted(program)
     requires: program.queue_empty
     requires: not program.keepalive
+    requires:
+        program.final_time = null or program.current_time < program.final_time
+            or (program.current_time = program.final_time
+                and program.current_microstep < program.final_microstep)
     ensures: program.final_time = program.current_time
     ensures: program.final_microstep = program.current_microstep + 1
 }

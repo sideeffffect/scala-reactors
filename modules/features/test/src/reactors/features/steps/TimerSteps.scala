@@ -86,6 +86,10 @@ trait TimerSteps extends World:
     Steps.equal(run.valuesOf("main.out").map(_._2).mkString("; "), s, "present timers per tag")
   }
 
+  Then("""timer {string} never fires""") { (n: String) =>
+    Steps.equal(tagsOf(n), Vector.empty, s"events of timer $n")
+  }
+
   Then("""timer {string} fires only once""") { (n: String) =>
     Steps.equal(tagsOf(n).size, 1, s"events of timer $n")
   }

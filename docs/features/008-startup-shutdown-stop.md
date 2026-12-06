@@ -56,7 +56,7 @@ stateDiagram-v2
 
 | End | Final tag | Rule |
 |---|---|---|
-| timeout `T` | (T, 0); reactions at T still run | TimeoutSetsFinalTag |
+| timeout `T` | at most (T, 0); reactions at T still run | TimeoutSetsFinalTag |
 | `requestStop()` at (t, m) | (t, m + 1), unless the final tag is already earlier | StopRequested |
 | stop from outside | next microstep of the current tag | OutsideRequestsStop (007) |
 | empty queue, no keepalive | (t, m + 1) after the last tag | Starvation |
@@ -65,7 +65,19 @@ Events scheduled after the final tag are discarded. One consequence: with a time
 10 ms and a timeout of 25 ms, the event at 30 ms is discarded, the queue is empty after 20 ms,
 and the run **starves** at (20 ms, 1), before the timeout. With a timeout of 30 ms it ends at
 (30 ms, 0). reactor-c does the same (`lf_schedule_trigger` rejects events after the stop tag;
-`_lf_next_locked` then stops on the empty queue).
+`_lf_next_locked` then stops on the empty queue). A timer whose offset is after the timeout
+arms no event at all (reactor-c `_lf_initialize_timer`): with only that timer, the run starves
+at (0, 1).
+
+The timeout is an upper bound, and the final tag itself never starves one microstep further.
+Two LF tests are ported:
+
+- `TimeoutZero.lf`: timeout 0. A sender schedules itself at (0, 1); that event is after the
+  final tag and is dropped. The consumer receives one value, at (0, 0); shutdown runs at (0, 0),
+  not (0, 1).
+- `StopZero.lf`: a sender and a receiver both call `requestStop()` at (0, 0). The final tag is
+  (0, 1); the action the sender scheduled for (0, 1) still runs there, the timer event at 1 µs
+  does not; both shutdown reactions run at (0, 1).
 
 ```mermaid
 gantt
@@ -96,9 +108,11 @@ it too.
 ## Rules and invariants
 
 - **StartupAtStartTag**: the first tag is (0, 0); `startup` is present there.
-- **TimeoutSetsFinalTag**: with a timeout, the final tag is (timeout, 0).
+- **TimeoutSetsFinalTag**: with a timeout, the final tag is at most (timeout, 0); a stop
+  request or starvation can end the run earlier.
 - **StopRequested**: a stop request gives the next microstep; the earliest final tag wins.
-- **Starvation**: an empty queue without keepalive ends the run one microstep after the last tag.
+- **Starvation**: an empty queue without keepalive ends the run one microstep after the last tag,
+  unless that tag is already the final tag.
 - **KeepaliveWaits**: with keepalive, an empty queue waits for outside events.
 - **RealTimeWaits** / **FastModeDoesNotWait**: the wait for the physical clock.
 - **ShutdownAtFinalTag**: `shutdown` is present at the final tag; then the run ends.

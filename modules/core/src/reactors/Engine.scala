@@ -784,8 +784,10 @@ object Engine:
     markEverActive()
     insert(startTag, Key.Startup, ())
     asm.timers.indices.foreach { i =>
-      if active(asm.timerChains(i)) && mine(asm.timers(i).owner) then
-        insert(Tag(startTime + asm.timers(i).offset.toNanos, 0), Key.TimerK(i), ())
+      val t = Tag(startTime + asm.timers(i).offset.toNanos, 0)
+      // reactor-c `_lf_initialize_timer`: no first event after the stop tag.
+      if active(asm.timerChains(i)) && mine(asm.timers(i).owner) && !afterStop(t) then
+        insert(t, Key.TimerK(i), ())
     }
 
     private def active(chain: List[Mode]): Boolean =
