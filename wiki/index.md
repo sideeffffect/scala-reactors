@@ -10,7 +10,8 @@ Research plan, decisions, open questions and status.
 | [Scala 3 Reactor Runtime: Design Options](project/scala-design-options.md) | Four architecture options with API sketches, trade-offs, recommendation, owner answers | 2026-12-02 |
 | [Build Tool Decision](project/build-tool-decision.md) | sbt → Scala CLI → Mill 1.4.0 (current); never sbt; why | 2026-12-03 |
 | [Runtime Implementation](project/runtime-implementation.md) | The Scala 3 runtime as built: effect-free engine with Typelevel and zio-blocks drivers, shared contract and cross-check tests, DSL, pure/imperative reactions, assembly, scheduler, actions, modes, watchdogs, enclaves (coordinator, races found, busy-wait fix, EOT scaling), parallel levels | 2026-12-05 |
-| [LF Tools](project/lf-tools.md) | Two LF parsers (cats-parse, hand-written; differential on 1304-file corpus), formatter (full grammar), validator, LF→Scala and Scala→LF generators, diagrams, `lfs` CLI, Scala target conventions (traits for inheritance, generics, banks), conformance suite | 2026-12-03 |
+| [LF Tools](project/lf-tools.md) | Two LF parsers (cats-parse, hand-written; differential on 1304-file corpus), formatter (full grammar), validator, LF→Scala and Scala→LF generators, diagrams, `lfs` CLI, Scala target conventions (traits for inheritance, generics, banks), conformance suite, mutations | 2026-12-06 |
+| [Deterministic Supervision](project/deterministic-supervision.md) | Faults (crash, deadline miss, watchdog expiry, tardy) as logical events; OTP-style restart/stop/escalate, one-for-one/all/rest, intensity in logical time, fallback mode; `@supervise`, `@deadline_fault`, `@maxwait`; Primary/Backup example; decisions, gotchas | 2026-12-06 |
 | [Federation Implementation](project/federation-implementation.md) | Scala federations: `Federation`/`federate`/`link` (Codec, after, absentAfter, maxwait), frames and transports, decentralized and centralized (RTI, TAG/PTAG) coordination, tardy, stop consensus; PR #4 alignment; decisions, gotchas | 2026-12-06 |
 
 ## reactors
@@ -22,10 +23,11 @@ The Reactor model, Lingua Franca, reactions, ports, actions, timers.
 | [Reactor Model](reactors/reactor-model.md) | Core model: components, reaction triggers/sources/effects, tags, one-tag execution, ports, startup/shutdown/termination | 2026-12-02 |
 | [Actions and Timers](reactors/actions-and-timers.md) | Timers, logical and physical actions, exact tag rules: min_delay, min_spacing, defer/drop/replace/update policies | 2026-12-02 |
 | [Action Collision Semantics](reactors/action-collision-semantics.md) | Two events of one action at one tag: thesis Algorithm 2 vs handbook vs reactor-c/uc/cpp/ts/rs code; cross-target experiment; decision: pile-up | 2026-12-02 |
-| [Precedence Graph](reactors/precedence-graph.md) | Reaction precedence edges, levels (Kahn), causality-loop detection and fixes, deadline inference | 2026-12-02 |
+| [Precedence Graph](reactors/precedence-graph.md) | Reaction precedence edges, levels (Kahn), causality-loop detection and fixes, deadline inference; Scala port DAG | 2026-12-06 |
 | [Lingua Franca](reactors/lingua-franca.md) | LF language and tools: grammar, target status (no JVM target), lfc/lfd/lff, VS Code, examples | 2026-12-02 |
 | [LF Advanced Features](reactors/lf-advanced-features.md) | after/physical connections, deadlines, modes, multiports/banks, generics, maxwait/tardy, watchdogs, enclaves, lf_async/lf_await, mutations | 2026-12-02 |
 | [Reactors as a Deterministic Coordination Layer](reactors/deterministic-coordination-layer.md) | Lohstroh 2020 dissertation talk: semantics, deadlines/EDF, level + chain ID, Savina vs Akka, federation, mutations | 2026-12-02 |
+| [Mutations in the Scala Runtime](reactors/mutations.md) | Pure `Mutation` values (create/delete/connect/disconnect), thesis priorities (L7), apply after the level, reassemble and remap by identity, incremental levels on a reaction+port DAG with property tests, declaration rule, DynamicBank, LF `mutation` syntax, Sieve/ActorCreation, gotchas, rejected alternatives | 2026-12-06 |
 
 ## determinism
 

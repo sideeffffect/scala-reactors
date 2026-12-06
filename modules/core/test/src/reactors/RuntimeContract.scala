@@ -99,13 +99,24 @@ abstract class RuntimeContract extends ScalaCheckSuite:
       val s = enclave(Src())
       val k = enclave(Snk())
       connect(s.out, k.in)
-    val os = java.lang.management.ManagementFactory.getOperatingSystemMXBean
-      .asInstanceOf[com.sun.management.OperatingSystemMXBean]
+    // CPU of application threads only: process CPU also counts JIT and GC threads, which reached
+    // 1.1 s in this 1 s run under full-suite load (no busy-wait).
+    val mx = java.lang.management.ManagementFactory.getThreadMXBean
+    def appCpu(): Map[Long, Long] =
+      mx.getAllThreadIds.toVector
+        .flatMap(id => Option(mx.getThreadInfo(id)).map(id -> _.getThreadName))
+        .filterNot((_, n) =>
+          n.startsWith("C1 ") || n.startsWith("C2 ") || n.startsWith("GC ") ||
+            n.startsWith("G1 ") || n.contains("Compiler")
+        )
+        .map((id, _) => id -> mx.getThreadCpuTime(id))
+        .filter(_._2 >= 0)
+        .toMap
     val _ = runSync(Top(), RunConfig(timeout = Some(200.ms))) // warm-up (JIT)
-    val cpu0 = os.getProcessCpuTime
+    val cpu0 = appCpu()
     val _ = runSync(Top(), RunConfig(timeout = Some(1.sec)))
     // Busy-waiting used 2.8 to 7.9 s of CPU here; waiting on wakes uses well under 0.5 s.
-    val cpuMs = (os.getProcessCpuTime - cpu0) / 1_000_000
+    val cpuMs = appCpu().map((id, t) => t - cpu0.getOrElse(id, 0L)).sum / 1_000_000
     assert(cpuMs < 1000, s"$cpuMs ms of CPU in a 1 s run")
 
   test("contract: a failing reaction fails the run"):

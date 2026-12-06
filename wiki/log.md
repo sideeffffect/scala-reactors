@@ -467,6 +467,30 @@
 - Issue states verified with `gh`: lingua-franca #211, #259, #1191 and reactor-ts #137, #223, #261, #321 open; reactor-cpp #74 is a closed epic. Added "(2024, now closed)" and the exact quote for #74.
 - Missing cross-link: Federated Execution now links to the new article.
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] learn | Deterministic Supervision
+- New article: Deterministic Supervision (implementation on branch `feat/supervision`).
+- Updated: Runtime Implementation (supervision and maxwait section, buffered state writes)
+- Updated: Dynamism, Location Transparency and Supervision (now implemented)
+- Updated: LF Tools (`@supervise`, `@deadline_fault`, `@maxwait`)
+- Updated: Scala Implementation Gotchas (`SourceText` first-line column)
+
+## [2026-12-06] lint | 0 issues
+- Script: `python3 scripts/wiki-lint.py` clean. Heuristic: no article still says the Scala runtime lacks supervision; new article linked from four articles; API example checked against `Model.scala` (`supervise`, `1.sec`, `mode.reset`).
+
+## [2026-12-06] learn | Mutations in the Scala runtime
+- New article: Mutations in the Scala Runtime (design, thesis priorities, declaration-rule deviation, incremental levels, gotchas, rejected alternatives).
+- Updated: Precedence Graph (Scala port DAG), Runtime Implementation (levels, open questions), LF Advanced Features (link), Dynamism, Location Transparency and Supervision (status).
+
+## [2026-12-06] lint | mutations article
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: "No mutations" claims in Runtime Implementation and Dynamism updated; thesis Algorithm 7/9 and Remark 4 checked against the raw thesis; new article linked from four articles.
+
+## [2026-12-06] learn | Mutations: dynamic bank, LF syntax, Savina examples
+- Updated: Mutations in the Scala Runtime (DynamicBank, LF syntax, Sieve/ActorCreation, round-trip and name-clash gotchas), LF Tools (mutations supported).
+
+## [2026-12-06] lint | mutations follow-up
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: LF Tools no longer claims mutations do not run.
+
 ## [2026-12-06] learn | Federation implementation (branch feat/federation)
 - New article: project/federation-implementation.md. Raw: reactor-c federate.c (decentralized), rti_common.c (grants).
 - Updated: scala/zio-blocks.md (start runs before collectAll), See Also in federated-execution, runtime-implementation, zio-blocks.

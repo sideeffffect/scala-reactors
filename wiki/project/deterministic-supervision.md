@@ -1,0 +1,160 @@
+# Deterministic Supervision
+
+> Sources: First-hand implementation and tests, 2026-12-06; Erlang/OTP docs (living); Apache Pekko docs (living); Lee & Li, 2026-08-25; Asch et al., 2025-04-01; Schulz-Rosengarten et al., 2023-01-23
+> Raw: [OTP supervisor](../../raw/concurrency/2026-12-06-erlang-otp-supervisor-behaviour.md); [Pekko supervision](../../raw/concurrency/2026-12-06-pekko-supervision-and-monitoring.md); [Pekko typed fault tolerance](../../raw/concurrency/2026-12-06-pekko-typed-fault-tolerance.md); [Replacing quorums with time](../../raw/distributed/2026-08-25-lee-li-replacing-quorums-with-time.md); [Watchdog timers](../../raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md); [Modal reactors](../../raw/papers/2023-01-23-schulz-rosengarten-et-al-modal-reactors.md)
+
+## Overview
+
+Erlang/Pekko-style supervision for the Scala reactor runtime, without giving up determinism.
+A fault (exception, missed deadline, watchdog expiry, tardy message) is a **logical event**:
+it is detected at a tag, delivered to a supervisor one microstep later, and the supervisor's
+directive (restart, stop, ...) applies at defined tags. Traces are equal on both runtimes and
+for any worker count. This answers "what reactors offer instead" in
+[Dynamism, Location Transparency and Supervision](../concurrency/dynamism-location-supervision.md)
+with code. Own design (2026-12-06); LF has no supervision, the LF form is an own extension.
+
+## API (`modules/core/src/reactors/Supervision.scala`, `Model.scala`)
+
+```scala
+class Controller extends Reactor:
+  val p = child(Primary())
+  val b = child(Backup())
+  val normal = initialMode
+  val degraded = mode
+  val sup = supervise(
+    Strategy.oneForOne
+      .intensity(3, 1.sec)                 // logical time
+      .restartAfter(10.ms)
+      .watching(p.wd)
+      .on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset)),
+    p
+  )
+  val log = output[String]
+  reaction(sup.faults).effects(log)(log.set(sup.faults.get.mkString("; ")))
+```
+
+- `Fault` (plain data, no `Throwable`, no physical times): `Crashed(reactor, reaction, error)`
+  (`error` = `toString` of the exception), `DeadlineMissed`, `WatchdogExpired`,
+  `Tardy(reactor, port, intended, actual)`, `TooManyRestarts(..., last)`, `Escalated(..., fault)`.
+- `Directive`: `Resume`, `Restart`, `Stop`, `Escalate`, `Switch(modeTransition)` (fallback mode
+  of the supervisor's owner).
+- `RestartScope` (named so to avoid a clash with `zio.blocks.scope.Scope`): `OneForOne`,
+  `OneForAll`, `RestForOne` (children after the failed one, in `supervise` order).
+- `Strategy`: scope, default directive, rules by `FaultKind`, `restartDelay`, `maxRestarts`,
+  `within`, `watched` watchdogs. Rules are data, not a function: the LF form can express them.
+  Defaults as OTP: 1 restart within 5 s.
+- `Supervisor.faults` is an ordinary logical action of type `Vector[Fault]` (all faults of one
+  tag, in commit order). It can trigger reactions, be stashed by modes, and be scheduled by hand
+  to inject faults in tests.
+- `reaction(...){...}.deadlineFault(d)`: a miss is `Fault.DeadlineMissed`; the body does not run.
+- `enclave(r, maxwait)`: see Tardy below.
+
+## Semantics (`Engine.scala`: `runOne`, `commit`, `raise`, `raiseTo`, `stopTree`, `startTree`)
+
+- **Which supervisor**: the nearest one whose child contains the reactor (`Assembly.cover`).
+  The walk stops at an enclave root. None: the exception propagates as before (run fails).
+- **Failed reaction**: runs normally, but under a supervisor a `NonFatal` throw gives a buffer
+  with only the fault. State writes are buffered in `Buffer.states` (all reactions, not only
+  supervised) and applied when the body returns, under the owner's lock; physical schedules and
+  real-time watchdog start/stop are deferred the same way (`Buffer.after`). So a failed reaction
+  leaves no trace except a `TraceEntry(tag, reaction, Vector("!" -> fault))`.
+- **Delivery**: fault detected at tag g → `faults` present at (g, m+1).
+- **Restart** = stop at (g, m+1) + start at `g.delay(restartDelay)` (same microstep if 0).
+  Stop: reactors of the subtree no longer trigger (`stopped` set), their queued events, stashed
+  mode events and armed watchdogs are dropped (an edge event only if both ends are inside).
+  Start: initial state for **all** state variables (not only `reset` ones), initial modes,
+  `everActive` cleared, `startupDone` cleared, timers from the start tag (offset 0 → this tag),
+  supervisor restart histories in the subtree cleared, startup reactions triggered.
+  A plan is the event `Key.Supervision` of a tag; `beginTag` applies it before other events.
+- **Intensity**: a `Restart` when `maxRestarts` restarts already happened within `within`
+  (logical time, `now - t < within`) stops all children and escalates `TooManyRestarts` (OTP).
+  OneForAll counts once.
+- **Escalate**: `Escalated` goes to the supervisor covering the owner. At the top: run fails
+  with `ReactorError("unsupervised fault ...")`, like an OTP application terminating.
+- **Watchdogs**: a `watched` watchdog's expiry raises `WatchdogExpired` (it still triggers its
+  reactions). A handler that throws in a supervised reactor is `Crashed(…, watchdog fqn, …)`; its
+  state writes and schedules are buffered and dropped. Real time: the handler thread passes the
+  error through `wdInbox`.
+- **Tardy** (`@maxwait`, real time only): an enclave may start tag t once physical time passes
+  t + maxwait (`Coordinator.maxwaitPassed`; a wake is scheduled on `Engine.watchdogTimer`). A
+  message for a tag it already passed is delivered one microstep later (old behaviour) and is a
+  `Tardy` for each supervised reactor the value reaches inside the enclave through undelayed
+  connections. Unsupervised: no error. Fast mode ignores maxwait. This is decentralized
+  coordination for enclaves, the local analogue of LF federates' `@maxwait`
+  ([Maxwait Coordination Patterns](../scheduling/maxwait-patterns.md)).
+
+## LF form (`modules/lf/src/reactors/tools/SupervisionLf.scala`)
+
+```lf
+@supervise(children = "p", max_restarts = 2, within = 1 sec, watch = "p.alive",
+  on_watchdog_expired = "reset(Degraded)")
+logical action sup: Vector<Fault>
+reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
+```
+
+- Parameters: `children` (instances or banks of the same body), `scope` (`one_for_one`, ...),
+  `default`, `restart_after`, `max_restarts`, `within`, `watch` (`child.watchdog`), rules
+  `on_crashed`, `on_deadline_missed`, `on_watchdog_expired`, `on_tardy`,
+  `on_too_many_restarts`, `on_escalated`. Directives `resume|restart|stop|escalate|reset(M)|history(M)`.
+- `@deadline_fault` on a reaction with a handler-less deadline; `@enclave @maxwait(10 ms)` on an
+  instance (error without `@enclave`).
+- Generated Scala: `val sup = superviseNamed("sup", Vector(p), Strategy(...)).faults`, emitted
+  after the instances, so supervisor and children must be in the same body (top level or the
+  same mode). Exporter writes the attribute back (default parameters left out).
+- Example: `modules/examples-common/lf/PrimaryBackup.lf` (crash at 40 ms → restart; hang from
+  120 ms → watchdog expiry at 135 ms → backup from 140 ms), test in `ExamplesContract`,
+  round trip and both-runtime traces in `crosscheck`.
+
+## Decisions and rejected alternatives
+
+- Faults as a **logical action** of the supervisor, not a new trigger kind: no change in
+  assembly levels, triggers or mode stashing. Rejected: a `Supervisor` trigger type (more engine
+  code, same behaviour).
+- **Discard the failed reaction's effects** (transaction-like): otherwise half-done imperative
+  writes would depend on where the exception was thrown. Cost: state writes are buffered for all
+  reactions (same results; reads see the reaction's own writes).
+- Restart at **fault tag + delay**, not at once: Lee & Li schedule a reset "at a fixed logical
+  time in the future"; it also gives a backoff (Pekko `restartWithBackoff`) for free.
+- Restart **replays timers from the restart tag**: a restart at (t, 1) fires an offset-0 timer at
+  (t, 1) again. A body that fails at time t then crashes again: the intensity limit catches such
+  a crash loop (test programs fail only at microstep 0).
+- **Strings in faults**, not `Throwable`: equality across runs and runtimes; serializable for a
+  future federation.
+- **Rules as data** (`Vector[(FaultKind, Directive)]`) instead of a Pekko-style decider
+  function: expressible in LF attributes; a custom function remains possible later.
+- Unsupervised **tardy** is no error (LF prints an error and goes on); unsupervised crash stays
+  an error (backward compatible).
+- Supervised children may not be or contain enclaves: a restart would change another
+  enclave's scheduler state from the wrong thread. Supervise inside the enclave.
+
+## Gotchas
+
+- A fault at a tag where an outer supervisor restarts the inner supervisor's owner: the inner
+  fault event is purged with the subtree (like a dying OTP supervisor's mailbox). Test
+  "restart intensity" expects only two inner fault events.
+- Siblings already ran at the fault tag; with OneForAll they restart one microstep later.
+- Real-time tests need wide margins (80 ms watchdog with 10 ms kicks; maxwait 20 ms with an
+  80 ms block): under `./mill __.test` CPU load and on a cold JVM 5–15 ms margins failed.
+- Deadline misses and tardiness depend on physical time: the fault *tag* is defined, *whether*
+  it happens is not (as in LF).
+- Found and fixed on the way: captured multi-line code whose first line is not on its own line
+  lost the relative indentation of nested lines, in `SourceText` (column of the first line) and
+  in `LfExporter.body` (multi-line code must start with a newline for `Code.normalize`).
+
+## Open questions
+
+- Federation: the same `Fault.Tardy` and restart plans across processes (needs serialization of
+  state and of faults; Jerad & Lee transient federates).
+- LF `tardy {= =}` reaction handlers are still ignored; a supervisor rule covers the case.
+- A user decider function (Pekko style) in addition to rules; how to export it to LF.
+- Restart of a child in an inactive mode: today it restarts at once; should it wait for entry?
+
+## See Also
+
+- [Runtime Implementation](runtime-implementation.md)
+- [Dynamism, Location Transparency and Supervision](../concurrency/dynamism-location-supervision.md)
+- [Actors vs Reactors](../concurrency/actors-vs-reactors.md)
+- [LF Advanced Features](../reactors/lf-advanced-features.md)
+- [Maxwait Coordination Patterns](../scheduling/maxwait-patterns.md)
+- [LF Tools](lf-tools.md)
+- [Scala Implementation Gotchas](../scala/implementation-gotchas.md)

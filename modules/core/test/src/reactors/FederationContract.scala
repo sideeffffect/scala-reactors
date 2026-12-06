@@ -203,11 +203,14 @@ abstract class FederationContract extends FunSuite:
     assertEquals(norm(r), norm(runSync(PipelineTwin(after = None), real)))
 
   test("federation (real time): maxwait 0 with latency gives tardy messages (CAL trade-off)"):
+    // A message is on time only if the sink lags its tag by more than the latency. 15 ms was
+    // too small under full-suite load (one message at 50 ms on time); 60 ms keeps the margin and
+    // the last message (sent at 50 ms) still arrives well before the 200 ms timeout.
     val r = merged(
       federationSync(
         Pipeline(Coordination.Decentralized, after = None, sinkMaxwait = Some(Duration.Zero)),
         longer,
-        msgLatency(15.ms)
+        msgLatency(60.ms)
       )
     )
     val late = r.valuesOf("main.sink.late")
