@@ -1,0 +1,158 @@
+-- allium: 3
+-- Feature interplay: how mutations, supervision, enclaves, watchdogs and federation compose.
+-- Upstream: none as a whole. LF has mutations only in reactor-cpp/ts designs, no supervision, and
+-- static enclaves and federates. The composition rules here are project decisions
+-- (wiki/project/feature-interplay.md), argued from Erlang/OTP supervisors
+-- (raw/concurrency/2026-12-06-erlang-otp-supervisor-behaviour.md: a restart starts a child from its
+-- child spec; rest-for-one follows start order) and modal reactors' reset
+-- (raw/papers/2023-01-23-schulz-rosengarten-et-al-modal-reactors.md: reset returns to the initial
+-- state).
+-- Implementation: modules/core/src/reactors/Engine.scala (`Scheduler.commit`, `restructure`,
+-- `startTree`, `raise`, `fireWatchdog`, `claimExpired`); Model.scala `Reactor.restoreDeclared`,
+-- `Supervisor.supervised`; Mutation.scala `Change.Supervise`, `Mutation.supervise`.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A reactor (see 002-reactions); `declared` is true for children of the constructor.
+external entity Reactor {
+    declared: Boolean
+    deleted: Boolean
+    watchdogs: Watchdog with owner = this
+}
+
+-- A supervisor (see 013-supervision).
+external entity Supervisor {
+    strategy: one_for_one | one_for_all | rest_for_one
+}
+
+-- A watchdog (see 014-watchdogs).
+external entity Watchdog {
+    owner: Reactor
+    armed: Boolean
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- A change to the structure made by a mutation (see 012-mutations).
+entity StructureChange {
+    -- The change connects, disconnects or deletes across an enclave or federate boundary, or
+    -- creates a reactor that contains an enclave.
+    crosses_boundary: Boolean
+    -- The mutation body threw, or the engine rejected the change.
+    failed: Boolean
+    owner_supervised: Boolean
+}
+
+-- A child of a supervisor, declared or created by a mutation and supervised with
+-- `Mutation.supervise` (OTP `start_child`).
+entity Child {
+    supervisor: Supervisor
+    reactor: Reactor
+    start_order: Integer
+    restarted: Boolean
+}
+
+-- A fault in a federate (see 013-supervision).
+entity FederateFault {
+    handled_inside: Boolean
+    -- The fault comes from a tardy link message.
+    tardy: Boolean
+    receiver_supervised: Boolean
+}
+
+-- A run with and without the feature under test (enclave, federation).
+entity TwinRun {
+    same_trace: Boolean
+    same_final_tags: Boolean
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- A reassembly keeps armed watchdogs. A created reactor's watchdog works; a deleted reactor's
+-- watchdog never fires. Real time gives the fast-mode tags: the loop claims an expiry at its
+-- logical expiration even if the timer thread lags.
+rule WatchdogSurvivesReassembly {
+    when: Reassembled(reactor)
+    for watchdog in reactor.watchdogs:
+        requires: not watchdog.owner.deleted
+        ensures: watchdog.armed = watchdog.armed
+}
+
+-- Connections between enclaves and between federates are static: a mutation that changes them is
+-- rejected (enclave) or is a fault that stops the federation (federate).
+rule BoundaryChangeRejected {
+    when: change: StructureChange.created
+    requires: change.crosses_boundary
+    ensures: ChangeRejected(change)
+}
+
+-- An exception in a mutation or a rejected change is a `Crashed` fault of the reactor; its
+-- changes are rolled back, as for a crashed reaction.
+rule FailedMutationIsFault {
+    when: change: StructureChange.failed becomes true
+    requires: change.failed
+    requires: change.owner_supervised
+    ensures: FaultRaised(change)
+}
+
+-- A reactor created by a mutation can be supervised; a deleted child leaves its supervisor and is
+-- not restarted.
+rule CreatedChildSupervised {
+    when: SuperviseRequested(supervisor, reactor, order)
+    requires: not reactor.deleted
+    ensures: Child.created(supervisor: supervisor, reactor: reactor, start_order: order, restarted: false)
+}
+
+-- A restart restores the declared structure: dynamic children are dropped (without shutdown),
+-- deleted declared children come back, connections are as declared.
+rule RestartRestoresDeclared {
+    when: SubtreeRestarted(child)
+    ensures:
+        if child.reactor.declared:
+            child.restarted = true
+        else:
+            not exists child
+}
+
+-- Rest-for-one restarts the failed child and every child started after it, in start order:
+-- declared children first, then dynamic ones in `supervise` order.
+rule RestForOneFollowsStartOrder {
+    when: ChildFailed(failed, sibling)
+    requires: failed.supervisor.strategy = rest_for_one
+    requires: sibling.start_order > failed.start_order
+    ensures: sibling.restarted = true
+}
+
+-- A fault no supervisor in the federate handles (an escalation beyond its top, a rejected
+-- cross-federate connection) stops the whole federation by stop consensus; the run reports it as
+-- unhandled.
+rule UnhandledFederateFaultStopsFederation {
+    when: fault: FederateFault.created
+    requires: not fault.handled_inside
+    ensures: FederationStopRequested(fault)
+}
+
+-- A tardy link message is a `Tardy` fault of a supervised receiver, with the intended tag.
+rule TardyMessageIsFault {
+    when: fault: FederateFault.tardy becomes true
+    requires: fault.tardy
+    requires: fault.receiver_supervised
+    ensures: fault.handled_inside = true
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Mutations inside an enclave or inside federates, supervision included, give the trace of the
+-- program without enclaves or federates, for any worker count and over any transport.
+invariant CompositionEqualsTwin {
+    for r in TwinRuns:
+        r.same_trace and r.same_final_tags
+}

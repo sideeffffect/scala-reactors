@@ -1,0 +1,200 @@
+package reactors.features.steps
+
+import reactors.*
+import reactors.features.Steps
+
+import scala.collection.mutable
+
+import FederationSupport.*
+
+/** A transport for the RTI alone: frames go in by hand on the caller's thread; what the RTI sends
+  * is recorded.
+  */
+final class CaptureTransport extends Transport:
+  var deliver: (Int, Frame) => Unit = (_, _) => ()
+  val sent = mutable.ArrayBuffer.empty[(Int, Frame)]
+  def join(me: Int, d: (Int, Frame) => Unit): Endpoint =
+    deliver = d
+    new Endpoint:
+      def send(to: Int, f: Frame): Unit = sent += (to -> f)
+      def close(): Unit = ()
+
+/** Steps of `features/017-federation-centralized`. */
+trait CentralizedSteps extends FederationSteps:
+
+  private var rtiAsm: Option[Assembly] = None
+  private var capture = CaptureTransport()
+
+  private def asm: Assembly = rtiAsm.getOrElse(sys.error("no RTI"))
+  private def at(d: Duration): Tag = Tag(d.toNanos, 0)
+  private def framesTo(i: Int): Vector[Frame] =
+    capture.sent.collect { case (`i`, f) => f }.toVector
+  private def grantsTo(i: Int): Vector[Frame.Grant] =
+    framesTo(i).collect { case g: Frame.Grant => g }
+
+  Given("""the RTI of the federated {word} with {word} coordination, fed by hand""") {
+    (prog: String, c: String) =>
+      prog match
+        case "pipeline" =>
+          fedProgram = Some(FedProgram.Pipeline(coordination(c), Some(5.ms), None, 0))
+        case "loop" => fedProgram = Some(FedProgram.Loop(coordination(c), None, Duration.Zero))
+        case other  => throw AssertionError(s"no federated program $other")
+      val a = Assembly.of(federation())
+      rtiAsm = Some(a)
+      capture = CaptureTransport()
+      val _ = Rti(a, capture, Duration.Zero, () => ())
+  }
+
+  When("""federate {int} says hello with clock {duration}""") { (i: Int, d: Duration) =>
+    capture.deliver(i, Frame.Hello(i, d.toNanos))
+  }
+
+  When("""every federate says hello with clock {duration}""") { (d: Duration) =>
+    asm.federates.indices.foreach(i => capture.deliver(i, Frame.Hello(i, d.toNanos)))
+  }
+
+  When("""federate {int} sends NET {duration}""") { (i: Int, d: Duration) =>
+    capture.deliver(i, Frame.Net(i, at(d)))
+  }
+
+  When("""federate {int} sends LTC {duration}""") { (i: Int, d: Duration) =>
+    capture.deliver(i, Frame.Ltc(i, at(d)))
+  }
+
+  When("""the source sends a message for {duration} to the relay""") { (d: Duration) =>
+    val edge = asm.links.find(e => asm.federateOf(asm.ports(e.dst).owner) == 1).get.id
+    capture.deliver(0, Frame.Msg(edge, Some(at(d)), Codec[Int].encode(1)))
+  }
+
+  When("""federate {int} requests stop at {duration}""") { (i: Int, d: Duration) =>
+    capture.deliver(i, Frame.StopRequest(i, at(d)))
+  }
+
+  When("""federate {int} replies to the stop query with {duration}""") { (i: Int, d: Duration) =>
+    capture.deliver(i, Frame.StopReply(i, at(d)))
+  }
+
+  When("""federate {int} resigns""") { (i: Int) =>
+    capture.deliver(i, Frame.Done(i))
+  }
+
+  Then("""the RTI sends the start time {duration} to every federate, once""") { (d: Duration) =>
+    asm.federates.indices.foreach { i =>
+      Steps.equal(
+        framesTo(i).collect { case s: Frame.Start => s },
+        Vector(Frame.Start(d.toNanos)),
+        s"start frames to $i"
+      )
+    }
+  }
+
+  Then("""the RTI sends no start time""") { () =>
+    Steps.equal(
+      capture.sent.collect { case (_, s: Frame.Start) => s }.toVector,
+      Vector.empty,
+      "start frames"
+    )
+  }
+
+  Then("""the RTI grants federate {int} no tag at or after {duration}""") { (i: Int, d: Duration) =>
+    val late = grantsTo(i).filter(g => Ordering[Tag].gteq(g.tag, at(d)))
+    Steps.equal(late, Vector.empty, s"grants to $i at or after $d")
+  }
+
+  Then("""the RTI grants federate {int} TAG {duration}""") { (i: Int, d: Duration) =>
+    Steps.check(
+      grantsTo(i).contains(Frame.Grant(at(d), provisional = false)),
+      s"grants to $i: ${grantsTo(i)}"
+    )
+  }
+
+  Then("""the RTI grants federate {int} TAG {duration} once""") { (i: Int, d: Duration) =>
+    Steps.equal(
+      grantsTo(i).count(_ == Frame.Grant(at(d), provisional = false)),
+      1,
+      s"grants to $i: ${grantsTo(i)}"
+    )
+  }
+
+  Then("""the RTI grants federate {int} PTAG {duration} once""") { (i: Int, d: Duration) =>
+    Steps.equal(
+      grantsTo(i).count(_ == Frame.Grant(at(d), provisional = true)),
+      1,
+      s"grants to $i: ${grantsTo(i)}"
+    )
+  }
+
+  Then("""the RTI grants federate {int} no TAG""") { (i: Int) =>
+    Steps.equal(grantsTo(i).filterNot(_.provisional), Vector.empty, s"TAGs to $i")
+  }
+
+  Then("""the RTI sends no grant""") { () =>
+    Steps.equal(
+      capture.sent.collect { case (i, g: Frame.Grant) => i -> g }.toVector,
+      Vector.empty,
+      "grants"
+    )
+  }
+
+  Then("""the RTI sends every federate {int} stop query for {duration}""") {
+    (n: Int, d: Duration) =>
+      asm.federates.indices.foreach { i =>
+        val qs = framesTo(i).collect { case q: Frame.StopQuery => q }
+        Steps.equal(qs, Vector.fill(n)(Frame.StopQuery(at(d))), s"stop queries to $i")
+      }
+  }
+
+  Then("""the RTI grants stop at {duration} to every federate""") { (d: Duration) =>
+    asm.federates.indices.foreach { i =>
+      Steps.equal(
+        framesTo(i).collect { case g: Frame.StopGranted => g },
+        Vector(Frame.StopGranted(at(d))),
+        s"stop grants to $i"
+      )
+    }
+  }
+
+  Then("""the RTI grants stop at {duration} to federates {int} and {int}""") {
+    (d: Duration, a: Int, b: Int) =>
+      Vector(a, b).foreach { i =>
+        Steps.equal(
+          framesTo(i).collect { case g: Frame.StopGranted => g },
+          Vector(Frame.StopGranted(at(d))),
+          s"stop grants to $i"
+        )
+      }
+  }
+
+  Then("""the RTI grants no stop""") { () =>
+    Steps.equal(
+      capture.sent.collect { case (i, g: Frame.StopGranted) => i -> g }.toVector,
+      Vector.empty,
+      "stop grants"
+    )
+  }
+
+  // Stop consensus end to end
+
+  Given("""every stop-consensus frame takes {duration} on the in-memory transport""") {
+    (d: Duration) =>
+      transport = () => stopLatency(d)
+  }
+
+  Then("""every federate ends at one tag, at or after {duration} microstep {int}""") {
+    (d: Duration, m: Int) =>
+      val _ = fedMerged
+      val tags = fedResults.map(_.finalTag).distinct
+      Steps.equal(tags.size, 1, s"final tags $tags")
+      Steps.check(
+        Ordering[Tag].gteq(tags.head, Tag(d.toNanos, m.toLong)),
+        s"final tag ${tags.head}"
+      )
+  }
+
+  Then("""the federation stopped like the program without federates""") { () =>
+    val _ = fedMerged
+    val c = fedProg match
+      case p: FedProgram.Pipeline => p.c
+      case l: FedProgram.Loop     => l.c
+    stoppedLikeTwin(c, fedResults, twinResult)
+  }

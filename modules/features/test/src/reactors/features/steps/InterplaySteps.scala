@@ -1,0 +1,289 @@
+package reactors.features.steps
+
+import examples.{Examples, ResilientDsl}
+import reactors.*
+import reactors.InterplayPrograms.*
+import reactors.features.Steps
+
+import java.util.concurrent.{CountDownLatch, TimeUnit}
+
+import FederationSupport.*
+
+object InterplaySteps:
+
+  /** The programs of the interplay scenarios, by the name the scenarios use. */
+  val programs: Map[String, () => Reactor] = Map(
+    "watchdog nursery" -> (() => WdNursery()),
+    "enclave bank" -> (() => EnclaveBank(true)),
+    "bank without enclaves" -> (() => EnclaveBank(false)),
+    "connect across enclaves" -> (() => CrossConnect()),
+    "delete a reactor connected to an enclave" -> (() => DeleteLinked()),
+    "create a reactor that contains an enclave" -> (() => CreateEnclave()),
+    "supervised created child" -> (() => Hatchery(Strategy.oneForOne, Set.empty, Set(30.ms), None)),
+    "one-for-all with a dynamic child" ->
+      (() => Hatchery(Strategy.oneForAll, Set(30.ms), Set.empty, None)),
+    "one-for-all after deleting the dynamic child" ->
+      (() => Hatchery(Strategy.oneForAll, Set(40.ms), Set.empty, Some(25.ms))),
+    "one-for-all after deleting the declared child" ->
+      (() =>
+        Hatchery(Strategy.oneForAll, Set.empty, Set(30.ms), Some(25.ms), deleteDeclared = true)
+      ),
+    "fickle host" -> (() => FickleHost()),
+    "unsupervised fickle spawner" -> (() => Fickle(20.ms, 40.ms)),
+    "pool host" -> (() => PoolHost(30.ms)),
+    "crew with b failing" -> (() => Crew(Set(20.ms), Set.empty)),
+    "crew with d1 failing" -> (() => Crew(Set.empty, Set(20.ms))),
+    "supervised bank" -> (() => SupervisedBank(Vector(3, 13, 2, 1)))
+  )
+
+  def program(name: String): Reactor =
+    programs.getOrElse(name, throw AssertionError(s"no interplay program $name"))()
+
+  /** A fault as the scenarios write it: `Crashed(r, reaction, error)`. */
+  def showFault(v: Any): String = v match
+    case fs: Vector[?] => fs.map(showFault).mkString("; ")
+    case f: Fault      => f.toString.replace(",", ", ")
+    case other         => other.toString.replace(",", ", ")
+
+  def showTag(t: Tag): String =
+    val ms = t.time / 1000000L
+    if t.microstep == 0 then s"$ms ms" else s"$ms ms microstep ${t.microstep}"
+
+  def errorText(t: Throwable): String =
+    Iterator.iterate(t)(_.getCause).takeWhile(_ != null).map(_.toString).mkString(" / ")
+
+/** Steps of `features/019-feature-interplay`. */
+trait InterplaySteps extends FederationSteps:
+  import InterplaySteps.*
+
+  private var interplay: Option[RunResult] = None
+  private var blockTimer = false
+  private var example: Option[(RunResult, RunConfig)] = None
+
+  private def ir: RunResult = interplay.getOrElse(sys.error("no interplay run"))
+
+  When(
+    """the interplay program {string} runs in fast mode with timeout {duration} on 1 and 4 workers"""
+  ) { (name: String, d: Duration) =>
+    val c = RunConfig(fast = true, timeout = Some(d))
+    val one = family.runSync(InterplaySteps.program(name), c)
+    val four = family.runSync(InterplaySteps.program(name), c.copy(workers = 4))
+    Steps.equal(four.trace, one.trace, "trace with 4 workers vs 1")
+    fedConfig = Some(c)
+    interplay = Some(one)
+  }
+
+  Given("""the watchdog timer thread is blocked for the whole run""") { () => blockTimer = true }
+
+  When("""the interplay program {string} runs in real time with timeout {duration}""") {
+    (name: String, d: Duration) =>
+      val gate = CountDownLatch(1)
+      if blockTimer then
+        Engine.watchdogTimer.execute(() => {
+          val _ = gate.await(5, TimeUnit.SECONDS)
+        })
+      try
+        interplay = Some(family.runSync(InterplaySteps.program(name), RunConfig(timeout = Some(d))))
+      finally gate.countDown()
+  }
+
+  Then("""interplay port {string} has the values {string}""") { (port: String, exp: String) =>
+    Steps.equal(show(ints(ir, port)), show(tagged(exp)), s"values of $port")
+  }
+
+  Then("""the nursery kids together output {string}""") { (exp: String) =>
+    val kids = (0 to 6).flatMap(i => ints(ir, s"main.k$i.out")).sortBy(_._1).toVector
+    Steps.equal(show(kids), show(tagged(exp)), "outputs of the kids")
+  }
+
+  Then("""the trace equals the trace of the interplay program {string}""") { (name: String) =>
+    val t = family.runSync(InterplaySteps.program(name), fedConfig.get)
+    Steps.equal(norm(ir), norm(t), s"trace vs $name")
+  }
+
+  Then("""interplay port {string} has the lists {string}""") { (port: String, exp: String) =>
+    val got = ir
+      .valuesOf(port)
+      .map((t, v) => s"${showTag(t)}: ${v.asInstanceOf[Vector[Int]].mkString(" ")}")
+    Steps.equal(got.mkString(" | "), exp, s"lists on $port")
+  }
+
+  Then("""a reaction of {string} ran""") { (prefix: String) =>
+    Steps.check(ir.trace.exists(_.reaction.startsWith(prefix)), s"no reaction of $prefix")
+  }
+
+  Then("""running the interplay program {string} fails with {string}""") {
+    (name: String, text: String) =>
+      try
+        val _ = family.runSync(
+          InterplaySteps.program(name),
+          RunConfig(fast = true, timeout = Some(50.ms))
+        )
+        throw AssertionError(s"$name ran")
+      catch case e: ReactorError => Steps.check(errorText(e).contains(text), errorText(e))
+  }
+
+  private def logged(r: RunResult, port: String): String =
+    r.valuesOf(port).map((t, v) => s"${showTag(t)}: ${showFault(v)}").mkString(" | ")
+
+  Then("""the supervisor log {string} is {string}""") { (port: String, exp: String) =>
+    Steps.equal(logged(ir, port), exp, s"log $port")
+  }
+
+  Then("""the supervisor log {string} has faults at {string}""") { (port: String, exp: String) =>
+    Steps.equal(ir.valuesOf(port).map((t, _) => showTag(t)).mkString(", "), exp, s"tags of $port")
+  }
+
+  Then(
+    """fault {int} in the log {string} is a crash of {string} in {string} with an error containing {string}"""
+  ) { (k: Int, port: String, r: String, reaction: String, text: String) =>
+    ir.valuesOf(port)(k - 1)._2 match
+      case Vector(Fault.Crashed(`r`, `reaction`, err)) => Steps.check(err.contains(text), err)
+      case other                                       => throw AssertionError(s"fault $k: $other")
+  }
+
+  Then("""the shutdown reactions run at {string}""") { (exp: String) =>
+    val got = ir.trace
+      .filter(_.reaction.endsWith("reaction_3"))
+      .map(e => s"${showTag(e.tag)}: ${e.reaction.stripSuffix(".reaction_3")}")
+    Steps.equal(got.mkString(", "), exp, "shutdown reactions")
+  }
+
+  // Federation
+
+  private def runInterplayFed(make: () => Federation, c: RunConfig, how: String): Unit =
+    customFederation = Some(make)
+    fedConfig = Some(c)
+    val n = Assembly.of(make()).federates.size
+    try
+      fedResults = how match
+        case "in memory" => limited(30)(family.runFederation(make(), c, transport()))
+        case "over TCP"  => limited(30)(family.runFederationTcp(make(), c, loopback(n)))
+        case other       => throw AssertionError(s"no transport $other")
+    catch case e: Exception => fedError = Some(e)
+
+  private def cfgOf(mode: String, d: Duration): RunConfig =
+    if mode == "fast mode" then RunConfig(fast = true, timeout = Some(d))
+    else RunConfig(timeout = Some(d))
+
+  When(
+    """the federated supervised bank runs with {word} coordination {interplayTransport} in {interplayMode} with timeout {duration}"""
+  ) { (c: String, how: String, mode: String, d: Duration) =>
+    runInterplayFed(() => FedBank(coordination(c)), cfgOf(mode, d), how)
+  }
+
+  When(
+    """the escalating federation runs with {word} coordination {interplayTransport} in {interplayMode} with timeout {duration}"""
+  ) { (c: String, how: String, mode: String, d: Duration) =>
+    runInterplayFed(() => EscalatingFed(coordination(c)), cfgOf(mode, d), how)
+  }
+
+  When(
+    """the thief federation runs with {word} coordination {interplayTransport} in {interplayMode} with timeout {duration}"""
+  ) { (c: String, how: String, mode: String, d: Duration) =>
+    runInterplayFed(() => ThiefFed(coordination(c)), cfgOf(mode, d), how)
+  }
+
+  When(
+    """the guarded pipeline runs {interplayTransport} in {interplayMode} with timeout {duration}"""
+  ) { (how: String, mode: String, d: Duration) =>
+    runInterplayFed(() => GuardedPipeline(), cfgOf(mode, d), how)
+  }
+
+  ParameterType("interplayTransport", "in memory|over TCP") { (s: String) => s }
+  ParameterType("interplayMode", "fast mode|real time") { (s: String) => s }
+
+  Then(
+    """the federation gives the trace and final tags of the supervised bank without federates"""
+  ) { () =>
+    val f = fedMerged
+    val t = family.runSync(SupervisedBank(bankRequests), cfg)
+    Steps.equal(norm(f), norm(t), "trace vs the supervised bank without federates")
+    Steps.equal(fedResults.map(_.finalTag).distinct, Vector(t.finalTag), "final tags")
+  }
+
+  Then("""the bank's supervisor logs a fault""") { () =>
+    Steps.check(fedMerged.valuesOf("main.host.log").nonEmpty, "no fault logged")
+  }
+
+  Then(
+    """every federate ends at one tag, at or after {duration} microstep {int} and before {duration}"""
+  ) { (from: Duration, m: Int, to: Duration) =>
+    fedError.foreach(e => throw AssertionError(s"the federation failed: $e", e))
+    val tags = fedResults.map(_.finalTag).distinct
+    Steps.equal(tags.size, 1, s"final tags $tags")
+    Steps.check(
+      Ordering[Tag].gteq(tags.head, Tag(from.toNanos, m.toLong)),
+      s"final tag ${tags.head}"
+    )
+    Steps.check(Ordering[Tag].lt(tags.head, Tag(to.toNanos, 0)), s"final tag ${tags.head}")
+  }
+
+  Then("""the federation reports one unhandled fault containing {string}""") { (text: String) =>
+    val u = fedMerged.unhandled
+    Steps.equal(u.size, 1, s"unhandled $u")
+    Steps.check(u.head.contains(text), u.head)
+  }
+
+  Then("""the federation reports no unhandled fault""") { () =>
+    Steps.equal(fedMerged.unhandled, Vector.empty, "unhandled faults")
+  }
+
+  Then("""checking the federation result fails with {string}""") { (text: String) =>
+    try
+      val _ = Engine.checkUnhandled(fedMerged)
+      throw AssertionError("the check passed")
+    catch case e: ReactorError => Steps.check(e.getMessage.contains(text), e.getMessage)
+  }
+
+  Then(
+    """each tardy message at the guarded sink is one Tardy fault of {string} at port {string} with its intended tag"""
+  ) { (r: String, port: String) =>
+    val f = fedMerged
+    val late = f.valuesOf("main.sink.s.late").map(_._2.asInstanceOf[Long])
+    Steps.check(late.nonEmpty, norm(f).mkString("\n"))
+    val faults = f.valuesOf("main.sink.log").flatMap(_._2.asInstanceOf[Vector[Fault]])
+    val tardy = faults.collect { case Fault.Tardy(`r`, `port`, i, _) => i.time / 1000000L }
+    Steps.equal(tardy, late, "intended tags of the Tardy faults vs the late messages")
+  }
+
+  Then("""the guarded sink gets no tardy message and its supervisor logs no fault""") { () =>
+    val f = fedMerged
+    Steps.equal(f.valuesOf("main.sink.s.late"), Vector.empty, "tardy messages")
+    Steps.equal(f.valuesOf("main.sink.log"), Vector.empty, "faults")
+    Steps.equal(f.valuesOf("main.sink.s.seen").size, 6, "values seen on time")
+  }
+
+  // The ResilientFederation example
+
+  private def ex: RunResult = example.getOrElse(sys.error("the example has not run"))._1
+
+  When("""the example ResilientFederation runs with all federates in this process""") { () =>
+    val (make, c) = Examples.example("ResilientFederation")
+    example = Some(limited(30)(family.runFederationSync(make().asInstanceOf[Federation], c)) -> c)
+  }
+
+  Then("""the example reports no unhandled fault""") { () =>
+    Steps.equal(ex.unhandled, Vector.empty, "unhandled faults")
+  }
+
+  Then("""the example's port {string} logs {string}""") { (port: String, exp: String) =>
+    Steps.equal(logged(ex, port), exp, s"log $port")
+  }
+
+  Then("""the example's port {string} has the values {string}""") { (port: String, exp: String) =>
+    Steps.equal(show(ints(ex, port)), show(tagged(exp)), s"values of $port")
+  }
+
+  Then(
+    """the Scala DSL twin of ResilientFederation gives the same trace, with the federates {string}"""
+  ) { (names: String) =>
+    val c = example.getOrElse(sys.error("the example has not run"))._2
+    val dsl = limited(30)(family.runFederationSync(ResilientDsl.ResilientFederation(), c))
+    Steps.equal(norm(dsl), norm(ex), "DSL twin trace vs the example")
+    Steps.equal(
+      Assembly.of(ResilientDsl.ResilientFederation()).federates.map(_.name).mkString(", "),
+      names,
+      "federates"
+    )
+  }
