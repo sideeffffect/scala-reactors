@@ -16,7 +16,7 @@ are the HIGH and MEDIUM ones. Each is a claim from code reading; it was not run.
 |---|---|---|---|
 | 1 | 001 | Tag and duration addition wrap on overflow (`Time.scala` `Duration.+`, `Tag.delay`). reactor-c `lf_delay_tag` and `lf_time_add` saturate to FOREVER / NEVER. Generators avoid overflow, so no test can fail. Checked. | Saturate; add NEVER to the spec; overflow scenarios |
 | 2 | 003 | Physical-connection scenarios assert only `tag > (0,0)`; a logical-time runtime also passes. | Assert `arrival.time >= physical_send + d` |
-| 3 | 006, 007 | `DeferMovesEvent` / `ReplaceDefersWhenGone` drop the thesis clamp `max((L.t+ms,0), L+(0,1))`; the engine has it. The property model in `LogicalActionSteps` has the same gap (rare flaky failure). Checked. | Clamp after the policy rules, in spec and model |
+| 3 | 006, 007 | `DeferMovesEvent` / `ReplaceDefersWhenGone` drop the thesis clamp `max((L.t+ms,0), L+(0,1))`; the engine has it. The property model in `LogicalActionSteps` has the same gap (rare flaky failure). Checked. | Clamp after the policy rules, in spec and model. **Fixed 2026-12-06**: rules TagAfterCurrent/TagMovedAfterCurrent, model + edge cases |
 | 4 | 010 | `Assembly` counts sources of a port across mutually exclusive modes. LF allows one connection per mode (`MultipleOutputFeeder_2Connections.lf`). Checked. | Skip edges and writers of other modes of one reactor |
 | 5 | 013 | `TardyMessageIsFault` scenario accepts tardy, on time or dropped. | Force lateness with the virtual clock |
 | 6 | 016, 017 | Specs compare `.time` where upstream (and `Rti.scala`) compare whole tags (TAG/PTAG, LTC, tardy delivery). `TardyMessageDeliveredLate` misses the `+1 microstep`. | Use tag order |
@@ -28,8 +28,8 @@ are the HIGH and MEDIUM ones. Each is a claim from code reading; it was not run.
 
 - 004: `~>` breaks loops (`Assembly.isDelayed`) but the spec says only `after` and actions. No hierarchical networks in `RandomNetworks.genNet`.
 - 002/003: no scenario for one reaction with two present triggers (`DoubleTrigger.lf`); `after` tested for one message only (`AfterOverlapped.lf`); no pass-through connections across hierarchy levels.
-- 007/008 keepalive: the doc says reactor-c stops on an empty queue. But lfc turns `keepalive` on with a warning when a program has a physical action (`GeneratorUtils.accommodatePhysicalActionsIfPresent`, C/Python/TS; not Cpp/Rust). This resolves the open question in [log 2026-12-06](../log.md). Physical actions scheduled from a reaction read physical time after the reaction (deviation, undocumented).
-- 009: no `DeadlineZero.lf` scenario; no same-level slow reaction; `lf_update_deadline` missing and undocumented.
+- 007/008 keepalive: the doc says reactor-c stops on an empty queue. But lfc turns `keepalive` on with a warning when a program has a physical action (`GeneratorUtils.accommodatePhysicalActionsIfPresent`, C/Python/TS; not Cpp/Rust). This resolves the open question in [log 2026-12-06](../log.md). Physical actions scheduled from a reaction read physical time after the reaction (deviation, undocumented). **Fixed 2026-12-06**: the generator follows lfc (023), the DSL stays explicit; a reaction's physical schedule reads physical time at the call.
+- 009: no `DeadlineZero.lf` scenario; no same-level slow reaction; `lf_update_deadline` missing and undocumented. **Fixed 2026-12-06**: deadline 0 is always violated (the engine missed it), `checkDeadline`, `updateDeadline`, virtual-time bodies; DeadlinePriority tests named as not ported.
 - 010: no self-transition with reset, `ModalAfter`, `ModalCycleBreaker`, modes × banks, modes × watchdog.
 - 011: hierarchy, `after` on banks, `DualBanks`, `bank_index` in initializers, nested banks, channel iteration order (`Sparse.lf`).
 - 015: no `~>` between enclaves; no test that a blocking enclave does not delay an independent one (`EnclaveBlockingReaction.lf`); CPU threshold of the no-spin test is too loose.

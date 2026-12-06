@@ -129,7 +129,18 @@ are ported and deleted.
   for every mode that was ever active, active now or not (fixed 2026-12-06, before only the
   active mode's shutdown ran).
 - Deadlines: checked lazily against physical time before a reaction runs; the handler runs
-  instead of the body on a violation.
+  instead of the body on a violation. A deadline of 0 is always violated (reactor-c).
+  `Scheduler.deadlineOf` reads `updatedDeadlines` (set by `updateDeadline`) before
+  `Reaction.deadline`. `Ctx.checkDeadline` runs the handler inside the body.
+- Body time (2026-12-06): `Platform.bodyTime` is `BodyTime.Real` (body code takes real time,
+  `sleep` blocks) or `BodyTime.Virtual` (body code takes no time; `sleep(d)` adds to
+  `Buffer.slept`; the driver sleeps that long after the reaction: `IO.sleep` under
+  `TestControl`, `now += slept` in the virtual clock, the maximum of a parallel batch).
+  `physicalNow` is the start physical time plus the elapsed real time, or plus `slept`.
+  So scenarios can make an exact lag (deadline boundaries 9/10/11 ms against 10 ms).
+- A physical action scheduled in a reaction reads `physicalNow()` at the call.
+- Timers: a first event after the timeout is not queued (`afterStop`, as reactor-c), so a timer
+  with an offset after the timeout lets the run starve at (0, 1).
 - **Watchdogs** (2026-12-02, `Watchdog` in `Model.scala`, `watch`/`HandlerCtx` in
   `Engine.scala`): `watchdog(timeout, actions*) { handler }`; reactions start it with
   `w.start(extra)` (expiration = current logical time + timeout + extra) and stop it with

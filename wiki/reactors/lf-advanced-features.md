@@ -1,7 +1,7 @@
 # LF Advanced Features
 
-> Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/lingua-franca grammar, tests and TS generator, commit f98cfbe, 2026-11-25; lf-lang/reactor-c core/threaded/watchdog.c, 2026-11-13; lf-lang/reactor-c core/modal_models/modes.c, commit cce628a, 2026-12-06; lf-lang/reactor-ts src/core/reactor.ts, 2026-10-14
-> Raw: [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md)
+> Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/lingua-franca grammar, tests and TS generator, commit f98cfbe, 2026-11-25; lf-lang/reactor-c core/threaded/watchdog.c, 2026-11-13; lf-lang/reactor-c core/modal_models/modes.c, commit cce628a, 2026-12-06; lf-lang/reactor-ts src/core/reactor.ts, 2026-10-14; lf-lang/reactor-c core (deadlines, timers, next tag), GitHub main, 2026-12-06
+> Raw: [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md); [reactor-c timers, deadlines, next tag](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md)
 
 ## Overview
 
@@ -55,6 +55,20 @@ reaction(x) -> d {=
   logical delay; (2) fault handler. Role (2) makes the program **nondeterministic**: the outcome
   depends on execution timing.
 - Deadlines can be parameters: `deadline(p)`.
+- reactor-c details ([raw](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md)):
+  - The lazy check is strict and has a zero case: `deadline == 0 || physical > tag + deadline`.
+    A deadline of 0 is always violated (test `DeadlineZero.lf`).
+  - `lf_check_deadline` is strict too, without the zero case.
+  - `lf_update_deadline(self, d)` sets `reaction->deadline` for good (later tags too); the
+    inferred deadlines and priorities do not change.
+  - Priority: the single-threaded scheduler and GEDF_NP sort by `lf_combine_deadline_and_level`
+    (deadline first, then level). `DeadlinePriority.lf`, `DeadlineInherited.lf`,
+    `DeadlineWithAfterDelay.lf` check that order through a global variable.
+- This project (feature 009): the lazy check with the zero case (fixed 2026-12-06; before, a
+  deadline of 0 never fired without lag), `checkDeadline(invokeHandler)`, `updateDeadline(d)`,
+  `sleep(d)`, `physicalNow` (`modules/core/src/reactors/Context.scala`; `Engine.scala`
+  `Ctx.checkDeadline`, `Scheduler.deadlineOf`). No deadline priority: the three priority tests
+  are not ported (deviation in the 009 doc).
 - Tests in the compiler cover deadlines with banks, after delays, zero deadline, and inheritance
   (`DeadlineWithBanks.lf`, `DeadlineZero.lf`, `DeadlineInherited.lf`, ...).
 

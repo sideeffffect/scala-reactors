@@ -21,7 +21,11 @@ timer t(offset, period)
 ```
 
 - `offset`: logical time from start to the first event. Optional. Default 0.
-- `period`: interval between events. Optional. If absent, the timer fires once.
+- `period`: interval between events. Optional. If absent, the timer fires once. A period of 0
+  also fires once: reactor-c reschedules a timer only if `period > 0`.
+- An offset after the timeout queues no event at all (`_lf_initialize_timer` checks the stop
+  tag). With no other event the run starves at (0, 1); it does not wait until the timeout
+  (fixed in the engine 2026-12-06, feature 005; [raw](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md)).
 - `timer t` with no arguments fires once at start, simultaneous with `startup`.
 - Two timers with the same offset and period are logically simultaneous.
 - Timer events have microstep 0 (they are at (start + offset + k·period, 0)).
@@ -88,9 +92,14 @@ main reactor {
   scheduler (`lf_notify_of_event`).
 - Event time = T + min_delay + d, where T is the **physical** time at the `schedule` call.
   Microstep 0. If the result equals the current tag, the microstep is incremented.
+- Inside a reaction, T is read at the call, not at the start or end of the reaction (reactor-c
+  `lf_time_physical`). This runtime did it after the reaction until 2026-12-06 (feature 007,
+  `Ctx.physicalNow`).
 - Since logical time normally lags physical time (t < T), the event is in the logical future.
   In fast mode this is not true. Then reactor-c clamps a too-early time to the current time only
-  in debug builds. Assumption: treat fast mode plus physical actions as unsupported.
+  in debug builds (otherwise `get_next_event_tag` exits on an event before the current tag).
+  This runtime always moves a tag at or before the current tag to its next microstep, in real
+  time and in fast mode.
 - Edge case (verified by feature 007, rule `PhysicalTagNotInPast`): a call at the start instant with min delay 0
   gives `(start, 1)`, because the start tag `(start, 0)` has already run (rule 5 above).
 - The tag of a physical action event is a measurement of when the external event happened. This
@@ -125,7 +134,10 @@ From `lf_schedule_trigger` in [reactor-c](../../raw/lingua-franca/reactor-c-sche
    microsteps until the tag is free. Events pile up in superdense time. Nothing is dropped.
 4. **min_spacing declared** and a previous event exists (`last_tag`): earliest = last_tag.time +
    min_spacing. If the preliminary time < earliest (or equal and min_spacing is 0), apply the policy:
-   - `defer` (default): move the event to (earliest, 0).
+   - `defer` (default): move the event to (earliest, 0). Thesis Algorithm 2 line 26 (and this
+     project): max((earliest, 0), L + (0, 1)), so with min_spacing 0 the event goes one microstep
+     after the previous one. A tag at or before the current tag then moves to the current tag's
+     next microstep (specs 006/007 `TagAfterCurrent`, `TagMovedAfterCurrent`).
    - `drop`: discard the new event. `schedule` returns 0.
    - `replace`: if the previous event is still in the event queue, replace its payload; do not add
      a new event; keep `last_tag`. If the previous event was already processed, behave like `defer`.
