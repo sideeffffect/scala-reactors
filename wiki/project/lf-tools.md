@@ -276,18 +276,21 @@ Upstream sources: `LFValidator` (`checkReactor`, `checkParameter`, `checkImport`
 - **Inheritance.** `reactor D extends B, C` generates `trait D.Body extends B.Body, C.Body`.
   Scala's trait linearisation gives the chain D, B, C, A (base reactions first), the same order as
   upstream `superClasses`; a diamond base is initialised once. A redeclared parameter overrides
-  the base's (deviation; upstream rejects it). Errors: cyclic, unknown and conflicting members.
+  the base's (deviation: the upstream validator accepts it and the C generator emits two struct
+  fields of one name). Errors: cyclic and unknown bases; a member of a base declared again is
+  `Cannot extend A due to the following conflicts: x.` (upstream message; this project checks all
+  members, upstream only ports, actions and timers).
   Programs: `lf/inheritance/`.
 - **Command-line parameters.** A main reactor with parameters of a settable type (time, Int,
   Long, Double, Float, Boolean, String) gets `params`, `program(o: LfOptions.Overrides)` and a
   `main` that reads `--name value [unit]` before the runtime flags (`LfOptions.takeParams`, both
   `LfMain.run` overloads). A parameter that sets a width (also through children, like upstream
   `findWidthParams`) is rejected on the command line, as upstream. Without settable parameters
-  the generated `Main` is unchanged. Validator: a main parameter needs a default; a parameter
-  without a default needs an argument in every instantiation (deviation from lingua-franca#623:
-  `GenericMultipleInstantiations.lf` has `expected: T`); `= otherParam` defaults and reserved
-  names (`fast`, `timeout`, `keepalive`, `workers`, `id`, `rti`, `help`, `trace`, `federate`) are
-  errors. Programs: `lf/parameters/`.
+  the generated `Main` is unchanged. Validator (upstream messages): every parameter needs a
+  default, also when all instantiations give an argument (decision 2026-12-06: follow upstream,
+  lingua-franca#623 keeps the rule; a generic parameter takes `= {= ??? =}`); `= otherParam`
+  defaults and reserved main names (`fast`, `timeout`, `keepalive`, `workers`, `id`, `rti`, `help`,
+  `trace`, `federate`) are errors. Programs: `lf/parameters/`.
 - **Imports.** Paths resolve against the importing file. `LfProgram.load` reports `file not
   found` and `no reactor class X in p` at the import. `importedClasses` has a cycle guard (files
   may import each other); a class defined in a file wins over one it re-exports. The validator
