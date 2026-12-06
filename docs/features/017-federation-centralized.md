@@ -129,8 +129,11 @@ message on its way, and the RTI keeps that message in transit for good: LF
 
 ## Start and stop
 
-- **Start.** Each federate sends `Hello(clock)`. When all have, the RTI sends
-  `Start(max(clocks) + startDelay)` once.
+- **Start.** Each federate first builds its program (schedulers, coordinator), then sends
+  `Hello(clock)`, as reactor-c initializes its reactors before it connects to the RTI. When all
+  have, the RTI sends `Start(max(clocks) + startDelay)` once. On `Start` the federate sets its
+  start tag and its first events (startup, timers; reactor-c `_lf_initialize_start_tag`), then
+  takes frames from the network and runs.
 - **Stop consensus.** A `StopRequest(t)` opens one round: the RTI sends `StopQuery(t)` to every
   live federate. Each answers with a tag at or after t and after what it has already begun, and
   from then on does not reach its answer before the grant (reactor-c tag barrier,
@@ -215,12 +218,12 @@ Invariants:
 - **No minimum-delay matrix and no DNET.** Current reactor-c keeps an all-pairs minimum-delay
   matrix and sends downstream-next-event-tags so that federates skip useless NETs. This RTI
   computes EOT as a fixed point over the direct upstream sets each time. Same grants, more work.
-- **Start delay 0 in tests.** LF waits about 1 s after the latest clock. Tests use 0 because all
-  nodes share one clock. A federate also says hello before it builds its engine (reactor-c: after
-  it initialized). In a cold JVM the build takes about 80 ms and the startup reaction runs about
-  130 ms after the start time; a real-time scenario that runs alone (as `StpViolation` with a
-  200 ms timeout) can lose its physical events past the timeout then. In the full suite the JVM
-  is warm.
+- **Start delay 0 in most tests.** reactor-c waits `DELAY_START` (1 s) after the latest clock,
+  and so does a generated program (`LfMain.startDelay`). Most scenarios use 0 because all nodes
+  share one clock. The `StpViolation` port uses 100 ms: a JVM is slow at its first tags (class
+  loading, JIT), and the delay absorbs that as `DELAY_START` does. Measured 2026-12-06 in a cold
+  JVM: the build took 40-50 ms (now before the hello, so outside the start delay); the startup
+  reaction still ran 40-90 ms after the start time (up to 254 ms under 16 CPU burners).
 - **No clock synchronization, no federation id, no transient federates.**
 - **More physical sources.** reactor-c computes the bound from physical actions only (LF
   `FederateInstance.findOutputsConnectedToPhysicalActions`). This runtime also counts watchdogs

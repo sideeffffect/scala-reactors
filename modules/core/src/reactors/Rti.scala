@@ -128,26 +128,19 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
               s"reactors: RTI: the connection to federate $i closed without Done; it counts as resigned"
             )
             lostSet += i
-            disconnect(i)
+            resign(i)
         // reactor-c `handle_federate_failed`: as a lost connection, and the run reports an error.
         case Frame.Failed(i) =>
           if i >= 0 && !done(i) then
             System.err.println(s"reactors: RTI: federate $i reports an error and has exited")
             failedSet += i
-            disconnect(i)
+            resign(i)
         case other => throw ReactorError(s"RTI: unexpected $other from $from")
       val end = !over && done.forall(identity)
       if end then over = true
       end
     }
     if end then finished()
-
-  private def disconnect(i: Int): Unit =
-    // Its physical links end (a centralized receiver gets their end marker from here).
-    asm.links
-      .filter(e => e.physical && federateOfPort(e.src) == i)
-      .foreach(e => endpoint.send(federateOfPort(e.dst), Frame.Known(e.id, Tag.Forever)))
-    resign(i)
 
   private def resign(i: Int): Unit =
     done(i) = true

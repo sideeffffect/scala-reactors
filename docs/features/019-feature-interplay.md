@@ -3,7 +3,8 @@
 Mutations, supervision, enclaves, watchdogs and federation were built one by one. This feature
 says how they compose. A mutation may run in an enclave, next to watchdogs, and inside a
 federate. A reactor created by a mutation can be supervised. A restart restores the declared
-structure. A fault that no supervisor handles stops the whole federation. Connections between
+structure. A fault that no supervisor handles stops the whole federation, unless the federate
+fails alone (`OnUnhandledFault.FailFederate`, as reactor-c). Connections between
 enclaves and between federates stay static.
 
 | Artefact | Path |
@@ -109,6 +110,50 @@ sequenceDiagram
   Note over Src,Sink: all end at one tag; unhandled = [Escalated(main.esc, …)]
 ```
 
+A federate that has already ended (reached its timeout and resigned) is not asked: the RTI waits
+only for live federates. In fast mode a free-running source can so end at the timeout while the
+others stop at the consensus tag.
+
+### A federate that fails alone
+
+Stopping the whole federation is this project's default (deterministic supervision). The upstream
+behaviour is reachable per federate: `federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)`
+(rule UnhandledFaultFailsOnlyItsFederate). Then an unhandled fault fails that federate's run, as
+in a program without federates. reactor-c does the same on a fatal error: the federate exits and
+sends `MSG_TYPE_FAILED` (`lf_terminate_execution`, `send_failed_signal`).
+
+- The failing federate sends `Failed` to the RTI and closes its connections
+  (`FederateLink.fail`).
+- The RTI counts it as resigned and grants the others again
+  ([018](018-transports.md) FailedFederateResigns). A decentralized peer gets the end of the
+  connection (`Lost`) and assumes every input from it absent (018 LostConnectionResigns).
+- Messages it sent before the failure arrive first (FIFO), so its inputs to the others are
+  absent only after its last message.
+- The other federates run to their own end. `runFederation`/`federationResults` no longer cancel
+  them when one fails: they wait for all, then fail with `FederationFailed(failed, results)`,
+  which holds the error of each failed federate and the results of the others (reactor-c's RTI
+  exits with an error code).
+
+```mermaid
+sequenceDiagram
+  participant Src as src (10 ms ticker)
+  participant Relay as relay (FailFederate)
+  participant RTI
+  participant Sink as sink
+  Src->>Relay: 0, 1, 2
+  Relay->>Sink: 0, 10, 20
+  Src->>Relay: 3 (30 ms)
+  Note over Relay: reaction throws, no supervisor
+  Relay->>RTI: Failed(relay)
+  Relay--xSink: connection closes (Lost)
+  Note over RTI: relay resigned, grants again
+  Src->>Sink: 3 ... 10 (to the timeout)
+  Note over Sink: input from relay absent after 20 ms;<br/>ends at (100 ms, 0) with src
+```
+
+Scenarios: the failing-relay federation, in memory and over TCP, fast mode and real time, both
+coordinations; the same program with the default policy stops the federation instead.
+
 ## ResilientFederation
 
 `modules/examples-common/lf/ResilientFederation.lf` (decentralized, fast, timeout 90 ms) uses all
@@ -134,7 +179,10 @@ The Scala DSL twin (library `DynamicBank`) gives the same trace.
 - **RestartRestoresDeclared**: a restart restores the declared structure.
 - **RestForOneFollowsStartOrder**: rest-for-one restarts only children started after the failed
   one, declared before dynamic.
-- **UnhandledFederateFaultStopsFederation**: a fault no supervisor handles stops the federation.
+- **UnhandledFederateFaultStopsFederation**: with the default policy, a fault no supervisor
+  handles stops the federation.
+- **UnhandledFaultFailsOnlyItsFederate**: with `FailFederate`, such a fault fails only its
+  federate (`Failed` to the RTI); the others run on, its inputs absent after its last message.
 - **TardyMessageIsFault**: a tardy link message is a `Tardy` fault of a supervised receiver,
   with the intended tag; the supervisor decides, and may escalate beyond the federate. A message
   on time is no fault; nor is a tardy message to an unsupervised receiver (its `tardy` handler or
@@ -153,7 +201,10 @@ are static. The decisions and their arguments:
   to its initial state. Keeping dynamic children would keep state from before the restart.
 - **Rest-for-one order = start order**, as in OTP: declared children, then dynamic ones.
 - **A rejected mutation of a supervised reactor is a crash**, rolled back like a crashed reaction.
-- **Faults in a federate are faults even without a supervisor.** Throwing in one federate process
-  would leave the others waiting; a stop request ends all of them at one tag.
+- **Faults in a federate stop the federation by default.** reactor-c fails only the federate
+  (`MSG_TYPE_FAILED`); the others run on. This project's default instead requests a stop, so all
+  federates end at one tag, as one program with an unhandled fault ends (013). The reactor-c
+  behaviour is the per-federate policy `OnUnhandledFault.FailFederate` (section above). LF has no
+  syntax for it: a generated program keeps the default, and the LF exporter (024) drops it.
 - **Static boundaries.** Coordinators keep upstream sets, link ids and maxwait per enclave from
   the initial assembly; dynamic cross-enclave edges would need a protocol to add links at a tag.

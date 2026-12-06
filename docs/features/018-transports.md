@@ -76,7 +76,7 @@ happens when f's endpoint closes (to each node f has sent to); over TCP, at the 
   advances), and stop consensus no longer waits for f. `Rti.lost` lists such federates; stderr
   reports each one.
 - A decentralized federate assumes every input from f absent from then on (reactor-c
-  `mark_inputs_known_absent`, FOREVER_TAG). A physical link from f ends.
+  `mark_inputs_known_absent`, FOREVER_TAG).
 - A `Lost` after `Done` (every normal end of a connection) changes nothing.
 
 ```mermaid

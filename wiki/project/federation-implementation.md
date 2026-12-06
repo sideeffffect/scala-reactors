@@ -196,11 +196,20 @@ receiver's NET on a `Msg`.
   into the inbox with the expiry, so it is stamped like a physical event (at or above the claimed
   floor). Before, its tag came from the expiry alone and could fall below a NET already sent
   (scenario "WatchdogNet": a handler of 8 ms, downstream timer 1 ms).
-- **Cold-JVM start lag.** A federate says hello before it builds its engine (reactor-c: after it
-  initialized). Cold: build about 80 ms, startup reaction about 130 ms after the start time
-  (measured 2026-12-06 with debug prints, `StpViolation` alone, start delay 0). It then failed 10
-  of 10 at 0417b92 (all ten physical events past its 200 ms timeout); with a 500 ms start delay the
-  lag was 25 ms and it passed. In the full suite the JVM is warm. Open: send hello after the build.
+- **Cold-JVM start lag** (fixed 2026-12-06). A federate said hello before it built its engine, so
+  the build (about 80 ms cold) ate into the first tags: `StpViolation` alone on a cold JVM failed
+  4 of 5. Now two phases, as reactor-c (`_lf_initialize_trigger_objects`, connect, then
+  `_lf_initialize_start_tag`): `Engine.federate(asm, cfg, platform, link)` builds an unstarted
+  `Program`; the driver calls `link.hello(now)`, waits for `Start`, then `Program.start(t)`
+  (`Coordinator.start`: NET and link knowledge at the start tag; `Scheduler.start`: start tag,
+  timeout tag, startup and timer events; then `link.attach`, heartbeat). `FederateLink` no longer
+  takes a clock. Measured cold (debug prints): build 40-50 ms before the hello; `Start` arrived
+  10-37 ms after the start time; startup reaction 40-90 ms after it (load 35), 33-254 ms under 16
+  burners. Ordering cannot remove JIT/RTI warm-up: the scenario now has start delay 100 ms
+  (reactor-c `DELAY_START` at the port's 1/10 scale; `Family.runFederation(..., startDelay)`) and
+  timeout 1 s (the ten 10 ms sleeps of the thread overshoot under load; 200 ms gave 9 of 10).
+  Proof: 10 of 10 cold runs per family, 20 loops under 16 burners per family (first iteration
+  cold), all pass.
 - **Unread links resolve before the tag ends.** `Scheduler.readLevel`: centralized, a link with no
   reader still holds the tag at level `Int.MaxValue`. Else the federate sent LTC past a message
   on its way, the RTI kept it in transit for good, and LF `DisconnectedInput.lf` hung.
@@ -210,18 +219,30 @@ receiver's NET on a `Msg`.
 `linkPhysical(from, to, after)` (LF `~>`, `after` since 2026-12-06). The message has no tag;
 `Scheduler.deliverRemote` tags it with the receiver's clock at arrival plus `after` (or current + 1
 microstep). Physical edges are outside `linkIn`/`linkOut` and the RTI's `upstream`, so they never
-block a tag or a grant. `Coordinator.physIn`/`physOut`/`physOpen`: a physical input is live until
-the sender's end marker (`Known(e, Forever)`, sent after its last message when the federate
-finishes); `noMoreInput` waits for it. Without this, a receiver whose only input was physical
-ended at once (PingPong and CountPhysicalAfterDelay ports failed with no values). reactor-c gets
-it from `keepalive` (lfc `FedGenerator` overrides it to true for every federate) and waits
-forever. Since 2026-12-06 lfs does the same for a federated LF program (023
-`FederatedProgramKeepsAlive`, [raw](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)).
-A DSL federation keeps `RunConfig.keepalive` explicit; without it the engine's starvation
-analysis ends federates when no input can come (reactor-c's centralized FIXME), which keeps
-the twin comparisons bounded. Documented deviation in 016. The exporter (024
-`FederationExportsNoKeepalive`) writes no `keepalive` for a federation, so the 027 round trip
-holds: federated example sources no longer state `keepalive: true`.
+block a tag or a grant. A receiver whose only input is physical stays alive because every federate
+keeps alive (next section).
+
+## Keepalive
+
+Spec 016 rule `FederateKeepsAlive` (2026-12-06). lfc `FedGenerator`/`CExtension` override
+`keepalive` to true for every federate ([raw](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)),
+so a reactor-c federate never starves. `Scheduler.keepalive = cfg.keepalive || coord.link.isDefined`:
+the runtime does the same for every federate, whatever `RunConfig.keepalive` says. lfs still
+writes `keepalive = true` for a federated program (023 `FederatedProgramKeepsAlive`).
+
+- **Before** (until 2026-12-06), a DSL federation without `keepalive` ran a starvation analysis
+  (`noMoreInput`: inputs known to forever, physical links closed by an end marker, upstream done).
+  A federate whose only events came from its own physical action ended at once and lost them. The
+  `physOpen` set and the physical-link end markers (`Known(e, Forever)` at `Done`, and from the RTI
+  for a lost federate) existed only for this analysis and are gone.
+- **Gotcha: publish the NET before the keepalive test.** `noMoreInput` also publishes the
+  enclave's next tag. With `keepalive || ... || !noMoreInput(...)` the short circuit skipped it, so
+  an idle centralized federate never told the RTI its NET, and LF `PingPongDistributed`
+  (centralized, stop consensus) hung. Now `next` calls `noMoreInput` first and ORs `keepalive`
+  after it. lfs-generated centralized programs had the same latent hang (they run with keepalive).
+- Scenario: `LateSender` (`FedPorts`): a source's physical action fires from a thread 50 ms after
+  the start; the receiver gets 7 and stops; both coordinations, real time. Without the change both
+  rows failed (no value). A federation without a timeout now ends only by a stop.
 
 ## Tardy messages
 
@@ -264,8 +285,7 @@ Spec 018 rule `LostConnectionResigns` (2026-12-06). `Frame.Lost(f)` is made by t
 transport after the last frame from f, never sent: `InMemoryTransport.close(me)` (to each node `me`
 sent to; later sends from `me` are dropped), and the TCP read loops at end of stream (ZIO: only
 while the transport is open; Typelevel: the read fiber is canceled on release). `Rti.receive`:
-`Lost(i)` before `Done` → `lostSet`, `resign(i)` (as `Done`), end markers for i's physical links,
-and no more forwarding to i (reactor-c drops messages to a `NOT_CONNECTED` federate).
+`Lost(i)` before `Done` → `lostSet`, `resign(i)` (as `Done`), and no more forwarding to i (reactor-c drops messages to a `NOT_CONNECTED` federate).
 `Coordinator.receive`: decentralized, every link from f gets `known = Forever` (reactor-c
 `mark_inputs_known_absent`); centralized relies on the grants. Scenarios in
 `features/018-transports/`: hand-fed RTI, and `FederationSupport.crashAfter`, a transport wrapper
@@ -280,8 +300,7 @@ RTI `termination`).
 
 - `Frame.Failed(node)` (kind 13). A federate whose run fails sends `Failed(me)` instead of `Done`:
   `FederateLink.fail()` (ZIO `runFederate`: `NonFatal` catch; Typelevel: `Resource.makeCase`,
-  any exit but `Succeeded`). The RTI: `failedSet`, then the same `disconnect(i)` as `Lost`
-  (physical-link end markers, `resign`). `Rti.failed` lists them.
+  any exit but `Succeeded`). The RTI: `failedSet`, then `resign(i)` as for `Lost`. `Rti.failed` lists them.
 - `Rti.abort()`: `Failed(RTI)` to every federate not done, then close (reactor-c `termination` on
   a signal).
 - Federate side, `Coordinator.receive` on `Lost(RTI)` or `Failed(RTI)` before `sentDone`: stop tag
@@ -296,12 +315,24 @@ RTI `termination`).
   `after` it sent the start time. Gotcha: a timer from the call races the TCP connects; the RTI
   ended before `Start` and the start failed. Wait for `rti.startTime.isDefined` first. Mutation
   (federate handler off): 7 of 8 rows hang.
-- Not covered by a full run: a federate that sends `Failed` while the others run on (019 stops all
-  federates of one process on an unhandled fault). The RTI side is hand-fed.
+- Full run (2026-12-06, spec 019 rule `UnhandledFaultFailsOnlyItsFederate`):
+  `federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)` (`FederateSpec`). In
+  `Scheduler.raise` an unhandled fault then throws (as without federates) instead of requesting a
+  stop; the driver fails, `runFederate` calls `link.fail()`. `federationResults` (both families)
+  no longer cancels the other federates: Typelevel `parTraverse(runFederate(...).attempt)`, ZIO
+  awaits each started federate in a try; then `FederationFailed.collect` raises
+  `FederationFailed(failed, results)` (core, `Federation.scala`). Before, Typelevel `parTraverse`
+  canceled the survivors on the first error (mutation check: 4 rows "no federate failed").
+  Program `FailingRelayFed` (`InterplayPrograms`): relay throws at 30 ms; sink gets src 0..10 and
+  relay 0, 10, 20; src and sink end at (100 ms, 0); in memory and TCP, fast and real time, both
+  coordinations. Real-time rows: 20 loops under 16 burners, both families, clean.
+- Gotcha: with the default policy in fast mode, a free-running source can reach its timeout and
+  resign before the stop round, so "every federate at one tag" does not hold there; the RTI asks
+  only live federates.
 
 ## Start and stop
 
-- **Start.** Each federate sends `Hello(clock)`; the RTI answers `Start(max(clocks) + startDelay)`.
+- **Start.** Each federate builds its program, then sends `Hello(clock)`; the RTI answers `Start(max(clocks) + startDelay)`.
   `startDelay` defaults to zero in tests (LF uses about 1 s). No clock synchronization: all nodes
   in one JVM or on one host share the clock (open question below).
 - **Stop consensus** (both coordinations): `StopRequest(t)` → RTI `StopQuery(t)` to all → each

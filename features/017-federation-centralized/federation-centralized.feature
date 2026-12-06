@@ -217,12 +217,19 @@ Feature: Centralized coordination, the RTI and stop consensus
       | fast mode |
       | real time |
 
+  # LF StpViolation.lf: thread period 100 ms, timeout 2 s, and the RTI's DELAY_START (1 s). Here
+  # the period is 10 ms, the start delay 100 ms (DELAY_START at 1/10) and the timeout 1 s. The
+  # program is built before the hello; the start delay absorbs the rest of a cold start (the RTI's
+  # first frames, the first tag). Measured 2026-12-06, cold JVM under 16 CPU burners on 16 cores:
+  # the startup reaction ran up to 254 ms after the start time, and the ten 10 ms sleeps of the
+  # thread overshoot under load. The ten events then end before about 254 + 100 + overshoot ms, so
+  # the 1 s timeout leaves more than 500 ms of slack (200 ms failed: 9 of 10 values).
   @obligation:rule-success.RtiGrantsTag @obligation:rule-success.PhysicalEventNotBelowClaimedNet
   Scenario: rule PhysicalEventNotBelowClaimedNet — LF StpViolation: physical actions in two federates of a zero-delay cycle drive messages through the RTI; no NET goes back, and each receiver gets all 10
     Given the federation StpViolation ported from LF, with centralized coordination
-    When the federation runs in memory in real time with timeout 200 ms
-    Then federated port "main.r0.r.count" has the values "200 ms: 10"
-    And federated port "main.r1.r.count" has the values "200 ms: 10"
+    When the federation runs in memory in real time with timeout 1 s and start delay 100 ms
+    Then federated port "main.r0.r.count" has the values "1000 ms: 10"
+    And federated port "main.r1.r.count" has the values "1000 ms: 10"
 
   @obligation:rule-success.PhysicalEventNotBelowClaimedNet
   Scenario: rule PhysicalEventNotBelowClaimedNet — a watchdog expiry is a physical event: while its handler runs 8 ms, the NET does not pass the expiry, and the message of its reaction is on time at a downstream federate with a 1 ms timer

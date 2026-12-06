@@ -111,7 +111,9 @@ object Runtime:
     )
 
   /** As [[runFederation]], one result per federate. A fault without a supervisor in a federate
-    * stops the federation and is in [[RunResult.unhandled]] (`runFederation` fails then).
+    * stops the federation and is in [[RunResult.unhandled]] (`runFederation` fails then). A
+    * federate that fails does not stop the others: the run fails with [[FederationFailed]] after
+    * all have ended, with the others' results.
     */
   def federationResults(
       main: Federation,
@@ -124,18 +126,19 @@ object Runtime:
       // Started: an `Async` that is not started resumes only while awaited, and `collectAll`
       // would wait on one federate that needs the others.
       val feds = asm.federates.indices.toVector.map(i => runFederate(asm, i, cfg, transport).start)
-      Async
-        .collectAll(feds)
-        .flatMap(rs =>
-          done.map { _ =>
-            rti.close()
-            rs.toVector
-          }
+      Async.async {
+        val rs = feds.map(f =>
+          try Right(f.await)
+          catch case NonFatal(e) => Left(e)
         )
+        done.await
+        rti.close()
+        FederationFailed.collect(rs).fold(throw _, identity)
+      }
     }
 
-  /** Runs federate `index` of `asm` in this process. It joins `transport`, waits for the start time
-    * from the RTI, then runs until the federation stops.
+  /** Runs federate `index` of `asm` in this process. It joins `transport`, builds its program, says
+    * hello to the RTI, waits for the start time, then runs until the federation stops.
     */
   def runFederate(
       asm: Assembly,
@@ -143,13 +146,15 @@ object Runtime:
       cfg: RunConfig,
       transport: Transport
   ): Async[RunResult] =
-    val link = FederateLink(asm, index, transport, now())
+    val link = FederateLink(asm, index, transport)
     val started = new Completer[Long]
     link.onStart(_.fold(started.fail, started.succeed))
     Async.async {
       try
-        val t = started.peek.await
-        val r = launch(Engine.federate(asm, cfg, t, platform, link)).join.await
+        val prog = Engine.federate(asm, cfg, platform, link)
+        link.hello(now())
+        prog.start(started.peek.await)
+        val r = launch(prog).join.await
         link.close()
         r
       catch
