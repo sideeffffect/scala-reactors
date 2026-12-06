@@ -663,3 +663,17 @@
 
 ## [2026-12-06] lint | features 010-015 merge
 - Script: `python3 scripts/wiki-lint.py`.
+
+## [2026-12-06] ingest | reactor-c and lfc deadline priority
+- Raw: raw/runtimes/2026-12-06-reactor-c-deadline-priority.md (lf_combine_deadline_and_level, single-threaded _lf_do_step, GEDF_NP, pqueue order, lfc assignInferredDeadlines, LF tests DeadlinePriority/DeadlineInherited/DeadlineWithAfterDelay/DeadlineWithBanks)
+- Updated: LF Schedulers, Precedence Graph, LF Advanced Features, reactor-c Runtime
+
+## [2026-12-06] learn | Deadline priority implemented (feature 009)
+- Engine `Scheduler.Priority`: order (inferred deadline, rid); batch = run with the head's level; commit in batch order; with mutations only inside a level; federates flush below the lowest triggered level and resolve up to the head's level.
+- Ordering only inside a level is not enough: DeadlineInherited.lf and DeadlineWithAfterDelay.lf need a higher level to run first.
+- The scenario "slow reaction in another reactor makes a later level late" contradicted upstream; the slow reaction now has a shorter deadline hint.
+- 4 LF priority tests ported; all 5 priority scenarios fail when priority is turned off.
+- Updated: Runtime Implementation, Feature Review 2026-12
+
+## [2026-12-06] lint | deadline priority merge
+- Script: `python3 scripts/wiki-lint.py`.
