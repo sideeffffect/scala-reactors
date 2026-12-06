@@ -752,3 +752,8 @@
 
 ## [2026-12-06] lint | federation merge
 - Script: `python3 scripts/wiki-lint.py`.
+
+## [2026-12-06] lint | federation review fixes, enclave starvation, mode order (14310ff..0417b92)
+- Checked the new text in Federation Implementation, LF Advanced Features, Precedence Graph and Allium Features: every named symbol exists in `modules/` (`Rti.inZeroDelayCycle`, `physFloor`, `stampPhysical`, `Scheduler.readLevel`, `tardyDown`, `Frame.Lost`, `crashAfter`, `stoppedLikeTwin`, `enclaveCount`, `linkPhysical`, ...); `ModalCycleBreaker.lf` is an upstream LF test ported in `steps/ModeUpstream.scala`.
+- No other article still calls enclave starvation an open deviation or says the enclave ports need keepalive. No contradictions found.
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
