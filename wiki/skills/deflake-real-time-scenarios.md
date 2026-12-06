@@ -93,10 +93,11 @@ Without added load both suites passed.
 
 Update (2026-12-06, federation parity merge b82bcda): 9ab32ae fixed the 019 escalation stop
 (the step checks the stop-consensus bound, not a one-period window); 818d291 runs Typelevel
-real-time bodies with `IO.blocking` (016 `SlowAtRequestedStop`: 0 of 30 loaded runs fail).
+real-time bodies with `IO.blocking` (016 `SlowAtRequestedStop`: 0 of 30 loaded runs fail;
+replaced the same day by own worker threads per real-time enclave, `Runtime.onOwnThreads`).
 [Feature Review 2026-12](../project/feature-review-2026-12.md) counts 016/019 as resolved; the
-two 016 scenarios above were not named in those commits. Still open there: 017 `StpViolation`
-cold-start lag.
+two 016 scenarios above were not named in those commits. 017 `StpViolation` cold-start lag was
+fixed later the same day (hello after the build, start delay).
 
 ## See Also
 

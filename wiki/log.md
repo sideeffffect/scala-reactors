@@ -855,3 +855,9 @@
 - Open question: `workers > 1` is slower than 1 for trivial bodies on both runtimes (ZIO 16.8 µs per reaction).
 ## [2026-12-06] lint | benchmark merge
 - Script: `python3 scripts/wiki-lint.py` clean. Heuristic: Feature Review merge conflict resolved (StpViolation fixed, own threads noted).
+
+## [2026-12-06] lint | JMH bench and own threads per real-time enclave (588e9fa..83d9e5f)
+- Scala Project Setup's module table and family rule did not list the new `bench` module (JMH 1.37 via `mill-contrib-jmh`, depends on both runtimes, as AGENTS.md now says). Added.
+- Deflake Real-Time Scenarios (my f549a30 note) said Typelevel real-time bodies run with `IO.blocking` and 017 `StpViolation` was open; both changed the same day (`Runtime.onOwnThreads`; hello after the build). Updated.
+- Runtime Implementation, Federation Implementation, Implementation Gotchas and Feature Review were updated upstream and agree.
+- Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.

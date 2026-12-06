@@ -35,9 +35,10 @@ generators, loaders) for the step definitions; the other modules have no test mo
 | `features-typelevel` | test only: features.test, examples-typelevel, lfs-typelevel; cats-effect-testkit | `Family` object, `Glue extends AllSteps`, runs every scenario on cats-effect |
 | `features-zio` | test only: features.test, examples-zio, lfs-zio; `-experimental` | the same on zio-blocks |
 | `crosscheck` | test only: features-typelevel.test, features-zio.test; `-experimental` | runs the `@cross` scenarios of feature 028 (a federation with federates on both runtimes) |
+| `bench` | runtime-typelevel, runtime-zio; `JmhModule` (JMH 1.37, `mill-contrib-jmh` in the build header); `-experimental` | JMH benchmarks of both runtimes: `./mill bench.runJmh` ([Runtime Implementation](../project/runtime-implementation.md)) |
 
 Rule (2026-12-03, owner): a module depends on one library family (Typelevel: cats-effect, fs2,
-cats-parse; ZIO: zio-blocks) or on none. Only `crosscheck` uses both. Shared code goes into
+cats-parse; ZIO: zio-blocks) or on none. Only `crosscheck` and `bench` use both. Shared code goes into
 `*-common` (or the family-free `core`, `lfsyntax`, `lf`) modules; `lfs-typelevel` and `lfs-zio`
 are one `trait LfsModule` in `build.mill`, `examples-typelevel` and `examples-zio` one
 `trait ExamplesModule`.
