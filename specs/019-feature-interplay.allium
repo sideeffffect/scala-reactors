@@ -56,9 +56,11 @@ entity Child {
     restarted: Boolean
 }
 
--- A fault in a federate (see 013-supervision).
+-- A fault in a federate (see 013-supervision). `policy` is the federate's `onUnhandledFault`
+-- (default stop_federation).
 entity FederateFault {
     handled_inside: Boolean
+    policy: stop_federation | fail_federate
 }
 
 -- A message on a link into a federate (see 016-federation-decentralized).
@@ -138,10 +140,26 @@ rule RestForOneFollowsStartOrder {
 -- unhandled. The stop tag is the largest of the request and each federate's begun tag plus one
 -- microstep when the query reached it (016/017 stop rules): a free-running federate may be any
 -- number of periods past the fault in real time, bounded only by physical time.
+-- This is a project extension (deterministic supervision: a run stops on an unhandled fault, and
+-- a federation stops as one program); it is the default policy.
 rule UnhandledFederateFaultStopsFederation {
     when: fault: FederateFault.created
     requires: not fault.handled_inside
+    requires: fault.policy = stop_federation
     ensures: FederationStopRequested(fault)
+}
+
+-- Upstream behaviour, chosen per federate with `onUnhandledFault = FailFederate`: reactor-c exits
+-- a federate on a fatal error and sends MSG_TYPE_FAILED (`lf_terminate_execution`,
+-- `send_failed_signal`; raw/distributed/2026-12-06-reactor-c-failed-and-lost-rti.md). The federate
+-- fails alone: the RTI counts it as resigned and grants the others again (018
+-- FailedFederateResigns); a decentralized peer gets the end of its connection and assumes its
+-- inputs from it absent (018 LostConnectionResigns). Messages it sent before are delivered (FIFO).
+-- The other federates run to their own end; the run then fails and names the failed federate.
+rule UnhandledFaultFailsOnlyItsFederate {
+    when: fault: FederateFault.created
+    requires: not fault.handled_inside and fault.policy = fail_federate
+    ensures: FederateFailed(fault)
 }
 
 -- A tardy link message to a supervised receiver is a `Tardy` fault of that receiver, with the

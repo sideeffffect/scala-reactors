@@ -48,10 +48,52 @@ object Codec:
   given Codec[String] = instance(_.getBytes(UTF_8), String(_, UTF_8))
   given Codec[Unit] = instance(_ => Array.emptyByteArray, _ => ())
 
+/** What a fault that no supervisor handles does in a federate. */
+enum OnUnhandledFault:
+  /** The whole federation stops at one tag (stop consensus; feature 019, this project's default).
+    */
+  case StopFederation
+
+  /** The federate fails alone, as a reactor-c federate that exits with an error: it sends `Failed`
+    * to the RTI and closes its connections. The other federates run on; its inputs to them are
+    * absent after its last message.
+    */
+  case FailFederate
+
 /** Placement and coordination contract of one federate. `maxwait = None`: wait forever for inputs
   * (the meaning of `@maxwait` on an enclave).
   */
-final case class FederateSpec(host: Host, maxwait: Option[Duration])
+final case class FederateSpec(
+    host: Host,
+    maxwait: Option[Duration],
+    onUnhandledFault: OnUnhandledFault = OnUnhandledFault.StopFederation
+)
+
+/** Some federates of a run failed (sent `Failed`, or their run threw); the others ran to their end.
+  * reactor-c's RTI then exits with an error. Indexed by federate.
+  */
+final case class FederationFailed(failed: Map[Int, Throwable], results: Map[Int, RunResult])
+    extends RuntimeException(
+      failed.toVector
+        .sortBy(_._1)
+        .map((i, e) => s"federate $i failed: ${e.getMessage}")
+        .mkString("; ")
+    )
+
+object FederationFailed:
+  /** The results of a run, or [[FederationFailed]] if a federate failed. */
+  def collect(
+      outcomes: Vector[Either[Throwable, RunResult]]
+  ): Either[Throwable, Vector[RunResult]] =
+    val failed = outcomes.zipWithIndex.collect { case (Left(e), i) => i -> e }.toMap
+    if failed.isEmpty then Right(outcomes.collect { case Right(r) => r })
+    else
+      Left(
+        FederationFailed(
+          failed,
+          outcomes.zipWithIndex.collect { case (Right(r), i) => i -> r }.toMap
+        )
+      )
 
 /** Contract of a connection between federates: how values travel and how long a receiver waits for
   * one at a tag it has already started.
@@ -85,20 +127,24 @@ abstract class Federation(
     val rti: Host = Host("localhost", Host.DefaultPort)
 ) extends Reactor:
 
-  /** LF `@maxwait(d) name = new R() at host`. No maxwait: wait forever (reactor-c PR #583). */
+  /** LF `@maxwait(d) name = new R() at host`. No maxwait: wait forever (reactor-c PR #583).
+    * `onUnhandledFault`: see [[OnUnhandledFault]] (LF has no syntax for it).
+    */
   protected def federate[R <: Reactor](
       r: R,
       at: Host = Host.local,
-      maxwait: Option[Duration] = None
-  )(using n: ValName): Federate[R] = federateNamed(n.value, r, at, maxwait)
+      maxwait: Option[Duration] = None,
+      onUnhandledFault: OnUnhandledFault = OnUnhandledFault.StopFederation
+  )(using n: ValName): Federate[R] = federateNamed(n.value, r, at, maxwait, onUnhandledFault)
 
   protected def federateNamed[R <: Reactor](
       name: String,
       r: R,
       at: Host,
-      maxwait: Option[Duration]
+      maxwait: Option[Duration],
+      onUnhandledFault: OnUnhandledFault = OnUnhandledFault.StopFederation
   ): Federate[R] =
-    r.markFederate(FederateSpec(at, maxwait))
+    r.markFederate(FederateSpec(at, maxwait, onUnhandledFault))
     Federate(childNamed(name, r))
 
   /** LF `@absent_after(a) from -> to after d` between two federates. `after = None` keeps the tag.

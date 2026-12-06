@@ -236,6 +236,43 @@ object InterplayPrograms:
     val sink = federate(FedPrograms.FedSink(10.ms))
     link(src.out(_.out), sink.in(_.in))
 
+  /** Sends 0, 1, 2, ... every 10 ms. */
+  final class RelayTicker extends Reactor:
+    val out = output[Int]
+    val t = timer(Duration.Zero, 10.ms)
+    val n = state(0)
+    reaction(t).effects(out) {
+      out.set(n.get)
+      n.update(_ + 1)
+    }
+
+  /** Forwards ten times its input; at 3 its reaction throws, and no supervisor handles that. */
+  final class FlakyRelay extends Reactor:
+    val in = input[Int]
+    val out = output[Int]
+    reaction(in).effects(out) {
+      if in.get == 3 then throw IllegalStateException("flaky at 3") else out.set(in.get * 10)
+    }
+
+  final class TwoInSink extends Reactor:
+    val direct = input[Int]
+    val relayed = input[Int]
+    val gotDirect = output[Int]
+    val gotRelayed = output[Int]
+    reaction(direct).effects(gotDirect)(gotDirect.set(direct.get))
+    reaction(relayed).effects(gotRelayed)(gotRelayed.set(relayed.get))
+
+  /** `src` feeds `sink` directly and through `relay`, which fails at 30 ms; `policy` is the relay's
+    * [[OnUnhandledFault]].
+    */
+  final class FailingRelayFed(c: Coordination, policy: OnUnhandledFault) extends Federation(c):
+    val src = federate(RelayTicker())
+    val relay = federate(FlakyRelay(), onUnhandledFault = policy)
+    val sink = federate(TwoInSink())
+    link(src.out(_.out), relay.in(_.in))
+    link(src.out(_.out), sink.in(_.direct))
+    link(relay.out(_.out), sink.in(_.relayed))
+
   /** A [[FedPrograms.FedSink]] under a supervisor that resumes on every fault. */
   final class GuardedSink extends Reactor:
     val in = input[Int]

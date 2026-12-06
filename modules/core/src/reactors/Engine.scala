@@ -2119,8 +2119,11 @@ object Engine:
         case Some((si, child)) => raiseTo(si, child, f)
         case None              =>
           val msg = s"unsupervised fault at ${current.relativeTo(startTime)}: $f"
-          // A federate escalates to the federation: all federates stop (stop consensus).
-          if coord.link.isEmpty then throw ReactorError(msg)
+          // A federate escalates to the federation: all federates stop (stop consensus). With
+          // `FailFederate` it fails alone, as the program without federates (reactor-c: exit with
+          // an error, `MSG_TYPE_FAILED`).
+          if coord.link.forall(_.spec.onUnhandledFault == OnUnhandledFault.FailFederate) then
+            throw ReactorError(msg)
           if cfg.trace then
             trace += TraceEntry(current.relativeTo(startTime), at.fqn, Vector("unhandled" -> f))
           unhandled += msg

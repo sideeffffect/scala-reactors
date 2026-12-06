@@ -183,6 +183,13 @@ trait InterplaySteps extends FederationSteps:
   }
 
   When(
+    """the failing-relay federation with policy {word} runs with {word} coordination {interplayTransport} in {interplayMode} with timeout {duration}"""
+  ) { (policy: String, c: String, how: String, mode: String, d: Duration) =>
+    val p = OnUnhandledFault.valueOf(policy)
+    runInterplayFed(() => FailingRelayFed(coordination(c), p), cfgOf(mode, d), how)
+  }
+
+  When(
     """the thief federation runs with {word} coordination {interplayTransport} in {interplayMode} with timeout {duration}"""
   ) { (c: String, how: String, mode: String, d: Duration) =>
     runInterplayFed(() => ThiefFed(coordination(c)), cfgOf(mode, d), how)
@@ -236,6 +243,43 @@ trait InterplaySteps extends FederationSteps:
 
   Then("""the federation reports no unhandled fault""") { () =>
     Steps.equal(fedMerged.unhandled, Vector.empty, "unhandled faults")
+  }
+
+  Then("""federate {string} fails alone with an error containing {string}""") {
+    (name: String, text: String) =>
+      val asm = Assembly.of(federation())
+      val idx = asm.federates.indexWhere(_.name == name)
+      Steps.check(idx >= 0, s"no federate $name")
+      fedError match
+        case Some(FederationFailed(failed, results)) =>
+          Steps.equal(failed.keySet, Set(idx), "failed federates")
+          Steps.check(failed(idx).getMessage.contains(text), failed(idx).getMessage)
+          // The steps that follow read the other federates.
+          fedResults = results.toVector.sortBy(_._1).map(_._2)
+          fedError = None
+        case other => throw AssertionError(s"no federate failed: $other")
+  }
+
+  Then("""federates {string} and {string} end at one tag before {duration}""") {
+    (a: String, b: String, d: Duration) =>
+      val _ = fedMerged
+      val asm = Assembly.of(federation())
+      val tags = Vector(a, b).map { n =>
+        val i = asm.federates.indexWhere(_.name == n)
+        Steps.check(i >= 0, s"no federate $n")
+        fedResults(i).finalTag
+      }
+      Steps.equal(tags.distinct.size, 1, s"final tags $tags")
+      Steps.check(Ordering[Tag].lt(tags.head, Tag(d.toNanos, 0)), s"final tag ${tags.head}")
+  }
+
+  Then("""the other federates end at \({duration}, {int})""") { (d: Duration, m: Int) =>
+    val _ = fedMerged
+    Steps.equal(
+      fedResults.map(_.finalTag).distinct,
+      Vector(Tag(d.toNanos, m.toLong)),
+      "final tags of the other federates"
+    )
   }
 
   Then("""checking the federation result fails with {string}""") { (text: String) =>

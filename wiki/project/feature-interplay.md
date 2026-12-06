@@ -9,7 +9,8 @@ Mutations, supervision, enclaves (with watchdogs) and federation were built sepa
 first excluded each other. Since 2026-12-06 they compose. A mutation may run in an enclave, next
 to watchdogs, and inside a federate. A reactor created by a mutation can be supervised. A
 restart restores the declared structure. A fault without a supervisor in a federate stops the
-whole federation through stop consensus. Connections between enclaves and federates stay
+whole federation through stop consensus (default), or fails only that federate
+(`OnUnhandledFault.FailFederate`, reactor-c behaviour). Connections between enclaves and federates stay
 static. Code: `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `restructure`,
 `applyChanges`, `finishMutations`, `rebuild`, `remap`, `startTree`, `raise`, `fireWatchdog`),
 `Model.scala` (`Reactor.restoreDeclared`, `Supervisor.supervised`), `Mutation.scala`
@@ -79,6 +80,11 @@ fault. The old enclave-bank test compared only milliseconds; the scenario pins t
   would kill one federate process now becomes `unhandled`, a trace entry `unhandled -> fault`,
   and `requestStop(next microstep)`. Every federate ends at the consensus tag. The alternative
   (throw in one federate) left the others waiting or cancelled them in an undefined state.
+  Since 2026-12-06 that alternative is reachable and sound, as the reactor-c behaviour, per
+  federate: `OnUnhandledFault.FailFederate` throws, the federate sends `Failed`, the RTI resigns
+  it, peers see `Lost`, and the runners wait for the others before they raise
+  `FederationFailed` (spec 019 `UnhandledFaultFailsOnlyItsFederate`;
+  [Federation Implementation](federation-implementation.md)).
 - **Enclave and federate boundaries are static.** Coordinators keep upstream sets, link ids and
   maxwait per enclave from the initial assembly. Dynamic cross-enclave edges would need a
   protocol to add upstream links at a tag (open question).

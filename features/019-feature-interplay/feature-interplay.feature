@@ -2,7 +2,8 @@ Feature: Feature interplay
   Mutations, supervision, enclaves, watchdogs and federation compose. A mutation may run in an
   enclave, next to watchdogs and inside a federate; a reactor created by a mutation can be
   supervised; a restart restores the declared structure; a fault no supervisor handles stops the
-  whole federation. Connections between enclaves and between federates stay static.
+  whole federation, or with FailFederate fails only its federate. Connections between enclaves and
+  between federates stay static.
   Spec: specs/019-feature-interplay.allium. Document: docs/features/019-feature-interplay.md.
 
   The programs are described in docs/features/019-feature-interplay.md. Logged faults read
@@ -144,6 +145,40 @@ Feature: Feature interplay
       | centralized   | in memory |
       | decentralized | over TCP  |
       | centralized   | over TCP  |
+
+  # The failing-relay federation: src sends 0, 1, 2, ... every 10 ms to sink, directly and through
+  # relay, which forwards ten times the value; relay's reaction throws at 3 (30 ms), unsupervised.
+  @obligation:rule-success.UnhandledFaultFailsOnlyItsFederate @obligation:rule-failure.UnhandledFederateFaultStopsFederation.2
+  Scenario Template: rule UnhandledFaultFailsOnlyItsFederate, UnhandledFederateFaultStopsFederation — with FailFederate the faulty federate fails alone (reactor-c MSG_TYPE_FAILED); the others run to the timeout, its input absent after its last message (<coordination>, <transport>, <mode>)
+    When the failing-relay federation with policy FailFederate runs with <coordination> coordination <transport> in <mode> with timeout 100 ms
+    Then federate "relay" fails alone with an error containing "unsupervised fault at (30000000, 0): Crashed(main.relay"
+    And the other federates end at (100 ms, 0)
+    And federated port "main.sink.gotDirect" has the values "0 ms: 0, 10 ms: 1, 20 ms: 2, 30 ms: 3, 40 ms: 4, 50 ms: 5, 60 ms: 6, 70 ms: 7, 80 ms: 8, 90 ms: 9, 100 ms: 10"
+    And federated port "main.sink.gotRelayed" has the values "0 ms: 0, 10 ms: 10, 20 ms: 20"
+    And the federation reports no unhandled fault
+
+    Examples:
+      | coordination  | transport | mode      |
+      | decentralized | in memory | fast mode |
+      | centralized   | in memory | fast mode |
+      | decentralized | over TCP  | fast mode |
+      | centralized   | over TCP  | fast mode |
+      | decentralized | in memory | real time |
+      | centralized   | in memory | real time |
+
+  @obligation:rule-success.UnhandledFederateFaultStopsFederation @obligation:rule-failure.UnhandledFaultFailsOnlyItsFederate.1
+  # src may reach the timeout and resign before the stop round in fast mode (the RTI asks only live
+  # federates); relay and sink stop at the consensus tag, before the timeout.
+  Scenario Template: rule UnhandledFederateFaultStopsFederation, UnhandledFaultFailsOnlyItsFederate — the same fault with the default policy stops the federation; no federate fails (<coordination>)
+    When the failing-relay federation with policy StopFederation runs with <coordination> coordination in memory in fast mode with timeout 100 ms
+    Then federates "relay" and "sink" end at one tag before 100 ms
+    And the federation reports one unhandled fault containing "flaky at 3"
+    And checking the federation result fails with "unsupervised fault at (30000000, 0)"
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
 
   @obligation:rule-success.UnhandledFederateFaultStopsFederation @obligation:rule-success.BoundaryChangeRejected
   Scenario: rule UnhandledFederateFaultStopsFederation — a connection across federates is rejected; the federation stops

@@ -315,8 +315,20 @@ RTI `termination`).
   `after` it sent the start time. Gotcha: a timer from the call races the TCP connects; the RTI
   ended before `Start` and the start failed. Wait for `rti.startTime.isDefined` first. Mutation
   (federate handler off): 7 of 8 rows hang.
-- Not covered by a full run: a federate that sends `Failed` while the others run on (019 stops all
-  federates of one process on an unhandled fault). The RTI side is hand-fed.
+- Full run (2026-12-06, spec 019 rule `UnhandledFaultFailsOnlyItsFederate`):
+  `federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)` (`FederateSpec`). In
+  `Scheduler.raise` an unhandled fault then throws (as without federates) instead of requesting a
+  stop; the driver fails, `runFederate` calls `link.fail()`. `federationResults` (both families)
+  no longer cancels the other federates: Typelevel `parTraverse(runFederate(...).attempt)`, ZIO
+  awaits each started federate in a try; then `FederationFailed.collect` raises
+  `FederationFailed(failed, results)` (core, `Federation.scala`). Before, Typelevel `parTraverse`
+  canceled the survivors on the first error (mutation check: 4 rows "no federate failed").
+  Program `FailingRelayFed` (`InterplayPrograms`): relay throws at 30 ms; sink gets src 0..10 and
+  relay 0, 10, 20; src and sink end at (100 ms, 0); in memory and TCP, fast and real time, both
+  coordinations. Real-time rows: 20 loops under 16 burners, both families, clean.
+- Gotcha: with the default policy in fast mode, a free-running source can reach its timeout and
+  resign before the stop round, so "every federate at one tag" does not hold there; the RTI asks
+  only live federates.
 
 ## Start and stop
 

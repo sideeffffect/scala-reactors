@@ -90,7 +90,9 @@ object Runtime:
     )
 
   /** As [[runFederation]], one result per federate. A fault without a supervisor in a federate
-    * stops the federation and is in [[RunResult.unhandled]] (`runFederation` fails then).
+    * stops the federation and is in [[RunResult.unhandled]] (`runFederation` fails then). A
+    * federate that fails does not stop the others: the run fails with [[FederationFailed]] after
+    * all have ended, with the others' results.
     */
   def federationResults(
       main: Federation,
@@ -99,9 +101,12 @@ object Runtime:
       startDelay: Duration = Duration.Zero
   ): IO[Vector[RunResult]] =
     IO(Assembly.of(main)).flatMap { asm =>
-      rti(asm, transport, startDelay).use { done =>
-        asm.federates.indices.toVector.parTraverse(i => runFederate(asm, i, cfg, transport)) <* done
-      }
+      rti(asm, transport, startDelay)
+        .use { done =>
+          asm.federates.indices.toVector
+            .parTraverse(i => runFederate(asm, i, cfg, transport).attempt) <* done
+        }
+        .flatMap(rs => IO.fromEither(FederationFailed.collect(rs)))
     }
 
   /** Runs federate `index` of `asm` in this process. It joins `transport`, builds its program, says
