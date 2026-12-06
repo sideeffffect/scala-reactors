@@ -219,7 +219,9 @@ forever. Since 2026-12-06 lfs does the same for a federated LF program (023
 `FederatedProgramKeepsAlive`, [raw](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)).
 A DSL federation keeps `RunConfig.keepalive` explicit; without it the engine's starvation
 analysis ends federates when no input can come (reactor-c's centralized FIXME), which keeps
-the twin comparisons bounded. Documented deviation in 016.
+the twin comparisons bounded. Documented deviation in 016. The exporter (024
+`FederationExportsNoKeepalive`) writes no `keepalive` for a federation, so the 027 round trip
+holds: federated example sources no longer state `keepalive: true`.
 
 ## Tardy messages
 
@@ -344,6 +346,12 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   handles both, so local enclaves inside a federate keep working.
 
 ## Gotchas
+
+- **Stop-tag races are upstream's too.** At a stop tag from a stop request a decentralized
+  federate waits 0 (016 `InputAbsentAtRequestedStopTag`). In LF `DecentralizedMicrosteps(MW).lf`
+  Gather then may see only some of its four inputs and exits with an error; the LF comment admits
+  "we can't count on communication completing". The real-time scenario failed 1 of 6 loaded
+  family runs until its step accepted Gather's "missing input" fault at the stop tag only.
 
 - **Decentralized, fast mode, zero-delay cycle between federates deadlocks.** Inherent: with
   maxwait forever and zero lookahead, Chandy–Misra null messages make no progress. reactor-c has
