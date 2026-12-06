@@ -3,13 +3,28 @@ package reactors.tools
 import reactors.{AssemblyError, Duration}
 import reactors.lf as ast
 
-/** Semantic checks of an LF program: names, references, directions, modes, times, and (through
-  * elaboration and assembly) widths, multiple sources and causality loops.
+/** Semantic checks of an LF program after upstream `LFValidator.java` (lf-lang f98cfbe): target,
+  * main reactor, names, references, directions, multiple drivers, widths, modes, times, imports,
+  * instantiation cycles, and (through elaboration and assembly) causality loops.
   */
 object Validator:
 
   val knownTargets: Set[String] =
     Set("C", "CCpp", "Cpp", "Python", "TypeScript", "Rust", "uC", "Polyglot", "Scala")
+
+  val spacingPolicies: List[String] = List("defer", "drop", "replace", "update")
+
+  // Upstream messages (LFValidator.java private constants).
+  val underscoreMessage: String =
+    "Names of objects (inputs, outputs, actions, timers, parameters, state, reactor definitions, " +
+      "and reactor instantiation) may not start with \"__\": "
+  val reservedMessage: String =
+    "Reserved words in the target language are not allowed for objects (inputs, outputs, actions," +
+      " timers, parameters, state, reactor definitions, and reactor instantiation): "
+
+  /** Names a Scala-target declaration must not use: members of `Reactor` (see `ScalaGenerator`). */
+  def reservedNames(target: Option[String]): Set[String] =
+    if target.contains("Scala") then ScalaGenerator.reservedNames else Set.empty
 
   def validate(prog: LfProgram): Vector[Diagnostic] =
     val b = Vector.newBuilder[Diagnostic]
@@ -17,27 +32,33 @@ object Validator:
     def err(m: String, p: ast.Pos) = b += Diagnostic(Severity.Error, m, file, p)
     def warn(m: String, p: ast.Pos) = b += Diagnostic(Severity.Warning, m, file, p)
     val model = prog.model
+    val target = model.target.map(_.name)
 
     model.target match
-      case None    => warn("no target declaration", ast.Pos.none)
-      case Some(t) => if !knownTargets(t.name) then err(s"unknown target ${t.name}", t.pos)
+      case None    => err("Target declaration is required in .lf files.", ast.Pos.none)
+      case Some(t) => if !knownTargets(t.name) then err(s"Unrecognized target: ${t.name}", t.pos)
 
     val mains = model.reactors.filter(_.kind != ast.ReactorKind.Plain)
-    if mains.size > 1 then err("more than one main or federated reactor", mains(1).pos)
+    if mains.size > 1 then err("Multiple definitions of main or federated reactor.", mains(1).pos)
     model.reactors.groupBy(_.name).foreach {
-      case (Some(n), rs) if rs.size > 1 => err(s"duplicate reactor class $n", rs(1).pos)
+      case (Some(n), rs) if rs.size > 1 => err(s"Duplicate Reactor '$n'", rs(1).pos)
       case _                            => ()
     }
-    model.reactors.foreach(r =>
-      if r.name.isEmpty && r.kind == ast.ReactorKind.Plain then
-        err("only the main reactor may be unnamed", r.pos)
-    )
+    model.reactors.foreach { r =>
+      r.name match
+        case None if r.kind == ast.ReactorKind.Plain => err("Reactor must be named.", r.pos)
+        case Some(n)                                 => checkName(n, target, r.pos, err)
+        case None                                    => ()
+    }
+
+    checkImports(prog, warn)
+    val cyclic = checkInstantiationCycles(prog, err)
 
     val elab = Elaborator(prog)
     model.reactors.foreach(r => checkReactor(prog, elab, ClassRef(r, file), err, warn))
 
     // Structure: elaborate every class (main with its own defaults) and assemble.
-    if !b.result().exists(_.isError) then
+    if !cyclic && !b.result().exists(_.isError) then
       model.reactors.foreach { r =>
         val c = ClassRef(r, file)
         val generic = r.typeParams.nonEmpty
@@ -55,6 +76,112 @@ object Validator:
       }
     b.result().distinct
 
+  /** Upstream `checkName`: no `__` prefix, no reserved word of the target. */
+  private def checkName(
+      n: String,
+      target: Option[String],
+      pos: ast.Pos,
+      err: (String, ast.Pos) => Unit
+  ): Unit =
+    if n.startsWith("__") then err(underscoreMessage + n, pos)
+    if reservedNames(target)(n) then err(reservedMessage + n, pos)
+
+  /** Upstream `checkImport` / `checkImportedReactor`: warn about imports that nothing uses. */
+  private def checkImports(
+      prog: LfProgram,
+      warn: (String, ast.Pos) => Unit
+  ): Unit =
+    val used: Set[String] = prog.model.reactors.flatMap { r =>
+      r.superClasses ++ allMembers(r.members).collect { case i: ast.Instantiation =>
+        i.reactorClass
+      }
+    }.toSet
+    prog.model.imports.foreach { imp =>
+      val names = imp.reactors.map(ir => ir.alias.getOrElse(ir.name))
+      val unused = names.filterNot(used)
+      unused.foreach(n => warn(s"Unused reactor class: $n", imp.pos))
+      if names.nonEmpty && unused.size == names.size then warn("Unused import.", imp.pos)
+    }
+
+  /** Upstream `checkInstantiation` / `checkImportedReactor`: the instantiation graph of classes
+    * must be acyclic. Returns true if it has a cycle.
+    */
+  private def checkInstantiationCycles(
+      prog: LfProgram,
+      err: (String, ast.Pos) => Unit
+  ): Boolean =
+    val files = prog.file +: prog.imported.keys.toVector.sorted
+    def classesIn(f: String): Vector[ClassRef] =
+      val m = if f == prog.file then prog.model else prog.imported(f)
+      m.reactors.toVector.map(ClassRef(_, f))
+    type Key = (String, String)
+    def key(c: ClassRef): Key = (c.file, c.name)
+    val all = files.flatMap(classesIn)
+    val byKey = all.map(c => key(c) -> c).toMap
+    val elab = Elaborator(prog)
+    def children(c: ClassRef): Vector[Key] =
+      val visible = prog.classesOf(c.file)
+      elab
+        .linearize(c, c.file)
+        .flatMap(k => allMembers(k.cls.members))
+        .collect { case i: ast.Instantiation => visible.get(i.reactorClass).map(key) }
+        .flatten
+        .distinct
+    val graph = all.map(c => key(c) -> children(c)).toMap
+    def reach(from: Key): Set[Key] =
+      var seen = Set.empty[Key]
+      var todo = graph.getOrElse(from, Vector.empty).toList
+      while todo.nonEmpty do
+        val k = todo.head
+        todo = todo.tail
+        if !seen(k) then
+          seen += k
+          todo = graph.getOrElse(k, Vector.empty).toList ++ todo
+      seen
+    val reachable = graph.keys.map(k => k -> reach(k)).toMap
+    val inCycle = graph.keys.filter(k => reachable(k)(k)).toSet
+    def cycleOf(k: Key): Vector[String] =
+      all.map(key).filter(o => o == k || (reachable(k)(o) && reachable(o)(k))).map(_._2)
+    prog.model.reactors.foreach { r =>
+      val c = ClassRef(r, prog.file)
+      allMembers(r.members).foreach {
+        case i: ast.Instantiation =>
+          prog.classes.get(i.reactorClass).map(key).foreach { k =>
+            if inCycle(k) && reachable(k)(key(c)) then
+              err(s"Instantiation is part of a cycle: ${cycleOf(k).mkString(", ")}.", i.pos)
+          }
+        case _ => ()
+      }
+    }
+    prog.model.imports.foreach { imp =>
+      imp.reactors.foreach { ir =>
+        prog.classes.get(ir.alias.getOrElse(ir.name)).map(key).foreach { k =>
+          if (reachable(k) + k).exists(inCycle) then
+            err(s"Imported reactor '${byKey(k).name}' has cyclic instantiation in it.", imp.pos)
+        }
+      }
+    }
+    inCycle.nonEmpty
+
+  /** Members of a body, with the members of its modes. */
+  private def allMembers(ms: List[ast.Member]): List[ast.Member] =
+    ms.flatMap {
+      case m: ast.Mode => m :: m.members
+      case x           => List(x)
+    }
+
+  /** A member with the class that declares it and its mode (None: the reactor level). */
+  private final case class Placed(m: ast.Member, owner: ClassRef, mode: Option[ast.Mode])
+
+  /** A named declaration for the name checks. */
+  private final case class Named(
+      name: String,
+      kind: String,
+      owner: ClassRef,
+      mode: Option[ast.Mode],
+      pos: ast.Pos
+  )
+
   private def checkReactor(
       prog: LfProgram,
       elab: Elaborator,
@@ -62,33 +189,105 @@ object Validator:
       err: (String, ast.Pos) => Unit,
       warn: (String, ast.Pos) => Unit
   ): Unit =
+    val target = prog.model.target.map(_.name)
     val chain = elab.linearize(c, c.file)
-    val all = chain.flatMap(_.cls.members)
-    val inModes = all.collect { case m: ast.Mode => m.members }.flatten
-    val members = all ++ inModes
-    val params = chain.flatMap(_.cls.params).map(_.name).toSet ++ Set("bank_index")
-    val classes = prog.classesOf(c.file)
-
-    // Names may repeat across modes (mode-local scopes), so count per scope.
-    val topNames = all.collect {
-      case x: ast.Input                    => x.name -> x.pos
-      case x: ast.Output                   => x.name -> x.pos
-      case x: ast.Timer                    => x.name -> x.pos
-      case x: ast.Action                   => x.name -> x.pos
-      case x: ast.Instantiation            => x.name -> x.pos
-      case x: ast.StateVar                 => x.name -> x.pos
-      case x: ast.Mode if x.name.isDefined => x.name.get -> x.pos
+    val placed: Vector[Placed] = chain.flatMap { k =>
+      k.cls.members.toVector.flatMap {
+        case m: ast.Mode => Placed(m, k, None) +: m.members.toVector.map(Placed(_, k, Some(m)))
+        case x           => Vector(Placed(x, k, None))
+      }
     }
-    topNames
-      .groupBy(_._1)
-      .foreach((n, xs) => if xs.size > 1 then err(s"duplicate name $n", xs(1)._2))
+    val all = placed.filter(_.mode.isEmpty).map(_.m)
+    val members = placed.map(_.m)
+    val paramDecls = chain.flatMap(_.cls.params)
+    val classes = prog.classesOf(c.file)
+    val isMain = c.cls.kind != ast.ReactorKind.Plain
+
+    // Upstream checkInput / checkOutput: a main or federated reactor has no ports.
+    if isMain then
+      c.cls.members.foreach {
+        case p: ast.Input  => err("Main reactor cannot have inputs.", p.pos)
+        case p: ast.Output => err("Main reactor cannot have outputs.", p.pos)
+        case _             => ()
+      }
+
+    // Upstream checkParameter.
+    c.cls.params.foreach { p =>
+      checkName(p.name, target, c.cls.pos, err)
+      p.init match
+        case None =>
+          err(s"Parameter must have a default value: ${p.name}", c.cls.pos)
+        case Some(ast.Initializer.Assign(ast.Expr.ParamRef(_))) =>
+          err(s"Parameter cannot be initialized using parameter: ${p.name}", c.cls.pos)
+        case Some(ast.Initializer.Assign(e)) if p.tpe.contains(ast.Type.TimeType) =>
+          Validator.checkTime(e, c.cls.pos, s"parameter ${p.name}", paramDecls, err)
+        case _ => ()
+    }
+
+    // Names: one scope per class, mode members included (upstream scopes state variables, timers,
+    // actions and instantiations on the reactor level, not modes).
+    val named: Vector[Named] =
+      val own = c.cls.params.map(p => Named(p.name, "Parameter", c, None, c.cls.pos)).toVector
+      val (inherited, mine) = placed.partition(_.owner != c)
+      def decl(ps: Vector[Placed]): Vector[Named] = ps.flatMap { p =>
+        def n(name: String, kind: String, pos: ast.Pos) =
+          Some(Named(name, kind, p.owner, p.mode, pos))
+        p.m match
+          case x: ast.Input                    => n(x.name, "Input", x.pos)
+          case x: ast.Output                   => n(x.name, "Output", x.pos)
+          case x: ast.Timer                    => n(x.name, "Timer", x.pos)
+          case x: ast.Action                   => n(x.name, "Action", x.pos)
+          case x: ast.Instantiation            => n(x.name, "Instantiation", x.pos)
+          case x: ast.StateVar                 => n(x.name, "StateVar", x.pos)
+          case x: ast.Watchdog                 => n(x.name, "Watchdog", x.pos)
+          case x: ast.Method                   => n(x.name, "Method", x.pos)
+          case x: ast.Mode if x.name.isDefined => n(x.name.get, "Mode", x.pos)
+          case _                               => None
+      }
+      decl(inherited) ++ own ++ decl(mine)
+    named.filter(_.owner == c).foreach(x => checkName(x.name, target, x.pos, err))
+    val variableKinds = Set("Input", "Output", "Timer", "Action", "Parameter", "Instantiation")
+    named.groupBy(_.name).foreach { (n, xs) =>
+      if xs.size > 1 then
+        val first = xs.head
+        xs.tail.foreach { x =>
+          if x.owner != first.owner then
+            err(s"Cannot extend ${first.owner.name} due to the following conflicts: $n.", c.cls.pos)
+          else
+            (x.mode, x.kind) match
+              case (Some(_), "StateVar") =>
+                err(
+                  s"Duplicate state variable '$n'. (State variables are currently scoped on reactor level not modes)",
+                  x.pos
+                )
+              case (Some(_), "Timer") =>
+                err(
+                  s"Duplicate Timer '$n'. (Timers are currently scoped on reactor level not modes)",
+                  x.pos
+                )
+              case (Some(_), "Action") =>
+                err(
+                  s"Duplicate Action '$n'. (Actions are currently scoped on reactor level not modes)",
+                  x.pos
+                )
+              case (Some(_), "Instantiation") =>
+                err(
+                  s"Duplicate Instantiation '$n'. (Instantiations are currently scoped on reactor level not modes)",
+                  x.pos
+                )
+              case (_, k) =>
+                val cluster = if variableKinds(k) then "Variable" else k
+                err(s"Duplicate $cluster '$n' in Reactor '${x.owner.name}'", x.pos)
+        }
+    }
 
     val inputs = members.collect { case x: ast.Input => x.name }.toSet
     val outputs = members.collect { case x: ast.Output => x.name }.toSet
     val timers = members.collect { case x: ast.Timer => x.name }.toSet
     val actions = members.collect { case x: ast.Action => x.name }.toSet ++
       members.collect { case x: ast.Watchdog => x.name }
-    val modes = members.collect { case x: ast.Mode => x.name.getOrElse("") }.toSet
+    val modeDecls = members.collect { case x: ast.Mode => x }
+    val modes = modeDecls.map(_.name.getOrElse("")).toSet
     val insts = members.collect { case x: ast.Instantiation => x }
     val instClass: Map[String, Option[ClassRef]] =
       insts.map(i => i.name -> classes.get(i.reactorClass)).toMap
@@ -105,12 +304,14 @@ object Validator:
             if !ps(a.param) then err(s"${i.reactorClass} has no parameter ${a.param}", i.pos)
           )
           if k.cls.kind != ast.ReactorKind.Plain then
-            err(s"cannot instantiate main reactor ${k.name}", i.pos)
+            err(s"Cannot instantiate a main (or federated) reactor: ${i.reactorClass}", i.pos)
     }
 
+    def childMembers(inst: String): Option[Vector[ast.Member]] =
+      instClass.get(inst).flatten.map(k => elab.linearize(k, k.file).flatMap(_.cls.members))
+
     def childPorts(inst: String): Option[(Set[String], Set[String])] =
-      instClass.get(inst).flatten.map { k =>
-        val ms = elab.linearize(k, k.file).flatMap(_.cls.members)
+      childMembers(inst).map { ms =>
         (
           ms.collect { case x: ast.Input => x.name }.toSet,
           ms.collect { case x: ast.Output => x.name }.toSet
@@ -135,19 +336,66 @@ object Validator:
             else None
           case None => None
 
-    def checkTime(e: ast.Expr, pos: ast.Pos, what: String): Unit = e match
-      case ast.Expr.TimeExpr(ast.Time.Interval(_, u)) =>
-        if Duration.of(1, u).isEmpty then err(s"invalid time unit $u in $what", pos)
-      case ast.Expr.Lit(ast.Literal.Int(v)) if v != 0 =>
-        err(s"$what: a non-zero time needs a unit", pos)
-      case ast.Expr.ParamRef(p) if !params(p) => err(s"$what: unknown parameter $p", pos)
-      case _                                  => ()
+    def checkTime(e: ast.Expr, pos: ast.Pos, what: String): Unit =
+      Validator.checkTime(e, pos, what, paramDecls, err)
+
+    // Upstream width of a port reference (inferPortWidth): bank width times port width, from
+    // integer literals, the instance's arguments and parameter defaults; None if unknown.
+    def paramInt(k: ClassRef, p: String, args: List[ast.Assignment]): Option[Int] =
+      val fromArgs = args.find(_.param == p).map(_.init)
+      val fromDefault = elab.linearize(k, k.file).flatMap(_.cls.params).findLast(_.name == p)
+      fromArgs.orElse(fromDefault.flatMap(_.init)) match
+        case Some(ast.Initializer.Assign(ast.Expr.Lit(ast.Literal.Int(v)))) => Some(v.toInt)
+        case _                                                              => None
+    def specWidth(w: Option[ast.WidthSpec], k: ClassRef, args: List[ast.Assignment]) =
+      w match
+        case None                          => Some(1)
+        case Some(ast.WidthSpec.Variable)  => None
+        case Some(ast.WidthSpec.Terms(ts)) =>
+          ts.foldLeft(Option(0)) { (acc, t) =>
+            val tw = t match
+              case ast.WidthTerm.Width(n) => Some(n)
+              case ast.WidthTerm.Param(p) => paramInt(k, p, args)
+              case _                      => None
+            for a <- acc; x <- tw yield a + x
+          }
+    def portWidth(ref: ast.VarRef): Option[Int] = ref.container match
+      case None =>
+        members
+          .collectFirst {
+            case x: ast.Input if x.name == ref.variable  => x.width
+            case x: ast.Output if x.name == ref.variable => x.width
+          }
+          .flatMap(w => specWidth(w, c, Nil))
+      case Some(cn) =>
+        for
+          i <- insts.find(_.name == cn)
+          k <- classes.get(i.reactorClass)
+          bank <- specWidth(i.width, c, Nil)
+          decl <- elab.linearize(k, k.file).flatMap(_.cls.members).collectFirst {
+            case x: ast.Input if x.name == ref.variable  => x.width
+            case x: ast.Output if x.name == ref.variable => x.width
+          }
+          w <- specWidth(decl, k, i.args)
+        yield bank * w
+
+    val reactions = placed.collect { case Placed(r: ast.Reaction, _, m) => (r, m) }
+    val connections = placed.collect { case Placed(cn: ast.Connection, _, m) => (cn, m) }
+    def sameVar(a: ast.VarRef, b: ast.VarRef) =
+      a.container == b.container && a.variable == b.variable
+    // Upstream: two writers conflict unless they are in different modes of this reactor.
+    def overlap(a: Option[ast.Mode], b: Option[ast.Mode]) =
+      a.isEmpty || b.isEmpty || a.exists(x => b.exists(_ eq x))
 
     members.foreach {
       case t: ast.Timer =>
         t.offset.foreach(checkTime(_, t.pos, s"timer ${t.name}"))
         t.period.foreach(checkTime(_, t.pos, s"timer ${t.name}"))
+      case s: ast.StateVar =>
+        if s.reset && s.init.isEmpty then
+          err("The state variable can not be automatically reset without an initial value.", s.pos)
       case a: ast.Action =>
+        if a.origin.isEmpty then err("Action must have modifier `logical` or `physical`.", a.pos)
         a.attributes.find(_.name == SupervisionLf.name).foreach { at =>
           SupervisionLf.parse(at) match
             case Left(es)    => es.foreach(err(_, a.pos))
@@ -159,14 +407,25 @@ object Validator:
         a.minDelay.foreach(checkTime(_, a.pos, s"action ${a.name}"))
         a.minSpacing.foreach(checkTime(_, a.pos, s"action ${a.name}"))
         a.policy.map(_.stripPrefix("\"").stripSuffix("\"")).foreach { p =>
-          if !Set("defer", "drop", "replace", "update")(p) then
-            err(s"unknown spacing policy \"$p\"", a.pos)
+          if !spacingPolicies.contains(p) then
+            err(
+              s"Unrecognized spacing violation policy: $p. Available policies are: ${spacingPolicies.mkString(", ")}.",
+              a.pos
+            )
         }
       case r: ast.Reaction =>
+        if r.triggers.isEmpty then warn("Reaction has no trigger.", r.pos)
         r.triggers.foreach {
           case ast.Trigger.Ref(ref) =>
             kind(ref) match
               case Some("in" | "child-out" | "timer" | "action") => ()
+              case Some("child-in")                              =>
+                err(
+                  s"Cannot have an input of a contained reactor as a trigger: ${elab.show(ref)}",
+                  ref.pos
+                )
+              case Some("out") =>
+                err(s"Cannot have an output of this reactor as a trigger: ${ref.variable}", ref.pos)
               case Some(k) => err(s"${elab.show(ref)} ($k) cannot trigger a reaction", ref.pos)
               case None    => err(s"unknown trigger ${elab.show(ref)}", ref.pos)
           case ast.Trigger.Reset =>
@@ -174,16 +433,40 @@ object Validator:
               warn("reset trigger outside a modal context", r.pos)
           case _ => ()
         }
+        val trigRefs = r.triggers.collect { case ast.Trigger.Ref(t) => t }
         r.sources.foreach { ref =>
+          if trigRefs.exists(sameVar(_, ref)) then
+            err(s"Source is already listed as a trigger: ${ref.variable}", ref.pos)
           kind(ref) match
             case Some("in" | "child-out") => ()
+            case Some("child-in")         =>
+              err(
+                s"Cannot have an input of a contained reactor as a source: ${elab.show(ref)}",
+                ref.pos
+              )
+            case Some("out") =>
+              err(s"Cannot have an output of this reactor as a source: ${ref.variable}", ref.pos)
             case Some(k) => err(s"${elab.show(ref)} ($k) cannot be a source", ref.pos)
             case None    => err(s"unknown source ${elab.show(ref)}", ref.pos)
         }
         r.effects.foreach {
           case ast.Effect.Ref(ref) =>
             kind(ref) match
-              case Some("out" | "child-in" | "action" | "mode") => ()
+              case Some("out" | "child-in" | "action") => ()
+              case Some("mode")                        =>
+                val m = modeDecls.find(_.name.contains(ref.variable))
+                if m.exists(transitionMatters(prog, classes, elab, _)) then
+                  warn(
+                    "You should specify a transition type! Reset and history transitions have different effects on this target mode. Currently, a reset type is implicitly assumed.",
+                    ref.pos
+                  )
+              case Some("in") =>
+                err(s"Cannot have an input of this reactor as an effect: ${ref.variable}", ref.pos)
+              case Some("child-out") =>
+                err(
+                  s"Cannot have an output of a contained reactor as an effect: ${elab.show(ref)}",
+                  ref.pos
+                )
               case Some(k) => err(s"${elab.show(ref)} ($k) cannot be an effect", ref.pos)
               case None    => err(s"unknown effect ${elab.show(ref)}", ref.pos)
           case ast.Effect.Transition(_, m) => if !modes(m) then err(s"unknown mode $m", r.pos)
@@ -207,17 +490,173 @@ object Validator:
               err(s"${elab.show(ref)} ($k) cannot be on the right of a connection", ref.pos)
             case None => err(s"unknown port ${elab.show(ref)}", ref.pos)
         }
-        cn.delay.foreach(checkTime(_, cn.pos, "after"))
+        cn.delay.foreach {
+          case d @ (_: ast.Expr.ParamRef | _: ast.Expr.TimeExpr | _: ast.Expr.Lit) =>
+            checkTime(d, cn.pos, "after")
+          case _ => err("After delays can only be given by time literals or parameters.", cn.pos)
+        }
       case _ => ()
     }
 
+    // Upstream checkConnection: widths, and one writer per port (mode-aware).
+    connections.foreach { (cn, cm) =>
+      val lw = cn.left.map(portWidth)
+      val rw = cn.right.map(portWidth)
+      if lw.forall(_.isDefined) && rw.forall(_.isDefined) then
+        val (l, r) = (lw.flatten.sum, rw.flatten.sum)
+        if l != r then
+          if cn.iterated then
+            if l == 0 || r % l != 0 then
+              warn(s"Left width $l does not divide right width $r", cn.pos)
+          else warn(s"Left width $l does not match right width $r", cn.pos)
+      cn.right.foreach { rp =>
+        if reactions.exists { (r, rm) =>
+            overlap(cm, rm) && r.effects.exists {
+              case ast.Effect.Ref(e) => sameVar(e, rp)
+              case _                 => false
+            }
+          }
+        then
+          err(
+            s"Cannot connect: Port named '${rp.variable}' is already effect of a reaction.",
+            rp.pos
+          )
+        if connections.exists((o, om) =>
+            (o ne cn) && overlap(cm, om) && o.right.exists(sameVar(_, rp))
+          )
+        then
+          err(
+            s"Cannot connect: Port named '${rp.variable}' may only appear once on the right side of a connection.",
+            rp.pos
+          )
+      }
+    }
+
+    // Upstream checkInitialMode.
     val ms = all.collect { case m: ast.Mode => m }
-    if ms.nonEmpty && ms.count(_.initial) != 1 then
-      err(s"${c.name} must have exactly one initial mode", c.cls.pos)
-    ms.flatMap(_.members).foreach {
-      case p: ast.Input  => err("ports cannot be declared inside a mode", p.pos)
-      case p: ast.Output => err("ports cannot be declared inside a mode", p.pos)
-      case _             => ()
+    if ms.nonEmpty then
+      if ms.count(_.initial) == 0 then
+        err("Every modal reactor requires one initial mode.", c.cls.pos)
+      ms.filter(_.initial)
+        .drop(1)
+        .foreach(m => err("A modal reactor can only have one initial mode.", m.pos))
+
+    // Upstream checkMissingStateResetInMode: state of a mode entered with reset must be reset.
+    val resetModes = ms.filter { m =>
+      placed.exists {
+        case Placed(r: ast.Reaction, _, Some(_)) =>
+          r.effects.exists {
+            case ast.Effect.Transition(ast.TransitionKind.Reset, n) => m.name.contains(n)
+            case ast.Effect.Ref(ast.VarRef(None, n, _, _))          => m.name.contains(n)
+            case _                                                  => false
+          }
+        case _ => false
+      }
+    }
+    resetModes.foreach { m =>
+      val states = m.members.collect { case s: ast.StateVar => s }
+      if states.nonEmpty && !hasResetReaction(m.members) then
+        states.filterNot(_.reset).foreach { s =>
+          err(
+            s"State variable is not reset upon mode entry: ${s.name}. It is neither marked for automatic reset nor is there a reset reaction.",
+            s.pos
+          )
+        }
+      m.members.foreach {
+        case i: ast.Instantiation =>
+          val bad = unresetState(prog, elab, classes, i)
+          if bad.nonEmpty then
+            err(
+              s"This reactor contains state variables that are not reset upon mode entry: ${bad.mkString(", ")}. The state variables are neither marked for automatic reset nor have a dedicated reset reaction. It is unsafe to instantiate this reactor inside a mode entered with reset.",
+              i.pos
+            )
+        case _ => ()
+      }
+    }
+
+  /** Upstream `checkExpressionIsTime`. A code expression is left to the target compiler (as for the
+    * C++ target).
+    */
+  private def checkTime(
+      e: ast.Expr,
+      pos: ast.Pos,
+      what: String,
+      params: Vector[ast.Parameter],
+      err: (String, ast.Pos) => Unit
+  ): Unit = e match
+    case ast.Expr.TimeExpr(ast.Time.Interval(_, u)) =>
+      if Duration.of(1, u).isEmpty then err(s"invalid time unit $u in $what", pos)
+    case ast.Expr.TimeExpr(_)                       => ()
+    case ast.Expr.Lit(ast.Literal.Int(v)) if v == 0 => ()
+    case ast.Expr.Lit(ast.Literal.Int(_))           => err(s"Missing time unit: $what", pos)
+    case ast.Expr.ParamRef("bank_index")            => ()
+    case ast.Expr.ParamRef(p)                       =>
+      params.findLast(_.name == p) match
+        case None    => err(s"$what: unknown parameter $p", pos)
+        case Some(d) =>
+          d.tpe match
+            case Some(ast.Type.Named(n, _, _, _)) if !Set("Duration", "reactors.Duration")(n) =>
+              err(s"Referenced parameter is not of time type: $p", pos)
+            case _ => ()
+    case ast.Expr.CodeExpr(_) => ()
+    case _                    => err(s"Invalid time value: $what", pos)
+
+  private def hasResetReaction(ms: Iterable[ast.Member]): Boolean =
+    ms.exists {
+      case r: ast.Reaction => r.triggers.contains(ast.Trigger.Reset)
+      case _               => false
+    }
+
+  /** State variables of `i`'s class and its contained classes that a reset leaves unchanged. */
+  private def unresetState(
+      prog: LfProgram,
+      elab: Elaborator,
+      classes: Map[String, ClassRef],
+      i: ast.Instantiation
+  ): Vector[String] =
+    var seen = Set.empty[(String, String)]
+    val bad = Vector.newBuilder[String]
+    def visit(k: ClassRef): Unit =
+      if !seen((k.file, k.name)) then
+        seen += ((k.file, k.name))
+        val ms = elab.linearize(k, k.file).flatMap(_.cls.members)
+        val states = ms.collect { case s: ast.StateVar => s }
+        if states.nonEmpty && !hasResetReaction(ms) then
+          states.filterNot(_.reset).foreach(s => bad += s"${s.name} in ${k.name}")
+        val vis = prog.classesOf(k.file)
+        allMembers(ms.toList).foreach {
+          case j: ast.Instantiation => vis.get(j.reactorClass).foreach(visit)
+          case _                    => ()
+        }
+    classes.get(i.reactorClass).foreach(visit)
+    bad.result()
+
+  /** Upstream `checkUnspecifiedTransitionType`: reset and history differ for this mode. */
+  private def transitionMatters(
+      prog: LfProgram,
+      classes: Map[String, ClassRef],
+      elab: Elaborator,
+      m: ast.Mode
+  ): Boolean =
+    def local(ms: Iterable[ast.Member]): Boolean = ms.exists {
+      case _: ast.StateVar | _: ast.Timer | _: ast.Action => true
+      case cn: ast.Connection                             => cn.delay.isDefined
+      case _                                              => false
+    }
+    var seen = Set.empty[(String, String)]
+    def deep(k: ClassRef): Boolean =
+      if seen((k.file, k.name)) then false
+      else
+        seen += ((k.file, k.name))
+        val ms = elab.linearize(k, k.file).flatMap(_.cls.members)
+        ms.exists(_.isInstanceOf[ast.Mode]) || local(allMembers(ms.toList)) ||
+        allMembers(ms.toList).exists {
+          case j: ast.Instantiation => prog.classesOf(k.file).get(j.reactorClass).exists(deep)
+          case _                    => false
+        }
+    local(m.members) || m.members.exists {
+      case i: ast.Instantiation => classes.get(i.reactorClass).exists(deep)
+      case _                    => false
     }
 
   private def insideModes(prog: LfProgram, c: ClassRef): Boolean =

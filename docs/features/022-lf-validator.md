@@ -1,8 +1,11 @@
 # LF Validator and Elaborator
 
-The validator checks an LF program before it runs or becomes Scala. It finds unknown names,
-wrong connection directions, causality loops, bad time units, bad modes, bad watchdogs and bad
-supervision attributes. The elaborator turns the reactor classes into reactor instances. Then the
+The validator checks an LF program before it runs or becomes Scala. It follows upstream
+`LFValidator.java` (lf-lang f98cfbe) and uses its messages where they fit. It finds a missing or
+unknown target, duplicate and reserved names, unknown names, wrong kinds of triggers, sources and
+effects, wrong connection directions, ports with two writers, width mismatches, causality loops,
+instantiation cycles, bad times, bad modes, unreset mode state, unused imports, bad watchdogs and
+bad supervision attributes. The elaborator turns the reactor classes into reactor instances. Then the
 runtime's own `Assembly` computes levels and finds loops. So the tools and the runtime cannot
 disagree: they run the same code.
 
@@ -32,15 +35,136 @@ prints them.
 
 ## Validation rules
 
+The checks run in this order. A cycle in the instantiation graph stops the checks before
+elaboration (elaboration would not end); any error stops them before the assembly.
+
+```mermaid
+flowchart TB
+  file["file: target, main reactors,<br/>class names"] --> imports["imports: unused classes,<br/>imported cycles"]
+  imports --> cycles["instantiation graph:<br/>cycles"]
+  cycles --> cls["per class: ports of main, parameters,<br/>names, instances, times, actions,<br/>reactions, connections, modes"]
+  cls -->|no error, no cycle| elab["elaboration + Assembly.of:<br/>causality loops, widths"]
+```
+
+File and classes (upstream `checkModel`, `checkTargetDecl`, `checkReactor`):
+
+- **MissingTargetIsError**: `Target declaration is required in .lf files.`
+- **UnknownTargetIsError**: `Unrecognized target: Fortran`. Known: the upstream targets and
+  `Scala`.
+- **MultipleMainReactorsIsError**: `Multiple definitions of main or federated reactor.`
+- **DuplicateReactorClassIsError**: `Duplicate Reactor 'A'`.
+- **UnnamedReactorIsError**: `Reactor must be named.` (only a main or federated reactor may be
+  unnamed).
+- **MainReactorHasNoPorts**: `Main reactor cannot have inputs.` / `... outputs.`
+
+Names (Xtext NamesAreUnique, upstream `checkName` and `checkMode*Namespace`):
+
+- **DuplicateNameIsError**: every named declaration of a class (inputs, outputs, timers,
+  actions, parameters, instances, state variables, watchdogs, methods, modes), mode members
+  included, has its own name. `Duplicate Variable 'x' in Reactor 'R'`; in a mode
+  `Duplicate state variable 's'. (State variables are currently scoped on reactor level not
+  modes)` (also for timers, actions, instantiations); a clash with a base class
+  `Cannot extend B due to the following conflicts: x.`
+- **ReservedNameIsError**: no name starts with `__`; with `target Scala`, no name is a member of
+  `Reactor` (`name`, `parent`, `fqn`, ...).
+
+Parameters and instances (upstream `checkParameter`, `checkInstantiation`):
+
+- **ParameterNeedsDefault**, **ParameterDefaultIsNotParameter**: `Parameter must have a default
+  value`, `Parameter cannot be initialized using parameter`.
+- **UnknownReactorClassIsError**, **UnknownArgumentIsError**: `unknown reactor class Nope`,
+  `A has no parameter q`.
+- **MainReactorCannotBeInstantiated**: `Cannot instantiate a main (or federated) reactor: Lib`.
+- **InstantiationCycleIsError**: `Instantiation is part of a cycle: A, B.` A class that contains
+  itself, directly or through other classes or base classes.
+
+Imports (upstream `checkImport`, `checkImportedReactor`):
+
+- **ImportedCycleIsError**: `Imported reactor 'A' has cyclic instantiation in it.`
+- **UnusedImportedClassIsWarning**, **UnusedImportIsWarning**: warnings `Unused reactor class: B`
+  and, when no class of the import is used, `Unused import.`
+
+Times (upstream `checkExpressionIsTime`, `checkConnection`):
+
+- **BadTimeUnitIsError**: a time needs a known LF unit (`ns` … `weeks`, with `wk` as upstream
+  `TimeUnit.WEEK`). `10 parsecs` is an error.
+- **TimeNeedsUnit**: `Missing time unit` for a non-zero integer; `0` needs no unit.
+- **UnknownTimeParameterIsError**, **TimeParameterMustBeTime**: a parameter used as a time
+  exists and has the type `time`.
+- **InvalidTimeValueIsError**: a string, a float or a list is no time.
+- **AfterDelayNeedsTimeOrParameter**: `after {= ... =}` is an error.
+
+Actions and state (upstream `checkAction`, `checkStateResetWithoutInitialValue`):
+
+- **ActionNeedsOrigin**: ``Action must have modifier `logical` or `physical`.``
+- **UnknownSpacingPolicyIsError**: `Unrecognized spacing violation policy: skip. Available
+  policies are: defer, drop, replace, update.`
+- **ResetStateNeedsInitialValue**: `reset state s: Int` without a value is an error.
+
+Reactions (upstream `checkReaction`, `checkUnspecifiedTransitionType`):
+
+- **ReactionWithoutTriggerIsWarning**: warning `Reaction has no trigger.`
+- **ResetTriggerOutsideModeIsWarning**: `reaction(reset)` in a class that has no modes and is not
+  instantiated in a mode.
+- **MutationTargetIsWarning**: mutations run only on TypeScript and Scala.
+- **UnknownReactionRefIsError**: `unknown trigger nope`, `unknown source nope`,
+  `unknown effect nope`, `unknown mode Gone`.
+- **ReactionRefKindIsChecked**: triggers are inputs, outputs of children, timers and actions;
+  sources are inputs and outputs of children; effects are outputs, inputs of children, actions
+  and modes. Upstream messages, for example `Cannot have an output of this reactor as a
+  trigger: o`, `Cannot have an input of a contained reactor as a source: c.i`.
+- **SourceAlreadyTriggerIsError**: `Source is already listed as a trigger: i`.
+- **UnspecifiedTransitionIsWarning**: `-> M` without `reset(M)` or `history(M)`, to a mode where
+  the two differ (state, timers, actions, delayed connections, or instances that have them).
+
+Connections (upstream `checkConnection`):
+
 - **UnknownPortIsError**: a connection end must name a port of this reactor or of a child.
   `a.nope -> b.out` gives `unknown port a.nope`.
 - **ConnectionDirectionIsChecked**: data flows from left to right. The left side is an input of
   this reactor or an output of a child. The right side is an output of this reactor or an input
   of a child. `a.out -> b.out` is an error.
+- **WidthMismatchIsWarning**, **IteratedWidthMustDivide**: warnings `Left width 2 does not match
+  right width 3` and, for `(a)+ -> b`, `Left width 2 does not divide right width 3`. The widths
+  come from literals, the instance's arguments and parameter defaults; an unknown width gives no
+  warning. (The runtime rejects an iterated connection whose right width is not a multiple; see
+  [Banks and Multiports](011-banks-and-multiports.md).)
+- **PortAlreadyEffectIsError**, **PortDrivenTwiceIsError**: a port has one writer.
+  `Cannot connect: Port named 'out' is already effect of a reaction.` and `... may only appear
+  once on the right side of a connection.` Writers in two different modes of the reactor do not
+  conflict: only one mode is active.
 - **CausalityLoopIsError**: a cycle of reactions and ports without delay is a causality loop.
   An `after` delay on the cycle breaks it.
-- **BadTimeUnitIsError**: a time needs a known LF unit (`ns` … `weeks`). `10 parsecs` is an error.
-- **InitialModeCountIsChecked**: a reactor with modes has exactly one initial mode.
+
+```mermaid
+flowchart LR
+  subgraph Box
+    in(["in"])
+    subgraph A["initial mode A"]
+      c1["in -> sink.in"]
+    end
+    subgraph B["mode B"]
+      c2["src.out -> sink.in"]
+    end
+  end
+  in --> c1 --> sk(["sink.in"])
+  c2 --> sk
+  note["one writer per active mode: valid"] -.- sk
+```
+
+Modes (upstream `checkInitialMode`, `checkMissingStateResetInMode`):
+
+- **InitialModeCountIsChecked**: `Every modal reactor requires one initial mode.`, `A modal
+  reactor can only have one initial mode.`
+- **StateNotResetIsError**: a mode entered with `reset` (or `-> M`) resets its state: each
+  state variable is `reset state`, or the mode has a `reaction(reset)`. A history entry needs
+  nothing.
+- **ContainedStateNotResetIsError**: the same for the state of instances in the mode, through
+  all contained classes: `This reactor contains state variables that are not reset upon mode
+  entry: s in R.`
+
+Watchdogs and attributes:
+
 - **WatchdogEffectMustBeAction**: a watchdog handler may only schedule actions.
 - **BadSuperviseAttributeIsError**: each problem of `@supervise(...)` is an error: unknown child,
   unknown directive, unknown scope, unknown mode, missing `children`, bad `max_restarts`.
@@ -129,3 +253,25 @@ final class Top extends Reactor:
   has no supervision; its `@maxwait` exists only on federates.
 - Upstream `checkReactor` rejects enclaves in federated programs (C targets). This validator does
   not; the Scala runtime runs them (see [Enclaves](015-enclaves.md)).
+- Names: upstream (Xtext NamesAreUnique) has two clusters per reactor: "Variable" (inputs,
+  outputs, timers, actions, parameters, instances) and the rest (state variables, watchdogs,
+  methods, modes); a state variable and an input may share a name upstream. Here all named
+  declarations of a class share one scope: the Scala target makes one member of one class for
+  each of them, so a clash would not compile.
+- Reserved names: upstream checks the reserved words of each target language. Here `target
+  Scala` reserves the members of `Reactor` (the generator also rejects them); Scala keywords are
+  allowed (the generator quotes them with backticks). The `__` prefix is checked for every target.
+- Times: target code as a time (`timer t(0, {= 10.ms =})`) is left to the Scala compiler, as
+  upstream does for C++; upstream rejects it for the other targets (`Invalid time value.`). An
+  `after` delay must still be a time or a parameter, as upstream.
+- Widths: upstream infers widths with parameter defaults only, so an instance that sets a width
+  parameter can get a false warning. Here the instance's literal arguments count too.
+- `StateNotResetIsError` and `ContainedStateNotResetIsError` are errors, as upstream (not
+  warnings).
+- Not checked: the main reactor name against the file name (`LfProgram.fromString` texts have no
+  file name), target properties, host addresses, preambles, missing types (`Input must have a
+  type.`: Scala infers no port type, but the generator needs one), unknown attributes, and
+  target-specific checks (C enclaves and types, C++ `preamble`, Python types, TypeScript
+  `actions`).
+- Ports in a mode: the grammar has no port among the members of a mode, so this is a parse error
+  ([LF Parser](020-lf-parser.md)); the validator has no such check.

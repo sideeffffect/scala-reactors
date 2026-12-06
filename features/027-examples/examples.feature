@@ -8,7 +8,7 @@ Feature: The example and conformance programs
   @obligation:rule-success.ExampleRuns
   Scenario: rule ExampleRuns — HelloWorld greets once per second up to the timeout
     When the example "HelloWorld" runs
-    Then the example port "main.greeting" carries the values:
+    Then the example port "main.g.greeting" carries the values:
       | Hello World #1 at 0   |
       | Hello World #2 at 1 s |
       | Hello World #3 at 2 s |
@@ -48,11 +48,11 @@ Feature: The example and conformance programs
   @obligation:rule-success.ExampleRuns
   Scenario: rule ExampleRuns — Spacing: min_spacing defers events; shutdown at starvation
     When the example "Spacing" runs
-    Then the example port "main.out" carries, at tags in ms and microsteps:
+    Then the example port "main.s.out" carries, at tags in ms and microsteps:
       | 100 | 0 | 1 |
       | 110 | 0 | 2 |
       | 120 | 0 | 3 |
-    And the example port "main.late" carries the values:
+    And the example port "main.s.late" carries the values:
       | done at 120 ms |
 
   @obligation:rule-success.ExampleRuns

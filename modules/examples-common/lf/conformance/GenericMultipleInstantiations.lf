@@ -1,6 +1,7 @@
 target Scala
 
-reactor R<T>(expected: T) {
+// Upstream needs a default for each parameter; `???` runs only when no argument is given.
+reactor R<T>(expected: T = {= ??? =}) {
   input in: T
   state got: Boolean = false
 

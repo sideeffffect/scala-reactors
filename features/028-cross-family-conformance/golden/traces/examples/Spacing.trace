@@ -1,6 +1,6 @@
-(0, 0) main.reaction_1
-(100000000, 0) main.reaction_2 [main.out=1]
-(110000000, 0) main.reaction_2 [main.out=2]
-(120000000, 0) main.reaction_2 [main.out=3]
-(120000000, 1) main.reaction_3 [main.late=done at 120 ms]
+(0, 0) main.s.reaction_1
+(100000000, 0) main.s.reaction_2 [main.s.out=1]
+(110000000, 0) main.s.reaction_2 [main.s.out=2]
+(120000000, 0) main.s.reaction_2 [main.s.out=3]
+(120000000, 1) main.s.reaction_3 [main.s.late=done at 120 ms]
 final (120000000, 1)

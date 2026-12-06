@@ -1,6 +1,7 @@
 target Scala
 
-reactor Hello<T>(zero: T) {
+// Upstream needs a default for each parameter; `???` runs only when no argument is given.
+reactor Hello<T>(zero: T = {= ??? =}) {
   state count: T = zero
   output out: T
 

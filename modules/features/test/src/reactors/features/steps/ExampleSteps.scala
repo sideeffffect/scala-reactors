@@ -251,7 +251,7 @@ trait ExampleSteps extends World:
   }
 
   Then("""every example LF file validates without error""") { () =>
-    Examples.lfFiles(Examples.lfDir).foreach { f =>
-      Steps.equal(Validator.validate(load(f)).filter(_.isError), Vector.empty, f.toString)
-    }
+    val errs =
+      Examples.lfFiles(Examples.lfDir).flatMap(f => Validator.validate(load(f)).filter(_.isError))
+    Steps.equal(errs, Vector.empty, "errors in example LF files")
   }

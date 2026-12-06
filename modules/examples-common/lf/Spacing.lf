@@ -3,7 +3,8 @@ target Scala {
   timeout: 1 sec
 }
 
-main reactor Spacing {
+// The main reactor has no ports (upstream checkReactor), so a child carries them.
+reactor Spacer {
   logical action a(0, 10 ms): Int
   output out: Int
   output late: String
@@ -23,4 +24,8 @@ main reactor Spacing {
   reaction(shutdown) -> late {=
     late.set(s"done at ${elapsed.show}")
   =}
+}
+
+main reactor Spacing {
+  s = new Spacer()
 }

@@ -66,7 +66,7 @@ object ScalaGenerator:
   )
 
   /** Names of `Reactor` members that a declaration must not shadow. */
-  private val reserved = Set(
+  val reservedNames: Set[String] = Set(
     "startup",
     "shutdown",
     "reset",
@@ -123,6 +123,7 @@ object ScalaGenerator:
     "day" -> "days",
     "days" -> "days",
     "week" -> "weeks",
+    "wk" -> "weeks",
     "weeks" -> "weeks"
   )
 
@@ -497,7 +498,7 @@ object ScalaGenerator:
       ms.foreach {
         case m: ast.Mode =>
           val n = m.name.getOrElse("")
-          if reserved(n) then err(s"mode name $n clashes with a Reactor member", m.pos)
+          if reservedNames(n) then err(s"mode name $n clashes with a Reactor member", m.pos)
           line(ind, s"val ${ident(n)} = modeNamed(${lit(n)}, initial = ${m.initial})")
         case _ => ()
       }
@@ -587,7 +588,7 @@ object ScalaGenerator:
       }
 
     private def checkName(n: String, pos: ast.Pos): Unit =
-      if reserved(n) then err(s"name $n clashes with a Reactor member", pos)
+      if reservedNames(n) then err(s"name $n clashes with a Reactor member", pos)
 
     private def port(
         ind: Int,

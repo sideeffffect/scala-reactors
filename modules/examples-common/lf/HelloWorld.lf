@@ -3,7 +3,8 @@ target Scala {
   fast: true
 }
 
-main reactor HelloWorld {
+// A main reactor has no ports (upstream LFValidator), so a child greets.
+reactor Greeter {
   output greeting: String
   timer t(0, 1 sec)
   state count: Int = 0
@@ -12,4 +13,8 @@ main reactor HelloWorld {
     count.set(count.get + 1)
     greeting.set(s"Hello World #${count.get} at ${elapsed.show}")
   =}
+}
+
+main reactor HelloWorld {
+  g = new Greeter()
 }

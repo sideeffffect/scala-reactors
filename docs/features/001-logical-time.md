@@ -89,7 +89,7 @@ Duration.of(30, "msec") // Some(30.ms)
 | `min` | `mins`, `minute`, `minutes` | 6·10¹⁰ |
 | `h` | `hour`, `hours` | 3.6·10¹² |
 | `d` | `day`, `days` | 8.64·10¹³ |
-| `week` | `weeks` | 6.048·10¹⁴ |
+| `week` | `wk`, `weeks` | 6.048·10¹⁴ |
 
 `show` prints the LF source form with the largest unit that divides the value: `120 s` is
 `2 min`, `90 s` stays `90 s`, `7 d` is `1 week`. Zero is `0`, and `forever` is `forever`.

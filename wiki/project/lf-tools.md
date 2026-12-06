@@ -1,7 +1,7 @@
 # LF Tools
 
 > Sources: First-hand implementation and tests, 2026-12-03; Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02
-> Raw: [LFValidator.java checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md) (upstream validator excerpts); otherwise first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`
+> Raw: [LFValidator.java checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md) and [part 2](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md) (upstream validator excerpts); otherwise first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`
 
 ## Overview
 
@@ -36,6 +36,9 @@ files in the LF test corpus (all targets), with round trip and idempotence.
     old in-process differential suite (`crosscheck.ParserDifferentialSuite`; a one-off run of
     30,000 random edits found no disagreement on accept/reject or AST). Feature 028 (was `crosscheck.CrossParserSuite`): each parser gives the reference AST and
     generated-Scala digest of every example LF file (`features/028-cross-family-conformance/golden/parsers.tsv`).
+    A check never writes a reference: a missing reference fails (`MissingReferenceFails`).
+    Regenerate on purpose with `CONFORMANCE_REFERENCE_UPDATE=1 ./mill features-typelevel.test`
+    (only the Typelevel family writes), then review the diff.
   - Intended differences: the hand-written parser returns a parse error where cats-parse throws
     (`NumberFormatException` on a time beyond `Long` or a width beyond `Int`;
     `StackOverflowError` at ~1000–1500 nesting levels); it stops at 256 levels
@@ -67,9 +70,23 @@ files in the LF test corpus (all targets), with round trip and idempotence.
 - `Elaborator` evaluates parameters, instantiates classes into dynamic `Reactor` objects
   (`DynReactor`), and assembles them with the runtime's `Assembly`. So levels, causality loops
   and widths come from the **same code** that runs programs. Reaction bodies are not executed.
-- `Validator.validate(prog)`: target, main reactor, duplicate names, unknown references,
-  directions, time units, policies, modes (one initial mode); then elaboration and assembly of
+- `Validator.validate(prog)` follows upstream `LFValidator.java` and uses its messages
+  (feature 022 lists every rule). Order: file (target required and known, one main reactor,
+  unique and named classes), imports (unused class / unused import warnings, imported cycles),
+  instantiation cycles (a reachability graph over all classes and base classes; a cycle skips
+  elaboration, which would not end), then per class: main has no ports, parameter defaults,
+  names (one scope for all declarations, mode members included; upstream mode messages; Scala
+  reserved names from `ScalaGenerator.reservedNames`), instances, times (`checkTime`: unit,
+  parameter of type `time`, no string or float), actions, reactions (no trigger = warning,
+  upstream kind messages, source already a trigger, unspecified transition warning only when
+  reset and history differ), connections (widths with instance arguments; one writer per port
+  per mode, via a mode-aware overlap), modes (initial mode count, state not reset on mode entry
+  = **error** as upstream, also through contained classes). Then elaboration and assembly of
   every class. Messages: `Diagnostic(severity, message, file, pos)`.
+- Gotchas found while porting: `startup` is a keyword, not an identifier; the grammar has no
+  port among mode members, so "ports in a mode" is a parse error, not a validator check; the
+  old examples broke the new rules (`HelloWorld.lf` had an output on the main reactor,
+  `Modes.lf` had timer `t` in two modes), fixed by a `Greeter` child and timers `t1`, `t2`.
 
 ## LF → Scala (`ScalaGenerator.generate`)
 
