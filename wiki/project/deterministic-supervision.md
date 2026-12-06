@@ -79,7 +79,10 @@ class Controller extends Reactor:
   t + maxwait (`Coordinator.maxwaitPassed`; a wake is scheduled on `Engine.watchdogTimer`). A
   message for a tag it already passed is delivered one microstep later (old behaviour) and is a
   `Tardy` for each supervised reactor the value reaches inside the enclave through undelayed
-  connections. Unsupervised: no error. Fast mode ignores maxwait. This is decentralized
+  connections. Unsupervised: no error. A message whose delivery tag would be after the
+  receiver's stop or timeout tag is dropped without a fault (`deliverRemote`, `afterStop`), like
+  LF after stop; test "a message after the receiver's last tag is dropped without a fault".
+  Fast mode ignores maxwait. This is decentralized
   coordination for enclaves, the local analogue of LF federates' `@maxwait`
   ([Maxwait Coordination Patterns](../scheduling/maxwait-patterns.md)).
 
@@ -143,6 +146,13 @@ reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
 - Siblings already ran at the fault tag; with OneForAll they restart one microstep later.
 - Real-time tests need wide margins (80 ms watchdog with 10 ms kicks; maxwait 20 ms with an
   80 ms block): under `./mill __.test` CPU load and on a cold JVM 5–15 ms margins failed.
+- A real-time test must not infer the outcome from a proxy. The Tardy test used to read "the
+  receiver's tick at 50 ms started ≥ 80 ms late" as "the message was on time". The tick lag is
+  read after the maxwait decision, and under load the message can also arrive after the
+  receiver's last tag (dropped). It failed once in 13 full runs on main 8ea3f21. Now each
+  outcome is proven from the run: tardy (fault + value at `actual`), on time (sender's `sent`
+  ≤ receiver's begin of 50 ms) or dropped (`sent` ≥ 199 ms, after the 200 ms timeout).
+  `Slow.sent` records `Engine.wallNanos()` at the send.
 - Deadline misses and tardiness depend on physical time: the fault *tag* is defined, *whether*
   it happens is not (as in LF).
 - Found and fixed on the way: captured multi-line code whose first line is not on its own line

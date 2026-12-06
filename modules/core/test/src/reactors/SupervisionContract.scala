@@ -150,17 +150,13 @@ abstract class SupervisionContract extends munit.FunSuite:
     val faults = log.flatMap(_._2.asInstanceOf[Vector[Fault]])
     assert(faults.forall(_.kind == FaultKind.Tardy), faults)
     val late = faults.collect { case t: Fault.Tardy if t.intended == at(50) => t }
-    // The receiver starts 50 ms at 70 ms (maxwait). Only if it started more than 80 ms late (the
-    // sender's block) was the message on time: a stalled machine (seen under full-suite load).
+    val outs = r.valuesOf("main.r.k.out").map(_._1)
+    val sent50 = r.valuesOf("main.s.sent").collectFirst { case (t, l: Long) if t == at(50) => l }
     val lag50 = r.valuesOf("main.r.lag").collectFirst { case (t, l: Long) if t == at(50) => l }
-    if late.isEmpty && lag50.exists(_ >= 80.ms.toNanos) then
-      assertEquals(r.valuesOf("main.r.k.out").map(_._1).filter(_ == at(50)), Vector(at(50)))
-    else
-      assertEquals(
-        late.map(t => (t.reactor, t.port)),
-        Vector(("main.r.k", "main.r.k.in")),
-        (faults, lag50)
-      )
+    val clue = (log, outs, sent50, lag50)
+    // Each outcome is checked from the run itself; real time decides which one happens.
+    if late.nonEmpty then
+      assertEquals(late.map(t => (t.reactor, t.port)), Vector(("main.r.k", "main.r.k.in")), clue)
       val actual = late.head.actual
       assert(Ordering[Tag].lt(at(50), actual), actual)
       // Faults come one microstep after the receiver's tag, with the first late message (late
@@ -170,7 +166,25 @@ abstract class SupervisionContract extends munit.FunSuite:
         log
       )
       // The late value is processed at `actual`.
-      assert(r.valuesOf("main.r.k.out").exists(_._1 == actual), r.valuesOf("main.r.k.out"))
+      assert(outs.contains(actual), clue)
+    else if !outs.contains(at(50)) then
+      // Neither on time nor tardy: only legal if it arrived after the receiver's last tag (it
+      // starts 200 ms no earlier than physical 200 ms), like LF drops messages after stop. Seen
+      // once under full-suite load. 1 ms: `sent` is read just before the send.
+      assert(sent50.exists(_ >= 199.ms.toNanos), clue)
+    else
+      // On time: the receiver began 50 ms only after the message came (`lag` is read when its
+      // tick starts, after the begin; 1 ms as above).
+      assert(sent50.zip(lag50).exists((s, l) => s <= 51.ms.toNanos + l), clue)
+
+  test("supervision: a message after the receiver's last tag is dropped without a fault"):
+    // The sender sends tag 50 at physical >= 250 ms; the receiver stops at 120 ms.
+    val r = runSync(TardyHost(200, Some(20.ms)), RunConfig(timeout = Some(120.ms)))
+    val sent50 = r.valuesOf("main.s.sent").collectFirst { case (t, l: Long) if t == at(50) => l }
+    assert(sent50.exists(_ >= 250.ms.toNanos), sent50)
+    assert(!r.valuesOf("main.r.k.out").exists(_._1.time == at(50).time), r.trace)
+    val faults = r.valuesOf("main.r.log").flatMap(_._2.asInstanceOf[Vector[Fault]])
+    assert(!faults.exists { case t: Fault.Tardy => t.intended == at(50); case _ => false }, faults)
 
   test("supervision: without maxwait the receiver waits; nothing is tardy"):
     val r = runSync(TardyHost(80, None), RunConfig(timeout = Some(160.ms)))

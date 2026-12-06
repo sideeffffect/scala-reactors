@@ -99,8 +99,11 @@ object SupervisionPrograms:
   final class Slow(block: Long) extends Reactor:
     val t = timer(Duration.Zero, 50.ms)
     val out = output[Int]
-    reaction(t).effects(out) {
+    // Physical time (ns since start) at which `out` is sent (real-time tests).
+    val sent = output[Long]
+    reaction(t).effects(out, sent) {
       if elapsed == 50.ms then Thread.sleep(block)
+      sent.set(Engine.wallNanos() - tag.time + elapsed.toNanos)
       out.set(1)
     }
 

@@ -577,3 +577,11 @@
 - Deterministic Supervision had the "restart restores the declared structure" fact twice (681c982 note in Semantics and the new 2026-12-06 bullet). Removed the 681c982 note; the bullet and Feature Interplay cover it.
 - Feature Interplay: all backticked code and test names exist in `modules/` (only OTP/JVM names are external); linked from 6 articles.
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] learn | Tardy test oracle flake
+- Independent check of main 8ea3f21: `TypelevelSupervisionSuite` "with maxwait a late message is a Tardy fault" failed once (no output and no Tardy at 50 ms) in 1 of 7 full `./mill __.test` runs; 12 targeted runs under 16-core CPU load and 6 more full runs were green.
+- Cause: the oracle inferred "on time" from the receiver's tick lag; a message after the receiver's last tag is dropped without a fault. Test now proves each outcome from `Slow.sent`; new test for the drop case.
+- Updated: project/deterministic-supervision.md (Tardy semantics, gotcha), project/feature-interplay.md (flakiness runs).
+
+## [2026-12-06] lint | Tardy oracle
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: no other article claims tardy messages are always delivered.

@@ -128,6 +128,11 @@ the same four `reactors.Typelevel*Suite` in `runtime-typelevel`, then `./mill cr
 - `./mill __.test` (all 45 suites in parallel, the load that showed the watchdog flake) 5 times
   in a row: 777 tests each, 0 failed.
 - Before the watchdog fix: 6 targeted iterations clean, but 1 of 3 full runs failed (see Bugs).
+- Independent re-check on main 8ea3f21: 1 of 7 full runs failed in the supervision Tardy test
+  (an unsound test oracle, not an engine bug; see
+  [Deterministic Supervision](deterministic-supervision.md) Gotchas). After the oracle fix:
+  `./mill __.checkFormat && ./mill __.test` green (779 tests) and both supervision suites 5×
+  green.
 
 ## Gotchas
 
