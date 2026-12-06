@@ -197,7 +197,7 @@ object crosscheck extends Common:
     }
 
 /** JMH benchmarks of both runtimes (`./mill bench.runJmh`); compares the families, like
-  * `crosscheck`. See `wiki/project/benchmarks.md`.
+  * `crosscheck`. See `wiki/project/runtime-implementation.md`.
   */
 object bench extends Common with JmhModule:
   def jmhCoreVersion = "1.37"

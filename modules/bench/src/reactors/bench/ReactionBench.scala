@@ -37,7 +37,7 @@ final class Fan(width: Int) extends Reactor:
   incs.foreach(i => connect(src.out, i.in))
 
 /** Many short reactions in fast mode, without trace: the cost per reaction of each runtime.
-  * `typelevelBlocking` is the Typelevel runtime as it runs real-time bodies; `typelevelDelay` runs
+  * `typelevelReal` is the Typelevel runtime as it runs real-time bodies; `typelevelVirtual` runs
   * the same bodies as plain `IO` (`BodyTime.Virtual` takes this path when no body sleeps). Each
   * invocation runs `ticks * 11` reactions.
   */
@@ -70,11 +70,11 @@ class ReactionBench:
   )
 
   @Benchmark
-  def typelevelBlocking(): RunResult =
+  def typelevelReal(): RunResult =
     _root_.reactors.typelevel.Runtime.start(main, cfg, BodyTime.Real).use(_.join).unsafeRunSync()
 
   @Benchmark
-  def typelevelDelay(): RunResult =
+  def typelevelVirtual(): RunResult =
     _root_.reactors.typelevel.Runtime.start(main, cfg, BodyTime.Virtual).use(_.join).unsafeRunSync()
 
   @Benchmark
