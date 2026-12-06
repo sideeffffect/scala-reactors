@@ -2,7 +2,7 @@ package reactors.typelevel
 
 import cats.effect.std.unsafe.UnboundedQueue
 import cats.effect.std.Queue
-import cats.effect.{IO, Resource}
+import cats.effect.{Deferred, IO, Resource}
 import cats.syntax.all.*
 import com.comcast.ip4s.{Host as IpHost, Port, SocketAddress}
 import fs2.io.net.{Network, Socket}
@@ -17,6 +17,9 @@ import scala.concurrent.duration.*
   * length-prefixed frames ([[Transport.framed]]). One fiber per local node delivers frames in
   * order.
   *
+  * On release, queued frames go out first (at most `drainFor`): a node often stops right after its
+  * last frame (`Done`), and the frame must still arrive.
+  *
   * One process, one node: `TcpTransport.resource(Transport.addresses(asm), Set(i))` with
   * `Runtime.runFederate(asm, i, cfg, transport)`; the RTI: `Set(Transport.Rti)` with `Runtime.rti`.
   */
@@ -25,7 +28,8 @@ object TcpTransport:
   def resource(
       addresses: Map[Int, Host],
       local: Set[Int],
-      connectFor: FiniteDuration = 30.seconds
+      connectFor: FiniteDuration = 30.seconds,
+      drainFor: FiniteDuration = 5.seconds
   ): Resource[IO, Transport] =
     for
       _ <- Resource.eval(IO(Transport.checkPorts(addresses)))
@@ -38,7 +42,7 @@ object TcpTransport:
           t <- addresses.keys.toVector if t != f
         yield (f, t)
       outbox <- pairs
-        .traverse(p => Resource.eval(Queue.unsafeUnbounded[IO, Frame]).map(p -> _))
+        .traverse(p => Resource.eval(Queue.unsafeUnbounded[IO, Option[Frame]]).map(p -> _))
         .map(_.toMap)
       servers <- local.toVector.traverse(n =>
         Network[IO].bind(socketAddress(addresses(n)), Nil).map(n -> _)
@@ -47,16 +51,27 @@ object TcpTransport:
       _ <- servers.traverse_((n, server) =>
         server.accept.map(read(_, inbox(n))).parJoinUnbounded.compile.drain.background
       )
-      _ <- outbox.toVector.traverse_ { case ((f, t), q) =>
-        writeLoop(f, t, addresses(t), q, connectFor).background
+      written <- outbox.toVector.traverse { case ((f, t), q) =>
+        Resource
+          .eval(Deferred[IO, Unit])
+          .flatTap(done =>
+            writeLoop(f, t, addresses(t), q, connectFor)
+              .guarantee(done.complete(()).void)
+              .background
+          )
       }
+      // Released first, before the fibers above are canceled.
+      _ <- Resource.onFinalize(
+        outbox.values.toVector.traverse_(_.offer(None)) >>
+          written.traverse_(_.get).timeout(drainFor).attempt.void
+      )
     yield new Transport:
       def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint =
         val q = inbox.getOrElse(me, throw ReactorError(s"node $me is not local to this transport"))
         q.unsafeOffer(Inbound.Join(deliver))
         new Endpoint:
           def send(to: Int, f: Frame): Unit =
-            outbox.getOrElse((me, to), throw ReactorError(s"no node $to")).unsafeOffer(f)
+            outbox.getOrElse((me, to), throw ReactorError(s"no node $to")).unsafeOffer(Some(f))
           def close(): Unit = ()
 
   private enum Inbound:
@@ -102,15 +117,16 @@ object TcpTransport:
       from: Int,
       to: Int,
       at: Host,
-      q: UnboundedQueue[IO, Frame],
+      q: UnboundedQueue[IO, Option[Frame]],
       connectFor: FiniteDuration
   ): IO[Unit] =
     def write(s: Socket[IO], f: Frame): IO[Unit] = s.write(Chunk.array(Transport.framed(f)))
-    val run = q.take.flatMap { first =>
+    def rest(s: Socket[IO]): IO[Unit] = q.take.flatMap(_.traverse_(f => write(s, f) >> rest(s)))
+    val run = q.take.flatMap(_.traverse_ { first =>
       Resource.eval(IO.monotonic).flatMap(t0 => connect(at, t0 + connectFor)).use { s =>
-        s.write(intBytes(from)) >> write(s, first) >> q.take.flatMap(write(s, _)).foreverM
+        s.write(intBytes(from)) >> write(s, first) >> rest(s)
       }
-    }
+    })
     run.handleErrorWith(e =>
       IO(System.err.println(s"reactors: TCP from node $from to node $to at $at failed: $e"))
     )

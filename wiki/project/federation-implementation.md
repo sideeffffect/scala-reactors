@@ -221,6 +221,14 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   and missed it; a cross-family TCP test found it. Now a federate with a final tag (timeout or stop
   consensus) always steps to it, and the contract checks every federate's final tag. Without a
   timeout, a federate still ends at its own last tag (as reactor-c with all upstreams resigned).
+- **A TCP transport must drain on close.** A node closes its transport right after its last
+  frame (`Done`). The first version closed sockets (ZIO) or canceled writer fibers (Typelevel) at
+  once, so queued frames could be lost, and a lost `Done` left the RTI waiting forever (a
+  cross-family test timed out under load). Now close sends what is queued first, for at most
+  `drainFor` (5 s): ZIO puts an end marker in each outbox and joins the writer threads (writers
+  flush before they close); Typelevel offers `None` to each outbox in a `Resource.onFinalize`
+  acquired last, so it runs before the writer fibers are canceled, and waits for each writer's
+  `Deferred`.
 - **Top-level names in package `reactors` clash with test classes.** A new `object Node` in core
   and a test `class Node` in `StructureSuite` compiled (different modules) but failed at run time
   with `NoSuchMethodError: reactors.Node.<init>(int, int)`; the CE suite then hung. The RTI id is

@@ -502,3 +502,9 @@
 
 ## [2026-12-06] lint | LF mapping
 - Script: `python3 scripts/wiki-lint.py`: clean. Heuristic: "federation not executed" claim in lf-tools updated.
+
+## [2026-12-06] learn | TCP transports drain on close
+- Updated project/federation-implementation.md: gotcha, a lost `Done` on close hangs the RTI; both TCP transports now drain queued frames (bounded) before closing.
+
+## [2026-12-06] lint | TCP drain gotcha
+- Script: `python3 scripts/wiki-lint.py`: clean. Heuristic: no contradictions with the TCP section.
