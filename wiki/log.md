@@ -691,3 +691,14 @@
 
 ## [2026-12-06] lint | merge fix
 - Script: `python3 scripts/wiki-lint.py`.
+
+## [2026-12-06] learn | Review findings 020–028 fixed (validator, generator, exporter, parsers, weak tests)
+- 022 Validator follows LFValidator.java (f98cfbe) with upstream messages; new raw: raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md. Examples fixed: HelloWorld (Greeter child), Modes (t1/t2), Spacing (Spacer child), Generic* (`= {= ??? =}` defaults). State not reset on mode entry is an error, as upstream.
+- 023 links: linkPhysical(after); STP/STAA = tardy + absent_after fallback (findMaxSTAA); serializer proto/ros2 is an error; generated programs run in scenarios (examples-common/lf/generator).
+- 020: a file needs at least one reactor; `widthof(` is one token (both parsers). Tables: one column per family, each family checked against the other; @lf-corpus skips visibly.
+- 024: ExportRoundTrips reads back, validates and regenerates; ExampleExportRoundTrip compares the whole model.
+- 028: MissingReferenceFails; CONFORMANCE_REFERENCE_UPDATE=1 regenerates (Typelevel only).
+- Updated: project/lf-tools.md, project/federation-implementation.md, project/feature-review-2026-12.md.
+
+## [2026-12-06] lint | features 020-028 merge
+- Script: `python3 scripts/wiki-lint.py`.
