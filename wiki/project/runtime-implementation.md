@@ -87,7 +87,9 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   `e.out -> e.in`, reaction `(in) -> out`) is a causality loop. Before 2026-12-02 the code skipped
   all self edges and accepted it; the property tests found this. Only reading a port the reaction
   writes itself is exempt.
-- Levels: Kahn's algorithm; on a cycle `findCycle` reports the loop path.
+- Levels: Kahn's algorithm on a DAG of reactions (weight 1) and ports (weight 0), recomputed
+  incrementally after mutations; on a cycle `findCycle` reports the loop path
+  ([Mutations](../reactors/mutations.md)).
   Delayed and physical connections break edges. Deadlines are inferred backwards
   ([Precedence Graph](../reactors/precedence-graph.md)).
 
@@ -217,7 +219,8 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
 ## Open questions
 
 - No benchmarks yet. Effects are boxed (`Any` values in maps); performance unknown.
-- No federation, no mutations.
+- No federation. Mutations exist since 2026-12-06 ([Mutations](../reactors/mutations.md)), but
+  not together with enclaves or watchdogs.
 - Resolved 2026-12-02: `min_spacing` plus a collision piles up to the next microstep. This is
   Lohstroh's thesis, Algorithm 2; reactor-c and reactor-uc merge the events and lose a value;
   C++, Rust and TS overwrite. See [Action Collision Semantics](../reactors/action-collision-semantics.md).

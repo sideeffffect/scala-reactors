@@ -220,7 +220,8 @@ reaction(watch) -> watch {= /* logical reaction at the expiry tag */ =}
 - Other targets have no runtime topology change. Open issue lf-lang/lingua-franca#259 ("Combinators
   and Mutations", open since 2021).
   Status in reactor-cpp/reactor-ts and why mutations are hard: [Dynamism, Location Transparency
-  and Supervision](../concurrency/dynamism-location-supervision.md).
+  and Supervision](../concurrency/dynamism-location-supervision.md). The Scala runtime's design:
+  [Mutations in the Scala Runtime](mutations.md).
 
 ## Other annotations and keywords
 

@@ -91,22 +91,22 @@ timing fault that is detected at a known logical time.
 |---|---|---|
 | Spawn per request | Banks and multiports sized at assembly; a pool of preallocated reactors | Yes |
 | `become` / behaviour change | Modes (reset or history); modes were deliberately not built on mutations: modes are "always statically present", mutations "do not account for any previous state" | Yes; modes even relax checks (writers in exclusive modes) |
-| Dynamic children | Mutations (reactor-ts only) | No: re-analysis at the mutation tag |
+| Dynamic children | Mutations (reactor-ts; this Scala runtime) | No: re-analysis at the mutation tag |
 | Remote actor | Federate with explicit `after`/`@maxwait`; transient federates (LF 0.13, centralized and decentralized) that join at a computed effective start tag | Yes: topology static, presence dynamic |
 | Supervisor detects crash | Deadlines (lazy), watchdogs (run even if no input arrives; handler then triggers a recovery reaction, e.g. mode switch Primary → Backup → Panic), tardy handlers, STP violations | Yes |
 | Restart a child | Transient federate rejoins (state persistence still needs "serialization and automatic launch after failure detection") | Yes |
 
 ## Meaning for this Scala runtime
 
-- `Assembly.of` computes levels once; `Engine` assumes them fixed. No mutations, no federation
-  ([Runtime Implementation](../project/runtime-implementation.md)).
+- Since 2026-12-06 the runtime has mutations: pure `Mutation` values applied at the tag, levels
+  recomputed only downstream of the change. No federation
+  ([Mutations in the Scala Runtime](../reactors/mutations.md)).
 - A reactor-style "supervisor" fits as: a watchdog or deadline detects the fault; a mode switch
   moves to a fallback; a reset mode re-initializes state at a tag. All deterministic.
 - An actor edge (Pekko or Erlang messages entering as physical actions) is the clean boundary:
   dynamism and supervision outside, determinism inside. Own idea.
-- If mutations are added: restrict them to tag boundaries and recompute levels incrementally only
-  for the changed subgraph; reactor-ts shows the global recheck is simple but does not scale.
-  Own idea, not tried.
+- Mutations at tag boundaries with incremental levels: implemented and tested 2026-12-06
+  ([Mutations in the Scala Runtime](../reactors/mutations.md)).
 
 ## See Also
 

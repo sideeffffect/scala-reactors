@@ -461,3 +461,10 @@
 
 ## [2026-12-06] lint | new article
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: quotes spot-checked against raw files (Lee & Li "node failure is a timing property", Bateni cycle-weight condition, Jerad & Lee serialization, Modal Reactors "statically present"); ICFP mutation remark marked as paraphrase.
+
+## [2026-12-06] learn | Mutations in the Scala runtime
+- New article: Mutations in the Scala Runtime (design, thesis priorities, declaration-rule deviation, incremental levels, gotchas, rejected alternatives).
+- Updated: Precedence Graph (Scala port DAG), Runtime Implementation (levels, open questions), LF Advanced Features (link), Dynamism, Location Transparency and Supervision (status).
+
+## [2026-12-06] lint | mutations article
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: "No mutations" claims in Runtime Implementation and Dynamism updated; thesis Algorithm 7/9 and Remark 4 checked against the raw thesis; new article linked from four articles.
