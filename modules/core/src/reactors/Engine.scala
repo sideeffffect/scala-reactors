@@ -1294,7 +1294,8 @@ object Engine:
     def runOne(rid: Int, now: Long): (Int, Buffer) =
       val ri = asm.reactions(rid)
       val r = ri.reaction
-      val late = deadlineOf(r).exists(d => now - current.time > d.toNanos)
+      // reactor-c: a deadline of 0 is always violated (test DeadlineZero.lf).
+      val late = deadlineOf(r).exists(d => d.isZero || now - current.time > d.toNanos)
       if late && r.deadlineIsFault then
         rid -> Buffer.failed(Fault.DeadlineMissed(r.owner.fqn, r.fqn))
       else

@@ -16,6 +16,28 @@ Feature: Deadlines
     When the program runs in real time with timeout 100 ms
     Then the reaction with the deadline writes "late"
 
+  Scenario Outline: rule DeadlineHandlerRuns — the check is strict: a lag of <lag> with a deadline of 10 ms (virtual clock)
+    Given a reaction to a timer at 0 ms with a deadline of 10 ms and a handler
+    And before it, a reaction to the same timer sleeps <lag>
+    When the program runs under a virtual clock in real time with timeout 100 ms
+    Then the reaction with the deadline writes "<writes>"
+
+    Examples:
+      | lag   | writes  |
+      | 9 ms  | on time |
+      | 10 ms | on time |
+      | 11 ms | late    |
+
+  Scenario: rule DeadlineHandlerRuns — a slow reaction in another reactor makes a reaction of a later level late (virtual clock)
+    Given a reactor whose reaction to a timer at 0 ms sleeps 20 ms, and another reactor whose second reaction to that timer has a deadline of 10 ms and a handler
+    When the program runs under a virtual clock in real time with timeout 100 ms
+    Then the reaction with the deadline in the other reactor writes "late"
+
+  Scenario: rule DeadlineHandlerRuns — DeadlineZero.lf: a deadline of 0 is always violated, even without lag
+    Given the DeadlineZero program: a generator every 100 ms feeds a reaction with deadline 0
+    When the program runs under a virtual clock in real time with timeout 1 sec
+    Then the detector writes "late" at each of the 11 pulses
+
   @obligation:rule-failure.DeadlineHandlerRuns.1
   Scenario: rule DeadlineHandlerRuns — without a deadline the body runs, however late
     Given a reaction to a timer at 0 ms without a deadline
@@ -24,7 +46,7 @@ Feature: Deadlines
     Then the reaction with the deadline writes "on time"
 
   @obligation:rule-failure.DeadlineHandlerRuns.2 @obligation:rule-success.ReactionBodyRuns
-  Scenario: rule ReactionBodyRuns — in fast mode logical time runs ahead, so the deadline holds
+  Scenario: rule ReactionBodyRuns — in fast mode logical time runs ahead of physical time: the lag is negative, the deadline is met
     Given a reaction to a timer at 10 sec with a deadline of 1 sec and a handler
     When the program runs in fast mode with timeout 20 sec
     Then the reaction with the deadline writes "on time"
@@ -40,6 +62,36 @@ Feature: Deadlines
     And before it, a reaction to the same timer blocks for 20 ms of real time
     When the program runs in real time with timeout 100 ms
     Then the reaction with the deadline writes "on time"
+
+  @obligation:rule-success.DeadlineCheckedInBody
+  Scenario: rule DeadlineCheckedInBody — DeadlineAnytime.lf: the body checks until the deadline passes; the handler runs inside it
+    Given the DeadlineAnytime program: a startup reaction with a deadline of 10 ms sleeps 1 ms until lf_check_deadline invokes the handler, which schedules an action
+    When the program runs under a virtual clock in real time with timeout 100 ms
+    Then the deadline log is "handler, 42"
+
+  @obligation:rule-failure.DeadlineCheckedInBody.1
+  Scenario: rule DeadlineCheckedInBody — a reaction without a deadline is never late
+    Given a startup reaction without a deadline sleeps 20 ms and checks its deadline
+    When the program runs under a virtual clock in real time with timeout 100 ms
+    Then the deadline log is "check false"
+
+  @obligation:rule-failure.DeadlineCheckedInBody.2
+  Scenario: rule DeadlineCheckedInBody — the check is strict: a lag equal to the deadline is not late
+    Given a startup reaction with a deadline of 10 ms and a handler sleeps 10 ms and checks its deadline invoking the handler
+    When the program runs under a virtual clock in real time with timeout 100 ms
+    Then the deadline log is "check false"
+
+  @obligation:rule-failure.DeadlineCheckedInBody.3
+  Scenario: rule DeadlineCheckedInBody — without invoke the check only reports the violation
+    Given a startup reaction with a deadline of 10 ms and a handler sleeps 11 ms and checks its deadline without the handler
+    When the program runs under a virtual clock in real time with timeout 100 ms
+    Then the deadline log is "check true"
+
+  @obligation:rule-success.DeadlineUpdated
+  Scenario: rule DeadlineUpdated — DeadlineUpdateDecrease.lf: the updated deadline holds inside the body and at later tags
+    Given the DeadlineUpdateDecrease program: a reaction to a timer every 50 ms with deadline 100 ms updates it to 50 ms
+    When the program runs under a virtual clock in real time with timeout 50 ms
+    Then the deadline log is "handler at 0 ms, check true, handler at 50 ms"
 
   @obligation:rule-success.DeadlinePassesUpstream @obligation:invariant.InferredNotLonger
   Scenario: rule DeadlinePassesUpstream — a reaction inherits the shorter deadline of the reaction it triggers
@@ -60,5 +112,6 @@ Feature: Deadlines
     And the inferred deadline of reaction "b" is 10 ms
 
   @obligation:invariant.NeverLateWithoutLag
-  Scenario: invariant NeverLateWithoutLag — deadlines are never missed when the runtime keeps up with a virtual clock
+  Scenario: invariant NeverLateWithoutLag — deadlines are never missed when the runtime keeps up with a virtual clock; a lag beyond the deadline is
     Then for any network with deadlines on every reaction, under a virtual clock in real time, no handler runs and the trace is that of the network without deadlines
+    And for any lag made by an earlier reaction that sleeps, under a virtual clock, the handler runs exactly when the lag is larger than the deadline
