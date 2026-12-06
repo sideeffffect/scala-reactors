@@ -822,3 +822,10 @@
 ## [2026-12-06] lint | reactor theory gaps
 - Script: `python3 scripts/wiki-lint.py`: 63 articles, 0 errors.
 - Heuristic: no new contradictions; the new page cites only wiki claims; one unverified row (absent inputs outside reactor-c) dropped from its runtime table. Orphan check: three backlinks added.
+
+## [2026-12-06] lint | federation parity merge and Reactor Theory Gaps (d5448ee..c8ee6e4)
+- New article Reactor Theory Gaps had no `> Raw:` line; added (lfc keepalive raw for the keepalive rows, otherwise compiled from wiki articles).
+- Reactor Theory Gaps repeated the old "lfc sets keepalive for C/Python/TS only" error and said reactor-uc has no keepalive rule; `Target.setsKeepAliveOptionAutomatically` is `this != Rust && this != CPP` (C, CCpp, Python, TS, uC). Fixed both; noted that lfc `FedGenerator` sets keepalive for every federate.
+- Stale own claim: Reactor Model (my c1dd83f) said "this project's federates do starve". Since f5740fc a federated LF program runs with keepalive (023 `FederatedProgramKeepsAlive`); only a DSL federation without keepalive ends on `noMoreInput` (documented deviation). Fixed.
+- Deflake Real-Time Scenarios listed 016/019 flakes as open; Feature Review now counts them resolved (9ab32ae stop-bound oracle, 818d291 `IO.blocking`). Added an update note; the two named 016 scenarios were not named in those commits, and 017 `StpViolation` cold start stays open.
+- Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.

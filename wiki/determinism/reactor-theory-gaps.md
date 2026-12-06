@@ -1,6 +1,7 @@
 # Reactor Theory: Gaps, Inconsistencies and Contradictions
 
 > Sources: [Reactor Formalization](reactor-formalization.md); [Formal Verification of Reactors](formal-verification-of-reactors.md); [Fixed-Point Semantics of Reactors](fixed-point-semantics.md); [Logical Time](logical-time.md); [Determinate vs Deterministic](determinate-vs-deterministic.md); [Action Collision Semantics](../reactors/action-collision-semantics.md); [Actions and Timers](../reactors/actions-and-timers.md); [Precedence Graph](../reactors/precedence-graph.md); [LF Advanced Features](../reactors/lf-advanced-features.md); [Mutations in the Scala Runtime](../reactors/mutations.md); [Dynamism, Location Transparency and Supervision](../concurrency/dynamism-location-supervision.md); [Federated Execution](../scheduling/federated-execution.md); [Federation Implementation](../project/federation-implementation.md); [Feature Review 2026-12](../project/feature-review-2026-12.md); "Deviations from upstream" sections of `docs/features/001`–`032`
+> Raw: [lfc keepalive source](../../raw/lingua-franca/2026-12-06-lfc-keepalive-accommodation.md) (keepalive rows); otherwise compiled from the wiki articles and feature documents listed in Sources
 > Archived: 2026-12-06
 
 ## Overview
@@ -41,7 +42,7 @@ No formalization covers the full language. Each one drops a different part.
 | `update` policy | Not in the thesis (only Defer, Drop, Replace). Defined by reactor-c code. Breaks `min_spacing`. Proposed fix (fall back to defer, lsk567) is implemented nowhere. | [Action Collision Semantics](../reactors/action-collision-semantics.md) |
 | Physical time | The model treats physical actions as external inputs. How to timestamp them (monotonic vs epoch clock), and what happens to a physical tag at or before the current tag, is runtime detail. reactor-c checks it only in debug builds. | [Logical Time](logical-time.md); `docs/features/007-physical-actions.md` |
 | Fast mode | Undefined in theory. With physical connections, watchdogs, `maxwait`, enclaves, fast mode has no physical clock, so each runtime improvises. reactor-c's enclave stop tag in fast mode depends on thread timing (a determinism hole upstream). | `docs/features/003`, `014`, `015`, `016` deviations |
-| Federation | Theory: PTIDES safe-to-process and the CAL theorem (worst-case bounds only, no distributions). The exact RTI algorithm with zero-delay cycles and PTAG exists only in `rti_common.c`; the Xronos paper predates PTAG. Starvation without `keepalive` is a FIXME in reactor-c. | [Federated Execution](../scheduling/federated-execution.md); [CAL Theorem](cal-theorem.md) |
+| Federation | Theory: PTIDES safe-to-process and the CAL theorem (worst-case bounds only, no distributions). The exact RTI algorithm with zero-delay cycles and PTAG exists only in `rti_common.c`; the Xronos paper predates PTAG. Starvation without `keepalive` is a FIXME in reactor-c (lfc's `FedGenerator` sets `keepalive` for every federate, so it does not arise from LF). | [Federated Execution](../scheduling/federated-execution.md); [CAL Theorem](cal-theorem.md) |
 | Supervision, failure | No theory upstream. An exception ends the program; "node failure is a timing property" (Lee & Li 2026) covers only lateness. This project's supervision is an extension. | [Dynamism, Location Transparency and Supervision](../concurrency/dynamism-location-supervision.md); [Deterministic Supervision](../project/deterministic-supervision.md) |
 
 ## B. The theory and the docs are inconsistent with themselves
@@ -54,7 +55,7 @@ No formalization covers the full language. Each one drops a different part.
 | C test comment | `DelayedActionDuplicate.lf` says the default "should be the same as a(0, 0, "defer")" and "Receiver should get both"; explicit defer loses a value in reactor-c. | same |
 | Modes and declaration order | lfc comment: no order edge across modes. lfc code: the test compares a reaction's mode with itself, so it always adds the edge. Handbook: modes "are always mutually exclusive". lfc therefore rejects loops that only this edge closes. | [Precedence Graph](../reactors/precedence-graph.md); `docs/features/004` |
 | Default `maxwait` | Older papers say 0; reactor-c since PR #583 (2026-06) uses forever. | `docs/features/016` |
-| Keepalive | Handbook: a program with physical actions does not starve. The runtime stops on an empty queue; lfc sets `keepalive` for C/Python/TS only, and not for an enclave connection although it holds a physical action. | `docs/features/007`, `008`, `015` |
+| Keepalive | Handbook: a program with physical actions does not starve. The runtime stops on an empty queue; lfc sets `keepalive` for every target except C++ and Rust (C, CCpp, Python, TS, uC; `Target.setsKeepAliveOptionAutomatically`), and not for an enclave connection although it holds a physical action. | `docs/features/007`, `008`, `015` |
 
 ## C. Implementations contradict the theory
 
@@ -76,7 +77,7 @@ No formalization covers the full language. Each one drops a different part.
 | Deadline priority (EDF in a level) | yes (ties: heap order) | no | no | no | no |
 | Mutations | no | branch only | yes (unchecked, no re-sort of priorities) | no | no |
 | Modes | yes | no | no | no | no |
-| Keepalive with physical action | set by lfc | explicit | set by lfc | explicit | — |
+| Keepalive with physical action | set by lfc | explicit | set by lfc | explicit | set by lfc |
 
 reactor-c also disagrees with itself: `_lf_schedule_at_tag` (federated input, mode history)
 piles up, `lf_schedule` with `min_spacing` merges. Row sources:
