@@ -45,12 +45,14 @@ final class TcpTransport private (addresses: Map[Int, Host], local: Set[Int], co
     n -> s
   }.toMap
 
-  private def fork(name: String)(body: => Unit): Unit =
-    val _ = Thread.ofVirtual().name(name).start(() => body)
+  private def fork(name: String)(body: => Unit): Thread =
+    Thread.ofVirtual().name(name).start(() => body)
 
   inbox.foreach((n, q) => fork(s"reactors-tcp-deliver-$n")(deliverLoop(q)))
   servers.foreach((n, s) => fork(s"reactors-tcp-accept-$n")(acceptLoop(n, s)))
-  outbox.foreach { case ((f, t), q) => fork(s"reactors-tcp-$f-$t")(writeLoop(f, t, q)) }
+  private val writers = outbox.toVector.map { case ((f, t), q) =>
+    fork(s"reactors-tcp-$f-$t")(writeLoop(f, t, q))
+  }
 
   def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint =
     inbox
@@ -61,11 +63,18 @@ final class TcpTransport private (addresses: Map[Int, Host], local: Set[Int], co
         outbox.getOrElse((me, to), throw ReactorError(s"no node $to")).put(Some(f))
       def close(): Unit = ()
 
-  /** Stops all threads and closes all sockets. */
+  /** Sends what is queued (at most [[TcpTransport.drainFor]]), then stops all threads and closes
+    * all sockets. A node often closes right after its last frame (`Done`): it must still go out.
+    */
   def close(): Unit =
+    outbox.values.foreach(_.put(None))
+    val deadline = System.nanoTime() + TcpTransport.drainFor.toNanos
+    writers.foreach(w =>
+      val left = (deadline - System.nanoTime()) / 1000000L
+      if left > 0 then w.join(left)
+    )
     closed = true
     servers.values.foreach(_.close())
-    outbox.values.foreach(_.put(None))
     inbox.values.foreach(_.put(Inbound.Stop))
     sockets.forEach(_.close())
 
@@ -117,6 +126,7 @@ final class TcpTransport private (addresses: Map[Int, Host], local: Set[Int], co
           // Flush only when nothing more is queued: one write for a burst of frames.
           if q.isEmpty then out.flush()
           next = q.take()
+        out.flush()
         s.close()
       catch
         case e: IOException =>
@@ -135,6 +145,9 @@ final class TcpTransport private (addresses: Map[Int, Host], local: Set[Int], co
         connect(at, deadline)
 
 object TcpTransport:
+
+  /** How long `close` waits for queued frames to go out. */
+  val drainFor: Duration = 5.sec
 
   /** A TCP transport for the `local` nodes; one process, one node:
     * `resource(Transport.addresses(asm), Set(i))` with `Runtime.runFederate(asm, i, cfg, t)`.
