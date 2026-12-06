@@ -23,6 +23,9 @@ external entity Program {
 external entity Tag {
     time: Duration
     microstep: Integer
+
+    -- Lexicographic order on (time, microstep), as reactor-c `lf_tag_compare`.
+    precedes(other): time < other.time or (time = other.time and microstep < other.microstep)
 }
 
 ------------------------------------------------------------
@@ -127,14 +130,20 @@ rule UnknownInputAssumedAbsent {
     ensures: InputAssumedAbsent(link, tag)
 }
 
--- A message for a tag the receiver has already passed (or resolved) is tardy: it is delivered one
--- microstep after the current tag, with its intended tag. A `tardy` handler runs instead of the
--- reaction body (reactor-c `handle_message_now`).
+-- A message for a tag the receiver has already passed is tardy; whole tags are compared
+-- (reactor-c `lf_tag_compare`), so (t, 0) is tardy at (t, 2). A message for the current tag is on
+-- time while that port's status at the tag is unknown and its readers have not run (`resolved`
+-- false: reactor-c `handle_message_now`); else it is tardy too. A tardy message is delivered one
+-- microstep after the later of the current tag and the port's last known status tag, with its
+-- intended tag (reactor-c `handle_tagged_message`). A `tardy` handler runs instead of the
+-- reaction body.
 rule TardyMessageDeliveredLate {
-    when: MessageArrives(message, current)
-    requires: message.intended.time < current.time or message.intended = current
+    when: MessageArrives(message, current, last_known, resolved)
+    let base = if last_known != null and current.precedes(last_known): last_known else: current
+    requires: message.intended.precedes(current) or (message.intended = current and resolved)
     ensures: message.tardy = true
-    ensures: message.delivered_at = current
+    ensures: message.delivered_at.time = base.time
+    ensures: message.delivered_at.microstep = base.microstep + 1
 }
 
 -- `--rti` or `--federate <i|name>` selects what one process runs; without them it runs all
@@ -172,8 +181,8 @@ invariant DecentralizedEqualsTwin {
             implies not m.tardy
 }
 
--- A tardy message never goes back in time: it is delivered at or after its intended tag.
+-- A tardy message never goes back in time: it is delivered after its intended tag (tag order).
 invariant TardyNotBeforeIntended {
     for m in Messages:
-        m.tardy implies m.delivered_at.time >= m.intended.time
+        m.tardy implies m.intended.precedes(m.delivered_at)
 }

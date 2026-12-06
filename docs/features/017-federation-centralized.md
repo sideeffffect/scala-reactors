@@ -113,16 +113,19 @@ sequenceDiagram
 - **RtiFixesStartTime**: the start is the latest clock plus the start delay, sent once, after
   every federate has said hello.
 - **RtiCountsMessagesInTransit**, **LtcClearsMessagesInTransit**: forwarded messages count for
-  EOT until the receiver completes their tag.
+  EOT until the receiver completes their tag (tag order: LTC (t, 0) keeps a message for (t, 1)).
 - **RtiGrantsTag**: TAG(g) when every upstream has LTC + delay ≥ g or EIMT > g; once per tag;
-  only in centralized coordination.
+  only in centralized coordination. All comparisons are on whole tags (reactor-c
+  `lf_tag_compare`), not on times.
 - **RtiGrantsProvisionalTag**: PTAG(g) when EIMT ≥ g; once per tag; only centralized.
 - **StopRequestOpensRound**, **StopGrantedAtLargestReply**: stop consensus, both coordinations.
 
 Invariants:
 
 - **CentralizedEqualsTwin**: a centralized federation gives the trace and final tags of the
-  program without federates, also in real time and for zero-delay cycles.
+  program without federates, also in real time and for zero-delay cycles. Ported LF test:
+  `DistributedLoopedAction.lf` (ten values per time in superdense time cross the RTI with their
+  microsteps), fast and real time.
 - **FederatesStopAtOneTag**: after a stop request every federate ends at one tag, never before
   the twin's. Centralized, or without `after` delays: exactly the twin's. Ported LF tests:
   `DistributedStop(Decentralized).lf` ends both federates at (1 us, 1),

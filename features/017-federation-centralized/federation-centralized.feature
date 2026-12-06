@@ -88,6 +88,19 @@ Feature: Centralized coordination, the RTI and stop consensus
       | decentralized |
       | centralized   |
 
+  @obligation:invariant.CentralizedEqualsTwin
+  Scenario Template: invariant CentralizedEqualsTwin — LF DistributedLoopedAction: ten values per time in superdense time cross the RTI with their microsteps (<mode>)
+    Given the federation DistributedLoopedAction ported from LF, with centralized coordination
+    When the federation runs in memory in <mode> with timeout 100 ms
+    Then federated port "main.receiver.got" has the values "0: 0, 0 microstep 1: 1, 0 microstep 2: 2, 0 microstep 3: 3, 0 microstep 4: 4, 0 microstep 5: 5, 0 microstep 6: 6, 0 microstep 7: 7, 0 microstep 8: 8, 0 microstep 9: 9, 40 ms: 0, 40 ms microstep 1: 1, 40 ms microstep 2: 2, 40 ms microstep 3: 3, 40 ms microstep 4: 4, 40 ms microstep 5: 5, 40 ms microstep 6: 6, 40 ms microstep 7: 7, 40 ms microstep 8: 8, 40 ms microstep 9: 9, 80 ms: 0, 80 ms microstep 1: 1, 80 ms microstep 2: 2, 80 ms microstep 3: 3, 80 ms microstep 4: 4, 80 ms microstep 5: 5, 80 ms microstep 6: 6, 80 ms microstep 7: 7, 80 ms microstep 8: 8, 80 ms microstep 9: 9"
+    And the federation trace equals the trace of the program without federates
+    And every federate ends at the final tag of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |
+
   @obligation:invariant.FederatesStopAtOneTag
   Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStop: both federates stop at (1 us, 1) (<coordination>, <mode>)
     Given the federation DistributedStop ported from LF, with <coordination> coordination

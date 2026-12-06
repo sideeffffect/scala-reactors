@@ -48,8 +48,53 @@ Feature: Federation and decentralized coordination
     And the sink federate has maxwait 0 ms
     And every link message takes 100 ms on the in-memory transport
     When the federation runs in memory in real time with timeout 300 ms
-    Then some messages are tardy at the sink, each handled one microstep or more after its intended tag
+    Then some messages are tardy at the sink, each delivered one microstep after a tag of the sink, intended for microstep 0 of a multiple of 10 ms
     And the sink's reaction body never runs
+
+  @obligation:rule-success.TardyMessageDeliveredLate @obligation:invariant.TardyNotBeforeIntended
+  Scenario: rule TardyMessageDeliveredLate — tags compare whole: a message for (10 ms, 0) that comes while the receiver works at (10 ms, 1) is tardy and is delivered at (10 ms, 2)
+    Given the federation BusyMicrosteps with decentralized coordination
+    And its receiving federate has maxwait 0 ms
+    And every link message takes 150 ms on the in-memory transport
+    When the federation runs in memory in real time with timeout 400 ms
+    Then federated port "main.sink.late" has the values "10 ms microstep 2: 7 intended 10 ms microstep 0"
+    And federated port "main.sink.got" has no value
+
+  @obligation:rule-failure.TardyMessageDeliveredLate.1
+  Scenario: rule TardyMessageDeliveredLate — maxwait 0 and no latency, but absent_after 50 ms: a message for the current tag that comes while its port is unknown is on time
+    Given the federated pipeline with decentralized coordination
+    And the relay-to-sink link has no after delay
+    And the sink federate has maxwait 0 ms
+    And the relay-to-sink link has absent_after 50 ms
+    When the federation runs in memory in real time with timeout 60 ms
+    Then no message is tardy at the sink
+    And the sink's reaction body runs 6 times
+
+  @obligation:rule-success.LinkKeepsTheTag
+  Scenario Template: rule LinkKeepsTheTag — LF DistributedLoopedAction: ten values per time in superdense time cross the link with their microsteps (<mode>)
+    Given the federation DistributedLoopedAction ported from LF, with decentralized coordination
+    When the federation runs in memory in <mode> with timeout 100 ms
+    Then federated port "main.receiver.got" has the values "0: 0, 0 microstep 1: 1, 0 microstep 2: 2, 0 microstep 3: 3, 0 microstep 4: 4, 0 microstep 5: 5, 0 microstep 6: 6, 0 microstep 7: 7, 0 microstep 8: 8, 0 microstep 9: 9, 40 ms: 0, 40 ms microstep 1: 1, 40 ms microstep 2: 2, 40 ms microstep 3: 3, 40 ms microstep 4: 4, 40 ms microstep 5: 5, 40 ms microstep 6: 6, 40 ms microstep 7: 7, 40 ms microstep 8: 8, 40 ms microstep 9: 9, 80 ms: 0, 80 ms microstep 1: 1, 80 ms microstep 2: 2, 80 ms microstep 3: 3, 80 ms microstep 4: 4, 80 ms microstep 5: 5, 80 ms microstep 6: 6, 80 ms microstep 7: 7, 80 ms microstep 8: 8, 80 ms microstep 9: 9"
+    And the federation trace equals the trace of the program without federates
+    And every federate ends at the final tag of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |
+
+  @obligation:invariant.DecentralizedEqualsTwin
+  Scenario Template: invariant DecentralizedEqualsTwin — LF DecentralizedMicrosteps: a zero-delay cycle through four federates takes one microstep per round and stops at (0, 5) (<mode>)
+    Given the federation DecentralizedMicrosteps ported from LF, with decentralized coordination
+    When the federation runs in memory in <mode> until it stops
+    Then federated port "main.g.rounds" has the values "0: 1, 0 microstep 1: 2, 0 microstep 2: 3, 0 microstep 3: 4, 0 microstep 4: 5, 0 microstep 5: 6"
+    And every federate ends at (0 ms, 5)
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |
 
   @obligation:rule-failure.UnknownInputAssumedAbsent.1
   Scenario: rule UnknownInputAssumedAbsent — fast mode ignores maxwait: no message is tardy

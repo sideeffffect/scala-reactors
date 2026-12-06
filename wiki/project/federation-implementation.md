@@ -144,6 +144,13 @@ instead of the body; `intendedTag(port)` gives the intended tag. A reaction with
 body and the runtime prints an error to stderr (LF prints a warning and runs the body). This is
 the reactor-c rule (`handle_message_now`, tardy tag = current + 1 microstep).
 
+Tags compare whole, never by time alone (reactor-c `lf_tag_compare`): a message for (10 ms, 0)
+that comes while the receiver is at (10 ms, 1) is tardy and lands at (10 ms, 2). reactor-c then
+bumps past the port's `last_known_status_tag`; `Engine.Scheduler.deliverRemote` bumps past queued
+events of the same port (`pileUp`), which gives the same tag on FIFO links. Specs 016/017 compared
+`.time` until 2026-12-06 (review finding 6); the code was right. Scenario: `BusyMicrosteps` in
+`modules/features/test/src/reactors/features/steps/FedPorts.scala`.
+
 ## Start and stop
 
 - **Start.** Each federate sends `Hello(clock)`; the RTI answers `Start(max(clocks) + startDelay)`.
@@ -226,6 +233,12 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   zio-blocks only (timing); 30 ms stop frames make it fail on both families. reactor-c's barrier
   keeps logical time from *reaching* the barrier tag (`Engine.Coordinator.canProcess`/`begin`
   now use <).
+- **Tardy checks must pin the tag (2026-12-06).** The old step accepted any delivery tag after
+  the intended *time*, so delivery at current + 2 microsteps passed. Now `FedSink.late` records
+  the whole intended `Tag`, and the step checks intended (10 ms × k, 0) and delivery at microsteps
+  1, 2, ... of a sink tag. Mutation `current.nextMicrostep.nextMicrostep` in `deliverRemote` fails
+  2 scenarios of 016. A cucumber value list splits on ", ", so print tags as
+  `10 ms microstep 0`, never `(10 ms, 0)`.
 - **RTI: count messages in transit** (reactor-c `in_transit_message_tags`). The RTI lowered a
   federate's NET when it forwarded a message, but a `Net` that the federate sent before that
   message reached it then overwrote the lower value. The RTI over-estimated that federate's EOT

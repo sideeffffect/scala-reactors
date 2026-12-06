@@ -169,7 +169,7 @@ Feature: Feature interplay
     And the sink federate has maxwait 0 ms
     And every link message takes 100 ms on the in-memory transport
     When the federation runs in memory in real time with timeout 300 ms
-    Then some messages are tardy at the sink, each handled one microstep or more after its intended tag
+    Then some messages are tardy at the sink, each delivered one microstep after a tag of the sink, intended for microstep 0 of a multiple of 10 ms
     And the federation reports no unhandled fault
 
   # All features together: the ResilientFederation example

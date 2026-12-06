@@ -63,15 +63,16 @@ flowchart LR
 
 ## When a federate may start a tag
 
-A federate may start tag g = (t, m) when every input is **known** up to g: a message at or after
-g came, or the sender said "absent". In real time it may also start when physical time passes
+A federate may start tag g = (t, m) when every input is **known** up to g minus one microstep: a
+message at or after that tag came, or the sender said "absent" (reactor-c `lf_wait_until_time`).
+The input's status at g itself is settled inside the tag. In real time it may also start when physical time passes
 t + maxwait. Then it assumes the unknown inputs absent. Inside a tag, a link input read at a
 level must be known, or its deadline t + maxwait + max(0, absent_after − after) must pass.
 
 ```mermaid
 stateDiagram-v2
   [*] --> Waiting: next event at tag g
-  Waiting --> Running: every input known below g
+  Waiting --> Running: every input known up to g − 1 microstep
   Waiting --> Running: real time and physical ≥ t + maxwait\n(unknown inputs assumed absent)
   Running --> Running: link input known at g,\nor its absent_after deadline passed
   Running --> [*]: tag done; outputs sent per level
@@ -85,9 +86,15 @@ stateDiagram-v2
 
 ## Tardy messages
 
-A message for a tag the receiver has already passed (or resolved) is tardy. The runtime delivers
-it one microstep after the current tag. The receiving port knows the intended tag. A reaction with
-a `.tardy { }` handler runs the handler instead of its body.
+A message for a tag the receiver has already passed is tardy. Tags compare as whole (time,
+microstep) pairs (reactor-c `lf_tag_compare`): a message for (10 ms, 0) is tardy when the receiver
+is at (10 ms, 1). A message for the current tag is on time while that port's status at the tag is
+unknown and its readers have not run (reactor-c `handle_message_now`); else it is tardy too.
+
+The runtime delivers a tardy message one microstep after the later of the current tag and the
+port's last known status tag (reactor-c `handle_tagged_message`). Two tardy messages that come in
+one tag take the next two microsteps. The receiving port knows the intended tag. A reaction with a
+`.tardy { }` handler runs the handler instead of its body.
 
 ```scala
 reaction(in).effects(seen, late)(seen.set(in.get))
@@ -105,6 +112,25 @@ sequenceDiagram
   Note over Sink: tardy: delivered at (current, +1),<br/>tardy handler sees intended (10 ms, 0)
 ```
 
+A scenario pins the microstep case. The sink works 100 ms in each of the microsteps (10 ms, 0),
+(10 ms, 1) and (10 ms, 2), with maxwait 0. A message for (10 ms, 0) with 150 ms latency comes
+during (10 ms, 1). It is delivered at (10 ms, 2), and the tardy handler sees intended (10 ms, 0).
+
+```mermaid
+sequenceDiagram
+  participant Src as src (timer at 10 ms)
+  participant Sink as sink (maxwait 0, 100 ms per microstep)
+  Src->>Sink: Msg for (10 ms, 0), 150 ms latency
+  Note over Sink: (10 ms, 0) from 10 ms: input assumed absent
+  Note over Sink: (10 ms, 1) from 110 ms: Msg comes at 160 ms
+  Note over Sink: (10 ms, 0) precedes (10 ms, 1): tardy,<br/>delivered at (10 ms, 2)
+```
+
+Ported LF tests with microsteps across links: `DistributedLoopedAction.lf` (ten values per time
+in superdense time; break 40 ms here instead of 400 ms) and `DecentralizedMicrosteps.lf` (a
+zero-delay cycle through four federates, one microstep per round, stop at (0, 5)). Both give the
+trace of the program without federates, in fast mode and in real time.
+
 ## Process roles
 
 A generated `main` of a federation runs all federates and the RTI in one process by default.
@@ -120,8 +146,9 @@ needs a value; an unknown name lists the federates.
 - **LinkKeepsTheTag**: the receiver sees the value at the sender's tag plus `after`.
 - **UnknownInputAssumedAbsent**: in real time, with a finite maxwait, an input still unknown at
   t + maxwait (+ absent_after inside the tag) is assumed absent.
-- **TardyMessageDeliveredLate**: a message for a passed tag is delivered one microstep after the
-  current tag, with its intended tag; the `tardy` handler runs.
+- **TardyMessageDeliveredLate**: a message for a passed tag (tag order), or for the current tag
+  after its port is resolved, is delivered one microstep after the later of the current tag and
+  the port's last known status, with its intended tag; the `tardy` handler runs.
 - **ProcessRoleFromFlags**, **FederateSelected**: the role flags of a generated `main`.
 
 Invariants:
@@ -129,7 +156,7 @@ Invariants:
 - **CodecRoundTrip**: the receiver reads the value the sender wrote.
 - **DecentralizedEqualsTwin**: with maxwait forever or in fast mode, the federation gives the
   trace of the program without federates, and every federate ends at the twin's final tag.
-- **TardyNotBeforeIntended**: a tardy message is handled at or after its intended tag.
+- **TardyNotBeforeIntended**: a tardy message is handled after its intended tag (tag order).
 
 ## Deviations from upstream
 
@@ -147,5 +174,8 @@ Invariants:
 - **Default maxwait is forever**, as reactor-c since PR #583 (2026-06-06). Older papers say 0.
 - **No clock synchronization.** All nodes share one host clock in the tests. LF has PTP-like
   synchronization with the RTI.
+- **Last known status by queue.** reactor-c bumps a tardy message past the port's
+  `last_known_status_tag`. This engine bumps it past queued events of the same port (`pileUp`).
+  Links are FIFO and a link's intended tags only grow, so both give the same tag.
 - **Codec at compile time.** LF serializes by the target type (C structs, protobufs); here a
   link needs a `Codec[T]` given, so a missing codec is a compile error.

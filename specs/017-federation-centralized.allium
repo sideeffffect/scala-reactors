@@ -93,21 +93,24 @@ rule RtiCountsMessagesInTransit {
     ensures: state.in_transit = state.in_transit + {tag}
 }
 
--- A completed tag clears the messages in transit up to it.
+-- A completed tag clears the messages in transit up to it, in tag order (reactor-c
+-- `pqueue_tag_remove_up_to`): a message for (t, 1) stays after LTC (t, 0).
 rule LtcClearsMessagesInTransit {
-    when: LtcReceived(state, tag)
-    ensures: state.ltc = tag
-    ensures: state.in_transit = state.in_transit where time > tag.time
+    when: LtcReceived(state, completed)
+    ensures: state.ltc = completed
+    ensures: state.in_transit = state.in_transit
+        where time > completed.time or (time = completed.time and microstep > completed.microstep)
 }
 
--- TAG(g): no message with a tag at or below g can still come to the federate.
+-- TAG(g): no message with a tag at or below g can still come to the federate. Tags compare as
+-- (time, microstep) pairs (reactor-c `lf_tag_compare`), here and in every rule below.
 -- Deviation (docs/features/017-federation-centralized.md): no minimum-delay matrix and no DNET;
 -- EOT is a fixed point over the direct upstream sets, recomputed per frame. Same grants.
 rule RtiGrantsTag {
     when: GrantsComputed(state, g)
     requires: state.rti.federation.coordination = centralized
-    requires: state.upstream_completed or state.eimt = null or state.eimt.time > g.time
-    requires: state.granted = null or state.granted.time < g.time
+    requires: state.upstream_completed or state.eimt = null or g.precedes(state.eimt)
+    requires: state.granted = null or state.granted.precedes(g)
     ensures: state.granted = g
 }
 
@@ -117,8 +120,8 @@ rule RtiGrantsTag {
 rule RtiGrantsProvisionalTag {
     when: ProvisionalGrantsComputed(state, g)
     requires: state.rti.federation.coordination = centralized
-    requires: state.eimt = null or state.eimt.time >= g.time
-    requires: state.provisionally_granted = null or state.provisionally_granted.time < g.time
+    requires: state.eimt = null or not state.eimt.precedes(g)
+    requires: state.provisionally_granted = null or state.provisionally_granted.precedes(g)
     ensures: state.provisionally_granted = g
 }
 

@@ -242,10 +242,10 @@ trait InterplaySteps extends FederationSteps:
     """each tardy message at the guarded sink is one Tardy fault of {string} at port {string} with its intended tag"""
   ) { (r: String, port: String) =>
     val f = fedMerged
-    val late = f.valuesOf("main.sink.s.late").map(_._2.asInstanceOf[Long])
+    val late = f.valuesOf("main.sink.s.late").map(_._2.asInstanceOf[Tag])
     Steps.check(late.nonEmpty, norm(f).mkString("\n"))
     val faults = f.valuesOf("main.sink.log").flatMap(_._2.asInstanceOf[Vector[Fault]])
-    val tardy = faults.collect { case Fault.Tardy(`r`, `port`, i, _) => i.time / 1000000L }
+    val tardy = faults.collect { case Fault.Tardy(`r`, `port`, i, _) => i }
     Steps.equal(tardy, late, "intended tags of the Tardy faults vs the late messages")
   }
 
