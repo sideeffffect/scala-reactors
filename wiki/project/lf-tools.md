@@ -26,14 +26,19 @@ files in the LF test corpus (all targets), with round trip and idempotence.
     choice/commit), `Grammar.scala` (one method per cats-parse rule), ~840 lines. Failure via
     `scala.util.boundary`; each helper that can fail takes its own `(using Fail)`, or it captures
     the label of the enclosing method and a soft failure jumps to the wrong place.
-  - Equality: `crosscheck.ParserDifferentialSuite` compares AST, every `Pos` and exact `Code.raw` text on the
-    vendored corpus, the 1304-file LF corpus (1304/1304 agree), 500 formatted `AstGen` models and
-    randomly edited corpus files (a one-off run of 30,000 edits: no disagreement on accept/reject
-    or AST). `crosscheck.CrossParserSuite`: same AST and same generated Scala for the example LF.
+  - Equality (since 2026-12-06, feature 020-lf-parser): each family's parser must give the
+    **reference results** `features/020-lf-parser/reference-results.tsv`: hash of the text →
+    `reject` or `accept:` + hash of AST, every `Pos` and exact `Code.raw` text, written by the
+    cats-parse parser (`LF_REFERENCE_UPDATE=1 ./mill features-typelevel.test`). Texts: the vendored
+    corpus, the 1304-file LF corpus (1304/1304 agree), 300 formatted `AstGen` models and 500
+    edited corpus files, both with fixed seeds 0..n-1 (`Gen.pureApply(params, Seed(i))`), so both
+    families see the same texts. A module holds one family only, so a golden table replaces the
+    old in-process differential suite (`crosscheck.ParserDifferentialSuite`; a one-off run of
+    30,000 random edits found no disagreement on accept/reject or AST). `crosscheck.CrossParserSuite`: same AST and same generated Scala for the example LF.
   - Intended differences: the hand-written parser returns a parse error where cats-parse throws
     (`NumberFormatException` on a time beyond `Long` or a width beyond `Int`;
     `StackOverflowError` at ~1000–1500 nesting levels); it stops at 256 levels
-    (`Cursor.MaxDepth`, `LimitsSuite`). Error positions: it reports the furthest failing token,
+    (`Cursor.MaxDepth`; scenarios "rule LimitExceeded" state the outcome per family). Error positions: it reports the furthest failing token,
     cats-parse the commit point (98.1% equal on 15,759 failing edited files; otherwise later).
   - To accept exactly the same language, the hand-written parser copies cats-parse commit rules:
     a failure is soft only if no input was consumed. Inputs both reject because of this:
@@ -44,11 +49,15 @@ files in the LF test corpus (all targets), with round trip and idempotence.
   ignores positions. Target code `{= ... =}` is `Code`, compared by normalized text. Comments are
   kept (`Comment(text, trailing)`) so the formatter does not lose them.
 - `Formatter.format(model)`: canonical layout; `format(parse(format(x))) == format(x)`.
-- Tests (abstract in `modules/lfsyntax/test`, run by each parser module): `ParserSuite` (42),
-  `FormatterSuite` (17), `CorpusSuite` (20 vendored files; set
-  `LF_CORPUS=<lingua-franca>/test` to run the full corpus), plus `ParserPropertySuite` (random AST
-  round trip) and `ParserFuzzSuite` (mutated corpus) — see
-  [Property-Based Testing](../skills/property-based-testing.md). These found two formatter bugs
+- Tests (since 2026-12-06): Gherkin features `features/020-lf-parser` (spec
+  `specs/020-lf-parser.allium`, document `docs/features/020-lf-parser.md`) and
+  `features/021-lf-formatter`, steps `LfParserSteps` / `LfFormatterSteps` in
+  `modules/features/test/src/reactors/features/steps/`; they run on both families
+  (`family.parser`). They replace the munit suites `ParserSuite` (42), `FormatterSuite` (17),
+  `CorpusSuite`, `ParserPropertySuite`, `ParserFuzzSuite`, `LimitsSuite` and
+  `ParserDifferentialSuite`. The LF test corpus (`LF_CORPUS`, else
+  `~/Projects/lingua-franca/test`) runs in untagged scenarios that print a notice when it is
+  absent — see [Property-Based Testing](../skills/property-based-testing.md). These found two formatter bugs
   (empty parameter list on a long header; `@attr` before an iterated connection), now fixed.
 
 ## Validator and elaborator (`modules/lf/src/reactors/tools/`)

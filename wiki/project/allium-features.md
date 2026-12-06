@@ -101,6 +101,13 @@ flowchart LR
 - Physical-time scenarios use `Family.runVirtual` (virtual clock: Typelevel `TestControl`, ZIO
   `VirtualClock` over the shared engine) and the steps of `VirtualClockSteps`
   ("the program runs under a virtual clock in real time with ... timeout ...", outside script).
+- Gherkin table cells are trimmed and Gherkin itself turns `\n` in a cell into a newline; a
+  `{string}` keeps `\n` literally. `LfParserSteps.unescape` handles `\n`, `\t` and `\s` (a space,
+  for the edges of a cell). Docstrings keep relative indentation and drop the last newline.
+- A comparison of the two families (differential) cannot run in one feature module (one family
+  each): a golden table written by the reference family replaces it, over fixed samples
+  (`Gen.pureApply(params, Seed(i))`) so both families see the same inputs
+  (`features/020-lf-parser/reference-results.tsv`, see [LF Tools](lf-tools.md)).
 
 ## See Also
 

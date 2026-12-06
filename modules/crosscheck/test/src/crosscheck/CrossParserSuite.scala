@@ -7,7 +7,7 @@ import reactors.tools.{LfProgram, ScalaGenerator}
 import java.nio.file.{Files, Path}
 
 /** The LF files of the examples through both parsers: same AST, same generated Scala. Corpus-wide
-  * parser equality is in `ParserDifferentialSuite`.
+  * parser equality is in `features/020-lf-parser` (each parser gives the reference results).
   */
 class CrossParserSuite extends munit.FunSuite:
   private val lfFiles: Vector[Path] = Examples.lfFiles(Examples.lfDir)

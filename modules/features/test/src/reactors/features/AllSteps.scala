@@ -12,6 +12,8 @@ trait AllSteps
     with EnclaveSteps
     with FederationSteps
     with InterplaySteps
+    with LfFormatterSteps
+    with LfParserSteps
     with LifecycleSteps
     with LogicalActionSteps
     with LogicalTimeSteps

@@ -74,8 +74,9 @@ object `runtime-zio` extends Common:
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(core.test)
 
-/** Lingua Franca syntax: AST, formatter, `LfParser` interface. No dependencies. Its tests are
-  * abstract suites that each parser module runs.
+/** Lingua Franca syntax: AST, formatter, `LfParser` interface. No dependencies. Its tests hold
+  * shared helpers (`AstGen`, the vendored corpus); the scenarios of `features/020-lf-parser` and
+  * `features/021-lf-formatter` test both parsers and the formatter.
   */
 object lfsyntax extends Common:
   object test extends CommonTests
@@ -84,14 +85,10 @@ object lfsyntax extends Common:
 object `lfparser-typelevel` extends Common:
   def moduleDeps = Seq(lfsyntax)
   def mvnDeps = Seq(mvn"org.typelevel::cats-parse:${Versions.catsParse}")
-  object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(lfsyntax.test)
 
 /** LF parser, hand-written recursive descent; no dependencies. */
 object `lfparser-zio` extends Common:
   def moduleDeps = Seq(lfsyntax)
-  object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(lfsyntax.test)
 
 /** Lingua Franca tools on top of the runtime: elaboration, validator, diagrams, generators. Its
   * tests are abstract suites that each `lfs-*` module runs with its parser.
