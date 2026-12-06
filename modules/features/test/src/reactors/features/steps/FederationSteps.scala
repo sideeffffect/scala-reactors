@@ -101,6 +101,10 @@ trait FederationSteps extends World:
     updatePipeline(_.copy(sinkMaxwait = Some(d)))
   }
 
+  Given("""the relay-to-sink link has after {duration}""") { (d: Duration) =>
+    updatePipeline(_.copy(after = Some(d)))
+  }
+
   Given("""the relay-to-sink link has absent_after {duration}""") { (d: Duration) =>
     updatePipeline(_.copy(sinkAbsentAfter = d))
   }

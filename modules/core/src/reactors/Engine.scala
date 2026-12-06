@@ -1991,14 +1991,13 @@ object Engine:
       }
 
     /** Physical time by which link `e` must be known at the current tag, else it is absent
-      * (reactor-c STAA thread: t + maxwait + absent_after - delay).
+      * (reactor-c STAA thread: t + maxwait + absent_after; LF's generator does not subtract the
+      * link delay, `FedASTUtils.findMaxSTAA`).
       */
     private def linkDeadline(e: ChannelEdge): Long =
       val aa = e.link.fold(Duration.Zero)(_.absentAfter)
       if cfg.fast || centralized || aa == Duration.Forever then Long.MaxValue
-      else
-        val rest = (aa - e.delay.getOrElse(Duration.Zero)).max(Duration.Zero)
-        coord.after(coord.after(current.time, maxwait), rest)
+      else coord.after(coord.after(current.time, maxwait), aa)
 
     /** Inside tag `current`, before the next batch: true if every link read at or below that
       * batch's level is known at this tag or assumed absent. Sends link outputs that are final.

@@ -66,15 +66,23 @@ flowchart LR
 A federate may start tag g = (t, m) when every input is **known** up to g minus one microstep: a
 message at or after that tag came, or the sender said "absent" (reactor-c `lf_wait_until_time`).
 The input's status at g itself is settled inside the tag. In real time it may also start when physical time passes
-t + maxwait. Then it assumes the unknown inputs absent. Inside a tag, a link input read at a
-level must be known, or its deadline t + maxwait + max(0, absent_after − after) must pass.
+t + maxwait, whatever its inputs. At the start tag it does not wait: the inputs are known below
+the start (reactor-c skips the STA there).
+
+Inside a started tag, a link input read at a level must be known, or physical time must pass its
+deadline t + maxwait + absent_after. Then the input is assumed absent (reactor-c STAA thread).
+`absent_after` defaults to 0, as in LF. It is not reduced by the link's `after`: LF's generator
+(`FedASTUtils.findMaxSTAA`) uses the attribute as it is; the reactor-c comment that says the
+delay is subtracted is stale. So maxwait 0 with absent_after 60 ms starts each tag at once and
+still waits up to 60 ms inside it for a link with `after 60 ms` (a scenario: no message is
+tardy with 45 ms per hop; with the old subtraction every message was tardy).
 
 ```mermaid
 stateDiagram-v2
   [*] --> Waiting: next event at tag g
   Waiting --> Running: every input known up to g − 1 microstep
-  Waiting --> Running: real time and physical ≥ t + maxwait\n(unknown inputs assumed absent)
-  Running --> Running: link input known at g,\nor its absent_after deadline passed
+  Waiting --> Running: real time and physical ≥ t + maxwait
+  Running --> Running: link input known at g,\nor physical ≥ t + maxwait + absent_after\n(then assumed absent)
   Running --> [*]: tag done; outputs sent per level
 ```
 
@@ -144,8 +152,10 @@ needs a value; an unknown name lists the federates.
   assembly error.
 - **PlainRunOfFederationRejected**: a federation runs only through the federated runners.
 - **LinkKeepsTheTag**: the receiver sees the value at the sender's tag plus `after`.
-- **UnknownInputAssumedAbsent**: in real time, with a finite maxwait, an input still unknown at
-  t + maxwait (+ absent_after inside the tag) is assumed absent.
+- **TagStartsAfterMaxwait**: in real time, with a finite maxwait, a federate starts tag g once
+  physical time passes g.time + maxwait, whatever its inputs.
+- **UnknownInputAssumedAbsent**: inside the tag, an input still unknown at
+  t + maxwait + absent_after is assumed absent (no subtraction of `after`).
 - **TardyMessageDeliveredLate**: a message for a passed tag (tag order), or for the current tag
   after its port is resolved, is delivered one microstep after the later of the current tag and
   the port's last known status, with its intended tag; the `tardy` handler runs.
@@ -174,6 +184,11 @@ Invariants:
 - **Default maxwait is forever**, as reactor-c since PR #583 (2026-06-06). Older papers say 0.
 - **No clock synchronization.** All nodes share one host clock in the tests. LF has PTP-like
   synchronization with the RTI.
+- **The stop tag keeps the wait.** At a stop tag set by `lf_request_stop` (microstep > 0)
+  reactor-c waits 0 for unknown inputs (STAA thread), so a message for the stop tag may be
+  assumed absent and then dropped ("Received message too late"). LF `DecentralizedMicrosteps.lf`
+  says so in a comment and checks only "at least 5" rounds. This runtime keeps maxwait +
+  absent_after at the stop tag; the stop tag's values are then the same as without federates.
 - **Last known status by queue.** reactor-c bumps a tardy message past the port's
   `last_known_status_tag`. This engine bumps it past queued events of the same port (`pileUp`).
   Links are FIFO and a link's intended tags only grow, so both give the same tag.

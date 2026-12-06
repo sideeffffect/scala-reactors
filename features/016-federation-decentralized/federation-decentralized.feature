@@ -96,7 +96,18 @@ Feature: Federation and decentralized coordination
       | fast mode |
       | real time |
 
-  @obligation:rule-failure.UnknownInputAssumedAbsent.1
+  @obligation:rule-success.TagStartsAfterMaxwait @obligation:rule-failure.UnknownInputAssumedAbsent.3
+  Scenario: rule TagStartsAfterMaxwait — maxwait 0 starts each tag at once; absent_after 60 ms on a link with after 60 ms still waits 60 ms inside the tag (no subtraction of the delay)
+    Given the federated pipeline with decentralized coordination
+    And the relay-to-sink link has after 60 ms
+    And the relay-to-sink link has absent_after 60 ms
+    And the sink federate has maxwait 0 ms
+    And every link message takes 45 ms on the in-memory transport
+    When the federation runs in memory in real time with timeout 200 ms
+    Then no message is tardy at the sink
+    And the sink's reaction body runs 6 times
+
+  @obligation:rule-failure.UnknownInputAssumedAbsent.1 @obligation:rule-failure.TagStartsAfterMaxwait.1
   Scenario: rule UnknownInputAssumedAbsent — fast mode ignores maxwait: no message is tardy
     Given the federated pipeline with decentralized coordination
     And the relay-to-sink link has no after delay
@@ -106,7 +117,7 @@ Feature: Federation and decentralized coordination
     Then no message is tardy at the sink
     And the federation trace equals the trace of the program without federates
 
-  @obligation:rule-failure.UnknownInputAssumedAbsent.2
+  @obligation:rule-failure.UnknownInputAssumedAbsent.2 @obligation:rule-failure.TagStartsAfterMaxwait.2
   Scenario: rule UnknownInputAssumedAbsent — maxwait forever (the default) waits for late messages
     Given the federated pipeline with decentralized coordination
     And the relay-to-sink link has no after delay
@@ -115,7 +126,7 @@ Feature: Federation and decentralized coordination
     Then no message is tardy at the sink
     And the federation trace equals the trace of the program without federates
 
-  @obligation:rule-failure.UnknownInputAssumedAbsent.3 @obligation:rule-failure.TardyMessageDeliveredLate.1
+  @obligation:rule-failure.UnknownInputAssumedAbsent.3 @obligation:rule-failure.TagStartsAfterMaxwait.3
   Scenario: rule UnknownInputAssumedAbsent — a maxwait above the latency gives no tardy message
     Given the federated pipeline with decentralized coordination
     And the relay-to-sink link has no after delay

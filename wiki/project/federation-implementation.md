@@ -106,11 +106,19 @@ Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
 
 1. **Advance.** An enclave may start tag t when every link input is known strictly below t, or
    when physical time ≥ t.time + maxwait (real time only; fast mode treats maxwait as forever).
+   The start tag needs no wait: `known(e)` starts at the start tag shifted by the link delay,
+   which matches reactor-c skipping the STA at the start tag.
    While waiting, the coordinator arms a wake at the expiry.
 2. **Inside a tag.** Before running level L, every incoming link read at a level ≤ L
    (`linkReadLevel`) must be known at t, or its deadline must pass:
-   t.time + maxwait + max(0, absentAfter − delay) (the STAA thread rule). Fast mode and
-   centralized have no deadline.
+   t.time + maxwait + absentAfter (the STAA thread rule). Fast mode and centralized have no
+   deadline. Until 2026-12-06 the deadline subtracted the link delay, after a stale reactor-c
+   comment ("the staa_elem is adjusted in the code generator to have subtracted the delay"); LF's
+   `FedASTUtils.findMaxSTAA` returns `@absent_after` as it is (default 0). Scenario "maxwait 0
+   starts each tag at once; absent_after 60 ms on a link with after 60 ms" in
+   `features/016-federation-decentralized/` failed before the fix (every message tardy).
+   reactor-c waits 0 at a stop tag from `lf_request_stop` (microstep > 0); this runtime keeps
+   the deadline there (documented deviation).
 3. **Outputs per level.** A link output is sent as soon as its last writer level
    (`linkFinalLevel`) has run: `Msg` if present, else `Known(e, t.nextMicrostep)` (absent). This is
    what lets a zero-delay cycle between federates make progress inside one tag. The flush bound is

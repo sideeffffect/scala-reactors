@@ -59,7 +59,8 @@ entity Link {
     sender: Federate
     receiver: Federate
     after: Duration?
-    -- LF `@absent_after`; null means forever.
+    -- LF `@absent_after`. Default 0, as LF (`AttributeUtils.getAbsentAfter`, `findMaxSTAA`); null
+    -- means forever (`Duration.Forever` in the API).
     absent_after: Duration?
 }
 
@@ -113,15 +114,30 @@ rule LinkKeepsTheTag {
     ensures: Message.created(link: link, sent_at: tag, intended: tag, tardy: false, value_round_trips: true)
 }
 
--- Decentralized advance (reactor-c `lf_wait_until_time`, STAA thread): a federate starts a tag
--- when its inputs are known there, or, in real time, once physical time passes
--- tag.time + maxwait (+ max(0, absent_after - after) inside the tag). Then unknown inputs are
--- assumed absent; a message that comes later is tardy.
+-- Decentralized advance (reactor-c `lf_wait_until_time`): a federate starts tag g when its inputs
+-- are known up to g minus one microstep, or, in real time, once physical time passes
+-- g.time + maxwait, whatever the inputs. At the start tag it does not wait: the inputs are known
+-- below the start (reactor-c skips the STA there).
 -- Deviation (argued in docs/features/016-federation-decentralized.md): fast mode never reads the
 -- physical clock, so maxwait acts as forever there (requires 1); upstream defines maxwait only
 -- against the physical clock. Decentralized federates also publish horizons (null messages) at the
 -- end of each tag and on a 5 ms heartbeat; reactor-c relies on maxwait expiry and PORT_ABSENT.
 -- Same tags and values, more traffic.
+rule TagStartsAfterMaxwait {
+    when: StartWaitExpires(federate, tag, physical)
+    requires: not federate.federation.program.fast
+    requires: federate.maxwait != null
+    requires: physical >= tag.time + federate.maxwait
+    ensures: TagStarted(federate, tag)
+}
+
+-- Inside a started tag (reactor-c STAA thread): an input still unknown once physical time passes
+-- tag.time + maxwait + absent_after is assumed absent; a message for that tag that comes later is
+-- tardy. absent_after is not reduced by the link's `after` (LF `FedASTUtils.findMaxSTAA`; the
+-- reactor-c comment that says the generator subtracts the delay is stale).
+-- Deviation (docs/features/016-federation-decentralized.md): reactor-c waits 0 at a stop tag set
+-- by `lf_request_stop` (microstep > 0); this runtime keeps the wait there, so the stop tag's
+-- messages are not lost to a race.
 rule UnknownInputAssumedAbsent {
     when: PhysicalTimePasses(federate, link, tag, physical)
     requires: not federate.federation.program.fast
