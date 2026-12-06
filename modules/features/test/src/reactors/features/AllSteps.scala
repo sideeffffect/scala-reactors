@@ -11,6 +11,7 @@ trait AllSteps
     with ConformanceSteps
     with ConnectionSteps
     with DeadlineSteps
+    with DeterminismSteps
     with EnclaveSteps
     with ExampleSteps
     with FederationSteps

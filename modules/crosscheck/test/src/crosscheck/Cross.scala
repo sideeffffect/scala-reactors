@@ -107,4 +107,5 @@ class CrossGlue extends CrossSteps:
 class CrossFeaturesSuite extends FeatureRunner:
   def gluePackage = "crosscheck"
   override def tags = "@cross"
-  override def dirs = Repo.featureDirs.filter(_.getFileName.toString.startsWith("028-"))
+  override def dirs =
+    Repo.featureDirs.filter(d => Set("028-", "029-").exists(d.getFileName.toString.startsWith))

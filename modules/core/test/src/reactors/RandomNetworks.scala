@@ -200,9 +200,16 @@ object RandomNetworks:
 
   // ------------------------------------------------------------------ reactors
 
-  /** `deadline`: every reaction gets this deadline; its handler writes [[RNode.Late]]. */
-  final class RNode(idx: Int, spec: NodeSpec, width: Int, deadline: Option[Duration] = None)
-      extends Reactor:
+  /** `deadline`: every reaction gets this deadline; its handler writes [[RNode.Late]]. `delay` runs
+    * first in every body (feature 029: random body durations).
+    */
+  final class RNode(
+      idx: Int,
+      spec: NodeSpec,
+      width: Int,
+      deadline: Option[Duration] = None,
+      delay: () => Unit = () => ()
+  ) extends Reactor:
     override def className: String = s"N$idx"
     val ins: Vector[Input[Int]] = Vector.tabulate(width)(c => inputNamed[Int](s"in$c", "Int"))
     val out: Output[Int] = outputNamed[Int]("out", "Int")
@@ -222,6 +229,7 @@ object RandomNetworks:
       def due(c: Int) = c % NetSpec.ScheduleEvery == 0
       val rx: Reaction = if rs.pure then
         b.pure { v =>
+          delay()
           val c = v(count) + 1
           val act = a.filter(_ => rs.action).flatMap(v(_))
           val x = NetSpec.combine(idx, r, c, rs.timer && t.exists(v.present), act, ins.map(v(_)))
@@ -230,6 +238,7 @@ object RandomNetworks:
         }
       else
         b {
+          delay()
           count.update(_ + 1)
           val c = count.get
           val act = a.filter(_ => rs.action).flatMap(_.getOption)
@@ -244,9 +253,13 @@ object RandomNetworks:
   object RNode:
     val Late: Int = Int.MinValue
 
-  final class RNet(spec: NetSpec, deadline: Option[Duration] = None) extends Reactor:
+  final class RNet(
+      spec: NetSpec,
+      deadline: Option[Duration] = None,
+      delay: () => Unit = () => ()
+  ) extends Reactor:
     val nodes: Vector[RNode] = spec.nodes.zipWithIndex.map { (s, j) =>
-      childNamed(s"n$j", RNode(j, s, spec.inEdges(j).size, deadline))
+      childNamed(s"n$j", RNode(j, s, spec.inEdges(j).size, deadline, delay))
     }
     spec.nodes.indices.foreach { j =>
       spec.inEdges(j).zipWithIndex.foreach { (e, c) =>
