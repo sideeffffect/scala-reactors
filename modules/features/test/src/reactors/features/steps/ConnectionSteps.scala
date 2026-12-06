@@ -23,6 +23,74 @@ object ConnectionSteps:
     val r = child(Recv())
     connectAll(Vector(e.out), Vector(r.in), iterated = false, delay, physical)
 
+  /** Busy for `busy` (real time) at startup; then a second reaction records the physical time of
+    * sending (since the start) in `sentAt` and sends 42.
+    */
+  final class BusyEmit(busy: Duration) extends Reactor:
+    val out = output[Int]
+    val sentAt = output[Long]
+    reaction(startup).named("busy")(Thread.sleep(busy.toNanos / 1000000L))
+    reaction(startup).effects(out, sentAt).named("send") {
+      sentAt.set(physicalTime - startTime)
+      out.set(42)
+    }
+
+  /** A busy sender linked to `r.in`: direct, after `delay`, or physical. */
+  final class BusyLink(busy: Duration, delay: Option[Duration], physical: Boolean) extends Reactor:
+    val e = child(BusyEmit(busy))
+    val r = child(Recv())
+    connectAll(Vector(e.out), Vector(r.in), iterated = false, delay, physical)
+
+  /** Sends 42 at `at` (a timer) over a physical connection after `delay`. */
+  final class TimedEmit(at: Duration) extends Reactor:
+    val out = output[Int]
+    val t = timer(at)
+    reaction(t).effects(out)(out.set(42))
+
+  final class TimedLink(at: Duration, delay: Duration) extends Reactor:
+    val e = child(TimedEmit(at))
+    val r = child(Recv())
+    connectAll(Vector(e.out), Vector(r.in), iterated = false, Some(delay), physical = true)
+
+  /** A composite: `in -> d.in` (down), `d.out -> out` (up). LF `Hierarchy.lf`, `SendingInside`. */
+  final class Middle extends Reactor:
+    val in = input[Int]
+    val out = output[Int]
+    val d = child(Doubler())
+    connect(in, d.in)
+    connect(d.out, out)
+
+  /** `e.out -> m.in`, `m.out -> r.in`: a value passes down and up through `m`. */
+  final class PassThrough extends Reactor:
+    val e = child(Emit(21))
+    val m = child(Middle())
+    val r = child(Recv())
+    connect(e.out, m.in)
+    connect(m.out, r.in)
+
+  /** Connects to the input of a grandchild: skips a level of hierarchy. */
+  final class ToGrandchild extends Reactor:
+    val e = child(Emit(1))
+    val m = child(Middle())
+    connect(e.out, m.d.in)
+
+  /** Connects from the output of a grandchild: skips a level of hierarchy. */
+  final class FromGrandchild extends Reactor:
+    val m = child(Middle())
+    val s = child(Sink())
+    connect(m.d.out, s.in)
+
+  /** Two reactions write `out` at one tag (1, then 2); `out -> r.in after 1 ms`. */
+  final class TwoWrites extends Reactor:
+    val out = output[Int]
+    reaction(startup).effects(out)(out.set(1))
+    reaction(startup).effects(out)(out.set(2))
+
+  final class TwoWritesAfter extends Reactor:
+    val w = child(TwoWrites())
+    val r = child(Recv())
+    connect(w.out, r.in, 1.ms)
+
   final class InputAsSource extends Reactor:
     val s = child(Sink())
     val t = child(Sink())
@@ -120,6 +188,25 @@ trait ConnectionSteps extends World:
     program = Some(() => TwoSources())
   }
 
+  Given("""a value that passes down into a composite and up out of it""") { () =>
+    program = Some(() => PassThrough())
+  }
+
+  Given("""a connection from a child output to the input of a grandchild""") { () =>
+    program = Some(() => ToGrandchild())
+  }
+
+  Then("""a connection from the output of a grandchild also fails with {string}""") { (s: String) =>
+    val msg = assemblyError(FromGrandchild())
+    Steps.check(msg.contains(s), s"error '$msg' lacks '$s'")
+  }
+
+  Given(
+    """two reactions that write 1 and then 2 to one output at startup, connected after 1 ms"""
+  ) { () =>
+    program = Some(() => TwoWritesAfter())
+  }
+
   Then("""assembly rejects the program with an error that contains {string}""") { (s: String) =>
     val msg = assemblyError(program.get())
     Steps.check(msg.contains(s), s"error '$msg' lacks '$s'")
@@ -141,21 +228,47 @@ trait ConnectionSteps extends World:
       Steps.equal(run.valuesOf(p).headOption, ts.headOption.map(_ -> v), s"first value of $p")
   }
 
-  Given("""a source that sends 42 at startup over a physical connection""") { () =>
-    program = Some(() => Link(None, physical = true))
+  Given(
+    """a source that is busy for {duration} at startup, then sends 42 over a physical connection"""
+  ) { (b: Duration) =>
+    program = Some(() => BusyLink(b, None, physical = true))
   }
 
-  Given("""a source that sends 42 at startup over a physical connection after {duration}""") {
-    (d: Duration) => program = Some(() => Link(Some(d), physical = true))
+  Given(
+    """a source that is busy for {duration} at startup, then sends 42 over a physical connection after {duration}"""
+  ) { (b: Duration, d: Duration) =>
+    program = Some(() => BusyLink(b, Some(d), physical = true))
   }
 
-  Given("""a source that sends 42 at startup over a direct connection""") { () =>
-    program = Some(() => Link(None, physical = false))
+  Given(
+    """a source that is busy for {duration} at startup, then sends 42 over a direct connection"""
+  ) { (b: Duration) =>
+    program = Some(() => BusyLink(b, None, physical = false))
   }
 
-  Then("""the linked receiver gets {int} at a tag after {tagList}""") { (v: Int, ts: Vector[Tag]) =>
+  Given("""a timer at {duration} that sends 42 over a physical connection after {duration}""") {
+    (at: Duration, d: Duration) => program = Some(() => TimedLink(at, d))
+  }
+
+  private def sentAt: Long =
+    run
+      .valuesOf("main.e.sentAt")
+      .headOption
+      .fold(sys.error("no send recorded"))(_._2.asInstanceOf[Long])
+
+  Then("""the source sent at a physical time of at least {duration} after the start""") {
+    (d: Duration) => Steps.check(sentAt >= d.toNanos, s"sent at $sentAt ns, before ${d.show}")
+  }
+
+  Then(
+    """the linked receiver gets {int} at a tag no earlier than the physical time of sending plus {duration}"""
+  ) { (v: Int, d: Duration) =>
     Steps.equal(received.map(_._2), Vector(v), "received values")
-    Steps.check(Ordering[Tag].gt(received.head._1, ts.head), s"$received is not after ${ts.head}")
+    val at = received.head._1
+    Steps.check(
+      at.time >= sentAt + d.toNanos,
+      s"arrived at $at, before the physical send time $sentAt ns + ${d.show}"
+    )
   }
 
   Then("""the linked receiver gets {int} at the tag {tagList}""") { (v: Int, ts: Vector[Tag]) =>
