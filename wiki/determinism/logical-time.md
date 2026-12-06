@@ -150,6 +150,12 @@ From [Generalizing LET](../../raw/papers/lee-lohstroh-generalizing-logical-execu
 - Keep the physical clock behind an interface (cats-effect `Clock`, or a test clock). With a
   virtual clock, the same program runs as a deterministic simulation. (Conjecture: this gives
   deterministic simulation testing for free.)
+- As built (`modules/core/src/reactors/Time.scala`): `Tag(time: Long, microstep: Long)` is a case
+  class (not opaque); `Tag.delay` maps a delay `<= 0` to the next microstep (an LF program cannot
+  write a negative delay), `forever` to `Tag.Forever`. `Duration` is an opaque `Long` with
+  `Forever`-saturating `+`, the LF units with all aliases, and `show` with the largest unit that
+  divides the value. Specified and tested as feature 001
+  ([docs/features/001-logical-time.md](../../docs/features/001-logical-time.md)).
 
 ## Open questions
 

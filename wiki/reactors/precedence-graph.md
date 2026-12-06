@@ -98,6 +98,16 @@ Design observations, not LF facts.
   levels are the same as on the reaction-only graph. Mutations add the thesis edges "mutations
   first" and "nearest ancestor mutation before contained reactions", and recompute levels only
   downstream of a change. See [Mutations](mutations.md).
+- Declaration order: `Assembly.contribution` adds an edge from each reaction to **every** later
+  reaction of its reactor (except between different modes), not only to the next one as lfc
+  `addNodesAndEdges` does. The transitive closure is the same, so the order and the levels are
+  the same; `Assembly.precedence` therefore lists `r1 -> r3` too. With modes, the full set keeps
+  `r1 -> r3` when `r2` is in another mode (lfc then has no chain through `r2`). Found while
+  specifying feature 004 (2026-12-06); recorded as a deviation in
+  [docs/features/004-precedence-and-levels.md](../../docs/features/004-precedence-and-levels.md).
+- The engine runs one level at a time (`nextBatch`), possibly in parallel, buffers the writes and
+  commits them in reaction-id order (`commit`), so the trace does not depend on the number of
+  workers. Feature scenarios: `features/004-precedence-and-levels/`.
 
 ## See Also
 
