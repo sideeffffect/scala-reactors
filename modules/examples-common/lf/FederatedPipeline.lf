@@ -1,0 +1,48 @@
+target Scala {
+  timeout: 100 ms,
+  fast: true,
+  coordination: decentralized
+}
+
+reactor Source {
+  timer t(0, 10 ms)
+  state n: Int = 0
+  output out: Int
+
+  reaction(t) -> out {=
+    n.update(_ + 1)
+    out.set(n.get)
+  =}
+}
+
+reactor Scale(factor: Int = 10) {
+  input in: Int
+  output out: Int
+
+  reaction(in) -> out {=
+    out.set(in.get * factor)
+  =}
+}
+
+reactor Sink {
+  input in: Int
+  output seen: Int
+  output late: Long
+
+  reaction(in) -> seen, late {=
+    seen.set(in.get)
+  =} tardy {=
+    late.set(intendedTag(in).get.relativeTo(startTime).time / 1000000L)
+  =}
+}
+
+federated reactor FederatedPipeline at 127.0.0.1:15200 {
+  src = new Source() at 127.0.0.1:15201;
+  @maxwait(10 ms)
+  scale = new Scale(factor = 3) at 127.0.0.1:15202;
+  @maxwait(forever)
+  sink = new Sink() at 127.0.0.1:15203;
+  src.out -> scale.in
+  @absent_after(2 ms)
+  scale.out -> sink.in after 5 ms
+}

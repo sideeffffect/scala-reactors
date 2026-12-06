@@ -121,6 +121,30 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   (`modules/core/src/reactors/Meta.scala`) flattened nested lines of a body that starts on its own line.
   No C test uses inferred widths `[]`; they are still unsupported.
 
+### Federations (2026-12-06)
+
+- `federated reactor X at host { ... }` → `class X extends Federation(Coordination.Y, Host(..)),
+  X.Body` and `trait Body extends Federation` (it calls the protected `federateNamed`/`link`).
+  `Y` from the target property `coordination` (default decentralized).
+- `@maxwait(d) a = new A() at user@addr:port;` → `federateNamed("a", A(), Host("addr", port),
+  Some(d))`; `@maxwait(forever)` or none → `None`. The user part of a host is ignored; IPv6 in
+  brackets. LF grammar: `at host` needs `;` (`('at' host ';') | ';'?`), both parsers follow it.
+- `@absent_after(d) a.out -> b.in after t` → `link(a.out(_.out), b.in(_.in), Some(t),
+  absentAfter = d)`; `~>` → `linkPhysical`. Values need a given `Codec` (compile error otherwise).
+- `reaction(..) {= =} tardy {= =}` → `.tardy { }` after the body (and after a deadline). `STP(v)`
+  is the old name: the value is ignored with a warning (use `@maxwait`); `STAA` is ignored.
+- Errors: a bank of federates, multiports or banks on a link, reactions/ports/state in a federated
+  reactor.
+- Generated `main`: `LfMain.runFederation`: no flag = all in one process (in memory);
+  `--rti` or `--federate <i|name>` = one node over TCP at the `at` addresses (start delay 1 s).
+- Export: a `Federation` exports as `federated reactor` with `at`, `@maxwait`, `@absent_after`,
+  `tardy` and `coordination: centralized`; it generates back.
+- PR #4 alignment: its `Elaborator.maxwaitOf` accepts `@maxwait` only with `@enclave` and says
+  "federation is not supported"; when both are merged, the generator must call the federate
+  form inside a federated reactor and the enclave form elsewhere. Same time syntax (`10 ms`, `0`).
+- Example: `modules/examples-common/lf/FederatedPipeline.lf`, run by both `examples-*` suites and
+  across runtimes in `crosscheck/CrossFederationSuite`.
+
 ## Scala → LF (`LfExporter.toLf`)
 
 - Input: an assembled program. Classes are keyed by Scala class name (first instance wins);
@@ -154,7 +178,8 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 ## Open questions
 
 - `lfc` compatibility: the Scala target is not upstream; LF tools from lf-lang reject it.
-- Federation and mutations parse and format, but the runtime does not execute them.
+- Mutations parse and format, but the runtime does not execute them. (Federations run since
+  2026-12-06: see [Federation Implementation](federation-implementation.md).)
 - The validator does not type-check target code; errors in reaction bodies show up only when
   the generated Scala compiles.
 

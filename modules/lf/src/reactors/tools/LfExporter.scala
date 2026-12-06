@@ -102,12 +102,19 @@ object LfExporter:
         }
       walk(main)
       seen.remove(main.className)
+      val kind = main match
+        case _: Federation => ast.ReactorKind.Federated
+        case _             => ast.ReactorKind.Main
       val classes = seen.values.toList.map(reactorClass(_, ast.ReactorKind.Plain)) :+
-        reactorClass(main, ast.ReactorKind.Main)
-      ast.Model(Some(target(cfg)), Nil, Nil, classes)
+        reactorClass(main, kind)
+      ast.Model(Some(target(cfg, main)), Nil, Nil, classes)
 
-    private def target(cfg: Option[RunConfig]): ast.TargetDecl =
-      val pairs = cfg.toList.flatMap { c =>
+    private def target(cfg: Option[RunConfig], main: Reactor): ast.TargetDecl =
+      val coordination = main match
+        case f: Federation if f.coordination == Coordination.Centralized =>
+          List(ast.KeyValue("coordination", ast.Element.Path("centralized")))
+        case _ => Nil
+      val pairs = coordination ++ cfg.toList.flatMap { c =>
         c.timeout.toList.map(d =>
           timeExpr(d) match
             case ast.Expr.TimeExpr(t) => ast.KeyValue("timeout", ast.Element.TimeValue(t))
@@ -147,7 +154,11 @@ object LfExporter:
         Some(r.className),
         r.typeParams.toList.map(t => ast.TypeParam.Ids(List(t))),
         ps.toList,
-        None,
+        r match
+          case f: Federation if f.rti != Host("localhost", Host.DefaultPort) =>
+            Some(hostText(f.rti))
+          case _ => None
+        ,
         Nil,
         withModes
       )()
@@ -239,8 +250,13 @@ object LfExporter:
                   ast.WidthSpec.Terms(List(ast.WidthTerm.Param(p)))
                 case _ => ast.WidthSpec.Terms(List(ast.WidthTerm.Width(ms.size)))
             )
-            val attrs = if c.isEnclave then List(ast.Attribute("enclave", Nil)) else Nil
-            put(m, ast.Instantiation(attrs, n, w, c.className, Nil, args.toList, None)())
+            val spec = c.federateSpec
+            val attrs =
+              if spec.isDefined then spec.flatMap(_.maxwait).map(d => timeAttr("maxwait", d)).toList
+              else if c.isEnclave then List(ast.Attribute("enclave", Nil))
+              else Nil
+            val host = spec.map(_.host).filter(_ != Host.local).map(hostText)
+            put(m, ast.Instantiation(attrs, n, w, c.className, Nil, args.toList, host)())
           }
         case Decl.ConnectionDecl(c) =>
           val l = c.left.map(ref(r, _))
@@ -248,7 +264,11 @@ object LfExporter:
           put(
             c.mode,
             ast.Connection(
-              Nil,
+              c.link
+                .map(_.absentAfter)
+                .filter(_ != Duration.Zero)
+                .map(timeAttr("absent_after", _))
+                .toList,
               l.toList,
               c.iterated,
               c.physical,
@@ -347,4 +367,17 @@ object LfExporter:
         case b          => Some(ast.Code(b.source))
       val dl =
         x.deadline.map(d => ast.Deadline(timeExpr(d.delay), d.handler.map(h => ast.Code(h.source))))
-      ast.Reaction(attrs, false, x.label, triggers, sources, effects, code, None, dl)()
+      val tardy = x.tardyHandler.map(h => ast.Lateness.Tardy(Some(ast.Code(h.source))))
+      ast.Reaction(attrs, false, x.label, triggers, sources, effects, code, tardy, dl)()
+
+    /** LF host after `at`: `address:port`, IPv6 in brackets. */
+    private def hostText(h: Host): String =
+      val a = if h.address.contains(':') then s"[${h.address}]" else h.address
+      s"$a:${h.port}"
+
+    /** `@name(d)`, e.g. `@maxwait(10 ms)`. */
+    private def timeAttr(name: String, d: Duration): ast.Attribute =
+      val v: ast.Literal | ast.Time = timeExpr(d) match
+        case ast.Expr.TimeExpr(t) => t
+        case _                    => ast.Literal.Int(0)
+      ast.Attribute(name, List(ast.AttrParam(None, Some(v))))

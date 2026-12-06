@@ -92,6 +92,12 @@ form one federation (test `crosscheck/CrossFederationSuite`: RTI and federate 0 
   over loopback sockets, centralized zero-delay cycle, addresses and port check), run by
   `TypelevelTcpFederationSuite` and `ZioTcpFederationSuite`; free ports from `ServerSocket(0)`.
 
+## LF mapping
+
+`federated reactor`, `at`, `@maxwait`, `@absent_after`, `tardy` and the `coordination` target
+property generate and export: see [LF Tools](lf-tools.md) (Federations). Generated programs run
+all nodes in one process, or one node per process with `--rti` / `--federate <i|name>` over TCP.
+
 ## Decentralized coordination
 
 Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
@@ -254,3 +260,4 @@ Command: `./mill runtime-typelevel.test.testOnly reactors.TypelevelFederationSui
 - [Maxwait Coordination Patterns](../scheduling/maxwait-patterns.md)
 - [Runtime Implementation](runtime-implementation.md)
 - [zio-blocks](../scala/zio-blocks.md)
+- [LF Tools](lf-tools.md)

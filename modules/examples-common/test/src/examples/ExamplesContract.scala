@@ -46,6 +46,9 @@ object Examples:
   /** The top-level examples with a main reactor of the same name. */
   val named: Vector[String] = Vector("HelloWorld", "Pipeline", "Modes", "BankMesh", "Spacing")
 
+  /** Federated examples: they run only through the federated runners. */
+  val federated: Vector[String] = Vector("FederatedPipeline")
+
   def example(name: String): (() => Reactor, RunConfig) = mainOf(lfDir.resolve(s"$name.lf"), name)
 
 /** Behaviour of the examples on one runtime; each `examples-*` module runs it with a blocking
@@ -58,6 +61,9 @@ abstract class ExamplesContract extends munit.FunSuite:
 
   /** Runs `main` to the end and returns the result, or throws the run's error. */
   def runSync(main: Reactor, cfg: RunConfig): RunResult
+
+  /** Runs all federates of `main` and the RTI in this process (in memory); merged result. */
+  def runFederationSync(main: Federation, cfg: RunConfig): RunResult
 
   private def ms(n: Long) = Tag(n * 1000000L, 0)
 
@@ -74,6 +80,26 @@ abstract class ExamplesContract extends munit.FunSuite:
     files.foreach { f =>
       assertEquals(Validator.validate(load(f)).filter(_.isError), Vector.empty, f.toString)
     }
+
+  test("FederatedPipeline (generated from LF): federates, at, @maxwait, @absent_after, after"):
+    val (make, cfg) = example("FederatedPipeline")
+    val main = make()
+    val asm = Assembly.of(main)
+    assertEquals(asm.federates.map(_.name), Vector("src", "scale", "sink"))
+    assertEquals(
+      asm.federates.map(_.federateSpec.get),
+      Vector(
+        FederateSpec(Host("127.0.0.1", 15201), None),
+        FederateSpec(Host("127.0.0.1", 15202), Some(10.ms)),
+        FederateSpec(Host("127.0.0.1", 15203), None)
+      )
+    )
+    assertEquals(Transport.addresses(asm)(Transport.Rti), Host("127.0.0.1", 15200))
+    assertEquals(asm.links.map(_.link.get.absentAfter), Vector(Duration.Zero, 2.ms))
+    val r = runFederationSync(main.asInstanceOf[Federation], cfg)
+    val seen = r.valuesOf("main.sink.seen").map((t, v) => t.time / 1000000L -> v)
+    assertEquals(seen, (0 until 10).toVector.map(k => (10L * k + 5) -> 3 * (k + 1)))
+    assertEquals(r.valuesOf("main.sink.late"), Vector.empty)
 
   test("HelloWorld runs"):
     assertEquals(

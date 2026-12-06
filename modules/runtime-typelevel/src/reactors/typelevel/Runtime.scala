@@ -203,3 +203,31 @@ object LfMain:
   def run(main: Reactor, base: RunConfig, args: Array[String]): Unit =
     import cats.effect.unsafe.implicits.global
     LfOptions.main(base, args)(cfg => Runtime.run(main, cfg).unsafeRunSync())
+
+  /** Generated `main` of a `federated reactor`: all in this process (in memory), or with `--rti` /
+    * `--federate <i|name>` one node over TCP at the addresses of `at` (see [[TcpTransport]]).
+    */
+  def runFederation(main: Federation, base: RunConfig, args: Array[String]): Unit =
+    import cats.effect.unsafe.implicits.global
+    import LfOptions.FederationRole
+    LfOptions.mainFederation(base, args) { (role, cfg) =>
+      role match
+        case FederationRole.All => Some(Runtime.runFederation(main, cfg).unsafeRunSync())
+        case FederationRole.Rti =>
+          val asm = Assembly.of(main)
+          TcpTransport
+            .resource(Transport.addresses(asm), Set(Transport.Rti))
+            .use(t => Runtime.rti(asm, t, LfMain.startDelay).use(identity))
+            .unsafeRunSync()
+          None
+        case FederationRole.Federate(w) =>
+          val asm = Assembly.of(main)
+          val i = LfOptions.federateIndex(asm, w).fold(m => throw ReactorError(m), identity)
+          val run = TcpTransport
+            .resource(Transport.addresses(asm), Set(i))
+            .use(t => Runtime.runFederate(asm, i, cfg, t))
+          Some(run.unsafeRunSync())
+    }
+
+  /** Start time = last federate's clock + this, as LF (about 1 s): room for clock skew. */
+  val startDelay: Duration = 1.sec

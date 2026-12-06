@@ -54,3 +54,14 @@ class CrossFederationSuite extends munit.FunSuite:
         Vector(twin.finalTag),
         all.map(r => r.finalTag.relativeTo(r.startTime)).toString
       )
+
+  examples.Examples.federated.foreach { n =>
+    test(s"federated example on both runtimes (in memory): $n"):
+      val (make, cfg) = examples.Examples.example(n)
+      val tl = reactors.typelevel.Runtime
+        .runFederation(make().asInstanceOf[Federation], cfg)
+        .unsafeRunSync()
+      val zi = reactors.zio.Runtime.runFederation(make().asInstanceOf[Federation], cfg).block
+      assertEquals(norm(zi), norm(tl))
+      assertEquals(zi.finalTag, tl.finalTag)
+  }
