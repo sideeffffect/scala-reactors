@@ -127,6 +127,13 @@ Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
    sent 50 ms late at (1 us, 1) is lost; kept in fast mode and at the timeout's stop tag). Real-time
    LF `DistributedStop` and `DecentralizedMicrosteps` may now lose stop-tag inputs, as upstream;
    their scenarios compare the trace before the stop tag and a subsequence at it.
+   An input with no reaction still blocks the start of a tag: LF makes a network input action per
+   connection (`FedASTUtils.java:318`, `networkMessageActions`) and `lf_wait_until_time` checks
+   them all (`inputs_known_to`). So decentralized LF `DisconnectedInput.lf` with maxwait forever
+   blocks after tag 0 in reactor-c (LF tests it centralized only) and here; checked 2026-12-06 by
+   scenario (recorded link frames: both federates send only at (0, 0) within 300 ms). With
+   `@maxwait(10 ms)` it reaches the timeout with the twin's trace. Steps: `limitedMillis`,
+   `Recording.linkTags`.
 3. **Outputs per level.** A link output is sent as soon as its last writer level
    (`linkFinalLevel`) has run: `Msg` if present, else `Known(e, t.nextMicrostep)` (absent). This is
    what lets a zero-delay cycle between federates make progress inside one tag. The flush bound is

@@ -255,6 +255,26 @@ trait CentralizedSteps extends FederationSteps:
       r
   }
 
+  When(
+    """the federation runs in memory in real time with timeout {duration} and still runs after {duration}"""
+  ) { (d: Duration, wait: Duration) =>
+    fedConfig = Some(RunConfig(timeout = Some(d)))
+    val main = federation()
+    val t = transport()
+    val ended =
+      try
+        limitedMillis(wait.toNanos / 1000000L)(family.runFederation(main, cfg, t))
+        true
+      catch case _: java.util.concurrent.TimeoutException => false
+    Steps.check(!ended, s"the federation ended within $wait")
+  }
+
+  Then("""federate {int} sends link messages only at \({duration}, {int})""") {
+    (i: Int, d: Duration, m: Int) =>
+      val tags = recording.getOrElse(sys.error("no recording")).linkTags(i).distinct
+      Steps.equal(tags, Vector(Tag(d.toNanos, m.toLong)), s"tags of the link messages of $i")
+  }
+
   private def nets(i: Int): Vector[(Long, Tag)] =
     val ns = recording.getOrElse(sys.error("no recording")).nets(i)
     Steps.check(ns.nonEmpty, s"no NET from federate $i")

@@ -134,6 +134,8 @@ rule LinkKeepsTheTag {
 -- against the physical clock. Decentralized federates also publish horizons (null messages) at the
 -- end of each tag and on a 5 ms heartbeat; reactor-c relies on maxwait expiry and PORT_ABSENT.
 -- Same tags and values, more traffic.
+-- With maxwait forever a federate starts g only when its inputs are known, also an input with no
+-- reaction (LF makes a network input action per connection): LF DisconnectedInput blocks then.
 rule TagStartsAfterMaxwait {
     when: StartWaitExpires(federate, tag, physical)
     requires: not federate.federation.program.fast

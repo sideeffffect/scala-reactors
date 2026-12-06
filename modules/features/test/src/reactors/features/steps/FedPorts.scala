@@ -655,8 +655,8 @@ object FedPorts:
       out.set(in.get)
     }
 
-  final class DisconnectedInput(c: Coordination) extends Federation(c):
-    val a = federate(DisA())
+  final class DisconnectedInput(c: Coordination, k: Knobs) extends Federation(c):
+    val a = federate(DisA(), maxwait = k.maxwait)
     val b = federate(DisB())
     link(a.out(_.out), b.in(_.in))
     link(b.out(_.out), a.in(_.in))
@@ -740,7 +740,7 @@ object FedPorts:
     "StpViolation" -> Port((c, _) => StpViolation(c), None),
     "StopAtShutdown" -> plain(StopAtShutdown(_), () => StopAtShutdownTwin()),
     "PingPongDistributed" -> plain(PingPongDistributed(_), () => PingPongDistributedTwin()),
-    "DisconnectedInput" -> plain(DisconnectedInput(_), () => DisconnectedInputTwin()),
+    "DisconnectedInput" -> Port(DisconnectedInput(_, _), Some(() => DisconnectedInputTwin())),
     "OuterHandlesTardy" -> Port(TwoLevelTardy(_, _, handler = true), None),
     "OuterWithoutTardyHandler" -> Port(TwoLevelTardy(_, _, handler = false), None),
     "DistributedCountPhysical" -> Port((c, _) => DistributedCountPhysical(c), None),

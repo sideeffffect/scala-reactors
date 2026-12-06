@@ -108,6 +108,13 @@ stateDiagram-v2
 | `d` | ignored (forever) | waits at most d past the tag's time; later messages are tardy |
 | `0` | ignored (forever) | does not wait; any latency makes messages tardy |
 
+An input with no reaction still counts: LF makes a network input action for every connection
+(`FedASTUtils`), and reactor-c `lf_wait_until_time` checks all of them. In LF
+`DisconnectedInput.lf` (a ↔ b, a has no reaction to its input) a waits at 25 ms for its input from
+b, and b sends only when a sends: with maxwait forever the decentralized federation blocks after
+tag 0, in reactor-c and here (LF tests this program only centralized). With `@maxwait(10 ms)` on
+a, a starts each tag 10 ms late and the run reaches its timeout with the twin's trace.
+
 ## Tardy messages
 
 A message for a tag the receiver has already passed is tardy. Tags compare as whole (time,

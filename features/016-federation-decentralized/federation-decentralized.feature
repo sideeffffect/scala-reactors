@@ -296,6 +296,23 @@ Feature: Federation and decentralized coordination
     And federated port "main.p.gotZ" has the values "0: 42"
     And federated port "main.p.late" has no value
 
+  @obligation:rule-failure.TagStartsAfterMaxwait.2
+  Scenario: rule TagStartsAfterMaxwait — LF DisconnectedInput, decentralized, maxwait forever: federate a waits at 25 ms for its input from b, which has no reaction, and b waits for a; the federation blocks, as reactor-c (every connection has a network input action)
+    Given the federation DisconnectedInput ported from LF, with decentralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms and still runs after 300 ms
+    Then federate 0 sends link messages only at (0 ms, 0)
+    And federate 1 sends link messages only at (0 ms, 0)
+
+  @obligation:rule-success.TagStartsAfterMaxwait
+  Scenario: rule TagStartsAfterMaxwait — LF DisconnectedInput, decentralized, with maxwait 10 ms on federate a: a starts each tag 10 ms late without its input, and the run reaches the timeout with the twin's trace
+    Given the federation DisconnectedInput ported from LF, with decentralized coordination
+    And its receiving federate has maxwait 10 ms
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federated port "main.b.got" has the values "0: 42, 25 ms: 42, 50 ms: 42, 75 ms: 42, 100 ms: 42"
+    And every federate ends at (100 ms, 0)
+    And the federation trace equals the trace of the program without federates
+
   @obligation:rule-failure.TagStartsAfterMaxwait.3
   Scenario: rule TagStartsAfterMaxwait — LF STPParameter: a receiver with maxwait 50 ms and its own timer gets every count on time
     Given the federation STPParameter ported from LF, with decentralized coordination
