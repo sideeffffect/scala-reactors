@@ -258,6 +258,7 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
 ## See Also
 
 - [LF Tools](lf-tools.md)
+- [Allium Features](allium-features.md): every feature as Allium spec, doc and Gherkin scenarios
 - [Federation Implementation](federation-implementation.md): federates, links, RTI on top of enclaves
 - [Deterministic Supervision](deterministic-supervision.md)
 - [Property-Based Testing](../skills/property-based-testing.md)

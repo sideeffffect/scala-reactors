@@ -7,7 +7,7 @@
 
 The build uses **Mill 1.4.0** (see [build tool decision](../project/build-tool-decision.md)).
 All config is in `build.mill`; the launcher script `./mill` is committed. Versions: Scala
-`3.10.1`, JVM `21`, zio-blocks `0.0.57`, cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`,
+`3.10.1`, JVM `21`, zio-blocks `0.0.57`, cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`, cucumber-scala `9.3.0`, scala-allium `0.1.0`,
 munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.1.0`, scalafmt `3.11.5`.
 
 ## Modules
@@ -28,6 +28,9 @@ munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.
 | `examples-typelevel` | runtime-typelevel; generated sources from `lfs-typelevel` (test: + examples-common.test, lfs-typelevel) | the examples on cats-effect |
 | `examples-zio` | runtime-zio; generated sources from `lfs-zio`; `-experimental` (test: + examples-common.test, lfs-zio) | the examples on zio-blocks |
 | `crosscheck` | test only: examples-typelevel, examples-common.test, runtime-zio, lfs-typelevel, lfs-zio, lfsyntax.test | both runtimes and both parsers against each other |
+| `features` | test only: core.test, lfsyntax.test, lf.test, lfs-common, examples-common.test; cucumber-scala, allium-gate/-gherkin/-scalacheck | family-free step traits, `FeatureRunner`, Allium `CoverageGateSuite` ([Allium Features](../project/allium-features.md)) |
+| `features-typelevel` | test only: features.test, examples-typelevel, lfs-typelevel | Gherkin scenarios on cats-effect (`Glue extends AllSteps`) |
+| `features-zio` | test only: features.test, examples-zio, lfs-zio; `-experimental` | Gherkin scenarios on zio-blocks |
 
 Rule (2026-12-03, owner): a module depends on one library family (Typelevel: cats-effect, fs2,
 cats-parse; ZIO: zio-blocks) or on none. Only `crosscheck` uses both. Shared code goes into
