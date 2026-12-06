@@ -146,13 +146,46 @@ Code: `modules/core/src/reactors/Dag.scala` (`Dag`, `DagDelta`),
 - A program with a timeout ends at `(last event, +1 microstep)` when the queue runs empty
   before the timeout. Live created reactors run shutdown there.
 
+## Dynamic bank (spawn per request)
+
+Code: `modules/core/src/reactors/DynamicBank.scala` (`DynamicBank`, `Responder`,
+`DynamicBank.Gather`).
+
+- `DynamicBank[I, O](capacity, make: I => Responder[O])`. Each value on `in` creates
+  `make(request)` in a free slot. When all slots are busy, requests wait in FIFO order.
+  Responses of one tag leave on `out: Output[Vector[O]]` in slot order. A responder is deleted
+  one microstep after it responds, and its slot is reused.
+- Why slots: a static reaction cannot read a dynamic set of ports, and one port takes one
+  source. So responders connect to the channels of a static multiport `Gather`, and the bank's
+  capacity is the multiport width. The request goes to the constructor, so a responder needs no
+  input connection.
+- One mutation (triggered by `in` and the `release` action), one reaction (gather → `out`,
+  schedule `release`). Same pattern as the Sieve: no mutation is triggered by a child.
+
+## LF syntax and examples
+
+- `mutation(triggers) -> effects {= v => ... =}` in a `target Scala` file. The code is a
+  `View => Mutation[?]` lambda, like a `@pure` body.
+- `modules/examples-common/lf/Sieve.lf` (Savina Sieve) and `ActorCreation.lf` (Savina
+  fork-join create: one actor per tick that answers at startup and is deleted at the next tick).
+  `ExamplesContract` checks their outputs, `CrossRuntimeSuite` checks the same trace on both
+  runtimes, and the Scala → LF round trip test checks the export.
+- **Gotcha (round trip):** start a multi-line lambda on the `{=` line (`{= v =>`). The exporter
+  takes the code from `SourceText`, which drops the relative indentation of the body when `v =>`
+  is on its own line. `Code.normalize` then sees a different text.
+- **Gotcha (name clash):** a top-level `reactors.Gather` in `core` silently replaced a test class
+  of the same name in package `reactors` (`StructureSuite`). It compiled, but two tests got empty
+  output. Helper reactors of library combinators now live in the companion
+  (`DynamicBank.Gather`).
+
 ## Tests
 
 - `modules/core/test/src/reactors/MutationContract.scala`: abstract suite. Both runtimes extend
   it (`TypelevelMutationSuite`, `ZioMutationSuite`): startup at the creation tag; shutdown at the
   deletion tag, then the reactor is gone; a new connection carries a present value; connect
   then disconnect; causality-loop rejection; undeclared own output; L7 loop at assembly;
-  `workers` 2/4/8 give the trace of 1 (property).
+  `workers` 2/4/8 give the trace of 1 (property); Sieve primes up to 61 (also with 4 workers);
+  dynamic bank FIFO order and slot reuse with a hand-checked timeline.
 
 ## Alternatives rejected
 
