@@ -472,9 +472,11 @@ object Assembly:
       val r = c.right.flatMap(_.channels)
       val pairs =
         if c.iterated then
+          // As lfc (`ReactorInstance.connectPortInstances`): warn, repeat the left side, the last
+          // repetition may be partial.
           if l.isEmpty || r.size % l.size != 0 then
-            errors += s"connection in ${c.owner}: right width ${r.size} is not a multiple of left width ${l.size}"
-            Vector.empty
+            warnings += s"connection in ${c.owner}: right width ${r.size} is not a multiple of left width ${l.size}"
+          if l.isEmpty then Vector.empty
           else r.indices.map(i => l(i % l.size) -> r(i)).toVector
         else
           if l.size != r.size then

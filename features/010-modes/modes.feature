@@ -203,7 +203,7 @@ Feature: Modes
   # Ported from LF test/C/src/modal_models/MultipleOutputFeeder_2Connections.lf.
   @obligation:rule-success.ModalSourcesShareDestination
   Scenario: rule ModalSourcesShareDestination — connections in two modes feed one output (MultipleOutputFeeder_2Connections)
-    Given the modal test program "MultipleOutputFeeder_2Connections" of the LF test suite
+    Given the LF test program "MultipleOutputFeeder_2Connections"
     When the program runs with the options of its LF target
     Then the ports carry these values at these tags:
       | port      | values                                                                                                                                                                           |
@@ -212,7 +212,7 @@ Feature: Modes
   # Ported from LF test/C/src/modal_models/MultipleOutputFeeder_ReactionConnections.lf.
   @obligation:rule-success.ModalSourcesShareDestination
   Scenario: rule ModalSourcesShareDestination — a connection in one mode and a reaction in another feed one output (MultipleOutputFeeder_ReactionConnections)
-    Given the modal test program "MultipleOutputFeeder_ReactionConnections" of the LF test suite
+    Given the LF test program "MultipleOutputFeeder_ReactionConnections"
     When the program runs with the options of its LF target
     Then the ports carry these values at these tags:
       | port      | values                                                                                                                                                                                       |
@@ -240,7 +240,7 @@ Feature: Modes
   # Ported from LF test/C/src/modal_models/ModalMultiport.lf and ModalMultiportBank.lf.
   @obligation:rule-success.ModalSourcesShareDestination @obligation:rule-success.ModeSwitchesAtEndOfTag
   Scenario Outline: rule ModalSourcesShareDestination — multiports and banks in two modes feed one multiport (<program>)
-    Given the modal test program "<program>" of the LF test suite
+    Given the LF test program "<program>"
     When the program runs with the options of its LF target
     Then the ports carry these values at these tags:
       | port                   | values                         |
@@ -259,7 +259,7 @@ Feature: Modes
   # Ported from LF test/C/src/modal_models/ModalStartupShutdown.lf.
   @obligation:rule-success.ResetEntry @obligation:rule-failure.StartupOnFirstActivation.1
   Scenario: rule ResetEntry — a mode that re-enters itself with reset reruns its reset reactions, not its startup (ModalStartupShutdown)
-    Given the modal test program "ModalStartupShutdown" of the LF test suite
+    Given the LF test program "ModalStartupShutdown"
     When the program runs with the options of its LF target
     Then the mode reactions of "main.m" run at
       | time    | microstep | reaction  |
@@ -295,7 +295,7 @@ Feature: Modes
   # Ported from LF test/C/src/modal_models/ModalAfter.lf.
   @obligation:rule-success.HistoryEntry @obligation:invariant.ModeEvent.SuspendedKeepsRemainingDelay
   Scenario: rule HistoryEntry — a delayed connection inside a mode follows mode-local time (ModalAfter)
-    Given the modal test program "ModalAfter" of the LF test suite
+    Given the LF test program "ModalAfter"
     When the program runs with the options of its LF target
     Then the ports carry these values at these tags:
       | port                      | values                                                   |
@@ -307,7 +307,7 @@ Feature: Modes
   # Ported from LF test/C/src/modal_models/ModalCycleBreaker.lf.
   @obligation:invariant.NoOrderAcrossModes
   Scenario: invariant NoOrderAcrossModes — reactions of different modes have no order, so a loop through them is no causality loop (ModalCycleBreaker)
-    Given the modal test program "ModalCycleBreaker" of the LF test suite
+    Given the LF test program "ModalCycleBreaker"
     When the program runs with the options of its LF target
     Then the ports carry these values at these tags:
       | port      | values                                                                                         |
@@ -316,7 +316,7 @@ Feature: Modes
   # Ported from LF test/C/src/modal_models/BanksModalStateReset.lf (ModalStateReset.lf, ModalStateResetAuto.lf).
   @obligation:rule-success.ResetEntry @obligation:rule-success.HistoryEntry
   Scenario: rule ResetEntry — banks of modal reactors reset their state by reaction(reset) or reset state (BanksModalStateReset)
-    Given the modal test program "BanksModalStateReset" of the LF test suite
+    Given the LF test program "BanksModalStateReset"
     When the program runs with the options of its LF target
     Then the ports carry these values at these tags:
       | port                     | values                                                                                                                       |
@@ -328,7 +328,7 @@ Feature: Modes
   # Ported from LF test/C/src/concurrent/ModesWithWatchdog.lf.
   @obligation:invariant.OnlyActiveModesReact
   Scenario: invariant OnlyActiveModesReact — a watchdog outside the modes triggers its reaction only while that mode is active (ModesWithWatchdog)
-    Given the modal test program "ModesWithWatchdog" of the LF test suite
+    Given the LF test program "ModesWithWatchdog"
     When the program runs with the options of its LF target
     # The expiry is at the logical tag start + timeout (feature 014), together with the timer.
     Then the mode reactions of "main.m" run at

@@ -51,36 +51,6 @@ object ModeSteps:
         (e.tag.time, e.tag.microstep, e.reaction.drop(path.length + 1), out.getOrElse(""))
     }
 
-  /** Parses `"0 @ 0 ms; 2 @ 500 ms; 0 @ 500 ms/1"` (value @ time/microstep); `"none"` is empty. */
-  def parseTagged(s: String): Vector[(Tag, String)] =
-    if s.trim == "none" then Vector.empty
-    else
-      s.split(";").toVector.map(_.trim).map { item =>
-        val i = item.lastIndexOf(" @ ")
-        Steps.check(i > 0, s"bad entry '$item', expected 'value @ time[/microstep]'")
-        val (d, m) = item.drop(i + 3).split("/").toList match
-          case List(d)    => (d, 0L)
-          case List(d, m) => (d, m.trim.toLong)
-          case _          => throw AssertionError(s"bad tag in '$item'")
-        Tag(Steps.duration(d).toNanos, m) -> item.take(i).trim
-      }
-
-  /** Expands `a{1,2}[0..1].b` to `a1[0].b`, `a1[1].b`, `a2[0].b`, `a2[1].b`. */
-  def expand(port: String): Vector[String] =
-    val range = """\[(\d+)\.\.(\d+)\]""".r
-    val alts = """\{([^}]*)\}""".r
-    (alts.findFirstMatchIn(port), range.findFirstMatchIn(port)) match
-      case (Some(m), _) =>
-        m.group(1)
-          .split(",")
-          .toVector
-          .flatMap(a => expand(port.take(m.start) + a.trim + port.drop(m.end)))
-      case (None, Some(m)) =>
-        (m.group(1).toInt to m.group(2).toInt).toVector.flatMap(k =>
-          expand(port.take(m.start) + s"[$k]" + port.drop(m.end))
-        )
-      case (None, None) => Vector(port)
-
   /** A tag at which one modal reactor runs reactions of two of its modes, if any. Shutdown
     * reactions at the last tag are exempt: they run for every mode that was ever active.
     */
@@ -401,33 +371,9 @@ trait ModeSteps extends World:
     PropertyCheck.run("HistoryEntry", prop, minSuccessfulTests = 150).orThrow
   }
 
-  private var upstreamCfg = fast
-
-  Given("""the modal test program {string} of the LF test suite""") { (n: String) =>
-    val (make, cfg) =
-      ModeUpstream.programs.getOrElse(n, throw AssertionError(s"no ported program $n"))
-    program = Some(make)
-    upstreamCfg = cfg
-  }
-
   Given("""the MultipleOutputFeeder program with a second {word} source of "count" {string}""") {
     (second: String, where: String) =>
       program = Some(() => ModeUpstream.FeederClashMain(where, second))
-  }
-
-  When("""the program runs with the options of its LF target""") { () =>
-    runProgram(upstreamCfg)
-  }
-
-  Then("""the ports carry these values at these tags:""") { (table: DataTable) =>
-    table.asMaps().asScala.toVector.foreach { row =>
-      val m = row.asScala
-      val exp = parseTagged(m("values"))
-      expand(m("port")).foreach { p =>
-        val got = run.valuesOf(p).map((t, v) => t -> v.toString)
-        Steps.equal(got, exp, s"values of $p")
-      }
-    }
   }
 
   Then("""no modal reactor runs reactions of two of its modes at one tag""") { () =>

@@ -7,8 +7,16 @@
 -- Implementation: modules/core/src/reactors/Model.scala `Bank`, `BankPorts`, `MultiPort`,
 -- `Interleaved`, `Reactor.bank`, `Reactor.broadcast`; Assembly.scala `pairs` (connection pairing).
 --
--- Deviation from upstream: none in behaviour. A width mismatch is a warning, as in LF; the
--- surplus channels stay unconnected.
+-- Widths that do not match are a warning, as in LF (LFValidator `checkConnection`): for a plain
+-- connection the surplus channels stay unconnected; for a broadcast the left side repeats and the
+-- last repetition may be partial (lfc `ReactorInstance.connectPortInstances`).
+-- LF tests ported as scenarios (test/C/src/multiport): MultiportFromHierarchy, InterleavedHierarchy,
+-- NestedInterleavedBanks, NestedBanks, BroadcastAfter, MultiportToBankAfter, DualBanks,
+-- MultiportToMultiport2, BankIndexInitializer, ReactionToContainedBank, ReactionToContainedBank2,
+-- ReactionToContainedBankMultiport, Sparse.
+--
+-- Deviation from upstream: none in behaviour. Until 2026-12-06 a broadcast whose right width is
+-- not a multiple of the left width was an assembly error; it is now a warning, as in LF.
 
 ------------------------------------------------------------
 -- Entities
@@ -17,12 +25,17 @@
 entity Bank {
     width: Integer
     members: BankMember with bank = this
+    input_writes: MemberInputWrite with bank = this
 }
 
 -- One instance of a bank. `bank_index` in LF, `bankIndex` in Scala.
 entity BankMember {
     bank: Bank
     index: Integer
+    -- A parameter whose initializer uses `bank_index` (LF `value = {= table[bank_index] =}`).
+    parameter: Integer
+    -- The initializer evaluated with `bank_index = index`.
+    initializer_at_index: Integer
     -- The observable behaviour of the member: its reactions, tags and values, relative to itself.
     behaviour: String
     -- The behaviour of the same reactor instantiated alone, with the same parameters.
@@ -42,6 +55,14 @@ entity Channel {
     present: Boolean
 }
 
+-- The k-th present channel that a reaction sees when it iterates a multiport
+-- (`presentChannels` in Scala, `lf_multiport_iterator` in C).
+entity PresentChannelRead {
+    port: Multiport
+    position: Integer
+    channel: Integer
+}
+
 -- One channel of `b.p` (a port `p` of width `port_width` in each member of bank `b`) in a
 -- connection: its position in the flattened list.
 entity BankPortChannel {
@@ -54,9 +75,12 @@ entity BankPortChannel {
     interleaved_position: Integer
 }
 
--- A connection statement after flattening: `left -> right` or `(left)+ -> right`.
+-- A connection statement after flattening: `left -> right` or `(left)+ -> right`. Each side is a
+-- list of port references (`a1.out, a2.out -> b.in`).
 entity Connection {
     kind: plain | broadcast
+    -- The `after` delay, if any; it applies to every channel pair.
+    delay: Duration?
     left_width: Integer
     right_width: Integer
     -- True when right_width is a multiple of left_width.
@@ -72,6 +96,39 @@ entity ChannelPair {
     connection: Connection
     left: Integer
     right: Integer
+    -- The delay from the left channel to the right channel.
+    delay: Duration?
+}
+
+-- One channel of the k-th port reference of a side of a connection: its position in the side's
+-- flattened list.
+entity ListedChannel {
+    connection: Connection
+    -- The total width of the port references before this one on the same side.
+    offset: Integer
+    channel: Integer
+    position: Integer
+}
+
+-- A chain of direct connections (no `after`, no `~>`) through levels of hierarchy, from a channel
+-- a reaction writes to a channel a reaction reads (`src.out -> out` in a container, then
+-- `a.out -> b.in`).
+entity ChannelPath {
+    sent_time: Duration
+    sent_microstep: Integer
+    received_time: Duration
+    received_microstep: Integer
+    sent: String
+    received: String
+}
+
+-- A reaction that writes an input of a member of a bank (`lf_set(test[i].in, v)`).
+entity MemberInputWrite {
+    bank: Bank
+    -- True when the bank is a child of the reaction's reactor.
+    bank_is_child: Boolean
+    -- True when the reaction lists the bank port (`-> test.in`) as an effect.
+    declared: Boolean
 }
 
 ------------------------------------------------------------
@@ -103,16 +160,32 @@ rule WidthMismatchWarns {
             connection.connected = connection.right_width
 }
 
--- `(left)+ -> right` repeats the left side until it fills the right side. The right width must be
--- a multiple of the left width; otherwise the program does not assemble.
+-- `(left)+ -> right` repeats the left side until it fills the right side.
 rule BroadcastRepeatsLeft {
     when: ConnectionAssembled(connection)
     requires: connection.kind = broadcast
-    requires: connection.right_is_multiple
     ensures: connection.connected = connection.right_width
     ensures:
         for p in connection.pairs:
             p.left = p.right - (p.right / connection.left_width) * connection.left_width
+}
+
+-- A broadcast whose right width is not a multiple of the left width is a warning, as in LF: the
+-- last repetition of the left side is partial.
+rule BroadcastWidthWarns {
+    when: ConnectionAssembled(connection)
+    requires: connection.kind = broadcast
+    requires: not connection.right_is_multiple
+    ensures: connection.warned = true
+}
+
+-- A reaction may write the inputs of the members of a bank that is its child, one by one, when it
+-- declares the bank port as an effect (DualBanks.lf, ReactionToContainedBank.lf).
+rule ReactionWritesBankInputs {
+    when: ReactionWritesMemberInput(write)
+    requires: write.bank_is_child
+    requires: write.declared
+    ensures: MemberInputSet(write)
 }
 
 -- A reaction triggered by a multiport runs when any of its channels is present. It reads the
@@ -157,4 +230,40 @@ invariant InterleavedOrder {
 invariant MemberRunsLikeAlone {
     for m in BankMembers:
         m.behaviour = m.behaviour_alone
+}
+
+-- `a, b -> c`: the port references of one side are concatenated in order.
+invariant ConcatenatedOrder {
+    for c in ListedChannels:
+        c.position = c.offset + c.channel
+}
+
+-- `after d` on a connection between banks or multiports delays every channel pair by d
+-- (BroadcastAfter.lf, MultiportToBankAfter.lf).
+invariant EveryChannelDelayed {
+    for p in ChannelPairs:
+        p.delay = p.connection.delay
+}
+
+-- Direct connections compose through levels of hierarchy: the value arrives at the same tag
+-- (MultiportFromHierarchy.lf, NestedBanks.lf).
+invariant ChannelPathsCompose {
+    for p in ChannelPaths:
+        p.received_time = p.sent_time and p.received_microstep = p.sent_microstep
+            and p.received = p.sent
+}
+
+-- A parameter initializer may use `bank_index`: each member gets the value at its own index
+-- (BankIndexInitializer.lf).
+invariant BankIndexInInitializers {
+    for m in BankMembers:
+        m.parameter = m.initializer_at_index
+}
+
+-- A reaction iterates the present channels of a multiport in increasing channel order, whatever
+-- order they were written in (Sparse.lf).
+invariant PresentChannelsInOrder {
+    for a in PresentChannelReads:
+        for b in PresentChannelReads:
+            a.port = b.port and a.position < b.position implies a.channel < b.channel
 }

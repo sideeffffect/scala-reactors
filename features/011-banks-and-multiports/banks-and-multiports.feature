@@ -63,11 +63,26 @@ Feature: Banks and multiports
     When the program runs in fast mode with timeout 10 ms
     Then the multiport receives "0, 1, 0, 1"
 
-  @obligation:rule-failure.BroadcastRepeatsLeft.2
-  Scenario: rule BroadcastRepeatsLeft — the right width must be a multiple of the left width
+  @obligation:rule-success.BroadcastWidthWarns
+  Scenario: rule BroadcastWidthWarns — a right width that is not a multiple of the left width warns; the last repetition is partial (as lfc)
     Given a bank of 2 sources, each writing its bank index, broadcast to a multiport of width 3
     When the program runs in fast mode with timeout 10 ms
-    Then the bank program is rejected with an error containing "right width 3 is not a multiple of left width 2"
+    Then the connection gives the warning "right width 3 is not a multiple of left width 2"
+    And the multiport receives "0, 1, 0"
+
+  @obligation:rule-failure.BroadcastWidthWarns.2
+  Scenario: rule BroadcastWidthWarns — a broadcast whose right width is a multiple of the left width does not warn
+    Given a bank of 2 sources, each writing its bank index, broadcast to a multiport of width 4
+    When the program runs in fast mode with timeout 10 ms
+    Then the connection gives no width warning
+    And the multiport receives "0, 1, 0, 1"
+
+  @obligation:rule-failure.BroadcastWidthWarns.1
+  Scenario: rule BroadcastWidthWarns — a plain connection to a wider side does not repeat its left side
+    Given a bank of 2 sources, each writing its bank index, connected to a multiport of width 4
+    When the program runs in fast mode with timeout 10 ms
+    Then the connection gives the warning "left width 2 != right width 4"
+    And the multiport receives "0, 1, -, -"
 
   @obligation:rule-success.MultiportTriggersReaction @obligation:projection.Multiport.present_channels
   @obligation:derived.Multiport.is_present
@@ -86,3 +101,136 @@ Feature: Banks and multiports
   @obligation:invariant.MemberRunsLikeAlone
   Scenario: invariant MemberRunsLikeAlone — for any network, each bank member runs like the network alone
     Then for any network, each member of a bank of 1 to 3 copies runs exactly like the network alone
+
+  # Ported from LF test/C/src/multiport/MultiportFromHierarchy.lf: the source is two levels down.
+  @obligation:invariant.ChannelPathsCompose
+  Scenario: invariant ChannelPathsCompose — a multiport passes up two levels of hierarchy (MultiportFromHierarchy)
+    Given the LF test program "MultiportFromHierarchy"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port       | values                                                                                                                                  |
+      | main.b.got | 6 @ 0 ms; 22 @ 200 ms; 38 @ 400 ms; 54 @ 600 ms; 70 @ 800 ms; 86 @ 1000 ms; 102 @ 1200 ms; 118 @ 1400 ms; 134 @ 1600 ms; 150 @ 1800 ms; 166 @ 2000 ms |
+
+  # Ported from LF test/C/src/multiport/InterleavedHierarchy.lf.
+  @obligation:invariant.InterleavedOrder
+  Scenario: invariant InterleavedOrder — a bank of multiports into interleaved inputs of another bank (InterleavedHierarchy)
+    Given the LF test program "InterleavedHierarchy"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port          | values                                             |
+      | main.b[0].got | 0, 0, 0 @ 0 ms; 2, 2, 2 @ 10 ms; 4, 4, 4 @ 20 ms   |
+      | main.b[1].got | 1, 1, 1 @ 0 ms; 3, 3, 3 @ 10 ms; 5, 5, 5 @ 20 ms   |
+
+  # Ported from LF test/C/src/multiport/NestedInterleavedBanks.lf.
+  @obligation:invariant.InterleavedOrder @obligation:invariant.ChannelPathsCompose
+  Scenario: invariant InterleavedOrder — interleaved inside a bank, read through a bank port one level up (NestedInterleavedBanks)
+    Given the LF test program "NestedInterleavedBanks"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port       | values                         |
+      | main.c.got | 1, 3, 2, 4, 5, 7, 6, 8 @ 0 ms  |
+
+  # Ported from LF test/C/src/multiport/NestedBanks.lf: (a.x)+ -> c.z, d.u, e.t.
+  @obligation:invariant.ConcatenatedOrder @obligation:invariant.BankMajorOrder @obligation:invariant.ChannelPathsCompose
+  Scenario: invariant ConcatenatedOrder — banks inside banks, a broadcast to a list of ports (NestedBanks)
+    Given the LF test program "NestedBanks"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port            | values                          |
+      | main.c[0].f.got | 0 @ 0 ms                        |
+      | main.c[0].g.got | 1 @ 0 ms                        |
+      | main.c[1].f.got | 2 @ 0 ms                        |
+      | main.c[1].g.got | 3 @ 0 ms                        |
+      | main.c[2].f.got | 4 @ 0 ms                        |
+      | main.c[2].g.got | 5 @ 0 ms                        |
+      | main.d.got      | 6, 7 @ 0 ms                     |
+      | main.e.got      | 0, 1, 2, 3, 4, 5, 6, 7 @ 0 ms   |
+
+  # Ported from LF test/C/src/multiport/MultiportToMultiport2.lf: a1.out, a2.out -> b.in.
+  @obligation:invariant.ConcatenatedOrder
+  Scenario: invariant ConcatenatedOrder — two multiports on the left side fill one multiport in order (MultiportToMultiport2)
+    Given the LF test program "MultiportToMultiport2"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port       | values                |
+      | main.b.got | 0, 1, 2, 0, 1 @ 0 ms  |
+
+  # Ported from LF test/C/src/multiport/BroadcastAfter.lf.
+  @obligation:invariant.EveryChannelDelayed @obligation:rule-success.BroadcastRepeatsLeft
+  Scenario: invariant EveryChannelDelayed — a broadcast with after delays every member (BroadcastAfter)
+    Given the LF test program "BroadcastAfter"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port             | values          |
+      | main.b[0..3].got | 42 @ 1000 ms    |
+
+  # Ported from LF test/C/src/multiport/MultiportToBankAfter.lf.
+  @obligation:invariant.EveryChannelDelayed
+  Scenario: invariant EveryChannelDelayed — a multiport to a bank with after (MultiportToBankAfter)
+    Given the LF test program "MultiportToBankAfter"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port          | values       |
+      | main.b[0].got | 0 @ 1000 ms  |
+      | main.b[1].got | 1 @ 1000 ms  |
+      | main.b[2].got | 2 @ 1000 ms  |
+
+  # Ported from LF test/C/src/multiport/BankIndexInitializer.lf.
+  @obligation:invariant.BankIndexInInitializers
+  Scenario: invariant BankIndexInInitializers — a parameter initializer uses the bank index (BankIndexInitializer)
+    Given the LF test program "BankIndexInitializer"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port          | values               |
+      | main.sink.got | 4, 3, 2, 1 @ 0 ms    |
+
+  # Ported from LF test/C/src/multiport/DualBanks.lf.
+  @obligation:rule-success.ReactionWritesBankInputs
+  Scenario: rule ReactionWritesBankInputs — one reaction writes the inputs of two banks (DualBanks)
+    Given the LF test program "DualBanks"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port               | values           |
+      | main.hellos[0].got | Hello 0 @ 0 ms   |
+      | main.hellos[1].got | Hello 1 @ 0 ms   |
+      | main.hellos[2].got | Hello 2 @ 0 ms   |
+      | main.worlds[0].got | World 0 @ 0 ms   |
+      | main.worlds[1].got | World 1 @ 0 ms   |
+      | main.worlds[2].got | World 2 @ 0 ms   |
+
+  # Ported from LF test/C/src/multiport/ReactionToContainedBank.lf, ReactionToContainedBank2.lf, ReactionToContainedBankMultiport.lf.
+  @obligation:rule-success.ReactionWritesBankInputs
+  Scenario Outline: rule ReactionWritesBankInputs — a reaction writes the inputs of a contained bank every 100 ms (<program>)
+    Given the LF test program "<program>"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port   | values   |
+      | <port> | <values> |
+
+    Examples:
+      | program                          | port                      | values                                                                                                                                    |
+      | ReactionToContainedBank          | main.test[0..1].got       | 1 @ 0 ms; 2 @ 100 ms; 3 @ 200 ms; 4 @ 300 ms; 5 @ 400 ms; 6 @ 500 ms; 7 @ 600 ms; 8 @ 700 ms; 9 @ 800 ms; 10 @ 900 ms; 11 @ 1000 ms         |
+      | ReactionToContainedBank2         | main.a.test[0..1].got     | 1 @ 0 ms; 2 @ 100 ms; 3 @ 200 ms; 4 @ 300 ms; 5 @ 400 ms; 6 @ 500 ms; 7 @ 600 ms; 8 @ 700 ms; 9 @ 800 ms; 10 @ 900 ms; 11 @ 1000 ms         |
+      | ReactionToContainedBank2         | main.b.test[0..3].got     | 1 @ 0 ms; 2 @ 100 ms; 3 @ 200 ms; 4 @ 300 ms; 5 @ 400 ms; 6 @ 500 ms; 7 @ 600 ms; 8 @ 700 ms; 9 @ 800 ms; 10 @ 900 ms; 11 @ 1000 ms         |
+      | ReactionToContainedBankMultiport | main.test[0..1].got       | 1, 2 @ 0 ms; 3, 4 @ 100 ms; 5, 6 @ 200 ms; 7, 8 @ 300 ms; 9, 10 @ 400 ms; 11, 12 @ 500 ms; 13, 14 @ 600 ms; 15, 16 @ 700 ms; 17, 18 @ 800 ms; 19, 20 @ 900 ms; 21, 22 @ 1000 ms |
+
+  @obligation:rule-failure.ReactionWritesBankInputs.1
+  Scenario: rule ReactionWritesBankInputs — a reaction cannot write the inputs of a bank two levels down
+    Given a reaction that writes the inputs of a bank inside its child
+    When the program runs in fast mode with timeout 10 ms
+    Then the bank program is rejected with an error containing "cannot be an effect of this reaction"
+
+  @obligation:rule-failure.ReactionWritesBankInputs.2
+  Scenario: rule ReactionWritesBankInputs — a reaction must declare the bank port it writes
+    Given a reaction that writes the inputs of a child bank without declaring them
+    When the program runs in fast mode with timeout 10 ms
+    Then the bank program is rejected with an error containing "which is not among its effects"
+
+  # Ported from LF test/C/src/multiport/Sparse.lf: each tag writes the higher channel first.
+  @obligation:invariant.PresentChannelsInOrder
+  Scenario: invariant PresentChannelsInOrder — a reaction sees the present channels in increasing order (Sparse)
+    Given the LF test program "Sparse"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port       | values |
+      | main.d.got | 0=0 1=1 @ 0 ms; 1=1 2=2 @ 1 ms; 2=2 3=3 @ 2 ms; 3=3 4=4 @ 3 ms; 4=4 5=5 @ 4 ms; 5=5 6=6 @ 5 ms; 6=6 7=7 @ 6 ms; 7=7 8=8 @ 7 ms; 8=8 9=9 @ 8 ms; 9=9 10=10 @ 9 ms; 10=10 11=11 @ 10 ms; 11=11 12=12 @ 11 ms; 12=12 13=13 @ 12 ms; 13=13 14=14 @ 13 ms; 14=14 15=15 @ 14 ms; 15=15 16=16 @ 15 ms; 16=16 17=17 @ 16 ms; 17=17 18=18 @ 17 ms; 18=18 19=19 @ 18 ms; 0=0 19=19 @ 19 ms; 0=0 1=1 @ 20 ms |

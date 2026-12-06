@@ -130,7 +130,14 @@ reactor TwoModes {
 - Connections flatten channels: bank-major order (b, p). `interleaved(nodes.in)` uses port-major
   order (p, b). `nodes.out -> interleaved(nodes.in)` builds a full mesh where output channel = target
   member and input channel = source member. Not supported in TS and Rust.
-- Broadcast: `(a.out)+ -> d.in`. The left count must divide the right count.
+- Broadcast: `(a.out)+ -> d.in`. The handbook says the left count must divide the right count,
+  but `LFValidator.checkConnection` only warns and lfc (`ReactorInstance.connectPortInstances`)
+  repeats the left side with a partial last repetition. Our `Assembly` errored until 2026-12-06;
+  now it warns and repeats, as lfc ([Banks and Multiports](../../docs/features/011-banks-and-multiports.md)).
+- One side of a connection may list several port references (`a1.out, a2.out -> b.in`): their
+  channels are concatenated. `after` applies to every channel pair. Channel iteration
+  (`lf_multiport_iterator`) is in increasing channel order whatever the write order (`Sparse.lf`).
+  13 LF multiport tests are ported as scenarios (`steps/BankUpstream.scala`).
 - All connections to one multiport destination must be in one statement.
 
 ## Generic reactors

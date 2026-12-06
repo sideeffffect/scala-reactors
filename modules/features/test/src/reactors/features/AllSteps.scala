@@ -32,5 +32,6 @@ trait AllSteps
     with SupervisionSteps
     with TimerSteps
     with TransportSteps
+    with UpstreamSteps
     with VirtualClockSteps
     with WatchdogSteps
