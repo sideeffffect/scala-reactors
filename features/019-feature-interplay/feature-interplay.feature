@@ -46,15 +46,15 @@ Feature: Feature interplay
 
   # Mutations and supervision
 
-  @obligation:rule-success.CreatedChildSupervised @obligation:rule-entity-creation.CreatedChildSupervised.1 @obligation:rule-failure.FailedMutationIsFault.1 @obligation:rule-failure.RestForOneFollowsStartOrder.1
+  @obligation:rule-success.CreatedChildSupervised @obligation:rule-entity-creation.CreatedChildSupervised.1 @obligation:rule-failure.FailedMutationIsFault.1
   Scenario: rule CreatedChildSupervised — a reactor created by a mutation can be supervised
     When the interplay program "supervised created child" runs in fast mode with timeout 45 ms on 1 and 4 workers
     Then interplay port "main.d.out" has the values "10 ms: 1, 20 ms: 2, 30 ms microstep 1: 1, 40 ms: 2"
     And interplay port "main.s0.out" has the values "0 ms: 1, 10 ms: 2, 20 ms: 3, 30 ms: 4, 40 ms: 5"
     And the supervisor log "main.log" is "30 ms microstep 1: Crashed(main.d, main.d.reaction_1, java.lang.IllegalStateException: boom)"
 
-  @obligation:rule-success.RestartRestoresDeclared
-  Scenario: rule RestartRestoresDeclared — one-for-all restarts dynamic children too
+  @obligation:rule-success.RestartRestoresDeclared @obligation:rule-failure.RestForOneFollowsStartOrder.1
+  Scenario: rule RestartRestoresDeclared — one-for-all restarts dynamic children too, and the declared child started before the failing one
     When the interplay program "one-for-all with a dynamic child" runs in fast mode with timeout 45 ms on 1 and 4 workers
     Then interplay port "main.d.out" has the values "10 ms: 1, 20 ms: 2, 30 ms: 3, 30 ms microstep 1: 1, 40 ms: 2"
     And interplay port "main.s0.out" has the values "0 ms: 1, 10 ms: 2, 20 ms: 3, 30 ms microstep 1: 1, 40 ms: 2"
