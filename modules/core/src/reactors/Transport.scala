@@ -41,11 +41,16 @@ enum Frame:
   /** A federate has finished (`RESIGN`). */
   case Done(federate: Int)
 
-  /** The connection from `federate` closed without `Done` (reactor-c: the socket closed, the
-    * federate is `NOT_CONNECTED`). The receiver's transport makes it after the last frame from
-    * there; it never goes on the wire.
+  /** The connection from node `federate` (a federate, or the RTI: `Transport.Rti`) closed
+    * (reactor-c: the socket closed; a federate without `Done` is `NOT_CONNECTED`). The receiver's
+    * transport makes it after the last frame from there; it never goes on the wire.
     */
   case Lost(federate: Int)
+
+  /** `node` stops abnormally (`FAILED`): a federate to the RTI when its run fails; the RTI
+    * (`Transport.Rti`) to every federate when it must stop before the federation has finished.
+    */
+  case Failed(node: Int)
 
 object Frame:
 
@@ -90,6 +95,7 @@ object Frame:
       case StopGranted(t) => tag(t)
       case Done(n)        => out.writeInt(n)
       case Lost(n)        => out.writeInt(n)
+      case Failed(n)      => out.writeInt(n)
     out.flush()
     bytes.toByteArray
 
@@ -115,19 +121,20 @@ object Frame:
       case 10 => StopGranted(tag())
       case 11 => Done(in.readInt())
       case 12 => Lost(in.readInt())
+      case 13 => Failed(in.readInt())
       case k  => throw ReactorError(s"unknown frame kind $k")
 
 /** The sending side of one node. Thread-safe and non-blocking. */
 trait Endpoint:
   def send(to: Int, f: Frame): Unit
 
-  /** The node sends no more. In memory, each node it sent to then gets [[Frame.Lost]] after its
-    * last frame; over TCP that happens when the transport closes its sockets.
+  /** The node sends no more: each node it sent to gets [[Frame.Lost]] after its last frame (over
+    * TCP: its connections close after their queued frames).
     */
   def close(): Unit
 
 /** Moves frames between the nodes of one federation. Delivery is reliable and in order for each
-  * pair of nodes (as TCP); frames from one sender reach `deliver` one at a time. When a federate's
+  * pair of nodes (as TCP); frames from one sender reach `deliver` one at a time. When a node's
   * connection ends (its endpoint closes, its process stops), each node it sent to gets
   * [[Frame.Lost]] after its last frame.
   */
@@ -199,7 +206,7 @@ final class InMemoryTransport(
       if !closed.add(me) then Vector.empty
       else queues.keys.collect { case (`me`, to) => to }.toVector
     }
-    if me >= 0 then peers.foreach(to => send(me, to, Frame.Lost(me), last = true))
+    peers.foreach(to => send(me, to, Frame.Lost(me), last = true))
 
   private def send(from: Int, to: Int, f: Frame, last: Boolean = false): Unit =
     val frame = if serialize then Frame.fromBytes(Frame.toBytes(f)) else f

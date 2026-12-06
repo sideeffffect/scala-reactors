@@ -110,9 +110,12 @@ object Runtime:
   def runFederate(asm: Assembly, index: Int, cfg: RunConfig, transport: Transport): IO[RunResult] =
     Dispatcher.parallel[IO](await = false).use { dispatcher =>
       Resource
-        .make(now.flatMap(t => IO(FederateLink(asm, index, transport, t))))(l => IO(l.close()))
+        .makeCase(now.flatMap(t => IO(FederateLink(asm, index, transport, t)))) {
+          case (l, Resource.ExitCase.Succeeded) => IO(l.close())
+          case (l, _)                           => IO(l.fail())
+        }
         .use { link =>
-          IO.async_[Long](cb => link.onStart(t => cb(Right(t)))).flatMap { startTime =>
+          IO.async_[Long](cb => link.onStart(cb)).flatMap { startTime =>
             val prog = Engine.federate(asm, cfg, startTime, platform(dispatcher), link)
             launch(prog).use(_.join)
           }

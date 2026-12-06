@@ -42,11 +42,27 @@ trait Family:
   /** Runs every federate of `main` over `transport`; one result per federate. */
   def runFederation(main: Federation, cfg: RunConfig, transport: Transport): Vector[RunResult]
 
-  /** Runs every federate of `main` over TCP on `addresses`; one result per federate. */
+  /** Runs every federate of `main` over TCP on `addresses` (seen through `wrap`); one result per
+    * federate.
+    */
   def runFederationTcp(
       main: Federation,
       cfg: RunConfig,
-      addresses: Map[Int, Host]
+      addresses: Map[Int, Host],
+      wrap: Transport => Transport = identity
+  ): Vector[RunResult]
+
+  /** Runs every federate of `main` over `transport` (TCP on `addresses` when given) with an RTI
+    * that, `after` it has sent the start time, ends early: `abort` (sends `Failed`, then closes) or
+    * only closes its connections. One result per federate; the RTI's end is not awaited.
+    */
+  def runFederationRtiEnds(
+      main: Federation,
+      cfg: RunConfig,
+      transport: Transport,
+      addresses: Option[Map[Int, Host]],
+      after: Duration,
+      abort: Boolean
   ): Vector[RunResult]
 
   /** Runs `main` in memory and merges the federates' results, as a generated `main` does. */

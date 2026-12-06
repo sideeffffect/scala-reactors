@@ -351,6 +351,7 @@ object Engine:
     private var sentNet: Option[Tag] = None
     private var sentLtc: Option[Tag] = None
     private var sentDone = false
+    private var rtiGone = false
     private val armed = mutable.Map.empty[Int, Long]
 
     // Per enclave: the latest physical time claimed as a floor (in a horizon or a NET). A physical
@@ -636,6 +637,25 @@ object Engine:
           if known.contains(id) then known(id) = Ordering[Tag].max(known(id), below)
           else if below == Tag.Forever then physOpen -= id
           wake += enclaveOfPort(asm.edges(id).dst)
+        // reactor-c `handle_rti_failed_message`: the RTI sends no more grant (TAG forever), unknown
+        // inputs no longer hold a level, and every enclave stops one microstep after its current
+        // tag. After `Done` the RTI's normal close changes nothing.
+        case Frame.Lost(Transport.Rti) | Frame.Failed(Transport.Rti) =>
+          if !sentDone && !rtiGone then
+            rtiGone = true
+            link.foreach { l =>
+              l.rtiFailed()
+              System.err.println(
+                s"reactors: federate ${l.name}: the RTI has failed; it stops one microstep later"
+              )
+            }
+            val s = stopFloor.map(_.nextMicrostep).maxOption.getOrElse(startTag.nextMicrostep)
+            stop = Some(stop.fold(s)(Ordering[Tag].min(_, s)))
+            stopBound = None
+            if centralized then
+              grant = Some(Tag.Forever)
+              known.keys.toVector.foreach(id => known(id) = Tag.Forever)
+            wake ++= runs.keys
         case Frame.Lost(j) =>
           // reactor-c `mark_inputs_known_absent`: decentralized, no input from `j` comes any more
           // (centralized: the RTI's grants say so). A physical link from `j` ends.

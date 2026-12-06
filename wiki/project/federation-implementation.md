@@ -1,7 +1,7 @@
 # Federation Implementation
 
 > Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018 and 029, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
-> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md); [reactor-c tag helpers and LF physical min delay](../../raw/distributed/2026-12-06-reactor-c-tag-helpers-and-physical-min-delay.md)
+> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md); [reactor-c tag helpers and LF physical min delay](../../raw/distributed/2026-12-06-reactor-c-tag-helpers-and-physical-min-delay.md); [reactor-c failed and lost RTI](../../raw/distributed/2026-12-06-reactor-c-failed-and-lost-rti.md)
 
 ## Overview
 
@@ -264,7 +264,34 @@ and no more forwarding to i (reactor-c drops messages to a `NOT_CONNECTED` feder
 `mark_inputs_known_absent`); centralized relies on the grants. Scenarios in
 `features/018-transports/`: hand-fed RTI, and `FederationSupport.crashAfter`, a transport wrapper
 that closes the source's endpoint after its k-th message; without the rule all four runs hung.
-A lost RTI is not detected (deviation).
+The same crash runs over TCP (`Family.runFederationTcp(wrap = crashAfter(...))`).
+
+### Failed nodes and a lost RTI
+
+Spec 018 rules `FailedFederateResigns` and `FederateStopsWhenRtiFails` (2026-12-06; reactor-c
+`send_failed_signal`, `handle_federate_failed`, `listen_to_rti_net` → `handle_rti_failed_message`,
+RTI `termination`).
+
+- `Frame.Failed(node)` (kind 13). A federate whose run fails sends `Failed(me)` instead of `Done`:
+  `FederateLink.fail()` (ZIO `runFederate`: `NonFatal` catch; Typelevel: `Resource.makeCase`,
+  any exit but `Succeeded`). The RTI: `failedSet`, then the same `disconnect(i)` as `Lost`
+  (physical-link end markers, `resign`). `Rti.failed` lists them.
+- `Rti.abort()`: `Failed(RTI)` to every federate not done, then close (reactor-c `termination` on
+  a signal).
+- Federate side, `Coordinator.receive` on `Lost(RTI)` or `Failed(RTI)` before `sentDone`: stop tag
+  = min(existing, latest begun tag + 1 µstep) (`stopFloor`; before any tag, start + 1 µstep),
+  `stopBound = None`; centralized: `grant = Forever`, every input known to forever; wake all.
+  `FederateLink.rtiFailed()` drops later frames to the RTI. Before `Start`, `onStart` fails with
+  "the RTI failed before the start".
+- Transports: every closing endpoint now makes `Lost(me)` at every peer, the RTI too (the old
+  `me >= 0` guards are gone in `InMemoryTransport.close` and both TCP read loops). A federate's
+  `Lost(RTI)` after its `Done` changes nothing (the normal end).
+- Tests: `Family.runFederationRtiEnds(main, cfg, transport, addresses, after, abort)` ends the RTI
+  `after` it sent the start time. Gotcha: a timer from the call races the TCP connects; the RTI
+  ended before `Start` and the start failed. Wait for `rti.startTime.isDefined` first. Mutation
+  (federate handler off): 7 of 8 rows hang.
+- Not covered by a full run: a federate that sends `Failed` while the others run on (019 stops all
+  federates of one process on an unhandled fault). The RTI side is hand-fed.
 
 ## Start and stop
 

@@ -7,6 +7,7 @@ import _root_.zio.blocks.scope.{Resource, Unscoped}
 import _root_.zio.blocks.streams.Stream
 
 import java.util.concurrent.{Executors, ScheduledExecutorService, TimeUnit}
+import scala.util.control.NonFatal
 
 /** A run result is plain data: it may leave a `Scope` (`import reactors.zio.given`). */
 given Unscoped[RunResult] = new Unscoped[RunResult] {}
@@ -144,10 +145,17 @@ object Runtime:
   ): Async[RunResult] =
     val link = FederateLink(asm, index, transport, now())
     val started = new Completer[Long]
-    link.onStart(t => started.succeed(t))
-    started.peek.flatMap(t => launch(Engine.federate(asm, cfg, t, platform, link)).join).map { r =>
-      link.close()
-      r
+    link.onStart(_.fold(started.fail, started.succeed))
+    Async.async {
+      try
+        val t = started.peek.await
+        val r = launch(Engine.federate(asm, cfg, t, platform, link)).join.await
+        link.close()
+        r
+      catch
+        case NonFatal(e) =>
+          link.fail()
+          throw e
     }
 
   /** Starts the RTI of `asm` on `transport`; the `Async` completes when all federates have

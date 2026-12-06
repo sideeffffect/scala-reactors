@@ -49,6 +49,8 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   private val provisional = Array.fill[Option[Tag]](n)(None)
   // Federates whose connection closed without `Done` (counted as resigned).
   private val lostSet = mutable.Set.empty[Int]
+  // Federates that reported failure (`FAILED`; counted as resigned).
+  private val failedSet = mutable.Set.empty[Int]
   private var stopRound: Option[mutable.Map[Int, Tag]] = None
   private var stopTag: Option[Tag] = None
   private var over = false
@@ -62,7 +64,22 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   /** Federates whose connection closed without `Done`; the RTI counted them as resigned. */
   def lost: Set[Int] = synchronized(lostSet.toSet)
 
+  /** Federates that reported failure (reactor-c `_lf_federate_reports_error`: the RTI exits with an
+    * error); the RTI counted them as resigned.
+    */
+  def failed: Set[Int] = synchronized(failedSet.toSet)
+
   def close(): Unit = endpoint.close()
+
+  /** Stops before the federation has finished (reactor-c `termination` on a signal): `Failed` to
+    * every federate still running, then the connections close.
+    */
+  def abort(): Unit =
+    synchronized {
+      over = true
+      all(Frame.Failed(Transport.Rti))
+    }
+    endpoint.close()
 
   private def all(f: Frame): Unit = (0 until n).foreach(i => if !done(i) then endpoint.send(i, f))
   private def plus(t: Tag, d: Option[Duration]): Tag = d.fold(t)(t.delay)
@@ -83,12 +100,12 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
         // reactor-c drops messages to a federate that is `NOT_CONNECTED`.
         case m @ Frame.Msg(e, tag, _) =>
           val to = federateOfPort(asm.edges(e).dst)
-          if !lostSet(to) then
+          if !lostSet(to) && !failedSet(to) then
             tag.foreach(inTransit(to) += _)
             endpoint.send(to, m)
         case k @ Frame.Known(e, _) =>
           val to = federateOfPort(asm.edges(e).dst)
-          if !lostSet(to) then endpoint.send(to, k)
+          if !lostSet(to) && !failedSet(to) then endpoint.send(to, k)
         case Frame.Net(i, t) =>
           net(i) = Option.unless(t == Tag.Forever)(t)
           grants()
@@ -111,17 +128,26 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
               s"reactors: RTI: the connection to federate $i closed without Done; it counts as resigned"
             )
             lostSet += i
-            // Its physical links end (a centralized receiver gets their end marker from here).
-            asm.links
-              .filter(e => e.physical && federateOfPort(e.src) == i)
-              .foreach(e => endpoint.send(federateOfPort(e.dst), Frame.Known(e.id, Tag.Forever)))
-            resign(i)
+            disconnect(i)
+        // reactor-c `handle_federate_failed`: as a lost connection, and the run reports an error.
+        case Frame.Failed(i) =>
+          if i >= 0 && !done(i) then
+            System.err.println(s"reactors: RTI: federate $i reports an error and has exited")
+            failedSet += i
+            disconnect(i)
         case other => throw ReactorError(s"RTI: unexpected $other from $from")
       val end = !over && done.forall(identity)
       if end then over = true
       end
     }
     if end then finished()
+
+  private def disconnect(i: Int): Unit =
+    // Its physical links end (a centralized receiver gets their end marker from here).
+    asm.links
+      .filter(e => e.physical && federateOfPort(e.src) == i)
+      .foreach(e => endpoint.send(federateOfPort(e.dst), Frame.Known(e.id, Tag.Forever)))
+    resign(i)
 
   private def resign(i: Int): Unit =
     done(i) = true

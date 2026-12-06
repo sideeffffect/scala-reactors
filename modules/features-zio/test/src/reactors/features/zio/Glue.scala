@@ -34,11 +34,37 @@ object Zio extends Family:
   def runFederationTcp(
       main: Federation,
       cfg: RunConfig,
-      addresses: Map[Int, Host]
+      addresses: Map[Int, Host],
+      wrap: Transport => Transport
   ): Vector[RunResult] =
     TcpTransport.resource(addresses, addresses.keySet).use { t =>
-      Runtime.federationResults(main, cfg, t).block
+      Runtime.federationResults(main, cfg, wrap(t)).block
     }
+
+  def runFederationRtiEnds(
+      main: Federation,
+      cfg: RunConfig,
+      transport: Transport,
+      addresses: Option[Map[Int, Host]],
+      after: Duration,
+      abort: Boolean
+  ): Vector[RunResult] =
+    def go(t: Transport): Vector[RunResult] =
+      val asm = Assembly.of(main)
+      val rti = Rti(asm, t, Duration.Zero, () => ())
+      val ender = Thread.ofVirtual().start { () =>
+        try
+          while rti.startTime.isEmpty do Thread.sleep(1)
+          Thread.sleep(after.toNanos / 1000000L)
+          if abort then rti.abort() else rti.close()
+        catch case _: InterruptedException => ()
+      }
+      try
+        val feds =
+          asm.federates.indices.toVector.map(i => Runtime.runFederate(asm, i, cfg, t).start)
+        Async.collectAll(feds).block.toVector
+      finally ender.interrupt()
+    addresses.fold(go(transport))(a => TcpTransport.resource(a, a.keySet).use(go))
 
   def runFederationSync(main: Federation, cfg: RunConfig): RunResult =
     Runtime.runFederation(main, cfg).block

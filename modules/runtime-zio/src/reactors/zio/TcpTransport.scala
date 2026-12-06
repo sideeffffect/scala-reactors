@@ -61,7 +61,8 @@ final class TcpTransport private (addresses: Map[Int, Host], local: Set[Int], co
     new Endpoint:
       def send(to: Int, f: Frame): Unit =
         outbox.getOrElse((me, to), throw ReactorError(s"no node $to")).put(Some(f))
-      def close(): Unit = ()
+      // Its connections close after their queued frames: the peers read the end (`Lost`).
+      def close(): Unit = outbox.foreach { case ((f, _), q) => if f == me then q.put(None) }
 
   /** Sends what is queued (at most [[TcpTransport.drainFor]]), then stops all threads and closes
     * all sockets. A node often closes right after its last frame (`Done`): it must still go out.
@@ -116,8 +117,7 @@ final class TcpTransport private (addresses: Map[Int, Host], local: Set[Int], co
     catch
       case _: IOException =>
         // End of stream: the peer is gone, after its last frame (reactor-c: socket closed).
-        if !closed then
-          from.filter(_ >= 0).foreach(f => inbox(me).put(Inbound.Got(f, Frame.Lost(f))))
+        if !closed then from.foreach(f => inbox(me).put(Inbound.Got(f, Frame.Lost(f))))
 
   private def writeLoop(from: Int, to: Int, q: LinkedBlockingQueue[Option[Frame]]): Unit =
     q.take().foreach { first =>

@@ -91,6 +91,18 @@ trait CentralizedSteps extends FederationSteps:
     Steps.equal(rti.get.lost, Set(i), "lost federates")
   }
 
+  When("""federate {int} reports failure""") { (i: Int) =>
+    capture.deliver(i, Frame.Failed(i))
+  }
+
+  Then("""the RTI counts federate {int} as failed""") { (i: Int) =>
+    Steps.equal(rti.get.failed, Set(i), "failed federates")
+  }
+
+  Then("""the RTI counts no federate as failed""") { () =>
+    Steps.equal(rti.get.failed, Set.empty[Int], "failed federates")
+  }
+
   Then("""the RTI counts no federate as lost""") { () =>
     Steps.equal(rti.get.lost, Set.empty[Int], "lost federates")
   }

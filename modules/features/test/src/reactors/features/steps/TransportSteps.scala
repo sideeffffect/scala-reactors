@@ -46,7 +46,8 @@ object TransportSteps:
     Gen.zip(int, tag).map(Frame.StopReply.apply),
     tag.map(Frame.StopGranted.apply),
     int.map(Frame.Done.apply),
-    int.map(Frame.Lost.apply)
+    int.map(Frame.Lost.apply),
+    int.map(Frame.Failed.apply)
   )
 
   /** Frame equality, with the payload of a `Msg` compared by content. */
@@ -62,6 +63,10 @@ trait TransportSteps extends FederationSteps:
   private var memory = InMemoryTransport()
   private val received = LinkedBlockingQueue[Frame]()
   private var placed: Option[Assembly] = None
+  // A federate that crashes over TCP too: (victim, message number).
+  private var crash: Option[(Int, Int)] = None
+  // The RTI ends early: (after, abort with `Failed`).
+  private var rtiEnd: Option[(Duration, Boolean)] = None
 
   private def addrs: Map[Int, Host] =
     Transport.addresses(placed.getOrElse(sys.error("no federation")))
@@ -92,7 +97,46 @@ trait TransportSteps extends FederationSteps:
   Given(
     """the source federate's connection closes without Done right after its message number {int}"""
   ) { (k: Int) =>
+    crash = Some((0, k))
     transport = () => crashAfter(InMemoryTransport(), victim = 0, k)
+  }
+
+  Given("""the RTI closes its connections {duration} after it sent the start time""") {
+    (d: Duration) =>
+      rtiEnd = Some((d, false))
+  }
+
+  Given("""the RTI fails {duration} after it sent the start time""") { (d: Duration) =>
+    rtiEnd = Some((d, true))
+  }
+
+  When("""the federation with that RTI runs {word} in real time with timeout {duration}""") {
+    (where: String, d: Duration) =>
+      val c = RunConfig(timeout = Some(d))
+      fedConfig = Some(c)
+      val main = federation()
+      val n = Assembly.of(federation()).federates.size
+      val (after, abort) = rtiEnd.getOrElse(sys.error("no early end of the RTI"))
+      val addresses = where match
+        case "in-memory" => None
+        case "over-TCP"  => Some(loopback(n))
+        case other       => sys.error(s"no transport $other")
+      try
+        fedResults = limited(30)(
+          family.runFederationRtiEnds(main, c, transport(), addresses, after, abort)
+        )
+      catch case e: Exception => fedError = Some(e)
+  }
+
+  Then("""every federate ends one microstep after a tag it began, before {duration}""") {
+    (d: Duration) =>
+      val _ = fedMerged
+      fedResults.foreach { r =>
+        Steps.check(
+          r.finalTag.microstep == 1 && r.finalTag.time < d.toNanos,
+          s"final tag ${r.finalTag}"
+        )
+      }
   }
 
   Given("""an in-memory transport without latency""") { () =>
@@ -166,7 +210,8 @@ trait TransportSteps extends FederationSteps:
     fedConfig = Some(c)
     val main = federation()
     val n = Assembly.of(federation()).federates.size
-    try fedResults = limited(30)(family.runFederationTcp(main, c, loopback(n)))
+    val wrap = (t: Transport) => crash.fold(t)((v, k) => crashAfter(t, v, k))
+    try fedResults = limited(30)(family.runFederationTcp(main, c, loopback(n), wrap))
     catch case e: Exception => fedError = Some(e)
 
   When("""the federation runs over TCP in fast mode with timeout {duration}""") { (d: Duration) =>

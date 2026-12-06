@@ -21,6 +21,14 @@ external entity Federation {
     coordination: decentralized | centralized
 }
 
+-- A tag (see 001-logical-time).
+external entity Tag {
+    time: Duration
+    microstep: Integer
+    -- (time, microstep + 1).
+    next_microstep: Tag
+}
+
 ------------------------------------------------------------
 -- Entities
 ------------------------------------------------------------
@@ -36,6 +44,15 @@ entity Node {
     resigned: Boolean
     -- Its connection closed without `Done`.
     lost: Boolean
+    -- The federate reported failure (`Failed`, reactor-c `MSG_TYPE_FAILED`).
+    failed: Boolean
+    -- A federate: the tag it has begun, the tag at which it stops (null: none yet), and whether
+    -- it has sent `Done`.
+    begun: Tag
+    stop_tag: Tag?
+    done: Boolean
+    -- A federate: the grant it may advance to (centralized).
+    granted: Tag?
     inbox: Frame with receiver = this
 }
 
@@ -97,14 +114,35 @@ rule NetworkTransportNeedsFixedPorts {
 -- computed again, stop consensus without it (reactor-c `federate_info_thread_TCP`: `NOT_CONNECTED`,
 -- next event FOREVER, `notify_downstream_advance_grant_if_safe`). A decentralized federate assumes
 -- every input from it absent from then on (reactor-c `mark_inputs_known_absent`, FOREVER_TAG).
--- Deviation (docs/features/018-transports.md): a federate does not detect a lost RTI (reactor-c:
--- `lf_rti_has_failed`, then the federate ends).
 rule LostConnectionResigns {
     when: ConnectionLost(receiver, node)
     requires: not node.resigned
     ensures: node.resigned = true
     ensures: node.lost = true
     ensures: InputsAssumedAbsent(receiver, node)
+}
+
+-- A federate that stops abnormally (its run fails) sends `Failed` to the RTI instead of `Done`
+-- (reactor-c `send_failed_signal`). The RTI counts it as resigned, as a lost connection, and the
+-- run reports the failure (reactor-c `handle_federate_failed`: `NOT_CONNECTED`, next event
+-- FOREVER; the RTI exits with an error).
+rule FailedFederateResigns {
+    when: FailureReported(rti, node)
+    requires: not node.resigned
+    ensures: node.resigned = true
+    ensures: node.failed = true
+}
+
+-- A federate whose connection to the RTI closes, or that gets `Failed` from the RTI (the RTI stops
+-- before the federation has finished, reactor-c `termination`), stops one microstep after the tag
+-- it has begun; it waits for no more grant (TAG forever) and sends nothing more to the RTI
+-- (reactor-c `handle_rti_failed_message`). Before the start time it fails. After its `Done` (the
+-- RTI closes when every federate has finished) nothing changes.
+rule FederateStopsWhenRtiFails {
+    when: RtiLost(node, forever)
+    requires: not node.done
+    ensures: node.stop_tag = node.begun.next_microstep
+    ensures: node.granted = forever
 }
 
 -- A frame sent to a node that has not joined yet waits; it is delivered when the node joins.

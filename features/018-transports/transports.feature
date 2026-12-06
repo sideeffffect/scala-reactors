@@ -55,6 +55,70 @@ Feature: Transports
       | centralized   | fast mode |
       | centralized   | real time |
 
+  @obligation:rule-success.LostConnectionResigns
+  Scenario Template: rule LostConnectionResigns — over TCP, the source federate crashes after two messages: its sockets close, relay and sink assume its input absent and run to the timeout (<coordination>, <mode>)
+    Given the federated pipeline with <coordination> coordination
+    And the source federate's connection closes without Done right after its message number 2
+    When the federation runs over TCP in <mode> with timeout 100 ms
+    Then federated port "main.sink.seen" has the values "5 ms: 10, 15 ms: 20"
+    And every federate ends at (100 ms, 0)
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | decentralized | real time |
+      | centralized   | fast mode |
+      | centralized   | real time |
+
+  @obligation:rule-success.FailedFederateResigns
+  Scenario: rule FailedFederateResigns — a federate that reports failure counts as resigned; its downstream gets TAG forever
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 0 sends NET 10 ms
+    And federate 1 sends NET 10 ms
+    Then the RTI grants federate 1 no tag at or after 10 ms
+    When federate 0 reports failure
+    Then the RTI counts federate 0 as failed
+    And the RTI counts no federate as lost
+    And the RTI grants federate 1 TAG forever
+
+  @obligation:rule-failure.FailedFederateResigns.1
+  Scenario: rule FailedFederateResigns — a failure report after Done changes nothing
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 0 resigns
+    And federate 0 reports failure
+    Then the RTI counts no federate as failed
+
+  @obligation:rule-success.FederateStopsWhenRtiFails
+  Scenario Template: rule FederateStopsWhenRtiFails — the RTI <end> 25 ms after the start: every federate stops one microstep after its current tag, long before the timeout (<coordination>, <transport>)
+    Given the federated pipeline with <coordination> coordination
+    And the RTI <end> 25 ms after it sent the start time
+    When the federation with that RTI runs <transport> in real time with timeout 1 sec
+    Then every federate ends one microstep after a tag it began, before 1 sec
+
+    Examples:
+      | end                         | coordination  | transport |
+      | fails                       | decentralized | in-memory |
+      | fails                       | centralized   | in-memory |
+      | closes its connections      | decentralized | in-memory |
+      | closes its connections      | centralized   | in-memory |
+      | fails                       | decentralized | over-TCP  |
+      | fails                       | centralized   | over-TCP  |
+      | closes its connections      | decentralized | over-TCP  |
+      | closes its connections      | centralized   | over-TCP  |
+
+  @obligation:rule-failure.FederateStopsWhenRtiFails.1
+  Scenario Template: rule FederateStopsWhenRtiFails — the RTI closes its connections only after every federate has sent Done: every federate ends at the timeout (<coordination>, <transport>)
+    Given the federated pipeline with <coordination> coordination
+    When the federation runs <transport> in real time with timeout 100 ms
+    Then every federate ends at (100 ms, 0)
+
+    Examples:
+      | coordination  | transport |
+      | decentralized | in memory |
+      | centralized   | over TCP  |
+
   @obligation:rule-success.EarlyFrameWaitsForJoin
   Scenario: rule EarlyFrameWaitsForJoin — frames sent before a node joins wait and keep their order
     Given an in-memory transport without latency
