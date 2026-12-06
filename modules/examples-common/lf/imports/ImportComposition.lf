@@ -6,7 +6,8 @@ target Scala {
 
 import ImportedComposition from "lib/ImportedComposition.lf"
 
-main reactor ImportComposition {
+// A main reactor has no ports (upstream LFValidator), so a child receives and carries `seen`.
+reactor Receiver {
   a = new ImportedComposition()
   state received: Boolean = false
   output seen: Int
@@ -21,4 +22,8 @@ main reactor ImportComposition {
   =}
 
   reaction(shutdown) {= if !received.get then throw AssertionError("Nothing received.") =}
+}
+
+main reactor ImportComposition {
+  r = new Receiver()
 }

@@ -252,6 +252,6 @@ Feature: Imports
   @obligation:invariant.ImportIsTransparent
   Scenario: invariant ImportIsTransparent — an imported composite runs as the same composite declared in the file
     When the LF program "imports/ImportComposition" runs
-    Then the example port "main.seen" carries, at times in ms:
+    Then the example port "main.r.seen" carries, at times in ms:
       | 55 | 168 |
     And the run of "imports/ImportComposition" has the trace of "imports/ImportCompositionLocal"

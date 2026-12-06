@@ -4,7 +4,9 @@ target Scala {
   fast: true
 }
 
-main reactor CommandLineAction(min_delay: time = 1 ns, min_spacing: time = 10 ns) {
+// A main reactor has no ports (upstream LFValidator), so a child carries `elapsed_ns`; the main
+// parameters reach it as arguments.
+reactor Spaced(min_delay: time = 1 ns, min_spacing: time = 10 ns) {
   logical action a(min_delay, min_spacing)
   timer t(0, 1 ns)
   state count: Int = 0
@@ -23,4 +25,8 @@ main reactor CommandLineAction(min_delay: time = 1 ns, min_spacing: time = 10 ns
   reaction(shutdown) {=
     if count.get != 10 then throw AssertionError(s"Expected 10 events but got ${count.get}")
   =}
+}
+
+main reactor CommandLineAction(min_delay: time = 1 ns, min_spacing: time = 10 ns) {
+  s = new Spaced(min_delay = min_delay, min_spacing = min_spacing)
 }
