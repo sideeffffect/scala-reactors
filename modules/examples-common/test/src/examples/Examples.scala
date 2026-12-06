@@ -57,4 +57,8 @@ object Examples:
   /** Federated examples: they run only through the federated runners. */
   val federated: Vector[String] = Vector("FederatedPipeline", "ResilientFederation")
 
-  def example(name: String): (() => Reactor, RunConfig) = mainOf(lfDir.resolve(s"$name.lf"), name)
+  /** `Pipeline` or a path in `lf/`, such as `generator/StpFallback`; the main reactor has the file
+    * name.
+    */
+  def example(name: String): (() => Reactor, RunConfig) =
+    mainOf(lfDir.resolve(s"$name.lf"), name.split('/').last)

@@ -1,7 +1,7 @@
 # LF Tools
 
 > Sources: First-hand implementation and tests, 2026-12-03; Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02
-> Raw: [LFValidator.java checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md) (upstream validator excerpts); otherwise first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`
+> Raw: [LFValidator.java checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md) and [part 2](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md) (upstream validator excerpts); otherwise first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`
 
 ## Overview
 
@@ -28,14 +28,26 @@ files in the LF test corpus (all targets), with round trip and idempotence.
     the label of the enclosing method and a soft failure jumps to the wrong place.
   - Equality (since 2026-12-06, feature 020-lf-parser): each family's parser must give the
     **reference results** `features/020-lf-parser/reference-results.tsv`: hash of the text →
-    `reject` or `accept:` + hash of AST, every `Pos` and exact `Code.raw` text, written by the
-    cats-parse parser (`LF_REFERENCE_UPDATE=1 ./mill features-typelevel.test`). Texts: the vendored
+    one column per family (`typelevel`, `zio`), each `reject` or `accept:` + hash of AST, every
+    `Pos` and exact `Code.raw` text. Each family writes its own column
+    (`LF_REFERENCE_UPDATE=1 ./mill features-typelevel.test` and `features-zio.test`) and is
+    checked against the **other** column, so cats-parse is never checked against itself (it was
+    before 2026-12-06, a review finding). The `LF_CORPUS` scenario has the tag `@lf-corpus`:
+    without the corpus `FeatureRunner.tags` skips it with a printed notice; the step fails
+    without the corpus. Texts: the vendored
     corpus, the 1304-file LF corpus (1304/1304 agree), 300 formatted `AstGen` models and 500
     edited corpus files, both with fixed seeds 0..n-1 (`Gen.pureApply(params, Seed(i))`), so both
     families see the same texts. A module holds one family only, so a golden table replaces the
     old in-process differential suite (`crosscheck.ParserDifferentialSuite`; a one-off run of
     30,000 random edits found no disagreement on accept/reject or AST). Feature 028 (was `crosscheck.CrossParserSuite`): each parser gives the reference AST and
     generated-Scala digest of every example LF file (`features/028-cross-family-conformance/golden/parsers.tsv`).
+    A check never writes a reference: a missing reference fails (`MissingReferenceFails`).
+    Regenerate on purpose with `CONFORMANCE_REFERENCE_UPDATE=1 ./mill features-typelevel.test`
+    (only the Typelevel family writes), then review the diff.
+  - Upstream strictness (2026-12-06): a file needs at least one reactor (`Model:
+    (reactors+=Reactor)+`) and `widthof(` is one terminal (`widthof (x)` is an error). Both
+    parsers follow it; `AstGen.model` makes at least one reactor. The reference table only
+    merges on update (`Reference.add`), so rows of old generated texts stay as harmless stale rows.
   - Intended differences: the hand-written parser returns a parse error where cats-parse throws
     (`NumberFormatException` on a time beyond `Long` or a width beyond `Int`;
     `StackOverflowError` at ~1000–1500 nesting levels); it stops at 256 levels
@@ -67,9 +79,23 @@ files in the LF test corpus (all targets), with round trip and idempotence.
 - `Elaborator` evaluates parameters, instantiates classes into dynamic `Reactor` objects
   (`DynReactor`), and assembles them with the runtime's `Assembly`. So levels, causality loops
   and widths come from the **same code** that runs programs. Reaction bodies are not executed.
-- `Validator.validate(prog)`: target, main reactor, duplicate names, unknown references,
-  directions, time units, policies, modes (one initial mode); then elaboration and assembly of
+- `Validator.validate(prog)` follows upstream `LFValidator.java` and uses its messages
+  (feature 022 lists every rule). Order: file (target required and known, one main reactor,
+  unique and named classes), imports (unused class / unused import warnings, imported cycles),
+  instantiation cycles (a reachability graph over all classes and base classes; a cycle skips
+  elaboration, which would not end), then per class: main has no ports, parameter defaults,
+  names (one scope for all declarations, mode members included; upstream mode messages; Scala
+  reserved names from `ScalaGenerator.reservedNames`), instances, times (`checkTime`: unit,
+  parameter of type `time`, no string or float), actions, reactions (no trigger = warning,
+  upstream kind messages, source already a trigger, unspecified transition warning only when
+  reset and history differ), connections (widths with instance arguments; one writer per port
+  per mode, via a mode-aware overlap), modes (initial mode count, state not reset on mode entry
+  = **error** as upstream, also through contained classes). Then elaboration and assembly of
   every class. Messages: `Diagnostic(severity, message, file, pos)`.
+- Gotchas found while porting: `startup` is a keyword, not an identifier; the grammar has no
+  port among mode members, so "ports in a mode" is a parse error, not a validator check; the
+  old examples broke the new rules (`HelloWorld.lf` had an output on the main reactor,
+  `Modes.lf` had timer `t` in two modes), fixed by a `Greeter` child and timers `t1`, `t2`.
 
 ## LF → Scala (`ScalaGenerator.generate`)
 
@@ -149,9 +175,19 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   Some(d))`; `@maxwait(forever)` or none → `None`. The user part of a host is ignored; IPv6 in
   brackets. LF grammar: `at host` needs `;` (`('at' host ';') | ';'?`), both parsers follow it.
 - `@absent_after(d) a.out -> b.in after t` → `link(a.out(_.out), b.in(_.in), Some(t),
-  absentAfter = d)`; `~>` → `linkPhysical`. Values need a given `Codec` (compile error otherwise).
-- `reaction(..) {= =} tardy {= =}` → `.tardy { }` after the body (and after a deadline). `STP(v)`
-  is the old name: the value is ignored with a warning (use `@maxwait`); `STAA` is ignored.
+  absentAfter = d)`; `a.out ~> b.in after t` → `linkPhysical(..., Some(t))` (the receiver tags
+  the value with its physical time + t). `@absent_after` on `~>` is an error (no effect). Values
+  need a given `Codec` (compile error otherwise): it is upstream `serializer "native"` (and
+  `custom`); `proto`/`ros2` are errors.
+- `reaction(..) {= =} tardy {= =}` → `.tardy { }` after the body (and after a deadline).
+  `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream backward compatibility): `h` → `.tardy { h }`;
+  `v` is the `absentAfter` of a link into a port the reaction reads, when the link has no
+  `@absent_after` (or `@absent_after(0)`) and coordination is decentralized: the max over the
+  reactions of the federate and of the children the port feeds (upstream
+  `FedASTUtils.findMaxSTAA`).
+- Generated programs that run in the feature scenarios: `modules/examples-common/lf/generator/`
+  (`PhysicalLinkAfter.lf`, `StpFallback.lf`), built like the examples. `Examples.example` takes a
+  path such as `generator/StpFallback`.
 - Errors: a bank of federates, multiports or banks on a link, reactions/ports/state in a federated
   reactor.
 - Generated `main`: `LfMain.runFederation`: no flag = all in one process (in memory);
@@ -210,7 +246,18 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   `LfToolsWorld`); the old `ToolsSuite` and `DifferentialPropertySuite` are ported and deleted.
   The three differential properties are scenarios (`LoopVerdictAgreesWithDsl`,
   `ElaborationAgreesWithDsl`, `ExportKeepsLevels`, 300 cases per family).
+  `LoopVerdictAgreesWithDsl` used `Assembly` on both sides; it now also compares with
+  `RandomNetworks.expectedLevels` (a precedence-graph cycle, no `Assembly`).
+  `LevelsFollowDataPath` (022) and `EveryInstanceIsDrawn` (025) are properties over random
+  networks. Gotcha: `ReactionInfo.readPorts` also holds the reaction's own effect ports, so a
+  data dependency is "reads q and does not write q".
   Feature 028 checks that each tool accepts and rejects like the reference.
+  Round trips compare whole models in normal form (`examples.Canon`): 024 `ExportRoundTrips`
+  reads every exported fixture back and compares it with the exporter's own model (then
+  validates and generates); 027 `ExampleExportRoundTrip` compares the exported example with
+  exactly the classes its source uses, the target and the preambles. A re-export through the
+  elaborator is not possible: a `DynReactor` is never a `Federation`, and the elaborator keeps no
+  deadline or tardy handlers.
 - Upstream reference for the validator: `LFValidator.java` and `FedValidator.java` at f98cfbe
   ([raw](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md)). Differences: a watchdog
   handler may only schedule actions (upstream grammar: outputs and modes too); upstream rejects

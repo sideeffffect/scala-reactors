@@ -8,14 +8,15 @@ reactor Modal {
   output out: String
 
   initial mode One {
-    timer t(0, 100 ms)
-    reaction(t) -> out {= out.set("one") =}
+    timer t1(0, 100 ms)
+    reaction(t1) -> out {= out.set("one") =}
     reaction(next) -> reset(Two) {= setMode(Two) =}
   }
 
   mode Two {
-    timer t(0, 100 ms)
-    reaction(t) -> out {= out.set("two") =}
+    // Upstream scopes timers on the reactor level, not modes: a second name.
+    timer t2(0, 100 ms)
+    reaction(t2) -> out {= out.set("two") =}
     reaction(next) -> history(One) {= setMode(One) =}
   }
 }

@@ -19,6 +19,15 @@
 --   reactions), so they are an error.
 -- * Multiports and banks on a link between federates are errors (upstream allows them).
 -- * `@supervise` and `@maxwait` on an enclave are own extensions (no upstream equivalent).
+-- * Serializers: a link uses the `Codec` in scope, which is the `native` (and `custom`) serializer
+--   of upstream `SupportedSerializers`. `proto` and `ros2` are errors: the runtime has no such
+--   codec. A serializer on a connection inside a federate is a warning; upstream ignores it.
+-- * `@absent_after` on a physical link is an error. A physical link does not hold back the
+--   receiver (the value takes the receiver's physical time), so upstream ignores the attribute
+--   there.
+-- Upstream sources for links: raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md
+-- (SupportedSerializers) and FedASTUtils.findMaxSTAA (STP/STAA value as the `absent_after` of a
+-- link), reactor-c/CReactionGenerator (STP/STAA handler = tardy handler).
 
 ------------------------------------------------------------
 -- External Entities
@@ -100,6 +109,31 @@ entity Federate {
 entity TardyReaction {
     file: LfFile
     generates_tardy: Boolean
+}
+
+-- A reaction with `STP(v) {= =}` or `STAA(v) {= =}` (upstream, kept for backward compatibility).
+entity StpReaction {
+    file: LfFile
+    generates_tardy: Boolean
+}
+
+-- A connection between two federates.
+entity FederateLink {
+    reactor: FederatedReactor
+    -- `~>`.
+    physical: Boolean
+    after: Duration?
+    -- `@absent_after(d)` with d not zero; null without it (upstream: zero is no attribute).
+    absent_after: Duration?
+    has_absent_after_attribute: Boolean
+    -- `serializer "s"`; null without it.
+    serializer: String?
+    -- The largest STP/STAA value of the reactions that trigger on or read the destination port,
+    -- in the federate and in the children that the port feeds; zero without one.
+    max_stp: Duration
+    -- What `link(...)` or `linkPhysical(...)` gets.
+    generated_after: Duration?
+    generated_absent_after: Duration
 }
 
 -- An `@enclave` instance; `maxwait` from `@maxwait(d)`.
@@ -188,6 +222,51 @@ rule FederateKeepsHostAndMaxwait {
 rule TardyHandlerIsGenerated {
     when: reaction: TardyReaction.created
     ensures: reaction.generates_tardy = true
+}
+
+-- `STP(v) {= h =}` and `STAA(v) {= h =}`: `h` is the tardy handler (upstream
+-- CReactionGenerator: "Handle STAA or STP for backward compatibility"); `v` goes to the links.
+rule StpHandlerIsTardy {
+    when: reaction: StpReaction.created
+    ensures: reaction.generates_tardy = true
+}
+
+-- `a.out ~> b.in after d` → `linkPhysical(..., Some(d))`: the receiver tags the value with its
+-- physical time plus d (runtime: Engine.deliverRemote).
+rule PhysicalLinkKeepsAfter {
+    when: link: FederateLink.created
+    requires: link.physical
+    ensures: link.generated_after = link.after
+}
+
+-- `@absent_after` on a physical link has no effect (deviation, see header).
+rule AbsentAfterOnPhysicalLinkIsError {
+    when: link: FederateLink.created
+    requires: link.physical and link.has_absent_after_attribute
+    ensures: Diagnostic.created(file: link.reactor.file, severity: error, subject: "@absent_after on a physical link")
+}
+
+-- An explicit `@absent_after(d)` on a logical link is the bound of the link.
+rule ExplicitAbsentAfterIsKept {
+    when: link: FederateLink.created
+    requires: link.absent_after != null
+    ensures: link.generated_absent_after = link.absent_after
+}
+
+-- Without `@absent_after`, a decentralized link waits as long as the largest STP/STAA value of
+-- the reactions that react to its destination port (upstream FedASTUtils.findMaxSTAA).
+rule StpValueIsAbsentAfterFallback {
+    when: link: FederateLink.created
+    requires: link.absent_after = null
+    requires: link.reactor.coordination = "decentralized"
+    ensures: link.generated_absent_after = link.max_stp
+}
+
+-- `proto` and `ros2` are not supported: a link uses the Codec in scope (deviation, see header).
+rule UnsupportedSerializerIsError {
+    when: link: FederateLink.created
+    requires: link.serializer in { "proto", "ros2" }
+    ensures: Diagnostic.created(file: link.reactor.file, severity: error, subject: "serializer")
 }
 
 -- A federated reactor holds only federates, connections, preambles and methods (deviation, see

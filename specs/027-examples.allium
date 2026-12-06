@@ -85,8 +85,9 @@ rule ExampleFormatRoundTrip {
     ensures: normal_form(parse(format(example.file))) = normal_form(example.file)
 }
 
--- Exporting the generated program of an example back to LF gives the classes of the source,
--- class by class, in normal form, and the same target properties.
+-- Exporting the generated program of an example back to LF gives the whole model of the source in
+-- normal form: exactly the classes the program uses (the main class and what it instantiates or
+-- extends, transitively), the same target properties and the same preambles.
 rule ExampleExportRoundTrip {
     when: ExampleExported(example)
     requires: example.file.has_main

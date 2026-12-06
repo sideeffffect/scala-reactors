@@ -3,7 +3,7 @@ Feature: Scala to LF exporter
   parser, the validator and the Scala generator accept the result again.
   Spec: specs/024-lf-exporter.allium. Document: docs/features/024-lf-exporter.md.
 
-  @obligation:rule-success.FederationExportsAsFederatedReactor @obligation:rule-entity-creation.FederationExportsAsFederatedReactor.1 @obligation:rule-failure.ReactorExportsAsMainReactor.1 @obligation:invariant.ExportRoundTrips
+  @obligation:rule-success.FederationExportsAsFederatedReactor @obligation:rule-entity-creation.FederationExportsAsFederatedReactor.1 @obligation:rule-failure.ReactorExportsAsMainReactor.1
   Scenario: rule FederationExportsAsFederatedReactor — a Federation exports as a federated reactor and generates back
     Given the Scala program "Fed": a centralized federation at 10.0.0.1:15100 with federate s at 10.0.0.2:15101 and maxwait 10 ms, federate d with a tardy handler, and a link s.out to d.in after 5 ms with absent_after 2 ms
     When the LF exporter exports it
@@ -17,7 +17,7 @@ Feature: Scala to LF exporter
       after 5 ms
       tardy {=
       """
-    And the exported LF parses, and the Scala generator generates it back
+    And the exported LF parses back to the exported model, validates without errors, and the Scala generator generates it back
 
   @obligation:invariant.CoordinationIsExplicit @obligation:rule-failure.FederationExportsAsFederatedReactor.1
   Scenario: invariant CoordinationIsExplicit — decentralized coordination is written although it is this project's default
@@ -85,6 +85,10 @@ Feature: Scala to LF exporter
     When the LF exporter exports it
     Then the exported LF contains "deadline(3 ms)"
     And the exported LF does not contain "@deadline_fault"
+
+  @obligation:invariant.ExportRoundTrips
+  Scenario: invariant ExportRoundTrips — every exported program parses back to its model, validates and generates back
+    Then every Scala program of these scenarios, exported to LF, parses back to the exported model, validates without errors, and generates back
 
   @obligation:invariant.ExportKeepsLevels
   Scenario: invariant ExportKeepsLevels — for any network, the exported LF validates and elaborates to the same levels

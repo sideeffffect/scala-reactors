@@ -35,6 +35,8 @@ entity ExportedLf {
     -- The target property `coordination`; null when not written.
     coordination: String?
     parses: Boolean
+    -- The parsed text equals, in normal form (Canon), the model the exporter built.
+    reads_back_as_model: Boolean
     validation_errors: Integer
     generates_back: Boolean
 }
@@ -139,10 +141,11 @@ invariant CoordinationIsExplicit {
         e.main_kind = federated implies e.coordination != null
 }
 
--- The exported LF parses, validates without errors, and the Scala generator accepts it.
+-- The exported LF parses back to the model the exporter built, validates without errors, and the
+-- Scala generator accepts it. Checked for every Scala program of the 024 scenarios.
 invariant ExportRoundTrips {
     for e in ExportedLfs:
-        e.parses and e.validation_errors = 0 and e.generates_back
+        e.parses and e.reads_back_as_model and e.validation_errors = 0 and e.generates_back
 }
 
 -- LF exported from a Scala network elaborates to the same levels as the Scala network.

@@ -250,3 +250,139 @@ Feature: LF to Scala generator
     Then the generated Scala contains "enclaveNamed("
     And the generated Scala contains "val config: RunConfig = RunConfig()"
     And the Scala generator gives no warning about keepalive
+
+  # Links between federates: physical `after`, serializers, STP/STAA (upstream FedASTUtils.findMaxSTAA).
+
+  @obligation:rule-success.StpHandlerIsTardy @obligation:rule-success.StpValueIsAbsentAfterFallback
+  Scenario: rule StpValueIsAbsentAfterFallback — a link without @absent_after waits for the largest STP/STAA value of the reactions that react to its port
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+      reactor Waits(stp: time = 500 ms) {
+        input in: int
+        reaction(in) {= () =} STP(stp) {= println("late") =}
+        reaction(in) {= () =} STP(20 ms) {= () =}
+      }
+      reactor Reader { input in: int  reaction(startup) in {= () =} STP(60 ms) {= () =} }
+      reactor Inner { input in: int  reaction(in) {= () =} STAA(30 ms) {= () =} }
+      reactor Box { input in: int  k = new Inner()  in -> k.in }
+      federated reactor Fed {
+        s = new Src()  w = new Waits(stp = 200 ms)  r = new Reader()  b = new Box()
+        s.out -> w.in
+        s.out -> r.in
+        s.out -> b.in
+      }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains these lines:
+      """
+      }.tardy {
+      println("late")
+      link(s.out(_.out), w.in(_.in), None, absentAfter = Duration.nanos(200000000L))
+      link(s.out(_.out), r.in(_.in), None, absentAfter = Duration.nanos(60000000L))
+      link(s.out(_.out), b.in(_.in), None, absentAfter = Duration.nanos(30000000L))
+      """
+
+  @obligation:rule-success.ExplicitAbsentAfterIsKept @obligation:rule-failure.StpValueIsAbsentAfterFallback.1 @obligation:rule-failure.ExplicitAbsentAfterIsKept.1
+  Scenario: rule ExplicitAbsentAfterIsKept — @absent_after wins over STP; @absent_after(0) is no attribute (as upstream)
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+      reactor Waits { input in: int  reaction(in) {= () =} STP(500 ms) {= () =} }
+      federated reactor Fed {
+        s = new Src()  a = new Waits()  z = new Waits()
+        @absent_after(7 ms) s.out -> a.in
+        @absent_after(0) s.out -> z.in
+      }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains these lines:
+      """
+      link(s.out(_.out), a.in(_.in), None, absentAfter = 7.ms)
+      link(s.out(_.out), z.in(_.in), None, absentAfter = Duration.nanos(500000000L))
+      """
+
+  @obligation:rule-failure.StpValueIsAbsentAfterFallback.2 @obligation:rule-failure.PhysicalLinkKeepsAfter.1
+  Scenario: rule StpValueIsAbsentAfterFallback — with centralized coordination the STP value is not used; a logical link keeps its after
+    Given the LF program for the tools:
+      """
+      target Scala { coordination: centralized }
+      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+      reactor Waits { input in: int  reaction(in) {= () =} STP(500 ms) {= () =} }
+      federated reactor Fed { s = new Src()  w = new Waits()  s.out -> w.in after 5 ms }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "link(s.out(_.out), w.in(_.in), Some(5.ms))"
+    And the generated Scala does not contain "absentAfter"
+    And the generated Scala does not contain "linkPhysical"
+
+  @obligation:rule-success.PhysicalLinkKeepsAfter @obligation:rule-failure.AbsentAfterOnPhysicalLinkIsError.1 @obligation:rule-failure.UnsupportedSerializerIsError.1
+  Scenario: rule PhysicalLinkKeepsAfter — a physical link keeps its after; serializer "native" is the Codec in scope
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src { output out: int  output out2: int  reaction(startup) -> out, out2 {= out.set(1) =} }
+      reactor Dst { input in: int  input in2: int  reaction(in, in2) {= () =} }
+      federated reactor Fed {
+        s = new Src()  d = new Dst()
+        s.out ~> d.in after 100 ms
+        s.out2 -> d.in2 serializer "native"
+      }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator reports no errors
+    And the generated Scala contains these lines:
+      """
+      linkPhysical(s.out(_.out), d.in(_.in), Some(100.ms))
+      link(s.out(_.out2), d.in(_.in2), None)
+      """
+
+  @obligation:rule-success.AbsentAfterOnPhysicalLinkIsError @obligation:rule-entity-creation.AbsentAfterOnPhysicalLinkIsError.1
+  Scenario: rule AbsentAfterOnPhysicalLinkIsError — @absent_after on a physical link is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+      reactor Dst { input in: int  reaction(in) {= () =} }
+      federated reactor Fed { s = new Src()  d = new Dst()  @absent_after(5 ms) s.out ~> d.in }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator fails with an error that mentions "@absent_after has no effect on a physical link"
+
+  @obligation:rule-success.UnsupportedSerializerIsError @obligation:rule-entity-creation.UnsupportedSerializerIsError.1
+  Scenario Outline: rule UnsupportedSerializerIsError — serializer "<s>" on a link is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+      reactor Dst { input in: int  reaction(in) {= () =} }
+      federated reactor Fed { s = new Src()  d = new Dst()  s.out -> d.in serializer "<s>" }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator fails with an error that mentions "serializer <s> is not supported"
+
+    Examples:
+      | s     |
+      | proto |
+      | ros2  |
+
+  # Generated, compiled and run: modules/examples-common/lf/generator/*.lf, built by the family's
+  # examples module (as in 027-examples).
+
+  @obligation:rule-success.PhysicalLinkKeepsAfter
+  Scenario: rule PhysicalLinkKeepsAfter — run: a physical link after 100 ms tags the value 100 ms after its arrival; a native link carries its value
+    When the example "generator/PhysicalLinkAfter" runs
+    Then the example port "main.d.got" carries one value from 100 to 300
+    And the example port "main.d.got2" carries the values:
+      | 2 |
+
+  @obligation:rule-success.StpValueIsAbsentAfterFallback @obligation:rule-success.StpHandlerIsTardy
+  Scenario: rule StpValueIsAbsentAfterFallback — run: STP(500 ms) waits for a slow federate; STAA(0) does not, and its handler runs
+    Then the links of the example "generator/StpFallback" have absent_after 500 ms, 0 ms
+    When the example "generator/StpFallback" runs
+    Then the example port "main.w.got" carries the values:
+      | on time |
+    And the example port "main.n.got" carries the values:
+      | tardy |

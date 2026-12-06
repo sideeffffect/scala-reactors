@@ -374,6 +374,9 @@ Feature: LF parser
       | a mode with an input                | reactor R { mode M { input x } }     |
       | the keyword reset as a state name   | reactor R { state reset = 1 }        |
       | the keyword physical as an input name | reactor R { input physical }       |
+      | a file with no reactor (upstream reactors+) | target C                       |
+      | imports and preambles but no reactor | import A from <a.lf> preamble {= =} |
+      | widthof with a space before the parenthesis (upstream terminal widthof() | reactor R { input[widthof (x)] i: int } |
 
   # ------------------------------------------------------------ limits (a deviation)
 
@@ -429,5 +432,7 @@ Feature: LF parser
   Scenario: invariant SameResultAsReference — edited corpus files: same acceptance and AST as the reference
     Then 500 mutated corpus files give the reference result
 
-  Scenario: the LF test corpus (LF_CORPUS, optional) gives the reference result
-    Then every file of LF_CORPUS gives the reference result, when the directory exists
+  # Runs only when the corpus exists; otherwise the runner skips @lf-corpus with a notice.
+  @lf-corpus
+  Scenario: the LF test corpus (LF_CORPUS) gives the result of the other family's parser
+    Then every file of LF_CORPUS gives the reference result

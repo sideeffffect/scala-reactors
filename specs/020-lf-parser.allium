@@ -103,7 +103,9 @@ rule ParseAccepts {
 }
 
 -- A text outside the grammar gives a parse error at the first token that cannot continue a
--- sentence of the grammar. Reserved words are not identifiers; a mode has no ports.
+-- sentence of the grammar. Reserved words are not identifiers; a mode has no ports; a file has
+-- at least one reactor (`(reactors+=Reactor)+`); `widthof(` is one terminal, so `widthof (x)`
+-- is not LF.
 rule ParseRejects {
     when: ParseRequested(parser, source)
     requires: not source.in_grammar
@@ -203,8 +205,10 @@ invariant EqualityIgnoresPositions {
             same_structure(a, b) implies a = b
 }
 
--- Both parsers give the same result as the reference (the cats-parse parser): same acceptance,
--- same AST, same positions, same code text.
+-- Both parsers give the same result: same acceptance, same AST, same positions, same code text.
+-- Each family checks its result against the result that the other family's parser recorded
+-- (features/020-lf-parser/reference-results.tsv, one column per family), so neither parser is
+-- checked against itself.
 invariant SameResultAsReference {
     for m in LfModels:
         digest(m) = reference_digest(m.source.text)

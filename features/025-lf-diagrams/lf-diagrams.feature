@@ -64,10 +64,35 @@ Feature: LF diagrams
       | Mermaid  |
 
   @obligation:rule-failure.ConnectionDelayIsLabelled.1
-  Scenario: rule ConnectionDelayIsLabelled — an undelayed connection has no label
-    When the diagram tool draws the program as Graphviz
+  Scenario Outline: rule ConnectionDelayIsLabelled — an undelayed connection has no label
+    When the diagram tool draws the program as <format>
     Then the diagram draws every undelayed connection without a label
 
-  Scenario: reactions carry their levels
-    When the diagram tool draws the program as Graphviz
+    Examples:
+      | format   |
+      | Graphviz |
+      | Mermaid  |
+
+  @obligation:rule-success.ReactionLevelIsLabelled @obligation:config-default.levels_by_default
+  Scenario Outline: rule ReactionLevelIsLabelled — reactions carry their levels
+    When the diagram tool draws the program as <format>
     Then the diagram labels each reaction with its level
+
+    Examples:
+      | format   |
+      | Graphviz |
+      | Mermaid  |
+
+  @obligation:rule-failure.ReactionLevelIsLabelled.1
+  Scenario Outline: rule ReactionLevelIsLabelled — without the levels option, no reaction carries a level
+    When the diagram tool draws the program as <format> without levels
+    Then the diagram labels no reaction with a level
+
+    Examples:
+      | format   |
+      | Graphviz |
+      | Mermaid  |
+
+  @obligation:invariant.EveryInstanceIsDrawn
+  Scenario: invariant EveryInstanceIsDrawn — for any network, both diagrams draw every instance and every reaction level
+    Then for any random network, both diagrams mention every reactor instance and label each reaction with its level

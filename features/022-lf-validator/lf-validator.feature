@@ -107,10 +107,19 @@ Feature: LF validator and elaborator
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "parsecs"
+    And the validator reports an error that mentions "invalid time unit"
 
   @obligation:rule-failure.BadTimeUnitIsError.1 @obligation:config-default.time_units
-  Scenario: rule BadTimeUnitIsError — every LF time unit is valid
-    Then every LF time unit is valid in a timer, an after delay and a deadline
+  Scenario: rule BadTimeUnitIsError — every LF time unit of upstream TimeUnit.java is valid
+    Then each of these LF time units is valid in a timer, an after delay and a deadline:
+      | nsec, nsecs, ns                          |
+      | usec, usecs, us                          |
+      | msec, msecs, ms                          |
+      | sec, secs, s, second, seconds            |
+      | min, mins, minute, minutes               |
+      | hour, hours, h                           |
+      | day, days, d                             |
+      | week, wk, weeks                          |
 
   @obligation:rule-success.InitialModeCountIsChecked @obligation:rule-entity-creation.InitialModeCountIsChecked.1
   Scenario: rule InitialModeCountIsChecked — two initial modes are an error
@@ -123,7 +132,7 @@ Feature: LF validator and elaborator
       }
       """
     When the LF validator checks the program
-    Then the validator reports an error that mentions "exactly one initial mode"
+    Then the validator reports an error that mentions "A modal reactor can only have one initial mode."
 
   Scenario: rule InitialModeCountIsChecked — modes without an initial mode are an error
     Given the LF program for the tools:
@@ -135,7 +144,7 @@ Feature: LF validator and elaborator
       }
       """
     When the LF validator checks the program
-    Then the validator reports an error that mentions "exactly one initial mode"
+    Then the validator reports an error that mentions "Every modal reactor requires one initial mode."
 
   @obligation:rule-failure.InitialModeCountIsChecked.1
   Scenario: rule InitialModeCountIsChecked — a reactor without modes needs no initial mode
@@ -165,7 +174,8 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { output o: int  watchdog w(1 ms) -> o {= =} }
+      reactor R { output o: int  watchdog w(1 ms) -> o {= =} }
+      main reactor { r = new R() }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "must be an action"
@@ -331,9 +341,911 @@ Feature: LF validator and elaborator
     Then reaction "main.r.reaction_1" does not turn a missed deadline into a fault
 
   @obligation:invariant.LoopVerdictAgreesWithDsl
-  Scenario: invariant LoopVerdictAgreesWithDsl — for any network, the validator finds a loop exactly when the DSL does
-    Then for any random network, the validator reports a causality loop exactly when the Scala DSL assembly does
+  Scenario: invariant LoopVerdictAgreesWithDsl — for any network, the validator finds a loop exactly when the DSL does and the precedence graph has a cycle
+    Then for any random network, the validator reports a causality loop exactly when the Scala DSL assembly does, and exactly when the precedence graph of the network has a cycle
+
+  @obligation:invariant.LevelsFollowDataPath
+  Scenario: invariant LevelsFollowDataPath — for any network, every undelayed data dependency goes to a higher level
+    Then for any random network, every undelayed data dependency of the elaborated LF goes to a higher level
 
   @obligation:invariant.ElaborationAgreesWithDsl
   Scenario: invariant ElaborationAgreesWithDsl — for any network, elaborated LF and the DSL give the same assembly
     Then for any random network, the elaborated LF and the Scala DSL have the same levels, precedence and connections
+
+  # ---- Upstream LFValidator checks: file and classes
+
+  @obligation:rule-success.MissingTargetIsError @obligation:rule-entity-creation.MissingTargetIsError.1
+  Scenario: rule MissingTargetIsError — a file without a target declaration is an error
+    Given the LF program for the tools:
+      """
+      main reactor { reaction(startup) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Target declaration is required in .lf files."
+
+  @obligation:rule-failure.MissingTargetIsError.1
+  Scenario: rule MissingTargetIsError — a file with a target declaration has no target error
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { reaction(startup) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.UnknownTargetIsError @obligation:rule-entity-creation.UnknownTargetIsError.1
+  Scenario: rule UnknownTargetIsError — an unknown target is an error
+    Given the LF program for the tools:
+      """
+      target Fortran
+      main reactor { reaction(startup) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Unrecognized target: Fortran"
+
+  @obligation:rule-failure.UnknownTargetIsError.1 @obligation:config-default.targets
+  Scenario: rule UnknownTargetIsError — every target of upstream Target.java and Scala is known
+    Then each of these targets is known: C, CCpp, Cpp, Python, TypeScript, Rust, uC, Polyglot, Scala
+
+  @obligation:rule-success.MultipleMainReactorsIsError @obligation:rule-entity-creation.MultipleMainReactorsIsError.1
+  Scenario: rule MultipleMainReactorsIsError — a main and a federated reactor in one file are an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor A { reaction(startup) {= () =} }
+      federated reactor B { }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Multiple definitions of main or federated reactor."
+
+  @obligation:rule-failure.MultipleMainReactorsIsError.1
+  Scenario: rule MultipleMainReactorsIsError — one main reactor and plain classes are valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { }
+      reactor B { }
+      main reactor { a = new A()  b = new B() }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.DuplicateReactorClassIsError @obligation:rule-entity-creation.DuplicateReactorClassIsError.1
+  Scenario: rule DuplicateReactorClassIsError — two classes with one name are an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { }
+      reactor A { timer t }
+      main reactor { a = new A() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Duplicate Reactor 'A'"
+
+  @obligation:rule-failure.DuplicateReactorClassIsError.1 @obligation:rule-failure.UnnamedReactorIsError.1
+  Scenario: rule DuplicateReactorClassIsError — distinct class names and an unnamed main reactor are valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { }
+      reactor B { }
+      main reactor { a = new A()  b = new B() }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.UnnamedReactorIsError @obligation:rule-entity-creation.UnnamedReactorIsError.1
+  Scenario: rule UnnamedReactorIsError — a plain reactor needs a name
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor { timer t }
+      main reactor { reaction(startup) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Reactor must be named."
+
+  @obligation:rule-success.MainReactorHasNoPorts @obligation:rule-entity-creation.MainReactorHasNoPorts.1
+  Scenario Outline: rule MainReactorHasNoPorts — a main or federated reactor has no ports
+    Given the LF program for the tools:
+      """
+      target Scala
+      <kind> reactor Top { <port> }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "<message>"
+
+    Examples:
+      | kind      | port           | message                          |
+      | main      | input i: Int   | Main reactor cannot have inputs.  |
+      | main      | output o: Int  | Main reactor cannot have outputs. |
+      | federated | input i: Int   | Main reactor cannot have inputs.  |
+
+  @obligation:rule-failure.MainReactorHasNoPorts.1
+  Scenario: rule MainReactorHasNoPorts — a plain reactor has ports
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R { input i: Int  output o: Int  i -> o }
+      main reactor { r = new R() }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  # ---- Names
+
+  @obligation:rule-success.DuplicateNameIsError @obligation:rule-entity-creation.DuplicateNameIsError.1
+  Scenario Outline: rule DuplicateNameIsError — two declarations of a class with one name are an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      <classes>
+      main reactor { r = new R() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "<message>"
+
+    Examples:
+      | classes                                                                              | message                                                                                           |
+      | reactor R { input x: Int  output x: Int }                                            | Duplicate Variable 'x' in Reactor 'R'                                                             |
+      | reactor R(p: Int = 1) { state p: Int = 0 }                                           | Duplicate StateVar 'p' in Reactor 'R'                                                             |
+      | reactor R { timer w  watchdog w(1 ms) {= =} }                                        | Duplicate Watchdog 'w' in Reactor 'R'                                                             |
+      | reactor R { method m(): Int {= 1 =}  method m(): Int {= 2 =} }                       | Duplicate Method 'm' in Reactor 'R'                                                               |
+      | reactor R { initial mode A { state s: Int = 0 }  mode B { state s: Int = 0 } }       | Duplicate state variable 's'. (State variables are currently scoped on reactor level not modes) |
+      | reactor R { timer t  initial mode A { timer t } }                                    | Duplicate Timer 't'. (Timers are currently scoped on reactor level not modes)                    |
+      | reactor R { logical action a  initial mode A { logical action a } }                  | Duplicate Action 'a'. (Actions are currently scoped on reactor level not modes)                  |
+      | reactor W { } reactor R { initial mode A { w = new W() }  mode B { w = new W() } }   | Duplicate Instantiation 'w'. (Instantiations are currently scoped on reactor level not modes)    |
+      | reactor B { input x: Int } reactor R extends B { output x: Int }                     | Cannot extend B due to the following conflicts: x.                                                |
+
+  @obligation:rule-failure.DuplicateNameIsError.1
+  Scenario: rule DuplicateNameIsError — the same name in two classes is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { input x: Int  state s: Int = 0  reaction(x) {= () =} }
+      reactor B { output x: Int  state s: Int = 0 }
+      main reactor { a = new A()  b = new B()  b.x -> a.x }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.ReservedNameIsError @obligation:rule-entity-creation.ReservedNameIsError.1
+  Scenario Outline: rule ReservedNameIsError — a name with "__" or a reserved word of the target is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R { <declaration> }
+      main reactor { r = new R() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "<message>: <name>"
+
+    Examples:
+      | declaration         | name   | message                                                                                                                                                          |
+      | state __s: Int = 0  | __s    | Names of objects (inputs, outputs, actions, timers, parameters, state, reactor definitions, and reactor instantiation) may not start with "__"                    |
+      | input parent: Int   | parent | Reserved words in the target language are not allowed for objects (inputs, outputs, actions, timers, parameters, state, reactor definitions, and reactor instantiation) |
+      | state name: Int = 0 | name   | Reserved words in the target language are not allowed for objects (inputs, outputs, actions, timers, parameters, state, reactor definitions, and reactor instantiation) |
+
+  @obligation:rule-failure.ReservedNameIsError.1
+  Scenario: rule ReservedNameIsError — a Scala member name is not reserved for another target
+    Given the LF program for the tools:
+      """
+      target C
+      reactor R { input parent: int  reaction(parent) {= =} }
+      main reactor { r = new R() }
+      """
+    When the LF validator checks the program
+    Then the validator reports no error that mentions "Reserved words"
+    And the validator reports no errors
+
+  # ---- Parameters and instantiations
+
+  @obligation:rule-success.ParameterNeedsDefault @obligation:rule-entity-creation.ParameterNeedsDefault.1
+  Scenario: rule ParameterNeedsDefault — a parameter without a default is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R(p: Int) { }
+      main reactor { r = new R(p = 1) }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Parameter must have a default value: p"
+
+  @obligation:rule-success.ParameterDefaultIsNotParameter @obligation:rule-entity-creation.ParameterDefaultIsNotParameter.1
+  Scenario: rule ParameterDefaultIsNotParameter — a default that names a parameter is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R(a: Int = 1, b: Int = a) { }
+      main reactor { r = new R() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Parameter cannot be initialized using parameter: b"
+
+  @obligation:rule-failure.ParameterNeedsDefault.1 @obligation:rule-failure.ParameterDefaultIsNotParameter.1
+  Scenario: rule ParameterNeedsDefault — parameters with literal defaults are valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R(a: Int = 1, b: Int = 2) { }
+      main reactor { r = new R(b = 3) }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.UnknownReactorClassIsError @obligation:rule-entity-creation.UnknownReactorClassIsError.1
+  Scenario: rule UnknownReactorClassIsError — an instance of an unknown class is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { a = new Nope() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "unknown reactor class Nope"
+
+  @obligation:rule-success.UnknownArgumentIsError
+  Scenario: rule UnknownArgumentIsError — an argument that is not a parameter is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A(p: Int = 1) { }
+      main reactor { a = new A(q = 2) }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "A has no parameter q"
+
+  @obligation:rule-failure.UnknownReactorClassIsError.1 @obligation:rule-failure.UnknownArgumentIsError.1 @obligation:rule-failure.MainReactorCannotBeInstantiated.1
+  Scenario: rule UnknownReactorClassIsError — an instance of a known plain class with known arguments is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A(p: Int = 1) { }
+      main reactor { a = new A(p = 2) }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.MainReactorCannotBeInstantiated @obligation:rule-entity-creation.MainReactorCannotBeInstantiated.1
+  Scenario: rule MainReactorCannotBeInstantiated — an imported main reactor cannot be instantiated
+    Given the LF file "Lib.lf" for the tools:
+      """
+      target Scala
+      main reactor Lib { reaction(startup) {= () =} }
+      """
+    And the LF file "Top.lf" for the tools:
+      """
+      target Scala
+      import Lib from "Lib.lf"
+      main reactor Top { l = new Lib() }
+      """
+    When the LF validator checks the file "Top.lf"
+    Then the validator reports an error that mentions "Cannot instantiate a main (or federated) reactor: Lib"
+
+  @obligation:rule-success.InstantiationCycleIsError @obligation:rule-entity-creation.InstantiationCycleIsError.1
+  Scenario Outline: rule InstantiationCycleIsError — a class that contains itself is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      <classes>
+      main reactor { x = new A() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "<message>"
+
+    Examples:
+      | classes                                          | message                                   |
+      | reactor A { a = new A() }                        | Instantiation is part of a cycle: A.      |
+      | reactor A { b = new B() } reactor B { a = new A() } | Instantiation is part of a cycle: A, B. |
+
+  @obligation:rule-failure.InstantiationCycleIsError.1
+  Scenario: rule InstantiationCycleIsError — a class used twice on two paths is no cycle
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor C { }
+      reactor B { c = new C() }
+      reactor A { b = new B()  c = new C() }
+      main reactor { a = new A()  b = new B() }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  # ---- Imports
+
+  @obligation:rule-success.ImportedCycleIsError @obligation:rule-entity-creation.ImportedCycleIsError.1
+  Scenario: rule ImportedCycleIsError — an imported class with an instantiation cycle is an error
+    Given the LF file "Lib.lf" for the tools:
+      """
+      target Scala
+      reactor A { b = new B() }
+      reactor B { a = new A() }
+      """
+    And the LF file "Top.lf" for the tools:
+      """
+      target Scala
+      import A from "Lib.lf"
+      main reactor Top { a = new A() }
+      """
+    When the LF validator checks the file "Top.lf"
+    Then the validator reports an error that mentions "Imported reactor 'A' has cyclic instantiation in it."
+
+  @obligation:rule-failure.ImportedCycleIsError.1 @obligation:rule-failure.UnusedImportedClassIsWarning.1
+  Scenario: rule ImportedCycleIsError — an imported class without a cycle, used, is valid
+    Given the LF file "Lib.lf" for the tools:
+      """
+      target Scala
+      reactor A { b = new B() }
+      reactor B { }
+      """
+    And the LF file "Top.lf" for the tools:
+      """
+      target Scala
+      import A, B from "Lib.lf"
+      main reactor Top { a = new A()  b = new B() }
+      """
+    When the LF validator checks the file "Top.lf"
+    Then the validator reports no errors
+    And the validator reports no warning that mentions "Unused"
+
+  @obligation:rule-success.UnusedImportedClassIsWarning @obligation:rule-entity-creation.UnusedImportedClassIsWarning.1 @obligation:rule-failure.UnusedImportIsWarning.1
+  Scenario: rule UnusedImportedClassIsWarning — an imported class that nothing uses is a warning
+    Given the LF file "Lib.lf" for the tools:
+      """
+      target Scala
+      reactor A { }
+      reactor B { }
+      """
+    And the LF file "Top.lf" for the tools:
+      """
+      target Scala
+      import A, B from "Lib.lf"
+      main reactor Top { a = new A() }
+      """
+    When the LF validator checks the file "Top.lf"
+    Then the validator reports a warning that mentions "Unused reactor class: B"
+    And the validator reports no warning that mentions "Unused import."
+
+  @obligation:rule-success.UnusedImportIsWarning @obligation:rule-entity-creation.UnusedImportIsWarning.1
+  Scenario: rule UnusedImportIsWarning — an import whose classes are all unused is a warning
+    Given the LF file "Lib.lf" for the tools:
+      """
+      target Scala
+      reactor A { }
+      """
+    And the LF file "Top.lf" for the tools:
+      """
+      target Scala
+      import A from "Lib.lf"
+      main reactor Top { reaction(startup) {= () =} }
+      """
+    When the LF validator checks the file "Top.lf"
+    Then the validator reports a warning that mentions "Unused import."
+
+  # ---- Times
+
+  @obligation:rule-success.TimeNeedsUnit @obligation:rule-entity-creation.TimeNeedsUnit.1
+  Scenario: rule TimeNeedsUnit — a non-zero integer time without a unit is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { timer t(0, 10)  reaction(t) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Missing time unit"
+
+  @obligation:rule-failure.TimeNeedsUnit.1
+  Scenario: rule TimeNeedsUnit — zero needs no unit, other times have one
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { timer t(0, 10 ms)  reaction(t) {= () =} deadline(0) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.UnknownTimeParameterIsError @obligation:rule-entity-creation.UnknownTimeParameterIsError.1
+  Scenario: rule UnknownTimeParameterIsError — a time that names an unknown parameter is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { timer t(0, period)  reaction(t) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "unknown parameter period"
+
+  @obligation:rule-success.TimeParameterMustBeTime @obligation:rule-entity-creation.TimeParameterMustBeTime.1
+  Scenario: rule TimeParameterMustBeTime — a time that names a parameter of another type is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor(period: Int = 10) { timer t(0, period)  reaction(t) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Referenced parameter is not of time type: period"
+
+  @obligation:rule-failure.UnknownTimeParameterIsError.1 @obligation:rule-failure.TimeParameterMustBeTime.1
+  Scenario: rule TimeParameterMustBeTime — a time parameter is a valid time
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor(period: time = 10 ms) { timer t(0, period)  reaction(t) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.InvalidTimeValueIsError @obligation:rule-entity-creation.InvalidTimeValueIsError.1
+  Scenario: rule InvalidTimeValueIsError — a string is not a time
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { timer t(0, "soon")  reaction(t) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Invalid time value"
+
+  @obligation:rule-failure.InvalidTimeValueIsError.1
+  Scenario: rule InvalidTimeValueIsError — target code as a time is left to the Scala compiler
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { timer t(0, {= 10.ms =})  reaction(t) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.AfterDelayNeedsTimeOrParameter @obligation:rule-entity-creation.AfterDelayNeedsTimeOrParameter.1
+  Scenario: rule AfterDelayNeedsTimeOrParameter — target code as an after delay is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output o: Int }
+      reactor B { input i: Int  reaction(i) {= () =} }
+      main reactor { a = new A()  b = new B()  a.o -> b.i after {= 1.ms =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "After delays can only be given by time literals or parameters."
+
+  @obligation:rule-success.UnknownSerializerIsError @obligation:rule-entity-creation.UnknownSerializerIsError.1
+  Scenario: rule UnknownSerializerIsError — an unknown serializer is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output o: Int }
+      reactor B { input i: Int  reaction(i) {= () =} }
+      main reactor { a = new A()  b = new B()  a.o -> b.i serializer "json" }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Serializer can be [NATIVE, ROS2, PROTO, CUSTOM]"
+
+  @obligation:rule-failure.UnknownSerializerIsError.1 @obligation:config-default.serializers
+  Scenario: rule UnknownSerializerIsError — the upstream serializers, in any case, and any name for Python
+    Then each of these serializers is valid: native, ros2, proto, custom, NATIVE, Proto
+    And with target Python the serializer "json" is valid
+
+  @obligation:rule-failure.AfterDelayNeedsTimeOrParameter.1
+  Scenario: rule AfterDelayNeedsTimeOrParameter — a time or a parameter as an after delay is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output o: Int }
+      reactor B { input i: Int  reaction(i) {= () =} }
+      main reactor(d: time = 2 ms) { a = new A()  b = new B()  c = new B()  a.o -> b.i after 1 ms  a.o -> c.i after d }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  # ---- Actions and state
+
+  @obligation:rule-success.ActionNeedsOrigin @obligation:rule-entity-creation.ActionNeedsOrigin.1
+  Scenario: rule ActionNeedsOrigin — an action without logical or physical is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { action a  reaction(a) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Action must have modifier `logical` or `physical`."
+
+  @obligation:rule-failure.ActionNeedsOrigin.1
+  Scenario: rule ActionNeedsOrigin — logical and physical actions are valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { logical action a  physical action p  reaction(a, p) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.UnknownSpacingPolicyIsError @obligation:rule-entity-creation.UnknownSpacingPolicyIsError.1
+  Scenario: rule UnknownSpacingPolicyIsError — an unknown min_spacing policy is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { logical action a(0, 10 ms, "skip")  reaction(a) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Unrecognized spacing violation policy: skip. Available policies are: defer, drop, replace, update."
+
+  @obligation:rule-failure.UnknownSpacingPolicyIsError.1 @obligation:config-default.spacing_policies
+  Scenario: rule UnknownSpacingPolicyIsError — each upstream policy is valid
+    Then each of these spacing policies is valid: defer, drop, replace, update
+
+  @obligation:rule-success.ResetStateNeedsInitialValue @obligation:rule-entity-creation.ResetStateNeedsInitialValue.1
+  Scenario: rule ResetStateNeedsInitialValue — a reset state variable needs an initial value
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { initial mode M { reset state s: Int  reaction(startup) {= () =} } }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "The state variable can not be automatically reset without an initial value."
+
+  @obligation:rule-failure.ResetStateNeedsInitialValue.1
+  Scenario: rule ResetStateNeedsInitialValue — a reset state variable with an initial value is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { initial mode M { reset state s: Int = 0  reaction(startup) {= () =} } }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  # ---- Reactions
+
+  @obligation:rule-success.ReactionWithoutTriggerIsWarning @obligation:rule-entity-creation.ReactionWithoutTriggerIsWarning.1
+  Scenario: rule ReactionWithoutTriggerIsWarning — a reaction without a trigger is a warning
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { reaction() {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports a warning that mentions "Reaction has no trigger."
+    And the validator reports no errors
+
+  @obligation:rule-failure.ReactionWithoutTriggerIsWarning.1
+  Scenario: rule ReactionWithoutTriggerIsWarning — a reaction with a trigger has no such warning
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { reaction(startup) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports no warning that mentions "no trigger"
+
+  @obligation:rule-success.ResetTriggerOutsideModeIsWarning @obligation:rule-entity-creation.ResetTriggerOutsideModeIsWarning.1
+  Scenario: rule ResetTriggerOutsideModeIsWarning — reaction(reset) outside modes is a warning
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { reaction(reset) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports a warning that mentions "reset trigger outside a modal context"
+
+  @obligation:rule-failure.ResetTriggerOutsideModeIsWarning.1
+  Scenario: rule ResetTriggerOutsideModeIsWarning — reaction(reset) of a class instantiated in a mode is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R { state n: Int = 0  reaction(reset) {= n.set(0) =} }
+      main reactor { initial mode M { r = new R() } }
+      """
+    When the LF validator checks the program
+    Then the validator reports no warning that mentions "modal context"
+    And the validator reports no errors
+
+  @obligation:rule-success.MutationTargetIsWarning @obligation:rule-entity-creation.MutationTargetIsWarning.1
+  Scenario: rule MutationTargetIsWarning — a mutation on the C target is a warning
+    Given the LF program for the tools:
+      """
+      target C
+      main reactor { mutation(startup) {= =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports a warning that mentions "mutations are only supported by the TypeScript and Scala targets"
+
+  @obligation:rule-failure.MutationTargetIsWarning.1 @obligation:config-default.mutation_targets
+  Scenario Outline: rule MutationTargetIsWarning — mutations on TypeScript and Scala are valid
+    Given the LF program for the tools:
+      """
+      target <target>
+      main reactor { mutation(startup) {= =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports no warning that mentions "mutations"
+
+    Examples:
+      | target     |
+      | TypeScript |
+      | Scala      |
+
+  @obligation:rule-success.UnknownReactionRefIsError @obligation:rule-entity-creation.UnknownReactionRefIsError.1
+  Scenario Outline: rule UnknownReactionRefIsError — a trigger, source or effect that names nothing is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { initial mode M { } <reaction> }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "<message>"
+
+    Examples:
+      | reaction                                  | message            |
+      | reaction(nope) {= () =}                   | unknown trigger nope |
+      | reaction(startup) nope {= () =}           | unknown source nope |
+      | reaction(startup) -> nope {= () =}        | unknown effect nope |
+      | reaction(startup) -> reset(Gone) {= () =} | unknown mode Gone  |
+
+  @obligation:rule-failure.UnknownReactionRefIsError.1 @obligation:rule-failure.ReactionRefKindIsChecked.1
+  Scenario: rule ReactionRefKindIsChecked — every allowed kind of trigger, source and effect is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor C { input i: Int  output o: Int  i -> o }
+      reactor R {
+        input i: Int
+        input j: Int
+        output o: Int
+        timer t
+        logical action a
+        c = new C()
+        d = new C()
+        e = new C()
+        initial mode M { }
+        mode N { }
+        reaction(i, d.o, t, a) j, c.o -> o, e.i, a, reset(N) {= () =}
+      }
+      main reactor { r = new R() }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.ReactionRefKindIsChecked @obligation:rule-entity-creation.ReactionRefKindIsChecked.1
+  Scenario Outline: rule ReactionRefKindIsChecked — a trigger, source or effect of the wrong kind is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor C { input i: Int  output o: Int  i -> o }
+      reactor R { input i: Int  output o: Int  timer t  c = new C()  <reaction> }
+      main reactor { r = new R() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "<message>"
+
+    Examples:
+      | reaction                         | message                                                        |
+      | reaction(o) {= () =}             | Cannot have an output of this reactor as a trigger: o          |
+      | reaction(c.i) {= () =}           | Cannot have an input of a contained reactor as a trigger: c.i  |
+      | reaction(i) o {= () =}           | Cannot have an output of this reactor as a source: o           |
+      | reaction(i) c.i {= () =}         | Cannot have an input of a contained reactor as a source: c.i   |
+      | reaction(i) t {= () =}           | t (timer) cannot be a source                                   |
+      | reaction(t) -> i {= () =}        | Cannot have an input of this reactor as an effect: i           |
+      | reaction(t) -> c.o {= () =}      | Cannot have an output of a contained reactor as an effect: c.o |
+      | reaction(i) -> t {= () =}        | t (timer) cannot be an effect                                  |
+
+  @obligation:rule-success.SourceAlreadyTriggerIsError @obligation:rule-entity-creation.SourceAlreadyTriggerIsError.1
+  Scenario: rule SourceAlreadyTriggerIsError — a source that is also a trigger is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R { input i: Int  reaction(i) i {= () =} }
+      main reactor { r = new R() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Source is already listed as a trigger: i"
+
+  @obligation:rule-failure.SourceAlreadyTriggerIsError.1
+  Scenario: rule SourceAlreadyTriggerIsError — a source that is not a trigger is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R { input i: Int  input j: Int  reaction(i) j {= () =} }
+      main reactor { r = new R() }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.UnspecifiedTransitionIsWarning @obligation:rule-entity-creation.UnspecifiedTransitionIsWarning.1
+  Scenario: rule UnspecifiedTransitionIsWarning — a transition without reset or history to a mode with state is a warning
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor {
+        initial mode IM { reaction(startup) -> M {= () =} }
+        mode M { reset state s: Int = 0 }
+      }
+      """
+    When the LF validator checks the program
+    Then the validator reports a warning that mentions "You should specify a transition type!"
+    And the validator reports no errors
+
+  @obligation:rule-failure.UnspecifiedTransitionIsWarning.1
+  Scenario: rule UnspecifiedTransitionIsWarning — an explicit reset transition is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor {
+        initial mode IM { reaction(startup) -> reset(M) {= () =} }
+        mode M { reset state s: Int = 0 }
+      }
+      """
+    When the LF validator checks the program
+    Then the validator reports no warning that mentions "transition type"
+    And the validator reports no errors
+
+  # ---- Connections
+
+  @obligation:rule-success.WidthMismatchIsWarning @obligation:rule-entity-creation.WidthMismatchIsWarning.1
+  Scenario: rule WidthMismatchIsWarning — sides of different widths are a warning
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output[2] o: Int }
+      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      main reactor { a = new A()  b = new B()  a.o -> b.i }
+      """
+    When the LF validator checks the program
+    Then the validator reports a warning that mentions "Left width 2 does not match right width 3"
+    And the validator reports no errors
+
+  @obligation:rule-failure.WidthMismatchIsWarning.1
+  Scenario: rule WidthMismatchIsWarning — an argument that sets a width counts
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A(w: Int = 2) { output[w] o: Int }
+      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      main reactor { a = new A(w = 3)  b = new B()  a.o -> b.i }
+      """
+    When the LF validator checks the program
+    Then the validator reports no warning that mentions "width"
+    And the validator reports no errors
+
+  @obligation:rule-success.IteratedWidthMustDivide @obligation:rule-entity-creation.IteratedWidthMustDivide.1
+  Scenario: rule IteratedWidthMustDivide — an iterated side that does not divide the other is a warning
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output[2] o: Int }
+      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      main reactor { a = new A()  b = new B()  (a.o)+ -> b.i }
+      """
+    When the LF validator checks the program
+    Then the validator reports a warning that mentions "Left width 2 does not divide right width 3"
+
+  @obligation:rule-failure.IteratedWidthMustDivide.1
+  Scenario: rule IteratedWidthMustDivide — an iterated side that divides the other is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output o: Int }
+      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      main reactor { a = new A()  b = new B()  (a.o)+ -> b.i }
+      """
+    When the LF validator checks the program
+    Then the validator reports no warning that mentions "width"
+    And the validator reports no errors
+
+  @obligation:rule-success.PortAlreadyEffectIsError @obligation:rule-entity-creation.PortAlreadyEffectIsError.1
+  Scenario: rule PortAlreadyEffectIsError — a port driven by a connection and a reaction is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Foo { output out: Int }
+      reactor Bar { output out: Int  x = new Foo()  x.out -> out  reaction(startup) -> out {= () =} }
+      main reactor { b = new Bar() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Cannot connect: Port named 'out' is already effect of a reaction."
+
+  @obligation:rule-failure.PortAlreadyEffectIsError.1
+  Scenario: rule PortAlreadyEffectIsError — a connection and a reaction in different modes may drive one port
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Foo { output out: Int }
+      reactor Bar {
+        output out: Int
+        x = new Foo()
+        initial mode A { x.out -> out  reaction(startup) -> reset(B) {= () =} }
+        mode B { reaction(reset) -> out {= () =} }
+      }
+      main reactor { b = new Bar() }
+      """
+    When the LF validator checks the program
+    Then the validator reports no error that mentions "Cannot connect"
+
+  @obligation:rule-success.PortDrivenTwiceIsError @obligation:rule-entity-creation.PortDrivenTwiceIsError.1
+  Scenario: rule PortDrivenTwiceIsError — two connections into one port are an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Source { output out: Int }
+      reactor Sink { input in: Int  reaction(in) {= () =} }
+      reactor Box { input in: Int  src = new Source()  sink = new Sink()  in -> sink.in  src.out -> sink.in }
+      main reactor { b = new Box() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Cannot connect: Port named 'in' may only appear once on the right side of a connection."
+
+  @obligation:rule-failure.PortDrivenTwiceIsError.1
+  Scenario: rule PortDrivenTwiceIsError — two connections into one port from different modes are valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Source { output out: Int }
+      reactor Sink { input in: Int  reaction(in) {= () =} }
+      reactor Box {
+        input in: Int
+        src = new Source()
+        sink = new Sink()
+        initial mode A { in -> sink.in  reaction(startup) -> reset(B) {= () =} }
+        mode B { src.out -> sink.in }
+      }
+      main reactor { b = new Box() }
+      """
+    When the LF validator checks the program
+    Then the validator reports no error that mentions "Cannot connect"
+
+  # ---- Modes
+
+  @obligation:rule-success.StateNotResetIsError @obligation:rule-entity-creation.StateNotResetIsError.1
+  Scenario: rule StateNotResetIsError — state of a mode entered with reset must be reset
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor {
+        initial mode IM { reaction(startup) -> reset(M) {= () =} }
+        mode M { state s: Int = 0 }
+      }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "State variable is not reset upon mode entry: s. It is neither marked for automatic reset nor is there a reset reaction."
+
+  @obligation:rule-failure.StateNotResetIsError.1
+  Scenario Outline: rule StateNotResetIsError — reset state, a reset reaction or a history entry is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor {
+        initial mode IM { reaction(startup) -> <transition> {= () =} }
+        mode M { <state> }
+      }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+    Examples:
+      | transition | state                                                  |
+      | reset(M)   | reset state s: Int = 0                                 |
+      | reset(M)   | state s: Int = 0  reaction(reset) {= s.set(0) =}       |
+      | history(M) | state s: Int = 0                                       |
+
+  @obligation:rule-success.ContainedStateNotResetIsError @obligation:rule-entity-creation.ContainedStateNotResetIsError.1
+  Scenario: rule ContainedStateNotResetIsError — an instance with unreset state in a mode entered with reset is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R { state s: Int = 0 }
+      main reactor {
+        initial mode IM { reaction(startup) -> reset(M) {= () =} }
+        mode M { r = new R() }
+      }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "This reactor contains state variables that are not reset upon mode entry: s in R."
+
+  @obligation:rule-failure.ContainedStateNotResetIsError.1
+  Scenario: rule ContainedStateNotResetIsError — an instance whose class resets its state is valid
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R { state s: Int = 0  reaction(reset) {= s.set(0) =} }
+      main reactor {
+        initial mode IM { reaction(startup) -> reset(M) {= () =} }
+        mode M { r = new R() }
+      }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors

@@ -1,7 +1,12 @@
 package reactors.features.steps
 
+import com.chilipiper.allium.model.syntax.*
+import com.chilipiper.allium.scalacheck.PropertyCheck
+import org.scalacheck.Prop
+import reactors.Assembly
+import reactors.RandomNetworks.*
 import reactors.features.Steps
-import reactors.tools.Diagram
+import reactors.tools.{Diagram, Elaborator}
 
 /** Steps of `features/025-lf-diagrams`. */
 trait LfDiagramSteps extends LfToolsWorld:
@@ -14,14 +19,29 @@ trait LfDiagramSteps extends LfToolsWorld:
   private def precedenceLines: Vector[String] =
     diagram.linesIterator.filter(l => l.contains("constraint=false") || l.contains("~~~")).toVector
 
-  private def draw(format: String, precedence: Boolean): Unit =
-    val o = Diagram.Options(precedence = precedence)
-    diagram = format match
-      case "Graphviz" => Diagram.dot(assembled, o)
-      case "Mermaid"  => Diagram.mermaid(assembled, o)
-      case f          => sys.error(s"unknown diagram format $f")
+  private def render(a: Assembly, format: String, o: Diagram.Options): String = format match
+    case "Graphviz" => Diagram.dot(a, o)
+    case "Mermaid"  => Diagram.mermaid(a, o)
+    case f          => sys.error(s"unknown diagram format $f")
+
+  private var format = ""
+
+  private def draw(f: String, precedence: Boolean, levels: Boolean = true): Unit =
+    format = f
+    diagram = render(assembled, f, Diagram.Options(precedence = precedence, levels = levels))
+
+  /** The label of a reactor instance in a diagram. */
+  private def instanceLabel(r: reactors.Reactor): String =
+    s"${r.name} : ${r.className}${r.bankIndex.fold("")(i => s" #$i")}"
+
+  private def levelLabel(ri: reactors.ReactionInfo): String =
+    s"${ri.reaction.label.getOrElse(s"r${ri.reaction.index + 1}")} L${ri.level}"
 
   When("""the diagram tool draws the program as {word}""") { (f: String) => draw(f, false) }
+
+  When("""the diagram tool draws the program as {word} without levels""") { (f: String) =>
+    draw(f, false, levels = false)
+  }
 
   When("""the diagram tool draws the program as {word} with precedence edges""") { (f: String) =>
     draw(f, true)
@@ -35,7 +55,7 @@ trait LfDiagramSteps extends LfToolsWorld:
     val rs = assembled.reactors
     Steps.check(rs.count(_.bankIndex.isDefined) == 2, s"expected a bank of 2 in ${rs.map(_.fqn)}")
     rs.foreach { r =>
-      val label = s"${r.name} : ${r.className}${r.bankIndex.fold("")(i => s" #$i")}"
+      val label = instanceLabel(r)
       Steps.check(diagram.contains(label), s"missing '$label' in:\n$diagram")
     }
   }
@@ -58,18 +78,53 @@ trait LfDiagramSteps extends LfToolsWorld:
     val es = asm.edges.filterNot(_.isDelayed)
     Steps.check(es.nonEmpty, "no undelayed connection")
     es.foreach { e =>
-      val arrow =
-        s"${nodeId("port:" + asm.ports(e.src).fqn)} -> ${nodeId("port:" + asm.ports(e.dst).fqn)}"
-      val line = diagram.linesIterator
-        .find(_.trim.startsWith(arrow))
-        .getOrElse(throw AssertionError(s"no '$arrow' in:\n$diagram"))
-      Steps.check(line.contains("""label="""""), line)
+      val (src, dst) =
+        (nodeId("port:" + asm.ports(e.src).fqn), nodeId("port:" + asm.ports(e.dst).fqn))
+      format match
+        case "Graphviz" =>
+          val line = diagram.linesIterator
+            .find(_.trim.startsWith(s"$src -> $dst"))
+            .getOrElse(throw AssertionError(s"no '$src -> $dst' in:\n$diagram"))
+          Steps.check(line.contains("""label="""""), line)
+        case _ =>
+          // Mermaid: a plain arrow; a labelled one is `-. "after 1 ms" .->`.
+          val lines = diagram.linesIterator
+            .map(_.trim)
+            .filter(l => l.startsWith(src + " ") && l.endsWith(" " + dst))
+            .toVector
+          Steps.equal(lines, Vector(s"$src --> $dst"), s"the connection $src to $dst")
     }
   }
 
   Then("""the diagram labels each reaction with its level""") { () =>
     assembled.reactions.foreach { ri =>
-      val label = s"${ri.reaction.label.getOrElse(s"r${ri.reaction.index + 1}")} L${ri.level}"
+      val label = levelLabel(ri)
       Steps.check(diagram.contains(label), s"missing '$label' in:\n$diagram")
     }
+  }
+
+  Then("""the diagram labels no reaction with a level""") { () =>
+    Steps.check(assembled.reactions.nonEmpty, "no reactions")
+    assembled.reactions.foreach { ri =>
+      Steps.check(!diagram.contains(levelLabel(ri)), s"'${levelLabel(ri)}' in:\n$diagram")
+    }
+    Steps.check(!" L\\d+".r.findFirstIn(diagram).isDefined, s"a level label in:\n$diagram")
+  }
+
+  Then(
+    """for any random network, both diagrams mention every reactor instance and label each reaction with its level"""
+  ) { () =>
+    val prop = Prop.forAll(genNet()) { spec =>
+      Elaborator.assemble(lfProgram(toLf(spec))) match
+        case Left(ds) => Prop.falsified :| ds.mkString("\n")
+        case Right(a) =>
+          val missing = for
+            f <- Vector("Graphviz", "Mermaid")
+            d = render(a, f, Diagram.Options())
+            label <- a.reactors.map(instanceLabel) ++ a.reactions.map(levelLabel)
+            if !d.contains(label)
+          yield s"$f: $label"
+          Prop(missing.isEmpty) :| missing.mkString("\n")
+    }
+    PropertyCheck.run("EveryInstanceIsDrawn", prop, minSuccessfulTests = 200).orThrow
   }

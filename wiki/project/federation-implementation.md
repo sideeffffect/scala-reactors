@@ -40,7 +40,9 @@ reaction(in).effects(out)(out.set(in.get))
   `out(_.port)` / `in(_.port)`. So `connect(a.out, b.in)` across federates cannot be written by
   accident; `Assembly` also rejects a plain connection in a federation ("use `link`").
 - `link` needs a `Codec[T]` at compile time (givens for Int, Long, Double, Boolean, String, Unit;
-  `Codec.via` for others). `linkPhysical` is LF `~>`.
+  `Codec.via` for others). `linkPhysical(from, to, after)` is LF `~> ... after d`: the receiver
+  tags a value with its physical time + d (`Engine.deliverRemote`); a physical link never holds
+  back the receiver, so it has no `absentAfter`.
 - Run: `Runtime.runFederation(main, cfg, transport)` runs all federates and the RTI in one JVM;
   `runFederate(asm, index, cfg, transport)` runs one federate; `rti`/`startRti` runs the RTI. A
   plain `Runtime.run` of a federation is an error ("run it with runFederation or runFederate").

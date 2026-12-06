@@ -155,7 +155,7 @@ Feature: Logical time
       | min  | mins, minute, minutes      |
       | h    | hour, hours                |
       | d    | day, days                  |
-      | week | weeks                      |
+      | week | wk, weeks                  |
     And every alias has the nanoseconds of its canonical unit
 
   @obligation:invariant.ScalaLiteralsEqualLfLiterals

@@ -1,13 +1,14 @@
 target Scala
 
-reactor Child<T1, In, Out>(f: {= In => Out =}) {
+// Upstream needs a default for each parameter; `???` runs only when no argument is given.
+reactor Child<T1, In, Out>(f: {= In => Out =} = {= ??? =}) {
   input in: In
   output out: Out
 
   reaction(in) -> out {= out.set(f(in.get)) =}
 }
 
-reactor Super<T1, T2, T3, In, Out>(f: {= In => Out =}) {
+reactor Super<T1, T2, T3, In, Out>(f: {= In => Out =} = {= ??? =}) {
   input in: In
   output out: Out
   c = new Child<T3, In, Out>(f = f)

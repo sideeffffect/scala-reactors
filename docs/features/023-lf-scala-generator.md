@@ -55,6 +55,8 @@ object PipelineMain:
   becomes `federateNamed("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))`. The user part is
   ignored. `@maxwait(forever)` and no `@maxwait` give `None`; no `at` gives `Host.local`.
 - **TardyHandlerIsGenerated**: `tardy {= =}` after a reaction body becomes `.tardy { }`.
+- **StpHandlerIsTardy**: `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream keeps them for backward
+  compatibility) also become `.tardy { h }`. The value `v` goes to the links (below).
 - **FederationHoldsOnlyFederates**: a federated reactor holds federates, connections, preambles
   and methods. A reaction, port, state, timer or action there is an error.
 - **BankOfFederatesIsError**: `a = new[2] A()` in a federated reactor is an error.
@@ -106,6 +108,38 @@ flowchart LR
   s -- "link(after 5 ms,<br/>absentAfter = Forever)" --> d
 ```
 
+### Links between federates
+
+- **PhysicalLinkKeepsAfter**: `s.out ~> d.in after 100 ms` becomes
+  `linkPhysical(s.out(_.out), d.in(_.in), Some(100.ms))`. The receiver tags the value with its
+  physical time plus 100 ms (`Engine.deliverRemote`).
+- **AbsentAfterOnPhysicalLinkIsError**: `@absent_after` on a physical link is an error: the
+  receiver never waits for a physical link.
+- **ExplicitAbsentAfterIsKept**: `@absent_after(7 ms)` gives `absentAfter = 7.ms`.
+  `@absent_after(0)` counts as no attribute, as upstream.
+- **StpValueIsAbsentAfterFallback**: without `@absent_after` and with decentralized
+  coordination, the link gets the largest STP/STAA value of the reactions that trigger on or
+  read its destination port, in the federate and in the children that the port feeds (upstream
+  `FedASTUtils.findMaxSTAA`). A parameter takes the instance's argument, else its default.
+- **UnsupportedSerializerIsError**: a link uses the `Codec` in scope, which is upstream's
+  `native` (or `custom`) serializer. `serializer "proto"` and `"ros2"` are errors. A serializer on
+  a connection inside a federate is a warning (upstream ignores it).
+
+```mermaid
+flowchart LR
+  s["s: Slow<br/>sends at tag 0<br/>after 50 ms"]
+  w["w: Waits<br/>@maxwait(0)<br/>reaction(in) STP(500 ms)"]
+  n["n: NoWait<br/>@maxwait(0)<br/>reaction(in) STAA(0)"]
+  s -- "link(absentAfter = 500 ms)<br/>value on time" --> w
+  s -- "link(absentAfter = 0)<br/>value tardy: handler runs" --> n
+```
+
+The scenarios also run generated programs: `modules/examples-common/lf/generator/*.lf` are built
+by each family's examples module, like the programs of [Examples](027-examples.md).
+`PhysicalLinkAfter.lf` checks that the value of a physical link arrives at 100 ms to 300 ms of
+logical time; `StpFallback.lf` is the program in the chart: `w` waits for the slow sender, `n`
+does not and runs its STAA handler.
+
 The generated `main` calls `LfMain.runFederation`: without flags all federates run in one process
 (in memory); `--rti` or `--federate <i|name>` runs one node over TCP at the `at` addresses.
 
@@ -120,5 +154,10 @@ The generated `main` calls `LfMain.runFederation`: without flags all federates r
   of one federate. A Scala `Federation` has no reactions, so they are an error.
 - Multiports and banks on a link between federates are errors; upstream allows them.
 - `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions.
+- Serializers: the runtime has one serialization, the `Codec` in scope; it stands for upstream
+  `native` and `custom`. `proto` and `ros2` are errors. Upstream ignores a serializer on a
+  connection that is not between federates; here it is a warning.
+- `@absent_after` on a physical link is an error. Upstream ignores it: a physical link does not
+  hold back the receiver.
 - In-memory programs without a file name (`LfProgram.fromString` with its default name) give an
   unnamed main reactor the class name `<input>`, which is not valid Scala. Real files have a name.

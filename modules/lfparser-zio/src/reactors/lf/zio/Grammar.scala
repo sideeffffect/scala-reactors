@@ -224,10 +224,19 @@ private[zio] final class Grammar(text: String) extends Cursor(text):
       case Some(k) => Effect.Transition(k, parens(ident()))
       case None    => Effect.Ref(varRef())
 
+  /** The upstream terminal `widthof(`, one token. */
+  private def widthofOpen()(using Fail): Unit =
+    val _ = token("'widthof('") { j =>
+      val e = identEnd(j)
+      if e - j == 7 && text.startsWith("widthof", j) && e < n && text(e) == '(' then e + 1
+      else -1
+    }
+
   def widthSpec()(using Fail): WidthSpec =
     def term()(using Fail): WidthTerm =
       (opt(smallInt()).map(WidthTerm.Width(_)): Option[WidthTerm])
-        .orElse(opt { kw("widthof"); parens(varRef()) }.map(WidthTerm.WidthOf(_)))
+        // Upstream terminal 'widthof(': no space before the parenthesis.
+        .orElse(opt { widthofOpen(); val r = varRef(); sym(")"); r }.map(WidthTerm.WidthOf(_)))
         .orElse(opt(code()).map(WidthTerm.CodeTerm(_)))
         .getOrElse(WidthTerm.Param(ident()))
     sym("[")
@@ -567,6 +576,10 @@ private[zio] final class Grammar(text: String) extends Cursor(text):
     val is = items(importDecl())
     val ps = items(preamble())
     val rs = items(reactor())
+    // Upstream Model: `(reactors+=Reactor)+`; parsing one more gives the error.
+    if rs.isEmpty then
+      val _ = trivia()
+      val _ = reactor()
     val tc = trivia()
     if i < n then fail("end of input", i)
     Model(t, is, ps, rs, tc)

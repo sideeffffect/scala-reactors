@@ -224,7 +224,8 @@ private object Grammar:
   val widthSpec: P[WidthSpec] =
     val term: P[WidthTerm] =
       tok(digits).map(n => WidthTerm.Width(n.toInt)) |
-        (kw("widthof") *> parens(varRef)).map(WidthTerm.WidthOf(_)) |
+        // Upstream terminal 'widthof(': no space before the parenthesis.
+        (tok(P.string("widthof(").backtrack) *> varRef <* sym(")")).map(WidthTerm.WidthOf(_)) |
         code.map(WidthTerm.CodeTerm(_)) |
         ident.map(WidthTerm.Param(_))
     sym("[") *> (sym("]").as(WidthSpec.Variable) |
@@ -451,5 +452,8 @@ private object Grammar:
     )
 
   val model: P0[Model] =
-    (element(target).? ~ items(importDecl) ~ items(preamble) ~ items(reactor) ~ trivia <* P.end)
+    // Upstream Model: `reactors+=Reactor)+`, so a file has at least one reactor.
+    (element(target).? ~ items(importDecl) ~ items(preamble) ~ element(reactor).rep.map(
+      _.toList
+    ) ~ trivia <* P.end)
       .map { case ((((t, is), ps), rs), tc) => Model(t, is, ps, rs, tc) }

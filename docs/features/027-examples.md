@@ -129,8 +129,9 @@ stateDiagram-v2
 - **ConformanceProgramPasses**: a conformance program runs to its end without error. The library
   files are not programs.
 - **ExampleFormatRoundTrip**: format → parse gives the same program (normal form: `Canon`).
-- **ExampleExportRoundTrip**: the generated program, exported to LF and parsed, gives the classes
-  and target of the source.
+- **ExampleExportRoundTrip**: the generated program, exported to LF and parsed, gives the whole
+  model of the source in normal form: exactly the classes the program uses (no class lost, none
+  added), the target and the preambles.
 - **DslTwinAgrees**: the Scala DSL twin of `ResilientFederation` (with the library
   `DynamicBank`) gives the same trace as the generated program.
 - **EveryLfFileValidates**, **CorporaComplete** (at least 90 LF files, at least 80 conformance

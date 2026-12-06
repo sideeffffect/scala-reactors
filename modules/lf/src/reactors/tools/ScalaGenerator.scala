@@ -66,7 +66,7 @@ object ScalaGenerator:
   )
 
   /** Names of `Reactor` members that a declaration must not shadow. */
-  private val reserved = Set(
+  val reservedNames: Set[String] = Set(
     "startup",
     "shutdown",
     "reset",
@@ -123,6 +123,7 @@ object ScalaGenerator:
     "day" -> "days",
     "days" -> "days",
     "week" -> "weeks",
+    "wk" -> "weeks",
     "weeks" -> "weeks"
   )
 
@@ -307,6 +308,12 @@ object ScalaGenerator:
     /** True while generating the body of a `federated reactor`. */
     private var inFederation = false
 
+    /** The federates of the `federated reactor` being generated, by name. */
+    private var federates = Map.empty[String, ast.Instantiation]
+
+    /** The coordination, computed once (a bad value is reported once). */
+    private lazy val coordinationCase: String = coordination
+
     /** LF target property `coordination` as a `Coordination` case. */
     private def coordination: String =
       prog.model.target.flatMap(_.config).map(_.pairs).getOrElse(Nil).collectFirst {
@@ -446,7 +453,7 @@ object ScalaGenerator:
       }
       val base =
         if federated then
-          s"Federation($coordination${r.host.fold("")(h => ", " + hostExpr(h, r.pos))})"
+          s"Federation($coordinationCase${r.host.fold("")(h => ", " + hostExpr(h, r.pos))})"
         else "Reactor"
       line(0, "")
       r.comments.foreach(c => line(0, s"// ${c.text}"))
@@ -476,8 +483,12 @@ object ScalaGenerator:
         line(2, s"paramNamed(${lit(p.name)}, ${lit(lfType)}, ${ident(p.name)}, ${lit(src)})")
       }
       inFederation = federated
+      federates =
+        if federated then all.collect { case i: ast.Instantiation => i.name -> i }.toMap
+        else Map.empty
       body(2, all, scope, inMode = false)
       inFederation = false
+      federates = Map.empty
       if out.length == header then // empty body: drop the ":"
         out.setLength(header - 2)
         out ++= "\n"
@@ -504,7 +515,7 @@ object ScalaGenerator:
       ms.foreach {
         case m: ast.Mode =>
           val n = m.name.getOrElse("")
-          if reserved(n) then err(s"mode name $n clashes with a Reactor member", m.pos)
+          if reservedNames(n) then err(s"mode name $n clashes with a Reactor member", m.pos)
           line(ind, s"val ${ident(n)} = modeNamed(${lit(n)}, initial = ${m.initial})")
         case _ => ()
       }
@@ -594,7 +605,7 @@ object ScalaGenerator:
       }
 
     private def checkName(n: String, pos: ast.Pos): Unit =
-      if reserved(n) then err(s"name $n clashes with a Reactor member", pos)
+      if reservedNames(n) then err(s"name $n clashes with a Reactor member", pos)
 
     private def port(
         ind: Int,
@@ -725,12 +736,15 @@ object ScalaGenerator:
 
     /** A connection between federates: `link`, with a `Codec` and `@absent_after`. */
     private def link(ind: Int, c: ast.Connection): Unit =
-      c.serializer.foreach(_ => warn("serializers are ignored: a link uses a given Codec", c.pos))
+      c.serializer.map(_.stripPrefix("\"").stripSuffix("\"")).foreach { s =>
+        if !Set("native", "custom")(s.toLowerCase) then
+          err(
+            s"serializer $s is not supported: a link uses the Codec in scope (\"native\")",
+            c.pos
+          )
+      }
       val after = c.delay.map(expr(_, asTime = true))
-      val absent = timeAttr(c.attributes, "absent_after", c.pos) match
-        case None          => ""
-        case Some(None)    => ", absentAfter = Duration.Forever"
-        case Some(Some(d)) => s", absentAfter = $d"
+      val absentAttr = c.attributes.find(_.name == "absent_after")
       def side(r: ast.VarRef, dir: String): Option[String] = r match
         case ast.VarRef(Some(f), port, false, None) => Some(s"${ident(f)}.$dir(_.${ident(port)})")
         case _                                      => None
@@ -738,14 +752,95 @@ object ScalaGenerator:
         case (List(l), List(r)) if !c.iterated =>
           (side(l, "out"), side(r, "in")) match
             case (Some(a), Some(b)) if c.physical =>
-              if after.isDefined || absent.nonEmpty then
-                warn("after and @absent_after are ignored on a physical link", c.pos)
-              line(ind, s"linkPhysical($a, $b)")
+              if absentAttr.isDefined then
+                err(
+                  "@absent_after has no effect on a physical link: the receiver does not wait for it",
+                  c.pos
+                )
+              line(ind, s"linkPhysical($a, $b${after.fold("")(d => s", Some($d)")})")
             case (Some(a), Some(b)) =>
-              line(ind, s"link($a, $b, ${after.fold("None")(d => s"Some($d)")}$absent)")
+              line(
+                ind,
+                s"link($a, $b, ${after.fold("None")(d => s"Some($d)")}${absentAfter(c, r)})"
+              )
             case _ =>
               err("a link connects an output of one federate to an input of another", c.pos)
         case _ => err("multiports and banks are not supported between federates", c.pos)
+
+    /** The `absentAfter` argument of a link into `dst`. Upstream `FedASTUtils.findMaxSTAA`: the
+      * `@absent_after` of the link if it is not zero; else, with decentralized coordination, the
+      * largest STP/STAA value of the reactions that react to the port.
+      */
+    private def absentAfter(c: ast.Connection, dst: ast.VarRef): String =
+      val zero = (p: ast.AttrParam) =>
+        p.value match
+          case Some(ast.Time.Interval(0, _)) => true
+          case Some(ast.Literal.Int(z))      => z == 0
+          case _                             => false
+      val explicit = c.attributes.find(_.name == "absent_after").filterNot(_.params.forall(zero))
+      explicit match
+        case Some(_) =>
+          timeAttr(c.attributes, "absent_after", c.pos) match
+            case None          => ""
+            case Some(None)    => ", absentAfter = Duration.Forever"
+            case Some(Some(d)) => s", absentAfter = $d"
+        case None if coordinationCase == "Coordination.Decentralized" =>
+          val stp = dst.container.flatMap(federates.get).fold(0L)(i => maxStp(i, dst.variable))
+          if stp > 0 then s", absentAfter = Duration.nanos(${stp}L)" else ""
+        case None => ""
+
+    /** The largest STP/STAA value, in ns, of the reactions of instance `i` that trigger on or read
+      * its input `port`, and of the reactions of the children that `port` feeds (one level, as
+      * upstream). A parameter takes the instance's argument, else its default.
+      */
+    private def maxStp(i: ast.Instantiation, port: String): Long =
+      def nanos(e: ast.Expr, i: ast.Instantiation, cls: ClassRef): Option[Long] = e match
+        case ast.Expr.TimeExpr(ast.Time.Interval(v, u)) => reactors.Duration.units.get(u).map(_ * v)
+        case ast.Expr.Lit(ast.Literal.Int(z)) if z == 0 => Some(0L)
+        case ast.Expr.ParamRef(p)                       =>
+          val arg = i.args.collectFirst { case ast.Assignment(`p`, ast.Initializer.Assign(a)) =>
+            a
+          }
+          val dflt = allParams(cls.cls, cls.file).find(_.name == p).flatMap(_.init).collect {
+            case ast.Initializer.Assign(a) => a
+          }
+          arg.orElse(dflt).flatMap {
+            case ast.Expr.ParamRef(_) => None
+            case a                    => nanos(a, i, cls)
+          }
+        case _ => None
+      def members(cls: ClassRef): List[ast.Member] =
+        val own = cls.cls.members ++ cls.cls.members.collect { case m: ast.Mode =>
+          m.members
+        }.flatten
+        directBases(cls.cls, cls.file).flatMap(members) ++ own
+      def stps(i: ast.Instantiation, p: String): List[Long] =
+        classRef(i.reactorClass).toList.flatMap { cls =>
+          val ref = ast.VarRef(None, p, false, None)()
+          members(cls)
+            .collect {
+              case r: ast.Reaction
+                  if r.triggers.contains(ast.Trigger.Ref(ref)) || r.sources.contains(ref) =>
+                r.lateness
+            }
+            .flatMap {
+              case Some(ast.Lateness.Stp(_, v, _)) => nanos(v, i, cls)
+              case _                               => None
+            }
+        }
+      val own = stps(i, port)
+      val children = classRef(i.reactorClass).toList.flatMap { cls =>
+        val insts = members(cls).collect { case c: ast.Instantiation => c.name -> c }.toMap
+        members(cls)
+          .collect {
+            case c: ast.Connection
+                if c.left.exists(l => l.container.isEmpty && l.variable == port) =>
+              c.right.headOption
+          }
+          .flatten
+          .flatMap(r => r.container.flatMap(insts.get).toList.flatMap(stps(_, r.variable)))
+      }
+      (own ++ children).foldLeft(0L)(math.max)
 
     private def localConnection(ind: Int, c: ast.Connection, s: Scope): Unit =
       c.serializer.foreach(_ => warn("serializers are ignored", c.pos))
@@ -781,12 +876,9 @@ object ScalaGenerator:
         case ast.Lateness.Tardy(None)       =>
           warn("a tardy clause without a body is ignored", r.pos)
           None
-        case ast.Lateness.Stp(false, _, code) =>
-          warn("STP(value): the value is ignored, use @maxwait on the federate", r.pos)
-          Some(code)
-        case ast.Lateness.Stp(true, _, _) =>
-          warn("STAA handlers are ignored: use @absent_after on the connection", r.pos)
-          None
+        // STP and STAA (upstream, for backward compatibility): the handler is the tardy handler;
+        // the value is the `absentAfter` of links into the ports the reaction reads (`link`).
+        case ast.Lateness.Stp(_, _, code) => Some(code)
       }
       val trig = r.triggers.map {
         case ast.Trigger.Startup  => "startup"

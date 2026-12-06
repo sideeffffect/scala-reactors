@@ -48,8 +48,8 @@ was written by the Typelevel family; the ZIO family then gave the same results w
 A trace line is `TraceEntry.toString`:
 
 ```text
-(0, 0) main.reaction_1 [main.greeting=Hello World #1 at 0]
-(1000000000, 0) main.reaction_1 [main.greeting=Hello World #2 at 1 s]
+(0, 0) main.g.reaction_1 [main.g.greeting=Hello World #1 at 0]
+(1000000000, 0) main.g.reaction_1 [main.g.greeting=Hello World #2 at 1 s]
 final (3000000000, 0)
 ```
 
@@ -85,20 +85,35 @@ sequenceDiagram
   participant G as golden/
   S->>F: run program (fast) or parse file
   F-->>S: trace text / digests
-  S->>G: read the reference
-  alt the reference exists
-    S->>S: compare; on a difference, fail with the first different line
-  else no reference
-    S->>G: write it from this run
-    S->>S: fail: "no reference; written, run again"
+  alt CONFORMANCE_REFERENCE_UPDATE=1 and family = Typelevel
+    S->>G: write the reference (only if it differs)
+  else a check
+    S->>G: read the reference
+    alt the reference exists
+      S->>S: compare; on a difference, fail with the first different line
+    else no reference
+      S->>S: fail: "no reference; regenerate with ..." (nothing is written)
+    end
   end
 ```
 
-A missing reference fails the scenario, so a new reference always shows up in a review. To
-renew a reference after an intended change (for example a new trace format): delete the file,
-run `./mill features-typelevel.test` twice, review the diff, then run `./mill features-zio.test`.
-A scenario also checks that every reference file belongs to a deterministic program, so stale
-references fail.
+A check never writes a reference (rule **MissingReferenceFails**). Before 2026-12-06 a missing
+reference was written by the family under test, so the ZIO family could write its own reference
+and later compare with it. Now a missing reference fails, and only an explicit regeneration
+writes: `CONFORMANCE_REFERENCE_UPDATE=1 ./mill features-typelevel.test`. Only the Typelevel
+family writes (it is the reference family, as for the parser reference of
+[LF Parser](020-lf-parser.md)); with the variable set, the ZIO family still only compares. After
+a regeneration, review the diff of `golden/`, then run `./mill features-zio.test`.
+
+### Snapshot-only programs
+
+A reference trace is a snapshot of a run, checked by review. For the 73 conformance programs it
+is backed by an oracle: each program checks its own results (`throw AssertionError`), as in the
+upstream LF test suite. The 8 examples, 10 supervision programs and 9 interplay programs have no
+self-check of their full trace: their reference only pins the behaviour (a change of behaviour
+fails), and its correctness rests on the review and on the scenarios of their own features
+([Examples](027-examples.md), [Supervision](013-supervision.md),
+[Feature Interplay](019-feature-interplay.md)).
 
 ## Rules and invariants
 
@@ -115,17 +130,34 @@ references fail.
 - **RuntimesAgree**: two runs of a deterministic program give the same trace, across families and
   worker counts (the conformance programs also run with 4 workers).
 - **ParsersAgree**: two families give the same AST and Scala for a file.
+- **MissingReferenceFails**: a check against a missing reference fails and writes nothing; only
+  an explicit regeneration by the Typelevel family writes references.
+- **MixedFederationMatchesTwin**: a federation split over both families (the RTI and federate 0
+  on Typelevel, the other federates on ZIO, over TCP) gives the trace of its unfederated twin,
+  for the `pipeline` and `bank` federations, with centralized and decentralized coordination.
+- **FederatedExampleAgrees**: each federated example, run in memory, gives the same merged trace
+  and final tag on both families.
 
-## The `crosscheck` module
+## The `crosscheck` module and `@cross` scenarios
 
-`crosscheck` ran both families in one JVM and compared them directly. Its runtime and parser
-checks (`CrossRuntimeSuite`, `CrossParserSuite`) are now these scenarios, and the files are
-deleted. No check here needs both families in one JVM: every comparison has a fixed input, so it
-has a reference. Two other suites of `crosscheck` belong to other features:
-`ParserDifferentialSuite` (to [LF Parser](020-lf-parser.md)) and `CrossFederationSuite` (to the
-federation features). A differential check on **random** inputs (fuzzing) has no stored
-reference; it needs both parsers in one JVM, or a fixed seed with stored digests. When those
-suites are ported, the `crosscheck` module can go.
+Most checks compare one family with a fixed reference, so they run in each family's runner. Two
+rules need both families in one JVM: a federation whose federates run on different families
+(**MixedFederationMatchesTwin**) and the comparison of the federated examples across families
+(**FederatedExampleAgrees**). Their scenarios carry the tag `@cross`. The per-family runners skip
+`@cross` (`FeatureRunner.tags = "not @cross"`); the `crosscheck` test module
+(`modules/crosscheck/test/src/crosscheck/Cross.scala`, `CrossFeaturesSuite`) runs only the `@cross`
+scenarios, with a glue that has both families. `crosscheck` is the only module that depends on
+both families. The old suites `CrossRuntimeSuite`, `CrossParserSuite`, `ParserDifferentialSuite`
+and `CrossFederationSuite` are ported to scenarios and deleted.
+
+```mermaid
+flowchart LR
+  F["features/028-…/*.feature"] -->|"not @cross"| T["features-typelevel"]
+  F -->|"not @cross"| Z["features-zio"]
+  F -->|"@cross only"| C["crosscheck<br/>(both families)"]
+  C --> M["MixedFederationMatchesTwin<br/>RTI + federate 0 on Typelevel,<br/>other federates on ZIO, TCP"]
+  C --> E["FederatedExampleAgrees<br/>in memory, both families"]
+```
 
 ## Deviations from upstream
 

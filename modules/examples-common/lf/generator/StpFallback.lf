@@ -1,0 +1,57 @@
+// Feature 023: STP and STAA (upstream FedASTUtils.findMaxSTAA). A link without @absent_after
+// waits as long as the largest STP/STAA value of the reactions that read its port; the handler
+// runs when the value arrives too late (the tardy handler).
+target Scala {
+  timeout: 1 sec,
+  keepalive: true,
+  coordination: decentralized
+}
+
+// Sends at tag 0 after 50 ms of physical time.
+reactor Slow {
+  output out: Int
+
+  reaction(startup) -> out {=
+    val t0 = System.nanoTime()
+    while System.nanoTime() - t0 < 50000000L do ()
+    out.set(1)
+  =}
+}
+
+// STP(500 ms): the link waits up to 500 ms, so the value is on time.
+reactor Waits(stp: time = 500 ms) {
+  input in: Int
+  output got: String
+
+  reaction(startup) {= () =}
+
+  reaction(in) -> got {=
+    got.set("on time")
+  =} STP(stp) {=
+    got.set("tardy")
+  =}
+}
+
+// STAA(0): the link does not wait, so the value is tardy and the handler runs.
+reactor NoWait {
+  input in: Int
+  output got: String
+
+  reaction(startup) {= () =}
+
+  reaction(in) -> got {=
+    got.set("on time")
+  =} STAA(0) {=
+    got.set("tardy")
+  =}
+}
+
+federated reactor StpFallback {
+  s = new Slow()
+  @maxwait(0)
+  w = new Waits()
+  @maxwait(0)
+  n = new NoWait()
+  s.out -> w.in
+  s.out -> n.in
+}

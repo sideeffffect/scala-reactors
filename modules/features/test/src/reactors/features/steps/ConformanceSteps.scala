@@ -12,13 +12,20 @@ import scala.jdk.CollectionConverters.*
 
 /** The references of `features/028-cross-family-conformance/golden/`: a trace per deterministic
   * program (`traces/<group>/<name>.trace`) and the AST and generated-Scala digests per LF file
-  * (`parsers.tsv`). A missing reference is written from the family under test and the check fails,
-  * so a new reference is always reviewed: delete a file and run the tests twice to regenerate it.
+  * (`parsers.tsv`). A check never writes a reference: a missing or different reference fails.
+  * Regenerate them explicitly from the Typelevel family (the reference family, as for 020) with
+  * `CONFORMANCE_REFERENCE_UPDATE=1 ./mill features-typelevel.test`, then review the diff; the ZIO
+  * family only compares.
   */
 object Reference:
   val dir: Path = Repo.features.resolve("028-cross-family-conformance/golden")
   val traces: Path = dir.resolve("traces")
   val parsers: Path = dir.resolve("parsers.tsv")
+  val UpdateHint = "regenerate with CONFORMANCE_REFERENCE_UPDATE=1 ./mill features-typelevel.test"
+
+  /** True when the references are regenerated: only the reference family writes. */
+  def updating(family: String): Boolean =
+    family == "typelevel" && sys.env.get("CONFORMANCE_REFERENCE_UPDATE").contains("1")
 
   /** A program of the cross-family check. */
   final case class Program(group: String, name: String, make: () => Reactor, cfg: RunConfig):
@@ -28,9 +35,16 @@ object Reference:
   def show(r: RunResult): String =
     (r.trace.map(_.toString) :+ s"final ${r.finalTag}").mkString("", "\n", "\n")
 
-  /** `None` when `got` equals the reference in `file`; otherwise what is wrong. */
-  def compare(file: Path, got: String): Option[String] =
-    if Files.exists(file) then
+  /** `None` when `got` equals the reference in `file` (or `update` writes it); otherwise what is
+    * wrong.
+    */
+  def compare(file: Path, got: String, update: Boolean): Option[String] =
+    if update then
+      if !Files.exists(file) || Files.readString(file) != got then
+        Files.createDirectories(file.getParent)
+        Files.writeString(file, got)
+      None
+    else if Files.exists(file) then
       val exp = Files.readString(file)
       Option.when(exp != got) {
         val (e, g) = (exp.linesIterator.toVector, got.linesIterator.toVector)
@@ -38,10 +52,7 @@ object Reference:
         s"${dir.relativize(file)}: line ${i + 1}: expected '${e.lift(i).getOrElse("<end>")}', " +
           s"got '${g.lift(i).getOrElse("<end>")}'"
       }
-    else
-      Files.createDirectories(file.getParent)
-      Files.writeString(file, got)
-      Some(s"${dir.relativize(file)}: no reference; written from this run, run again")
+    else Some(s"${dir.relativize(file)}: no reference; $UpdateHint")
 
   def sha256(s: String): String =
     MessageDigest
@@ -128,10 +139,35 @@ trait ConformanceSteps extends World:
       p <- programs
       w <- workers
       problem <-
-        try compare(p.file, show(family.runSync(p.make(), p.cfg.copy(fast = true, workers = w))))
+        try
+          compare(
+            p.file,
+            show(family.runSync(p.make(), p.cfg.copy(fast = true, workers = w))),
+            updating(family.name)
+          )
         catch case e: Exception => Some(s"${p.group}/${p.name}: $e")
     yield s"[$w workers] $problem"
     Steps.equal(problems, Vector.empty, "programs that differ from their reference")
+
+  Then("""a check of a trace against a missing reference fails and writes no reference""") { () =>
+    val f = inputDir.resolve("missing.trace")
+    val got = compare(f, "(0, 0) main.reaction_1\nfinal (0, 0)\n", update = false)
+    Steps.check(got.exists(_.contains("no reference")), s"check passed: $got")
+    Steps.check(!Files.exists(f), "the check wrote a reference")
+  }
+
+  Then(
+    """a regeneration writes a missing reference, a check of the same trace passes, and a check of another trace fails"""
+  ) { () =>
+    val f = inputDir.resolve("sub/regenerated.trace")
+    val trace = "(0, 0) main.reaction_1\nfinal (0, 0)\n"
+    Steps.equal(compare(f, trace, update = true), None, "regeneration")
+    Steps.equal(Files.readString(f), trace, "written reference")
+    Steps.equal(compare(f, trace, update = false), None, "check of the same trace")
+    val other = compare(f, "(0, 0) main.reaction_2\nfinal (0, 0)\n", update = false)
+    Steps.check(other.exists(_.contains("line 1")), s"a different trace passed: $other")
+    Steps.equal(Files.readString(f), trace, "reference after a failed check")
+  }
 
   Then(
     """each deterministic conformance program, run in fast mode with {int} worker(s), gives its reference trace and final tag"""
@@ -204,18 +240,18 @@ trait ConformanceSteps extends World:
       rel(f) -> (sha256(model.toString), sha256(scala))
     }.toMap
 
-  /** Compares one column of the digests with the reference; writes missing rows. */
+  /** Compares one column of the digests with the reference (or rewrites them all when updating). */
   private def checkDigests(column: ((String, String)) => String, what: String): Unit =
     val got = digests
+    if updating(family.name) then writeParserRows(got)
     val ref = parserRows
-    val missing = got.keySet -- ref.keySet
-    if missing.nonEmpty then writeParserRows(ref ++ got.filter((k, _) => missing(k)))
     val wrong = got.toVector.sortBy(_._1).collect {
       case (f, d) if ref.get(f).exists(r => column(r) != column(d)) => s"$f: $what differs"
     }
     val stale = (ref.keySet -- got.keySet).toVector.sorted.map(f => s"$f: no such LF file")
-    val fresh = missing.toVector.sorted.map(f => s"$f: no reference; written, run again")
-    Steps.equal(wrong ++ stale ++ fresh, Vector.empty, s"$what of the family vs the reference")
+    val missing = (got.keySet -- ref.keySet).toVector.sorted.map(f => s"$f: no reference")
+    val problems = wrong ++ stale ++ missing
+    Steps.equal(problems, Vector.empty, s"$what of the family vs the reference ($UpdateHint)")
 
   Then("""every example LF file, parsed by the family's parser, gives the reference AST""") { () =>
     checkDigests(_._1, "AST")
