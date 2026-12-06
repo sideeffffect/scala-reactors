@@ -93,10 +93,10 @@ Code: `modules/core/src/reactors/Engine.scala`, `Scheduler.mutate`, `start`, `pr
 - A physical event names its `Action`, not an id (`Phys(action, ...)`), so an event raised on a
   foreign thread during a reassembly still finds its action. `Program.schedule` with a single
   enclave goes to enclave 0, so physical actions of created reactors work.
-- Restrictions (assembly error): no mutations together with enclaves or watchdogs. Both keep
-  per-element state on other threads (coordinator upstream sets; watchdog generations read by
-  timer threads), and `remap` does not handle that state yet. Created reactors cannot be
-  enclaves.
+- Mutations work together with enclaves, watchdogs and federates since commit 877de0a
+  (2026-12-06; before, the assembly rejected them). A created reactor joins the enclave of its
+  nearest static ancestor (`Engine.scala`). Created reactors still cannot be enclaves (the
+  mutation is rejected).
 
 ## Incremental levels
 

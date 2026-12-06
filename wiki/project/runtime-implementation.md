@@ -231,9 +231,9 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
 
 - No benchmarks yet. Effects are boxed (`Any` values in maps); performance unknown.
 - Federation exists since 2026-12-06 ([Federation Implementation](federation-implementation.md)).
-  Mutations exist since 2026-12-06 ([Mutations](../reactors/mutations.md)), but
-  not together with enclaves or watchdogs. Supervision exists only inside one process (no enclave
-  in a supervised child).
+  Mutations exist since 2026-12-06 ([Mutations](../reactors/mutations.md)), also together with
+  enclaves, watchdogs and federates (commit 877de0a). A supervised child cannot be or contain an
+  enclave (assembly error); a fault without a supervisor in a federate stops the federation.
 - Resolved 2026-12-02: `min_spacing` plus a collision piles up to the next microstep. This is
   Lohstroh's thesis, Algorithm 2; reactor-c and reactor-uc merge the events and lose a value;
   C++, Rust and TS overwrite. See [Action Collision Semantics](../reactors/action-collision-semantics.md).

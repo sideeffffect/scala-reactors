@@ -145,9 +145,9 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   `--rti` or `--federate <i|name>` = one node over TCP at the `at` addresses (start delay 1 s).
 - Export: a `Federation` exports as `federated reactor` with `at`, `@maxwait`, `@absent_after`,
   `tardy` and `coordination: centralized`; it generates back.
-- PR #4 alignment: its `Elaborator.maxwaitOf` accepts `@maxwait` only with `@enclave` and says
-  "federation is not supported"; when both are merged, the generator must call the federate
-  form inside a federated reactor and the enclave form elsewhere. Same time syntax (`10 ms`, `0`).
+- PR #4 alignment (done after the merge): `Elaborator.maxwaitOf(i, federate)` reads `@maxwait`
+  as the federate form inside a federated reactor and as the enclave form elsewhere (a federate
+  elaborates as a plain child). Same time syntax (`10 ms`, `0`).
 - Example: `modules/examples-common/lf/FederatedPipeline.lf`, run by both `examples-*` suites and
   across runtimes in `crosscheck/CrossFederationSuite`.
 

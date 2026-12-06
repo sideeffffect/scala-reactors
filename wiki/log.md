@@ -538,3 +538,10 @@
 - Stale: Dynamism, Location Transparency and Supervision and Runtime Implementation still said "No federation"; both now link to Federation Implementation.
 - Federation Implementation: test counts 19 → 21 per runtime (a "slow stop consensus, 30 ms per frame" test was added); verified with `./mill runtime-typelevel.test.testOnly reactors.TypelevelFederationSuite reactors.TypelevelTcpFederationSuite` (21 and 6 total, 0 failed) and `./mill runtime-zio.test.testOnly reactors.zio.ZioFederationSuite` (21 total, 0 failed). Glob path `modules/runtime-*/src/.../Runtime.scala` replaced by the two real paths.
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] lint | code commit 877de0a without wiki update
+- 877de0a (core: mutations with enclaves, watchdogs and federates; dynamic supervision; restart restores declared structure; federate faults stop the federation) changed code only. The assembly no longer rejects mutations in programs with enclaves or watchdogs (removed errors in `Assembly.scala`).
+- Fixed stale claims: Mutations ("no mutations together with enclaves or watchdogs"), Runtime Implementation open questions. Created reactors still cannot be enclaves; supervised children still cannot be or contain enclaves (verified in `Engine.scala` and `Assembly.scala`).
+- Deterministic Supervision: a restart restores the declared structure (`startTree`, `Reactor.restoreDeclared`); mutation-added children are supervised.
+- Resolved alignment notes: Federation Implementation (late link messages raise `Fault.Tardy` through the shared `tardy` function) and LF Tools (`Elaborator.maxwaitOf(i, federate)`).
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.

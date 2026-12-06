@@ -164,9 +164,9 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
 - **Difference (reasoned).** PR #4's maxwait guards enclave-to-enclave messages in one process;
   here it guards link inputs, and it also has the intra-tag deadline with `absentAfter`, which
   enclaves do not have (they have no network latency to wait for inside a tag).
-- **Tardy.** Both deliver a tardy message at the next microstep with the intended tag. When both
-  PRs are merged, the tardy branch in `Scheduler.runOne` should also raise `Fault.Tardy` for a
-  supervised reactor, so a federation's tardy message surfaces as the same fault. The `.tardy`
+- **Tardy.** Both deliver a tardy message at the next microstep with the intended tag. After the
+  merge, a late link message goes through the same `tardy` function in `Engine.scala` as a late
+  enclave message, so it raises `Fault.Tardy` for each supervised reactor it reaches. The `.tardy`
   handler stays: LF has it, and it is local handling, not supervision.
 
 ## Decisions and rejected alternatives
