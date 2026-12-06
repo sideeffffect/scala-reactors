@@ -137,7 +137,10 @@ reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
   (`Mutation.supervise`), deleted children leave the supervisor, a failed mutation is a fault,
   **a restart restores the declared structure** (OTP child spec), rest-for-one uses start order
   (declared, then dynamic). In a federate, a fault without a supervisor (also after Escalate at
-  the top) stops the federation by stop consensus and is reported in `RunResult.unhandled`.
+  the top) stops the federation by stop consensus and is reported in `RunResult.unhandled`
+  (default policy). With `OnUnhandledFault.FailFederate` (LF `@on_unhandled_fault("fail_federate")`)
+  only that federate fails, as reactor-c; the others run on (spec 019
+  `UnhandledFaultFailsOnlyItsFederate`, [Federation Implementation](federation-implementation.md)).
 
 ## Gotchas
 

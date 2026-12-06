@@ -170,10 +170,10 @@ So the result does not depend on thread interleaving. For a formal treatment, se
   1. **Timeout**: target property `timeout: 10 s` or `--timeout`. The final tag is (start+timeout, 0).
   2. **Starvation**: the event queue is empty after a tag and no physical action exists and
      `keepalive` is false. Any periodic timer prevents starvation. Not implemented for federations in LF (handbook,
-     Termination). lfc's `FedGenerator` sets `keepalive` for every federate, so federates never starve;
-     lfs does the same for a federated LF program since 2026-12-06. A DSL federation without
-     `keepalive` ends a federate when its queue is empty and no input can still arrive
-     (`Engine.Coordinator.noMoreInput`; documented deviation, see
+     Termination). lfc's `FedGenerator` sets `keepalive` for every federate, so federates never starve.
+     This runtime does the same for every federate, whatever `RunConfig.keepalive` says
+     (`Engine.scala`: `keepalive = cfg.keepalive || coord.link.isDefined`; spec 016
+     `FederateKeepsAlive`, 2026-12-06; see
      [Federation Implementation](../project/federation-implementation.md)).
   3. **Stop request**: `lf_request_stop()`. The current tag completes. The final tag is the next
      microstep (t, m+1). `shutdown` reactions run there. In federations the RTI negotiates the stop

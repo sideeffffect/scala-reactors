@@ -842,3 +842,9 @@
 - 023 runs a generated program with it (`examples-common/lf/generator/FailingFederate.lf`); with `"stop_federation"` the scenario fails (mutation check). 028 golden gained one row.
 ## [2026-12-06] lint | LF attribute merge
 - Script: `python3 scripts/wiki-lint.py` clean; no orphans; LF Tools row date already 2026-12-06.
+
+## [2026-12-06] lint | federation keepalive and per-federate failure (f549a30..e8d55ac)
+- Stale own claim again: Reactor Model (f549a30) said a DSL federation without keepalive ends a federate on `noMoreInput`. Since b7f6aea every federate keeps alive (`Engine.scala` `keepalive = cfg.keepalive || coord.link.isDefined`, spec 016 `FederateKeepsAlive`). Fixed.
+- Deterministic Supervision said an unhandled fault in a federate stops the federation; that is the default policy only. With `OnUnhandledFault.FailFederate` only that federate fails (019 `UnhandledFaultFailsOnlyItsFederate`). Added.
+- Feature Interplay, Federation Implementation, LF Tools and Feature Review were updated upstream and agree.
+- Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
