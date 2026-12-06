@@ -62,3 +62,9 @@ Feature: Timers
     When the program runs in fast mode with timeout 30 ms
     Then timers "a" and "b" fire at the same tags
     And for any offset and period, two timers with that schedule fire at the same tags
+
+  @obligation:rule-success.TimerFires @obligation:rule-failure.TimerFires.1
+  Scenario: rule TimerFires — a timer is present only at its own events (LF test TimerIsPresent.lf)
+    Given timers "a" (0, 5 ms), "b" (1 ms, 5 ms) and "c" (1 ms, one-shot) trigger one reaction that logs which are present
+    When the program runs in fast mode with timeout 7 ms
+    Then the reaction logs the present timers "0 ms: a; 1 ms: b c; 5 ms: a; 6 ms: b"

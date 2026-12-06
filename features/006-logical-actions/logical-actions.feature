@@ -102,6 +102,12 @@ Feature: Logical actions
     When the program runs in fast mode with timeout 1 sec
     Then the reaction to the logical action reads "read hello at (5000000, 0)"
 
+  @obligation:rule-success.ActionPresent
+  Scenario: rule ActionPresent — the action is absent at startup and present only at its event (LF test ActionIsPresent.lf)
+    Given a reaction to startup and to a logical action that schedules the action 1 ns later if it is absent
+    When the program runs in fast mode with timeout 1 sec
+    Then the reaction to startup and to the action logs "absent at (0, 0); present at (1, 0)"
+
   @obligation:rule-failure.EventQueued.1
   Scenario: rule EventQueued — an event after the final tag is discarded
     Given a logical action with min delay 0 ms

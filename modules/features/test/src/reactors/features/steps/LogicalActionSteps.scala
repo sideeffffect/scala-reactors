@@ -70,6 +70,19 @@ final class DeferBehindProbe(hops: Int) extends Reactor:
     if n.get < hops then b.schedule(0) else a.schedule(1)
   }
 
+/** Port of LF `C/ActionIsPresent.lf`: `reaction(startup, a) -> a`. If `a` is absent it schedules
+  * `a` with offset 1 ns; it writes `"absent at <tag>"` or `"present at <tag>"`.
+  */
+final class ActionPresenceProbe extends Reactor:
+  val a: Action[Int] = actionNamed[Int]("a", false, Duration.Zero, None, Policy.Defer, "Int")
+  val out: Output[String] = outputNamed[String]("out", "String")
+  reaction(startup, a).effects(a, out) {
+    if a.isPresent then out.set(s"present at $elapsedTag")
+    else
+      out.set(s"absent at $elapsedTag")
+      a.schedule(0, Duration.nanos(1))
+  }
+
 /** A logical action with a `String` payload; the reaction to it writes what it reads. */
 final class PayloadProbe(payload: String, extra: Duration) extends Reactor:
   val a: Action[String] =
@@ -221,6 +234,16 @@ trait LogicalActionSteps extends World:
     """a logical action with min spacing 0 ms and policy defer that another action schedules again after {int} microsteps"""
   ) { (hops: Int) =>
     program = Some(() => DeferBehindProbe(hops))
+  }
+
+  Given(
+    """a reaction to startup and to a logical action that schedules the action 1 ns later if it is absent"""
+  ) { () =>
+    program = Some(() => ActionPresenceProbe())
+  }
+
+  Then("""the reaction to startup and to the action logs {string}""") { (s: String) =>
+    Steps.equal(run.valuesOf("main.out").map(_._2).mkString("; "), s, "presence of the action")
   }
 
   Then("""^the logical action delivers (.+)$""") { (s: String) =>

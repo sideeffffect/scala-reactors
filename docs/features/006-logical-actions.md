@@ -139,7 +139,8 @@ The scenarios check all cases of the cross-runtime experiment of the wiki
   moves to the next microstep of the current tag.
 - **EventQueued**: pile-up; an event after the final tag is discarded.
 - **ActionPresent**: at the tag of the event, the action is present and its reactions read the
-  payload.
+  payload. At any other tag it is absent (`a.isPresent` is false; LF test `ActionIsPresent.lf`:
+  a reaction to startup and `a` sees `a` absent at startup and present one nanosecond later).
 
 Invariants (checked for any spacing, policy and list of delays against a model of the thesis
 algorithm, 200 cases per family):

@@ -41,7 +41,9 @@ stateDiagram-v2
 ```
 
 Each event of a timer is at microstep 0. The timer is present only at that tag, so every
-reaction it triggers runs at (offset + k·period, 0).
+reaction it triggers runs at (offset + k·period, 0). At any other tag `t.isPresent` is false,
+also in a reaction that another trigger starts (LF test `Rust/TimerIsPresent.lf`: timers
+a(0, 5 ms), b(1 ms, 5 ms) and c(1 ms) present as "a", "b c", "a", "b" at 0, 1, 5, 6 ms).
 
 ```mermaid
 gantt
