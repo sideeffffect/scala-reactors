@@ -76,7 +76,12 @@ flowchart LR
 
 A fault without a supervisor in a federate becomes `unhandled`, a trace entry, and a stop request
 at the next microstep. Stop consensus then ends every federate at one tag;
-`Engine.checkUnhandled` (and `runFederation`) fails with "unsupervised fault at".
+`Engine.checkUnhandled` (and `runFederation`) fails with "unsupervised fault at". The stop tag is
+the fault's tag plus one microstep, or up to one source period later: the source federate runs
+free in real time and may begin its next timer tag before the stop query reaches it; it then
+replies with that tag plus one microstep (reactor-c counteroffer). The scenarios check this
+window: escalation at 20 ms ends in [(20 ms, 1), (30 ms, 1)], the thief at startup in
+[(0, 1), (10 ms, 1)]. A stop that is ignored runs to the timeout and fails the check.
 
 ```mermaid
 sequenceDiagram
@@ -124,7 +129,10 @@ The Scala DSL twin (library `DynamicBank`) gives the same trace.
 - **RestForOneFollowsStartOrder**: rest-for-one restarts only children started after the failed
   one, declared before dynamic.
 - **UnhandledFederateFaultStopsFederation**: a fault no supervisor handles stops the federation.
-- **TardyMessageIsFault**: a tardy link message is a `Tardy` fault of a supervised receiver.
+- **TardyMessageIsFault**: a tardy link message is a `Tardy` fault of a supervised receiver,
+  with the intended tag; the supervisor decides, and may escalate beyond the federate. A message
+  on time is no fault; nor is a tardy message to an unsupervised receiver (its `tardy` handler or
+  body runs, [016](016-federation-decentralized.md)).
 
 Invariant **CompositionEqualsTwin**: mutations in an enclave or in federates give the trace of the
 program without enclaves or federates, for 1 and 4 workers and over any transport.

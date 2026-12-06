@@ -11,7 +11,8 @@ Feature: Transports
   Scenario: invariant BinaryRoundTrip — for any frame, its binary form reads back as the frame
     Then for any frame of the protocol, reading its binary form gives the same frame
 
-  Scenario: a frame on a stream is its length, then its binary form
+  @obligation:invariant.Frame.FramedAsLengthThenBytes
+  Scenario: invariant FramedAsLengthThenBytes — a frame on a stream is its length, then its binary form
     Then a NET frame for 20 ms on a stream is a 4-byte length followed by its binary form
 
   @obligation:invariant.InOrderPerPair
@@ -19,6 +20,40 @@ Feature: Transports
     Given an in-memory transport where the frame number k takes (10 - k) × 5 ms
     When node 0 sends frames number 0 to 9 to node 1, which has joined
     Then node 1 receives the frames number 0 to 9 in that order
+
+  @obligation:rule-success.LostConnectionResigns
+  Scenario: rule LostConnectionResigns — the RTI counts a federate whose connection closes without Done as resigned and grants its downstream
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 0 sends NET 10 ms
+    And federate 1 sends NET 10 ms
+    Then the RTI grants federate 1 no tag at or after 10 ms
+    When the connection to federate 0 closes
+    Then the RTI counts federate 0 as lost
+    And the RTI grants federate 1 TAG 10 ms
+
+  @obligation:rule-failure.LostConnectionResigns.1
+  Scenario: rule LostConnectionResigns — a connection that closes after Done changes nothing
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 0 resigns
+    And the connection to federate 0 closes
+    Then the RTI counts no federate as lost
+
+  @obligation:rule-success.LostConnectionResigns
+  Scenario Template: rule LostConnectionResigns — the source federate crashes after two messages; relay and sink assume its input absent and run to the timeout (<coordination>, <mode>)
+    Given the federated pipeline with <coordination> coordination
+    And the source federate's connection closes without Done right after its message number 2
+    When the federation runs in memory in <mode> with timeout 100 ms
+    Then federated port "main.sink.seen" has the values "5 ms: 10, 15 ms: 20"
+    And every federate ends at (100 ms, 0)
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | decentralized | real time |
+      | centralized   | fast mode |
+      | centralized   | real time |
 
   @obligation:rule-success.EarlyFrameWaitsForJoin
   Scenario: rule EarlyFrameWaitsForJoin — frames sent before a node joins wait and keep their order

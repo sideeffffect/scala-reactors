@@ -112,7 +112,7 @@ abstract class Federation(
     addLink(from.port, to.port, after, physical = false, spec(c, absentAfter))
 
   /** LF `from ~> to after d` between federates: the receiver tags the value with its physical clock
-    * plus `after`.
+    * at arrival plus `after`. It adds no coordination (no maxwait, no grants).
     */
   protected def linkPhysical[T](
       from: Federate.Out[T],

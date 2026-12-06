@@ -206,9 +206,11 @@ trait InterplaySteps extends FederationSteps:
     Steps.check(fedMerged.valuesOf("main.host.log").nonEmpty, "no fault logged")
   }
 
+  // A source federate runs free in real time: it may begin its next timer tag (one period later)
+  // before the stop query reaches it (reactor-c counteroffer), so the stop tag lies in a window.
   Then(
-    """every federate ends at one tag, at or after {duration} microstep {int} and before {duration}"""
-  ) { (from: Duration, m: Int, to: Duration) =>
+    """every federate ends at one tag from \({duration}, {int}) to \({duration}, {int})"""
+  ) { (from: Duration, m: Int, to: Duration, n: Int) =>
     fedError.foreach(e => throw AssertionError(s"the federation failed: $e", e))
     val tags = fedResults.map(_.finalTag).distinct
     Steps.equal(tags.size, 1, s"final tags $tags")
@@ -216,7 +218,7 @@ trait InterplaySteps extends FederationSteps:
       Ordering[Tag].gteq(tags.head, Tag(from.toNanos, m.toLong)),
       s"final tag ${tags.head}"
     )
-    Steps.check(Ordering[Tag].lt(tags.head, Tag(to.toNanos, 0)), s"final tag ${tags.head}")
+    Steps.check(Ordering[Tag].lteq(tags.head, Tag(to.toNanos, n.toLong)), s"final tag ${tags.head}")
   }
 
   Then("""the federation reports one unhandled fault containing {string}""") { (text: String) =>
@@ -240,10 +242,10 @@ trait InterplaySteps extends FederationSteps:
     """each tardy message at the guarded sink is one Tardy fault of {string} at port {string} with its intended tag"""
   ) { (r: String, port: String) =>
     val f = fedMerged
-    val late = f.valuesOf("main.sink.s.late").map(_._2.asInstanceOf[Long])
+    val late = f.valuesOf("main.sink.s.late").map(_._2.asInstanceOf[Tag])
     Steps.check(late.nonEmpty, norm(f).mkString("\n"))
     val faults = f.valuesOf("main.sink.log").flatMap(_._2.asInstanceOf[Vector[Fault]])
-    val tardy = faults.collect { case Fault.Tardy(`r`, `port`, i, _) => i.time / 1000000L }
+    val tardy = faults.collect { case Fault.Tardy(`r`, `port`, i, _) => i }
     Steps.equal(tardy, late, "intended tags of the Tardy faults vs the late messages")
   }
 

@@ -41,6 +41,31 @@ object FederationSupport:
       case _            => Duration.Zero
   )
 
+  /** `base`, but federate `victim` crashes right after it sends its `k`-th link message: its
+    * connection closes without `Done`, its later frames are lost, and the nodes it sent to get
+    * [[Frame.Lost]]. Its program runs on alone.
+    */
+  def crashAfter(base: Transport, victim: Int, k: Int): Transport = new Transport:
+    def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint =
+      val e = base.join(me, deliver)
+      if me != victim then e
+      else
+        new Endpoint:
+          private var msgs = 0
+          private var crashed = false
+          def send(to: Int, f: Frame): Unit = synchronized {
+            if !crashed then
+              e.send(to, f)
+              if f.isInstanceOf[Frame.Msg] then
+                msgs += 1
+                if msgs == k then close()
+          }
+          def close(): Unit = synchronized {
+            if !crashed then
+              crashed = true
+              e.close()
+          }
+
   /** An in-memory transport where each stop-consensus frame takes `d`. */
   def stopLatency(d: Duration): InMemoryTransport = InMemoryTransport((_, _, f) =>
     f match
@@ -54,18 +79,23 @@ object FederationSupport:
   private def lteq(a: Tag, b: Tag) = Ordering[Tag].lteq(a, b)
 
   /** The stop contract against the program without federates. Centralized: the same final tag and
-    * trace. Decentralized (LF, reactor-c): all federates end at one tag at or after the twin's, and
-    * the trace up to the twin's final tag is the twin's.
+    * trace. Decentralized (LF, reactor-c): all federates end at one tag, from the twin's final tag
+    * (t, m) up to (t + slack, m), and the trace up to the twin's final tag is the twin's. `slack`
+    * is the largest `after` of the links: a receiver may begin a tag up to that delay past the stop
+    * tag before the stop query reaches it (reactor-c counteroffer). A stop that is ignored runs to
+    * the timeout and fails.
     */
-  def stoppedLikeTwin(c: Coordination, f: Vector[RunResult], t: RunResult): Unit =
+  def stoppedLikeTwin(c: Coordination, f: Vector[RunResult], t: RunResult, slack: Duration): Unit =
     val tags = f.map(_.finalTag).distinct
     val all = merged(f)
     Steps.equal(tags.size, 1, s"final tags of the federates $tags")
-    if c == Coordination.Centralized then
+    if c == Coordination.Centralized || slack == Duration.Zero then
       Steps.equal(tags, Vector(t.finalTag), "final tag vs the twin")
       Steps.equal(norm(all), norm(t), "trace vs the twin")
     else
+      val last = Tag(t.finalTag.time + slack.toNanos, t.finalTag.microstep)
       Steps.check(lteq(t.finalTag, tags.head), s"$tags is before the twin's ${t.finalTag}")
+      Steps.check(lteq(tags.head, last), s"$tags is after $last (twin's end + $slack)")
       Steps.equal(
         norm(all).filter(e => lteq(e.tag, t.finalTag)),
         norm(t),
@@ -92,6 +122,27 @@ object FederationSupport:
   /** Values of `port` as (relative tag, int) pairs. */
   def ints(r: RunResult, port: String): Vector[(Tag, Int)] =
     r.valuesOf(port).map((t, v) => t -> v.asInstanceOf[Int])
+
+  private val OneValue =
+    s"""(${Steps.DurationRegex}|0)(?: microstep (\\d+))?: (.*)""".r
+
+  /** `"1 us: 42, 1 us microstep 1: 42"` as (relative tag, value) pairs; values stay text. */
+  def parseValues(s: String): Vector[(Tag, String)] =
+    if s.trim.isEmpty then Vector.empty
+    else
+      s.split(", ").toVector.map {
+        case OneValue(d, micro, v) =>
+          val t = if d == "0" then 0L else Steps.duration(d).toNanos
+          Tag(t, Option(micro).fold(0L)(_.toLong)) -> v
+        case other => throw AssertionError(s"bad tagged value $other")
+      }
+
+  /** Tagged values in a canonical text form, for comparison. */
+  def showValues(vs: Vector[(Tag, Any)]): String =
+    vs.map { (t, v) =>
+      val d = Duration.nanos(t.time).show
+      if t.microstep == 0 then s"$d: $v" else s"$d microstep ${t.microstep}: $v"
+    }.mkString(", ")
 
   def show(vs: Vector[(Tag, Int)]): String =
     vs.map { (t, v) =>

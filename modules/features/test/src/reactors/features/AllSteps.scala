@@ -17,6 +17,7 @@ trait AllSteps
     with FederationSteps
     with ImportSteps
     with InheritanceSteps
+    with FedPortSteps
     with InterplaySteps
     with LfDiagramSteps
     with LfExporterSteps

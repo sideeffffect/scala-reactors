@@ -111,7 +111,10 @@ object TcpTransport:
           else q.offer(Inbound.Got(from, Frame.fromBytes(c.toArray))) >> frames(from)
         }
     }
-    Stream.exec(int.flatMap(_.traverse_(frames)))
+    // End of stream (or a broken socket): the peer is gone, after its last frame (reactor-c:
+    // socket closed). Not on release: then this fiber is canceled.
+    def lost(from: Int): IO[Unit] = q.offer(Inbound.Got(from, Frame.Lost(from))).whenA(from >= 0)
+    Stream.exec(int.flatMap(_.traverse_(from => frames(from).attempt >> lost(from))).attempt.void)
 
   private def writeLoop(
       from: Int,

@@ -59,8 +59,12 @@ entity Child {
 -- A fault in a federate (see 013-supervision).
 entity FederateFault {
     handled_inside: Boolean
-    -- The fault comes from a tardy link message.
+}
+
+-- A message on a link into a federate (see 016-federation-decentralized).
+entity LinkMessage {
     tardy: Boolean
+    -- The receiving reactor has a supervisor (see 013-supervision).
     receiver_supervised: Boolean
 }
 
@@ -93,9 +97,9 @@ rule BoundaryChangeRejected {
 }
 
 -- An exception in a mutation or a rejected change is a `Crashed` fault of the reactor; its
--- changes are rolled back, as for a crashed reaction.
+-- changes are rolled back, as for a crashed reaction. Without a supervisor it fails the run.
 rule FailedMutationIsFault {
-    when: change: StructureChange.failed becomes true
+    when: MutationEnds(change)
     requires: change.failed
     requires: change.owner_supervised
     ensures: FaultRaised(change)
@@ -138,12 +142,15 @@ rule UnhandledFederateFaultStopsFederation {
     ensures: FederationStopRequested(fault)
 }
 
--- A tardy link message is a `Tardy` fault of a supervised receiver, with the intended tag.
+-- A tardy link message to a supervised receiver is a `Tardy` fault of that receiver, with the
+-- intended tag. Its supervisor decides; it may escalate beyond the federate
+-- (UnhandledFederateFaultStopsFederation). A message on time is no fault. Nor is a tardy message to
+-- an unsupervised receiver: its `tardy` handler or its body runs (016 TardyHandledOrPassedDown).
 rule TardyMessageIsFault {
-    when: fault: FederateFault.tardy becomes true
-    requires: fault.tardy
-    requires: fault.receiver_supervised
-    ensures: fault.handled_inside = true
+    when: LinkMessageArrives(message)
+    requires: message.tardy
+    requires: message.receiver_supervised
+    ensures: TardyFaultRaised(message)
 }
 
 ------------------------------------------------------------

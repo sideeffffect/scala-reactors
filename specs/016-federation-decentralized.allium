@@ -23,6 +23,14 @@ external entity Program {
 external entity Tag {
     time: Duration
     microstep: Integer
+
+    -- Lexicographic order on (time, microstep), as reactor-c `lf_tag_compare`.
+    precedes(other): time < other.time or (time = other.time and microstep < other.microstep)
+}
+
+-- A reaction (see 002-reactions); `tardy` is LF's STP handler.
+external entity Reaction {
+    has_tardy_handler: Boolean
 }
 
 ------------------------------------------------------------
@@ -50,13 +58,17 @@ entity Federate {
     maxwait: Duration?
 }
 
--- LF `from -> to after d` between two federates, with a codec for the values.
+-- LF `from -> to after d` (or `from ~> to after d`, physical) between two federates, with a codec
+-- for the values.
 entity Link {
     federation: Federation
     sender: Federate
     receiver: Federate
+    -- LF `~>`: the receiver tags each value with its own physical clock (`linkPhysical`).
+    physical: Boolean
     after: Duration?
-    -- LF `@absent_after`; null means forever.
+    -- LF `@absent_after`. Default 0, as LF (`AttributeUtils.getAbsentAfter`, `findMaxSTAA`); null
+    -- means forever (`Duration.Forever` in the API).
     absent_after: Duration?
 }
 
@@ -107,18 +119,34 @@ rule PlainRunOfFederationRejected {
 -- A logical link keeps the tag: the receiver sees the value at the sender's tag plus `after`.
 rule LinkKeepsTheTag {
     when: LinkOutputSet(link, tag)
+    requires: not link.physical
     ensures: Message.created(link: link, sent_at: tag, intended: tag, tardy: false, value_round_trips: true)
 }
 
--- Decentralized advance (reactor-c `lf_wait_until_time`, STAA thread): a federate starts a tag
--- when its inputs are known there, or, in real time, once physical time passes
--- tag.time + maxwait (+ max(0, absent_after - after) inside the tag). Then unknown inputs are
--- assumed absent; a message that comes later is tardy.
+-- Decentralized advance (reactor-c `lf_wait_until_time`): a federate starts tag g when its inputs
+-- are known up to g minus one microstep, or, in real time, once physical time passes
+-- g.time + maxwait, whatever the inputs. At the start tag it does not wait: the inputs are known
+-- below the start (reactor-c skips the STA there).
 -- Deviation (argued in docs/features/016-federation-decentralized.md): fast mode never reads the
 -- physical clock, so maxwait acts as forever there (requires 1); upstream defines maxwait only
 -- against the physical clock. Decentralized federates also publish horizons (null messages) at the
 -- end of each tag and on a 5 ms heartbeat; reactor-c relies on maxwait expiry and PORT_ABSENT.
 -- Same tags and values, more traffic.
+rule TagStartsAfterMaxwait {
+    when: StartWaitExpires(federate, tag, physical)
+    requires: not federate.federation.program.fast
+    requires: federate.maxwait != null
+    requires: physical >= tag.time + federate.maxwait
+    ensures: TagStarted(federate, tag)
+}
+
+-- Inside a started tag (reactor-c STAA thread): an input still unknown once physical time passes
+-- tag.time + maxwait + absent_after is assumed absent; a message for that tag that comes later is
+-- tardy. absent_after is not reduced by the link's `after` (LF `FedASTUtils.findMaxSTAA`; the
+-- reactor-c comment that says the generator subtracts the delay is stale).
+-- Deviation (docs/features/016-federation-decentralized.md): reactor-c waits 0 at a stop tag set
+-- by `lf_request_stop` (microstep > 0); this runtime keeps the wait there, so the stop tag's
+-- messages are not lost to a race.
 rule UnknownInputAssumedAbsent {
     when: PhysicalTimePasses(federate, link, tag, physical)
     requires: not federate.federation.program.fast
@@ -127,14 +155,65 @@ rule UnknownInputAssumedAbsent {
     ensures: InputAssumedAbsent(link, tag)
 }
 
--- A message for a tag the receiver has already passed (or resolved) is tardy: it is delivered one
--- microstep after the current tag, with its intended tag. A `tardy` handler runs instead of the
--- reaction body (reactor-c `handle_message_now`).
+-- A message for a tag the receiver has already passed is tardy; whole tags are compared
+-- (reactor-c `lf_tag_compare`), so (t, 0) is tardy at (t, 2). A message for the current tag is on
+-- time while that port's status at the tag is unknown and its readers have not run (`resolved`
+-- false: reactor-c `handle_message_now`); else it is tardy too. A tardy message is delivered one
+-- microstep after the later of the current tag and the port's last known status tag, with its
+-- intended tag (reactor-c `handle_tagged_message`). A `tardy` handler runs instead of the
+-- reaction body.
 rule TardyMessageDeliveredLate {
-    when: MessageArrives(message, current)
-    requires: message.intended.time < current.time or message.intended = current
+    when: MessageArrives(message, current, last_known, resolved)
+    let base = if last_known != null and current.precedes(last_known): last_known else: current
+    requires: message.intended.precedes(current) or (message.intended = current and resolved)
     ensures: message.tardy = true
-    ensures: message.delivered_at = current
+    ensures: message.delivered_at.time = base.time
+    ensures: message.delivered_at.microstep = base.microstep + 1
+}
+
+-- A reaction triggered by a tardy input runs its `tardy` handler instead of its body; the ports
+-- the handler writes are on time downstream (reactor-c resets `is_STP_violated` before it schedules
+-- the outputs). A reaction without a handler runs its body and reports the tardy message on
+-- stderr; the ports it writes pass the violation down, so a downstream reaction with a handler
+-- runs that handler (reactor-c `schedule_output_reactions`,
+-- `_lf_worker_handle_STP_violation_for_reaction`).
+rule TardyHandledOrPassedDown {
+    when: TardyReactionRuns(reaction)
+    ensures:
+        if reaction.has_tardy_handler:
+            TardyHandlerRan(reaction)
+        else:
+            BodyRan(reaction)
+            TardyPassedDown(reaction)
+}
+
+-- A physical link (LF `~>`) tags a value at the receiver: its physical clock at arrival plus
+-- `after`, or one microstep after the current tag if that is not later (reactor-c: the network
+-- action of a physical connection is a physical action with min delay `after`). Such a message is
+-- never tardy.
+rule PhysicalLinkTagsAtArrival {
+    when: PhysicalMessageArrives(message, physical, current)
+    requires: message.link.physical
+    let at = if message.link.after = null: physical else: physical + message.link.after
+    ensures: message.tardy = false
+    ensures:
+        if current.time < at:
+            message.delivered_at.time = at and message.delivered_at.microstep = 0
+        else:
+            message.delivered_at.time = current.time
+                and message.delivered_at.microstep = current.microstep + 1
+}
+
+-- A physical link adds no coordination: the receiver never waits for it to start or run a tag (no
+-- maxwait, no absent_after, no RTI grant; reactor-c skips physical ports, `is_physical`). Its
+-- input is live until the sender has finished, so a receiver whose only input is physical stays
+-- alive for it (reactor-c: lfc turns `keepalive` on for the physical network action).
+-- Deviation (docs/features/016-federation-decentralized.md): reactor-c with keepalive waits
+-- forever; this runtime ends such a receiver once every physical-link sender has finished.
+rule PhysicalLinkNeverBlocks {
+    when: InputStatusNeeded(link, tag)
+    requires: link.physical
+    ensures: InputAssumedAbsent(link, tag)
 }
 
 -- `--rti` or `--federate <i|name>` selects what one process runs; without them it runs all
@@ -164,16 +243,18 @@ rule FederateSelected {
 -- Invariants
 ------------------------------------------------------------
 
--- With maxwait forever (or in fast mode), a decentralized federation behaves as the same program
--- without federates: the same trace and every federate ends at the twin's final tag.
+-- With maxwait forever, or in fast mode (maxwait acts as forever there), a decentralized
+-- federation behaves as the same program without federates: the same trace and every federate
+-- ends at the twin's final tag.
 invariant DecentralizedEqualsTwin {
     for m in Messages:
-        m.link.federation.coordination = decentralized and m.link.receiver.maxwait = null
+        m.link.federation.coordination = decentralized
+            and (m.link.receiver.maxwait = null or m.link.federation.program.fast)
             implies not m.tardy
 }
 
--- A tardy message never goes back in time: it is delivered at or after its intended tag.
+-- A tardy message never goes back in time: it is delivered after its intended tag (tag order).
 invariant TardyNotBeforeIntended {
     for m in Messages:
-        m.tardy implies m.delivered_at.time >= m.intended.time
+        m.tardy implies m.intended.precedes(m.delivered_at)
 }

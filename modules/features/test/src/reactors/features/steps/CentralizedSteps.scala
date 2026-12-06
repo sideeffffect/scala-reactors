@@ -24,6 +24,7 @@ trait CentralizedSteps extends FederationSteps:
 
   private var rtiAsm: Option[Assembly] = None
   private var capture = CaptureTransport()
+  private var rti: Option[Rti] = None
 
   private def asm: Assembly = rtiAsm.getOrElse(sys.error("no RTI"))
   private def at(d: Duration): Tag = Tag(d.toNanos, 0)
@@ -38,11 +39,15 @@ trait CentralizedSteps extends FederationSteps:
         case "pipeline" =>
           fedProgram = Some(FedProgram.Pipeline(coordination(c), Some(5.ms), None, 0))
         case "loop" => fedProgram = Some(FedProgram.Loop(coordination(c), None, Duration.Zero))
-        case other  => throw AssertionError(s"no federated program $other")
+        case "sourced-loop" =>
+          val coord = coordination(c)
+          customFederation = Some(() => FedPorts.SourcedLoop(coord))
+          fedCoordination = Some(coord)
+        case other => throw AssertionError(s"no federated program $other")
       val a = Assembly.of(federation())
       rtiAsm = Some(a)
       capture = CaptureTransport()
-      val _ = Rti(a, capture, Duration.Zero, () => ())
+      rti = Some(Rti(a, capture, Duration.Zero, () => ()))
   }
 
   When("""federate {int} says hello with clock {duration}""") { (i: Int, d: Duration) =>
@@ -76,6 +81,18 @@ trait CentralizedSteps extends FederationSteps:
 
   When("""federate {int} resigns""") { (i: Int) =>
     capture.deliver(i, Frame.Done(i))
+  }
+
+  When("""the connection to federate {int} closes""") { (i: Int) =>
+    capture.deliver(i, Frame.Lost(i))
+  }
+
+  Then("""the RTI counts federate {int} as lost""") { (i: Int) =>
+    Steps.equal(rti.get.lost, Set(i), "lost federates")
+  }
+
+  Then("""the RTI counts no federate as lost""") { () =>
+    Steps.equal(rti.get.lost, Set.empty[Int], "lost federates")
   }
 
   Then("""the RTI sends the start time {duration} to every federate, once""") { (d: Duration) =>
@@ -121,6 +138,18 @@ trait CentralizedSteps extends FederationSteps:
       grantsTo(i).count(_ == Frame.Grant(at(d), provisional = true)),
       1,
       s"grants to $i: ${grantsTo(i)}"
+    )
+  }
+
+  Then("""the RTI grants federate {int} no PTAG""") { (i: Int) =>
+    Steps.equal(grantsTo(i).filter(_.provisional), Vector.empty, s"PTAGs to $i")
+  }
+
+  Then("""the RTI grants federate {int} no PTAG {duration}""") { (i: Int, d: Duration) =>
+    Steps.equal(
+      grantsTo(i).filter(_ == Frame.Grant(at(d), provisional = true)),
+      Vector.empty,
+      s"PTAGs to $i"
     )
   }
 
@@ -180,21 +209,8 @@ trait CentralizedSteps extends FederationSteps:
       transport = () => stopLatency(d)
   }
 
-  Then("""every federate ends at one tag, at or after {duration} microstep {int}""") {
-    (d: Duration, m: Int) =>
-      val _ = fedMerged
-      val tags = fedResults.map(_.finalTag).distinct
-      Steps.equal(tags.size, 1, s"final tags $tags")
-      Steps.check(
-        Ordering[Tag].gteq(tags.head, Tag(d.toNanos, m.toLong)),
-        s"final tag ${tags.head}"
-      )
-  }
-
   Then("""the federation stopped like the program without federates""") { () =>
     val _ = fedMerged
-    val c = fedProg match
-      case p: FedProgram.Pipeline => p.c
-      case l: FedProgram.Loop     => l.c
-    stoppedLikeTwin(c, fedResults, twinResult)
+    val slack = Assembly.of(federation()).links.flatMap(_.delay).maxOption
+    stoppedLikeTwin(coordinationOf, fedResults, twinResult, slack.getOrElse(Duration.Zero))
   }

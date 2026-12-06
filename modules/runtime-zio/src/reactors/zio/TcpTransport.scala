@@ -104,14 +104,20 @@ final class TcpTransport private (addresses: Map[Int, Host], local: Set[Int], co
     catch case _: IOException => () // closed
 
   private def readLoop(me: Int, s: Socket): Unit =
+    var from: Option[Int] = None
     try
       val in = DataInputStream(BufferedInputStream(s.getInputStream))
-      val from = in.readInt()
+      val id = in.readInt()
+      from = Some(id)
       while true do
         val bytes = new Array[Byte](in.readInt())
         in.readFully(bytes)
-        inbox(me).put(Inbound.Got(from, Frame.fromBytes(bytes)))
-    catch case _: IOException => () // end of stream or closed
+        inbox(me).put(Inbound.Got(id, Frame.fromBytes(bytes)))
+    catch
+      case _: IOException =>
+        // End of stream: the peer is gone, after its last frame (reactor-c: socket closed).
+        if !closed then
+          from.filter(_ >= 0).foreach(f => inbox(me).put(Inbound.Got(f, Frame.Lost(f))))
 
   private def writeLoop(from: Int, to: Int, q: LinkedBlockingQueue[Option[Frame]]): Unit =
     q.take().foreach { first =>

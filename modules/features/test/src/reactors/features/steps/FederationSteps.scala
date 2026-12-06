@@ -19,7 +19,8 @@ trait FederationSteps extends World:
         c: Coordination,
         after: Option[Duration],
         sinkMaxwait: Option[Duration],
-        stopAt: Int
+        stopAt: Int,
+        sinkAbsentAfter: Duration = Duration.Zero
     )
     case Loop(c: Coordination, maxwait: Option[Duration], absentAfter: Duration)
 
@@ -47,15 +48,27 @@ trait FederationSteps extends World:
   /** A federation of another feature's steps; overrides [[fedProgram]] when set. */
   protected var customFederation: Option[() => Federation] = None
 
+  /** The program without federates of [[customFederation]]. */
+  protected var customTwin: Option[() => Reactor] = None
+
+  /** The coordination of [[customFederation]]. */
+  protected var fedCoordination: Option[Coordination] = None
+
+  protected def coordinationOf: Coordination = fedCoordination.getOrElse(fedProg match
+    case p: FedProgram.Pipeline => p.c
+    case l: FedProgram.Loop     => l.c)
+
   protected def federation(): Federation = customFederation.fold(build(fedProg))(_())
 
   private def build(p: FedProgram): Federation = p match
-    case FedProgram.Pipeline(c, a, mw, s) => FedPrograms.Pipeline(c, a, mw, s)
-    case FedProgram.Loop(c, mw, aa)       => FedPrograms.Loop(c, mw, aa)
+    case FedProgram.Pipeline(c, a, mw, s, aa) => FedPrograms.Pipeline(c, a, mw, s, aa)
+    case FedProgram.Loop(c, mw, aa)           => FedPrograms.Loop(c, mw, aa)
 
-  protected def twin(): Reactor = fedProg match
-    case FedProgram.Pipeline(_, a, _, s) => FedPrograms.PipelineTwin(a, s)
-    case FedProgram.Loop(_, _, _)        => FedPrograms.LoopTwin()
+  protected def twin(): Reactor = customTwin.fold(fedTwin())(_())
+
+  private def fedTwin(): Reactor = fedProg match
+    case FedProgram.Pipeline(_, a, _, s, _) => FedPrograms.PipelineTwin(a, s)
+    case FedProgram.Loop(_, _, _)           => FedPrograms.LoopTwin()
 
   protected def cfg: RunConfig = fedConfig.getOrElse(sys.error("the federation has not run"))
 
@@ -86,6 +99,14 @@ trait FederationSteps extends World:
 
   Given("""the sink federate has maxwait {duration}""") { (d: Duration) =>
     updatePipeline(_.copy(sinkMaxwait = Some(d)))
+  }
+
+  Given("""the relay-to-sink link has after {duration}""") { (d: Duration) =>
+    updatePipeline(_.copy(after = Some(d)))
+  }
+
+  Given("""the relay-to-sink link has absent_after {duration}""") { (d: Duration) =>
+    updatePipeline(_.copy(sinkAbsentAfter = d))
   }
 
   Given("""the source federate requests stop when it sends its third value""") { () =>
@@ -131,14 +152,27 @@ trait FederationSteps extends World:
   }
 
   Then(
-    """some messages are tardy at the sink, each handled one microstep or more after its intended tag"""
+    """some messages are tardy at the sink, each delivered one microstep after a tag of the sink, intended for microstep 0 of a multiple of 10 ms"""
   ) { () =>
     val r = fedMerged
-    val late = r.valuesOf("main.sink.late")
+    val late = r.valuesOf("main.sink.late").map((t, i) => t -> i.asInstanceOf[Tag])
     Steps.check(late.nonEmpty, s"no tardy message:\n${norm(r).mkString("\n")}")
-    late.foreach { (t, intended) =>
-      val i = intended.asInstanceOf[Long] * 1000000L
-      Steps.check(t.time > i || (t.time == i && t.microstep >= 1), s"handled at $t, intended $i ns")
+    val ms = 1000000L
+    late.foreach { (t, i) =>
+      // The source sends at (10 ms × k, 0); no `after` on the link.
+      Steps.check(i.microstep == 0 && i.time % (10 * ms) == 0, s"intended tag $i")
+      Steps.check(Ordering[Tag].lt(i, t), s"delivered at $t, not after the intended $i")
+    }
+    // reactor-c `handle_tagged_message`: current + 1 microstep, then past the port's last known
+    // status. The sink's own tags are its timer's (10 ms × k, 0), so the tardy messages delivered
+    // at one time take the microsteps 1, 2, ... in order.
+    late.groupBy(_._1.time).foreach { (time, ds) =>
+      Steps.check(time % (10 * ms) == 0, s"delivered at $time ns, not a tag of the sink")
+      Steps.equal(
+        ds.map(_._1.microstep),
+        (1L to ds.size.toLong).toVector,
+        s"microsteps at $time ns"
+      )
     }
   }
 

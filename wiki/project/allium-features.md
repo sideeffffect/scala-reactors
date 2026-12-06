@@ -215,6 +215,11 @@ rule PhysicalActionImpliesKeepalive). See [Actions and Timers](../reactors/actio
   parameters), delete their rows and run 028 twice.
 - LF programs for one feature go to `lf/<feature>/`; steps load them with
   `LfPrograms.mainOf("dir/File")` (`steps/LfProgramSteps.scala`).
+- **`becomes true` plus the same `requires` is unreachable.** A rule `when: x: E.f becomes true`
+  with `requires: x.f` has a failure obligation no scenario can reach (the trigger implies it).
+  Use an event trigger instead (`when: MutationEnds(change)`, `when: LinkMessageArrives(m)`); then
+  the failure obligations mean "not failed" and "no supervisor" (spec 019, review 2026-12, fixed
+  2026-12-06).
 
 ## See Also
 

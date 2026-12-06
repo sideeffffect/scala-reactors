@@ -27,6 +27,7 @@ in-memory transport.
 | `Grant(tag, provisional)` | `TAG`, `PTAG` | RTI → federate |
 | `StopRequest`, `StopQuery`, `StopReply`, `StopGranted` | `STOP_REQUEST*` | both ways |
 | `Done(federate)` | `RESIGN` | federate → RTI |
+| `Lost(federate)` | (socket closed) | made by the receiver's transport, never sent |
 
 Each frame has a binary form: one kind byte, then the fields (ints, longs, tags as two longs, the
 payload with its length). On a stream a frame is a 4-byte length, then its binary form. A
@@ -63,6 +64,39 @@ sequenceDiagram
   T->>N1: frame 1 (at once after)
 ```
 
+## Lost connections
+
+A federate can crash, or its network can fail: its connection then closes without `Done`. After
+the last frame on that connection, the receiver's transport delivers `Lost(f)`. In memory this
+happens when f's endpoint closes (to each node f has sent to); over TCP, at the end of the stream.
+
+- The RTI counts f as resigned and runs on (reactor-c `federate_info_thread_TCP`: `NOT_CONNECTED`,
+  next event FOREVER). It drops messages to f, computes the grants again (so f's downstream
+  advances), and stop consensus no longer waits for f. `Rti.lost` lists such federates; stderr
+  reports each one.
+- A decentralized federate assumes every input from f absent from then on (reactor-c
+  `mark_inputs_known_absent`, FOREVER_TAG). A physical link from f ends.
+- A `Lost` after `Done` (every normal end of a connection) changes nothing.
+
+```mermaid
+sequenceDiagram
+  participant Src as src (crashes)
+  participant RTI
+  participant Relay as relay
+  participant Sink as sink
+  Src->>Relay: Msg 1 (0 ms), Msg 2 (10 ms)
+  Note over Src: connection closes, no Done
+  Note over Relay: transport: Lost(src)<br/>decentralized: input from src absent forever
+  Note over RTI: transport: Lost(src)<br/>src resigned, grants again
+  Relay->>Sink: 10 (5 ms), 20 (15 ms)
+  Relay->>RTI: Done at the timeout
+  Sink->>RTI: Done at the timeout
+```
+
+A scenario crashes the source of the pipeline right after its second message (a transport
+wrapper closes its endpoint and drops its later frames). Relay and sink run to the 100 ms timeout,
+in both coordinations, fast and real time; without the rule they wait forever.
+
 ## Addresses and TCP
 
 - `Transport.addresses(asm)`: each federate at its `at` host, the RTI at the federation's `rti`
@@ -80,14 +114,20 @@ sequenceDiagram
 - **AddressesFromPlacement**: addresses come from `at` and `rti`.
 - **NetworkTransportNeedsFixedPorts**: port 0 is rejected for a network transport.
 - **EarlyFrameWaitsForJoin**: a frame to a node that has not joined waits for the join.
+- **LostConnectionResigns**: a federate whose connection closes without `Done` counts as
+  resigned at the RTI; decentralized receivers assume its inputs absent.
 
 Invariants:
 
-- **BinaryRoundTrip**: reading a frame's binary form gives the frame.
+- **BinaryRoundTrip**: reading a frame's binary form gives the frame (tags over the whole range:
+  NEVER, negative times, FOREVER).
+- **FramedAsLengthThenBytes**: on a stream a frame is a 4-byte length, then its binary form.
 - **InOrderPerPair**: frames between one pair of nodes arrive in send order.
 - **TcpEqualsInMemory**: a federation over TCP gives the trace and final tags of the in-memory run
   and of the program without federates (both coordinations, fast mode and real-time stop
-  consensus, zero-delay cycle with PTAG).
+  consensus, zero-delay cycle with PTAG). Decentralized stop consensus with an `after 5 ms` link
+  may end up to 5 ms past the twin's stop tag (see
+  [017 FederatesStopAtOneTag](017-federation-centralized.md)), never later.
 
 ## Deviations from upstream
 
@@ -98,3 +138,10 @@ Invariants:
 - **Peer-to-peer connections in both coordinations.** In centralized coordination every message
   still goes through the RTI, as in reactor-c; the transport offers connections between any pair.
 - **No security.** As LF's default: no authentication, no encryption.
+- **A lost RTI is not detected.** A reactor-c federate that loses the RTI connection ends
+  (`lf_rti_has_failed`). Here a federate ignores `Lost` from the RTI: in memory the RTI makes
+  none, and over TCP the RTI ends after the federates. An RTI crash leaves centralized federates
+  waiting.
+- **No `MSG_TYPE_FAILED`.** A reactor-c federate that exits on an error tells the RTI, which then
+  exits with an error code. Here an unhandled fault stops the whole federation (feature 019), and
+  a crash is only a lost connection; the RTI does not fail for it.

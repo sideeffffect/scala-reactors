@@ -38,11 +38,25 @@ Feature: Centralized coordination, the RTI and stop consensus
     And every federate ends at the final tag of the program without federates
 
   @obligation:invariant.FederatesStopAtOneTag
-  Scenario Template: invariant FederatesStopAtOneTag — after a stop request every federate ends at one tag (<coordination>, fast)
+  Scenario Template: invariant FederatesStopAtOneTag — without after delays every federate ends at the stop tag (20 ms, 1) (<coordination>, fast)
+    Given the federated pipeline with <coordination> coordination
+    And the relay-to-sink link has no after delay
+    And the source federate requests stop when it sends its third value
+    When the federation runs in memory in fast mode with timeout 100 ms
+    Then every federate ends at (20 ms, 1)
+    And the federation stopped like the program without federates
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — with after 5 ms every federate ends at one tag from (20 ms, 1) to (25 ms, 1) (<coordination>, fast)
     Given the federated pipeline with <coordination> coordination
     And the source federate requests stop when it sends its third value
     When the federation runs in memory in fast mode with timeout 100 ms
-    Then every federate ends at one tag, at or after 20 ms microstep 1
+    Then the federation stopped like the program without federates
 
     Examples:
       | coordination  |
@@ -73,6 +87,127 @@ Feature: Centralized coordination, the RTI and stop consensus
       | coordination  |
       | decentralized |
       | centralized   |
+
+  @obligation:invariant.CentralizedEqualsTwin @obligation:rule-success.RtiGrantsProvisionalTag
+  Scenario Template: invariant CentralizedEqualsTwin — LF LoopDistributedCentralizedPrecedence: in a zero-delay cycle between federates, reaction(in) runs before the later reaction(t) at every tag (<mode>)
+    Given the federation LoopDistributedCentralizedPrecedence ported from LF, with centralized coordination
+    When the federation runs in memory in <mode> with timeout 50 ms
+    Then federated port "main.left.seen" has the values "0: 0, 10 ms: -1, 20 ms: -2, 30 ms: -3, 40 ms: -4, 50 ms: -5"
+    And federated port "main.right.seen" has the values "0: 0, 10 ms: 1, 20 ms: 2, 30 ms: 3, 40 ms: 4, 50 ms: 5"
+    And the federation trace equals the trace of the program without federates
+    And every federate ends at the final tag of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |
+
+  @obligation:invariant.CentralizedEqualsTwin
+  Scenario Template: invariant CentralizedEqualsTwin — LF DistributedLoopedAction: ten values per time in superdense time cross the RTI with their microsteps (<mode>)
+    Given the federation DistributedLoopedAction ported from LF, with centralized coordination
+    When the federation runs in memory in <mode> with timeout 100 ms
+    Then federated port "main.receiver.got" has the values "0: 0, 0 microstep 1: 1, 0 microstep 2: 2, 0 microstep 3: 3, 0 microstep 4: 4, 0 microstep 5: 5, 0 microstep 6: 6, 0 microstep 7: 7, 0 microstep 8: 8, 0 microstep 9: 9, 40 ms: 0, 40 ms microstep 1: 1, 40 ms microstep 2: 2, 40 ms microstep 3: 3, 40 ms microstep 4: 4, 40 ms microstep 5: 5, 40 ms microstep 6: 6, 40 ms microstep 7: 7, 40 ms microstep 8: 8, 40 ms microstep 9: 9, 80 ms: 0, 80 ms microstep 1: 1, 80 ms microstep 2: 2, 80 ms microstep 3: 3, 80 ms microstep 4: 4, 80 ms microstep 5: 5, 80 ms microstep 6: 6, 80 ms microstep 7: 7, 80 ms microstep 8: 8, 80 ms microstep 9: 9"
+    And the federation trace equals the trace of the program without federates
+    And every federate ends at the final tag of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStop: both federates stop at (1 us, 1) (<coordination>, <mode>)
+    Given the federation DistributedStop ported from LF, with <coordination> coordination
+    When the federation runs in memory in <mode> until it stops
+    Then every federate ends at (1 us, 1)
+    And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42, 1 us microstep 1: 42"
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | centralized   | fast mode |
+      | decentralized | real time |
+      | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStop with 30 ms stop frames: no federate reaches the proposed stop tag before the grant (<coordination>, <mode>)
+    Given the federation DistributedStop ported from LF, with <coordination> coordination
+    And every stop-consensus frame takes 30 ms on the in-memory transport
+    When the federation runs in memory in <mode> until it stops
+    Then every federate ends at (1 us, 1)
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | centralized   | fast mode |
+      | decentralized | real time |
+      | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStopZero: a stop requested at (0, 0) ends both federates at (0, 1) (<coordination>, <mode>)
+    Given the federation DistributedStopZero ported from LF, with <coordination> coordination
+    When the federation runs in memory in <mode> until it stops
+    Then every federate ends at (0 ms, 1)
+    And federated port "main.receiver.got" has the values "0: 42"
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | centralized   | fast mode |
+      | decentralized | real time |
+      | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — LF StopAtShutdown: federates keep alive to the timeout (reactor-c forces keepalive for federates); stop requests in shutdown reactions do not extend the run (<coordination>, <mode>)
+    Given the federation StopAtShutdown ported from LF, with <coordination> coordination
+    When the federation runs in memory in <mode> with timeout 20 ms
+    Then every federate ends at (20 ms, 0)
+    And federated port "main.a.got" has the values "10 ms: 1"
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | centralized   | fast mode |
+      | decentralized | real time |
+      | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — LF PingPongDistributed: ten round trips in superdense time, then both federates stop at (0, 10) (<coordination>, <mode>)
+    Given the federation PingPongDistributed ported from LF, with <coordination> coordination
+    When the federation runs in memory in <mode> until it stops
+    Then every federate ends at (0 ms, 10)
+    And federated port "main.pong.got" has the values "0: 10, 0 microstep 1: 9, 0 microstep 2: 8, 0 microstep 3: 7, 0 microstep 4: 6, 0 microstep 5: 5, 0 microstep 6: 4, 0 microstep 7: 3, 0 microstep 8: 2, 0 microstep 9: 1"
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | centralized   | fast mode |
+      | decentralized | real time |
+      | centralized   | real time |
+
+  @obligation:invariant.CentralizedEqualsTwin
+  Scenario Template: invariant CentralizedEqualsTwin — LF DisconnectedInput: a federate loop where one input has no reaction (<mode>)
+    Given the federation DisconnectedInput ported from LF, with centralized coordination
+    When the federation runs in memory in <mode> with timeout 100 ms
+    Then federated port "main.b.got" has the values "0: 42, 25 ms: 42, 50 ms: 42, 75 ms: 42, 100 ms: 42"
+    And the federation trace equals the trace of the program without federates
+    And every federate ends at the final tag of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |
+
+  @obligation:rule-success.RtiGrantsTag @obligation:rule-success.PhysicalEventNotBelowClaimedNet
+  Scenario: rule PhysicalEventNotBelowClaimedNet — LF StpViolation: physical actions in two federates of a zero-delay cycle drive messages through the RTI; no NET goes back, and each receiver gets all 10
+    Given the federation StpViolation ported from LF, with centralized coordination
+    When the federation runs in memory in real time with timeout 200 ms
+    Then federated port "main.r0.r.count" has the values "200 ms: 10"
+    And federated port "main.r1.r.count" has the values "200 ms: 10"
 
   @obligation:rule-success.RtiFixesStartTime
   Scenario: rule RtiFixesStartTime — the start time is the latest clock, sent to every federate
@@ -136,7 +271,7 @@ Feature: Centralized coordination, the RTI and stop consensus
     And federate 2 sends NET 20 ms
     Then the RTI grants federate 2 TAG 20 ms once
 
-  @obligation:rule-success.RtiGrantsProvisionalTag @obligation:rule-failure.RtiGrantsProvisionalTag.3
+  @obligation:rule-success.RtiGrantsProvisionalTag @obligation:rule-failure.RtiGrantsProvisionalTag.5
   Scenario: rule RtiGrantsProvisionalTag — in a zero-delay cycle both federates get PTAG at the start tag, once
     Given the RTI of the federated loop with centralized coordination, fed by hand
     When every federate says hello with clock 0 ms
@@ -144,6 +279,27 @@ Feature: Centralized coordination, the RTI and stop consensus
     Then the RTI grants federate 0 PTAG 0 ms once
     And the RTI grants federate 1 PTAG 0 ms once
     And the RTI grants federate 0 no TAG
+
+  @obligation:rule-failure.RtiGrantsProvisionalTag.3
+  Scenario: rule RtiGrantsProvisionalTag — a federate outside a zero-delay cycle gets no PTAG; it waits for its upstream's LTC (reactor-c is_in_zero_delay_cycle)
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 0 sends NET 10 ms
+    And federate 1 sends NET 10 ms
+    Then the RTI grants federate 1 no PTAG
+    When federate 0 sends LTC 10 ms
+    Then the RTI grants federate 1 TAG 10 ms
+
+  @obligation:rule-failure.RtiGrantsProvisionalTag.4
+  Scenario: rule RtiGrantsProvisionalTag — in a zero-delay cycle, an upstream outside the cycle that may send at the NET blocks the PTAG (reactor-c eimt_strict)
+    Given the RTI of the federated sourced-loop with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 0 sends NET 10 ms
+    And federate 2 sends NET 10 ms
+    And federate 1 sends NET 10 ms
+    Then the RTI grants federate 1 no PTAG 10 ms
+    When federate 0 sends NET 20 ms
+    Then the RTI grants federate 1 PTAG 10 ms once
 
   @obligation:rule-success.StopRequestOpensRound
   Scenario: rule StopRequestOpensRound — a stop request queries every federate

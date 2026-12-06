@@ -3,9 +3,12 @@
 -- federates). In memory with injected latency, or over TCP with one wire format for both families.
 -- Sources: reactor-c `net_common.h` (raw/distributed/reactor-c-net-common-h.md: message types,
 -- one TCP socket per peer, default RTI port 15045); LF handbook "Distributed Execution"
--- (raw/distributed/lf-handbook-distributed-execution.md: `at` host:port, RTI address).
+-- (raw/distributed/lf-handbook-distributed-execution.md: `at` host:port, RTI address); reactor-c
+-- `rti_remote.c` and `federate.c` on lost connections
+-- (raw/distributed/2026-12-06-reactor-c-lost-connection.md).
 -- Implementation: modules/core/src/reactors/Transport.scala `Frame`, `Transport`,
--- `InMemoryTransport`, `Transport.addresses`, `checkPorts`, `framed`;
+-- `InMemoryTransport`, `Transport.addresses`, `checkPorts`, `framed`, `Frame.Lost`;
+-- Rti.scala `Rti` (`lost`); Engine.scala `Coordinator.receive`;
 -- modules/runtime-typelevel/src/reactors/typelevel/TcpTransport.scala (fs2 sockets);
 -- modules/runtime-zio/src/reactors/zio/TcpTransport.scala (java.net sockets).
 
@@ -29,6 +32,10 @@ entity Node {
     port: Integer
     -- The node has joined the transport (it can receive).
     joined: Boolean
+    -- The federate has sent `Done`, or its connection has closed.
+    resigned: Boolean
+    -- Its connection closed without `Done`.
+    lost: Boolean
     inbox: Frame with receiver = this
 }
 
@@ -42,8 +49,15 @@ entity Frame {
     delivered: Boolean
     delivered_order: Integer?
 
+    -- On a stream the frame is a 4-byte length, then its binary form (both TCP transports).
+    framed_as_length_then_bytes: Boolean
+
     invariant BinaryRoundTrip {
         bytes_round_trip
+    }
+
+    invariant FramedAsLengthThenBytes {
+        framed_as_length_then_bytes
     }
 }
 
@@ -75,6 +89,22 @@ rule NetworkTransportNeedsFixedPorts {
     when: NetworkTransportChecked(node)
     requires: node.port = 0
     ensures: TransportRejected(node)
+}
+
+-- A connection from a federate that closes without `Done` (a crash, a broken network): after the
+-- last frame on it, the receiver's transport delivers `Lost`; it never goes on the wire. The RTI
+-- counts the federate as resigned and runs on: no more NET from it, messages to it dropped, grants
+-- computed again, stop consensus without it (reactor-c `federate_info_thread_TCP`: `NOT_CONNECTED`,
+-- next event FOREVER, `notify_downstream_advance_grant_if_safe`). A decentralized federate assumes
+-- every input from it absent from then on (reactor-c `mark_inputs_known_absent`, FOREVER_TAG).
+-- Deviation (docs/features/018-transports.md): a federate does not detect a lost RTI (reactor-c:
+-- `lf_rti_has_failed`, then the federate ends).
+rule LostConnectionResigns {
+    when: ConnectionLost(receiver, node)
+    requires: not node.resigned
+    ensures: node.resigned = true
+    ensures: node.lost = true
+    ensures: InputsAssumedAbsent(receiver, node)
 }
 
 -- A frame sent to a node that has not joined yet waits; it is delivered when the node joins.

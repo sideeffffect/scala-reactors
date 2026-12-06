@@ -28,6 +28,15 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
       .foreach(e => b(federateOfPort(e.dst)) += federateOfPort(e.src) -> e.delay)
     b.map(_.result().distinct)
 
+  /** Federates on a cycle of links without `after` (reactor-c `is_in_zero_delay_cycle`). */
+  private val inZeroDelayCycle: Vector[Boolean] =
+    def reaches(from: Int, to: Int): Boolean =
+      val seen = mutable.Set.empty[Int]
+      def go(i: Int): Boolean =
+        upstream(i).exists((u, d) => d.isEmpty && (u == to || (seen.add(u) && go(u))))
+      go(from)
+    Vector.tabulate(n)(i => reaches(i, i))
+
   private val hellos = mutable.Map.empty[Int, Long]
   private var start: Option[Long] = None
   private val net = Array.fill[Option[Tag]](n)(None)
@@ -38,6 +47,8 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   private val done = Array.fill(n)(false)
   private val granted = Array.fill[Option[Tag]](n)(None)
   private val provisional = Array.fill[Option[Tag]](n)(None)
+  // Federates whose connection closed without `Done` (counted as resigned).
+  private val lostSet = mutable.Set.empty[Int]
   private var stopRound: Option[mutable.Map[Int, Tag]] = None
   private var stopTag: Option[Tag] = None
   private var over = false
@@ -47,6 +58,9 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
 
   /** The start time, once all federates have joined. */
   def startTime: Option[Long] = synchronized(start)
+
+  /** Federates whose connection closed without `Done`; the RTI counted them as resigned. */
+  def lost: Set[Int] = synchronized(lostSet.toSet)
 
   def close(): Unit = endpoint.close()
 
@@ -66,12 +80,16 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
             (0 until n).foreach(i => net(i) = Some(Tag(t, 0)))
             all(Frame.Start(t))
             grants()
+        // reactor-c drops messages to a federate that is `NOT_CONNECTED`.
         case m @ Frame.Msg(e, tag, _) =>
           val to = federateOfPort(asm.edges(e).dst)
-          tag.foreach(inTransit(to) += _)
-          endpoint.send(to, m)
-        case k @ Frame.Known(e, _) => endpoint.send(federateOfPort(asm.edges(e).dst), k)
-        case Frame.Net(i, t)       =>
+          if !lostSet(to) then
+            tag.foreach(inTransit(to) += _)
+            endpoint.send(to, m)
+        case k @ Frame.Known(e, _) =>
+          val to = federateOfPort(asm.edges(e).dst)
+          if !lostSet(to) then endpoint.send(to, k)
+        case Frame.Net(i, t) =>
           net(i) = Option.unless(t == Tag.Forever)(t)
           grants()
         case Frame.Ltc(i, t) =>
@@ -85,18 +103,32 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
         case Frame.StopReply(i, t) =>
           stopRound.foreach(_(i) = t)
           stopReady()
-        case Frame.Done(i) =>
-          done(i) = true
-          net(i) = None
-          inTransit(i).clear()
-          stopReady()
-          grants()
+        case Frame.Done(i) => resign(i)
+        // reactor-c `federate_info_thread_TCP`: `NOT_CONNECTED`, next event FOREVER, grants again.
+        case Frame.Lost(i) =>
+          if i >= 0 && !done(i) then
+            System.err.println(
+              s"reactors: RTI: the connection to federate $i closed without Done; it counts as resigned"
+            )
+            lostSet += i
+            // Its physical links end (a centralized receiver gets their end marker from here).
+            asm.links
+              .filter(e => e.physical && federateOfPort(e.src) == i)
+              .foreach(e => endpoint.send(federateOfPort(e.dst), Frame.Known(e.id, Tag.Forever)))
+            resign(i)
         case other => throw ReactorError(s"RTI: unexpected $other from $from")
       val end = !over && done.forall(identity)
       if end then over = true
       end
     }
     if end then finished()
+
+  private def resign(i: Int): Unit =
+    done(i) = true
+    net(i) = None
+    inTransit(i).clear()
+    stopReady()
+    grants()
 
   private def stopReady(): Unit = stopRound.foreach { replies =>
     if (0 until n).forall(i => done(i) || replies.contains(i)) then
@@ -137,11 +169,17 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
       // After `l`, `u` may still send from `l.nextMicrostep`: reactor-c `lf_delay_strict`.
       val byLtc =
         upstream(i).forall((u, d) => done(u) || ltc(u).exists(l => lt(g, plus(l.nextMicrostep, d))))
+      // reactor-c `eimt_strict`: EIMT over the upstreams outside zero-delay cycles.
+      val strict = upstream(i)
+        .flatMap((u, d) => if done(u) || inZeroDelayCycle(u) then None else e(u).map(plus(_, d)))
+        .minOption
       val fresh = granted(i).forall(lt(_, g))
       if byLtc || eimt.forall(lt(g, _)) then
         if fresh then
           granted(i) = Some(g)
           endpoint.send(i, Frame.Grant(g, provisional = false))
-      else if eimt.forall(lteq(g, _)) && fresh && provisional(i).forall(lt(_, g)) then
+      else if eimt.contains(g) && inZeroDelayCycle(i) && strict.forall(lt(g, _)) && fresh &&
+        provisional(i).forall(lt(_, g))
+      then
         provisional(i) = Some(g)
         endpoint.send(i, Frame.Grant(g, provisional = true))

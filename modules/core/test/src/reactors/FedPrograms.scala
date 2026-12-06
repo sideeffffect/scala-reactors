@@ -24,25 +24,27 @@ object FedPrograms:
     val in = input[Int]
     val local = timer(Duration.Zero, tick)
     val seen = output[Int]
-    val late = output[Long]
+    // The intended tag of a tardy message, relative to the start.
+    val late = output[Tag]
     val ticks = output[Long]
     reaction(local).effects(ticks)(ticks.set(elapsed.toNanos / 1000000L))
     reaction(in)
       .effects(seen, late)(seen.set(in.get))
-      .tardy(late.set(intendedTag(in).get.relativeTo(startTime).time / 1000000L))
+      .tardy(late.set(intendedTag(in).get.relativeTo(startTime)))
 
   /** Source -> Relay -> Sink with `after` on the second link. */
   final class Pipeline(
       coord: Coordination,
       after: Option[Duration] = Some(5.ms),
       sinkMaxwait: Option[Duration] = None,
-      stopAt: Int = 0
+      stopAt: Int = 0,
+      sinkAbsentAfter: Duration = Duration.Zero
   ) extends Federation(coord):
     val src = federate(Source(10.ms, 6, stopAt))
     val relay = federate(Relay())
     val sink = federate(FedSink(10.ms), maxwait = sinkMaxwait)
     link(src.out(_.out), relay.in(_.in))
-    link(relay.out(_.out), sink.in(_.in), after)
+    link(relay.out(_.out), sink.in(_.in), after, absentAfter = sinkAbsentAfter)
 
   final class PipelineTwin(after: Option[Duration] = Some(5.ms), stopAt: Int = 0) extends Reactor:
     val src = child(Source(10.ms, 6, stopAt))
@@ -89,23 +91,6 @@ object FedPrograms:
     val d = child(FedDoubler())
     connect(cp.req, d.in)
     connect(d.out, cp.resp)
-
-  /** Real-time stop consensus against the twin. Centralized: the same final tag and trace.
-    * Decentralized (LF, reactor-c): the stop tag is the largest tag a federate had reached when the
-    * query came, so it may be later than the twin's; all federates end at one tag, and the trace up
-    * to the twin's final tag is the twin's.
-    */
-  def assertStoppedLikeTwin(c: Coordination, f: Vector[RunResult], t: RunResult): Unit =
-    val tags = f.map(_.finalTag).distinct
-    val all = Engine.merge(f.map(_.startTime).min, f)
-    if c == Coordination.Centralized then
-      munit.Assertions.assertEquals(tags, Vector(t.finalTag))
-      munit.Assertions.assertEquals(norm(all), norm(t))
-    else
-      munit.Assertions.assertEquals(tags.size, 1, tags.toString)
-      munit.Assertions.assert(Ordering[Tag].gteq(tags.head, t.finalTag), s"$tags < ${t.finalTag}")
-      val upTo = norm(all).filter(e => Ordering[Tag].lteq(e.tag, t.finalTag))
-      munit.Assertions.assertEquals(upTo, norm(t))
 
   /** Trace in a canonical order: by tag, then reaction name. */
   def norm(r: RunResult): Vector[TraceEntry] =
