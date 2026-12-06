@@ -233,6 +233,60 @@ object FedPorts:
     val sink = federate(BusySink(), maxwait = k.maxwait)
     link(src.out(_.out), sink.in(_.in))
 
+  // LoopDistributedCentralizedPrecedence.lf: a zero-delay cycle left <-> right; reaction(in) must
+  // run before the second reaction(t) at every tag (period 1 s upstream, 10 ms here).
+
+  final class Looper(incr: Int) extends Reactor:
+    val in = input[Int]
+    val out = output[Int]
+    val t = timer(Duration.Zero, 10.ms)
+    val count = state(0)
+    val received = state(0)
+    val seen = output[Int]
+    reaction(t).effects(out) {
+      out.set(count.get)
+      count.update(_ + incr)
+    }
+    reaction(in).effects(seen) {
+      seen.set(in.get)
+      received.set(count.get)
+    }
+    reaction(t) {
+      if received.get != count.get then
+        throw IllegalStateException("reaction(t) ran before reaction(in): precedence not kept")
+    }
+
+  final class LoopDistributedCentralizedPrecedence(c: Coordination) extends Federation(c):
+    val left = federate(Looper(1))
+    val right = federate(Looper(-1))
+    link(left.out(_.out), right.in(_.in))
+    link(right.out(_.out), left.in(_.in))
+
+  final class LoopDistributedCentralizedPrecedenceTwin extends Reactor:
+    val left = child(Looper(1))
+    val right = child(Looper(-1))
+    connect(left.out, right.in)
+    connect(right.out, left.in)
+
+  // For the RTI fed by hand: src -> m, and m <-> d without delays (a zero-delay cycle with an
+  // upstream outside it).
+
+  final class Merge extends Reactor:
+    val in1 = input[Int]
+    val in2 = input[Int]
+    val out = output[Int]
+    val got = output[Int]
+    reaction(in1).effects(out)(out.set(in1.get))
+    reaction(in2).effects(got)(got.set(in2.get))
+
+  final class SourcedLoop(c: Coordination) extends Federation(c):
+    val src = federate(FedPrograms.Source(10.ms, 6))
+    val m = federate(Merge())
+    val d = federate(FedPrograms.FedDoubler())
+    link(src.out(_.out), m.in(_.in1))
+    link(m.out(_.out), d.in(_.in))
+    link(d.out(_.out), m.in(_.in2))
+
   val ports: Map[String, Port] = Map(
     "DistributedStop" -> plain(DistributedStop(_), () => DistributedStopTwin()),
     "DistributedStopZero" -> plain(DistributedStopZero(_), () => DistributedStopZeroTwin()),
@@ -244,5 +298,9 @@ object FedPorts:
     ),
     "DecentralizedMicrosteps" ->
       Port(DecentralizedMicrosteps(_, _), Some(() => DecentralizedMicrostepsTwin())),
-    "BusyMicrosteps" -> Port(BusyMicrosteps(_, _), None)
+    "BusyMicrosteps" -> Port(BusyMicrosteps(_, _), None),
+    "LoopDistributedCentralizedPrecedence" -> plain(
+      LoopDistributedCentralizedPrecedence(_),
+      () => LoopDistributedCentralizedPrecedenceTwin()
+    )
   )

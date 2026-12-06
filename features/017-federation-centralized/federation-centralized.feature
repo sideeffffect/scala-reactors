@@ -88,6 +88,20 @@ Feature: Centralized coordination, the RTI and stop consensus
       | decentralized |
       | centralized   |
 
+  @obligation:invariant.CentralizedEqualsTwin @obligation:rule-success.RtiGrantsProvisionalTag
+  Scenario Template: invariant CentralizedEqualsTwin — LF LoopDistributedCentralizedPrecedence: in a zero-delay cycle between federates, reaction(in) runs before the later reaction(t) at every tag (<mode>)
+    Given the federation LoopDistributedCentralizedPrecedence ported from LF, with centralized coordination
+    When the federation runs in memory in <mode> with timeout 50 ms
+    Then federated port "main.left.seen" has the values "0: 0, 10 ms: -1, 20 ms: -2, 30 ms: -3, 40 ms: -4, 50 ms: -5"
+    And federated port "main.right.seen" has the values "0: 0, 10 ms: 1, 20 ms: 2, 30 ms: 3, 40 ms: 4, 50 ms: 5"
+    And the federation trace equals the trace of the program without federates
+    And every federate ends at the final tag of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |
+
   @obligation:invariant.CentralizedEqualsTwin
   Scenario Template: invariant CentralizedEqualsTwin — LF DistributedLoopedAction: ten values per time in superdense time cross the RTI with their microsteps (<mode>)
     Given the federation DistributedLoopedAction ported from LF, with centralized coordination
@@ -208,7 +222,7 @@ Feature: Centralized coordination, the RTI and stop consensus
     And federate 2 sends NET 20 ms
     Then the RTI grants federate 2 TAG 20 ms once
 
-  @obligation:rule-success.RtiGrantsProvisionalTag @obligation:rule-failure.RtiGrantsProvisionalTag.3
+  @obligation:rule-success.RtiGrantsProvisionalTag @obligation:rule-failure.RtiGrantsProvisionalTag.5
   Scenario: rule RtiGrantsProvisionalTag — in a zero-delay cycle both federates get PTAG at the start tag, once
     Given the RTI of the federated loop with centralized coordination, fed by hand
     When every federate says hello with clock 0 ms
@@ -216,6 +230,27 @@ Feature: Centralized coordination, the RTI and stop consensus
     Then the RTI grants federate 0 PTAG 0 ms once
     And the RTI grants federate 1 PTAG 0 ms once
     And the RTI grants federate 0 no TAG
+
+  @obligation:rule-failure.RtiGrantsProvisionalTag.3
+  Scenario: rule RtiGrantsProvisionalTag — a federate outside a zero-delay cycle gets no PTAG; it waits for its upstream's LTC (reactor-c is_in_zero_delay_cycle)
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 0 sends NET 10 ms
+    And federate 1 sends NET 10 ms
+    Then the RTI grants federate 1 no PTAG
+    When federate 0 sends LTC 10 ms
+    Then the RTI grants federate 1 TAG 10 ms
+
+  @obligation:rule-failure.RtiGrantsProvisionalTag.4
+  Scenario: rule RtiGrantsProvisionalTag — in a zero-delay cycle, an upstream outside the cycle that may send at the NET blocks the PTAG (reactor-c eimt_strict)
+    Given the RTI of the federated sourced-loop with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 0 sends NET 10 ms
+    And federate 2 sends NET 10 ms
+    And federate 1 sends NET 10 ms
+    Then the RTI grants federate 1 no PTAG 10 ms
+    When federate 0 sends NET 20 ms
+    Then the RTI grants federate 1 PTAG 10 ms once
 
   @obligation:rule-success.StopRequestOpensRound
   Scenario: rule StopRequestOpensRound — a stop request queries every federate

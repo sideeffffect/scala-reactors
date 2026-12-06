@@ -138,8 +138,16 @@ receiver's NET on a `Msg`.
 - `eot()` = fixed point of min(NET(i), tags of messages in transit to i, EOT(upstream) + delay)
   over the static upstream sets.
 - **TAG(g)** when every upstream has LTC + delay ≥ g, or EIMT > g.
-- **PTAG(g)** when EIMT ≥ g: the federate may start g but must wait inside the tag for links whose
-  status at g is unknown (rule 2 above, without a deadline). This handles zero-delay cycles.
+- **PTAG(g)** when EIMT = g, the federate is on a cycle of links without `after`
+  (`Rti.inZeroDelayCycle`, reactor-c `is_in_zero_delay_cycle`), and the EIMT over upstreams
+  outside such cycles is above g (reactor-c `eimt_strict`). The federate may start g but must
+  wait inside the tag for links whose status at g is unknown (rule 2 above, without a deadline).
+  Until 2026-12-06 any federate with EIMT ≥ g got PTAG (review finding: "PTAG sent outside
+  zero-delay cycles"); a pipeline relay then started its tag before its upstream finished. Same
+  traces (it waited inside the tag), but not upstream's protocol. Hand-fed scenarios in
+  `features/017-federation-centralized/` fail before the fix (pipeline relay; "sourced-loop" =
+  `FedPorts.SourcedLoop`).
+- TAG grants the NET; reactor-c grants `lf_tag_latest_earlier(EIMT)` (documented deviation).
 - The RTI calls `grants()` right after `Start`: NET does not change at start, so no `Net` frame
   would trigger the first grant.
 

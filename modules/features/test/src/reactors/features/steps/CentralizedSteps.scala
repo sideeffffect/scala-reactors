@@ -38,7 +38,11 @@ trait CentralizedSteps extends FederationSteps:
         case "pipeline" =>
           fedProgram = Some(FedProgram.Pipeline(coordination(c), Some(5.ms), None, 0))
         case "loop" => fedProgram = Some(FedProgram.Loop(coordination(c), None, Duration.Zero))
-        case other  => throw AssertionError(s"no federated program $other")
+        case "sourced-loop" =>
+          val coord = coordination(c)
+          customFederation = Some(() => FedPorts.SourcedLoop(coord))
+          fedCoordination = Some(coord)
+        case other => throw AssertionError(s"no federated program $other")
       val a = Assembly.of(federation())
       rtiAsm = Some(a)
       capture = CaptureTransport()
@@ -121,6 +125,18 @@ trait CentralizedSteps extends FederationSteps:
       grantsTo(i).count(_ == Frame.Grant(at(d), provisional = true)),
       1,
       s"grants to $i: ${grantsTo(i)}"
+    )
+  }
+
+  Then("""the RTI grants federate {int} no PTAG""") { (i: Int) =>
+    Steps.equal(grantsTo(i).filter(_.provisional), Vector.empty, s"PTAGs to $i")
+  }
+
+  Then("""the RTI grants federate {int} no PTAG {duration}""") { (i: Int, d: Duration) =>
+    Steps.equal(
+      grantsTo(i).filter(_ == Frame.Grant(at(d), provisional = true)),
+      Vector.empty,
+      s"PTAGs to $i"
     )
   }
 

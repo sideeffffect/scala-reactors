@@ -28,6 +28,15 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
       .foreach(e => b(federateOfPort(e.dst)) += federateOfPort(e.src) -> e.delay)
     b.map(_.result().distinct)
 
+  /** Federates on a cycle of links without `after` (reactor-c `is_in_zero_delay_cycle`). */
+  private val inZeroDelayCycle: Vector[Boolean] =
+    def reaches(from: Int, to: Int): Boolean =
+      val seen = mutable.Set.empty[Int]
+      def go(i: Int): Boolean =
+        upstream(i).exists((u, d) => d.isEmpty && (u == to || (seen.add(u) && go(u))))
+      go(from)
+    Vector.tabulate(n)(i => reaches(i, i))
+
   private val hellos = mutable.Map.empty[Int, Long]
   private var start: Option[Long] = None
   private val net = Array.fill[Option[Tag]](n)(None)
@@ -135,11 +144,17 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
       val eimt =
         upstream(i).flatMap((u, d) => if done(u) then None else e(u).map(plus(_, d))).minOption
       val byLtc = upstream(i).forall((u, d) => done(u) || ltc(u).exists(l => lteq(g, plus(l, d))))
+      // reactor-c `eimt_strict`: EIMT over the upstreams outside zero-delay cycles.
+      val strict = upstream(i)
+        .flatMap((u, d) => if done(u) || inZeroDelayCycle(u) then None else e(u).map(plus(_, d)))
+        .minOption
       val fresh = granted(i).forall(lt(_, g))
       if byLtc || eimt.forall(lt(g, _)) then
         if fresh then
           granted(i) = Some(g)
           endpoint.send(i, Frame.Grant(g, provisional = false))
-      else if eimt.forall(lteq(g, _)) && fresh && provisional(i).forall(lt(_, g)) then
+      else if eimt.contains(g) && inZeroDelayCycle(i) && strict.forall(lt(g, _)) && fresh &&
+        provisional(i).forall(lt(_, g))
+      then
         provisional(i) = Some(g)
         endpoint.send(i, Frame.Grant(g, provisional = true))

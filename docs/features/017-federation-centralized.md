@@ -3,7 +3,7 @@
 In **centralized** coordination a server, the **RTI** (runtime infrastructure), controls time.
 Every link message goes through the RTI. A federate may start a tag only when the RTI grants it.
 **TAG(g)** promises that no message at or below g can still come. **PTAG(g)** promises only "none
-below g"; it lets a zero-delay cycle between federates progress. In both coordinations the RTI
+below g"; it lets a zero-delay cycle between federates progress, and only such a cycle gets it. In both coordinations the RTI
 fixes the start time and runs **stop consensus**, so that all federates end at one tag.
 
 | Artefact | Path |
@@ -51,8 +51,8 @@ flowchart TD
   B --> C[compute EOT fixed point]
   C --> D{for each federate f with NET g}
   D -->|"all upstream LTC + delay ≥ g, or EIMT > g"| T["TAG(g) if not granted yet"]
-  D -->|"EIMT ≥ g"| P["PTAG(g) if not granted yet"]
-  D -->|"EIMT < g"| W[no grant: wait]
+  D -->|"EIMT = g, f in a zero-delay cycle,<br/>strict EIMT > g"| P["PTAG(g) if not granted yet"]
+  D -->|"else"| W[no grant: wait]
 ```
 
 ## Messages in transit
@@ -117,7 +117,12 @@ sequenceDiagram
 - **RtiGrantsTag**: TAG(g) when every upstream has LTC + delay ≥ g or EIMT > g; once per tag;
   only in centralized coordination. All comparisons are on whole tags (reactor-c
   `lf_tag_compare`), not on times.
-- **RtiGrantsProvisionalTag**: PTAG(g) when EIMT ≥ g; once per tag; only centralized.
+- **RtiGrantsProvisionalTag**: PTAG(g) when EIMT = g, the federate is on a cycle of links
+  without `after` (reactor-c `is_in_zero_delay_cycle`), and the strict EIMT (over upstreams
+  outside such cycles, reactor-c `eimt_strict`) is above g; once per tag; only centralized. A
+  pipeline relay with EIMT = NET gets no PTAG; it waits for its upstream's LTC and then gets TAG.
+  Ported LF test: `LoopDistributedCentralizedPrecedence.lf` (period 10 ms here), fast and real
+  time: in the cycle, reaction(in) runs before the later reaction(t) at every tag.
 - **StopRequestOpensRound**, **StopGrantedAtLargestReply**: stop consensus, both coordinations.
 
 Invariants:
@@ -137,6 +142,9 @@ Invariants:
 
 ## Deviations from upstream
 
+- **TAG value.** This RTI grants TAG(NET). reactor-c grants the tag just before the EIMT
+  (`lf_tag_latest_earlier(t_d)`), which can be later, so a federate may need fewer grant frames
+  there. Same tags.
 - **No minimum-delay matrix and no DNET.** Current reactor-c keeps an all-pairs minimum-delay
   matrix and sends downstream-next-event-tags so that federates skip useless NETs. This RTI
   computes EOT as a fixed point over the direct upstream sets each time. Same grants, more work.
