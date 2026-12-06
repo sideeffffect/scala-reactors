@@ -79,11 +79,12 @@ final class Spawner extends Reactor:
 
 ## Engine implementation
 
-Code: `modules/core/src/reactors/Engine.scala`, `Scheduler.mutate`, `start`, `propagate`,
-`removeDying`, `remap`.
+Code: `modules/core/src/reactors/Engine.scala`, `Scheduler.restructure`, `applyChanges`,
+`finishMutations`, `start`, `propagate`, `removeDying`, `rebuild`, `remap`.
 
-- `Buffer.changes` carries the changes from `runOne` to `commit`. `commit` calls `mutate` after
-  the normal effects of the batch.
+- `Buffer.changes` carries the changes from `runOne` to `commit`. `commit` applies the changes
+  first (`restructure`), then the normal effects of the batch with the old ids, then
+  `finishMutations` (remap, startup of created reactors, new connections, shutdown of deleted).
 - `Assembly.reassemble(old, touched)` rebuilds the id tables (linear). It recomputes the DAG
   contributions only of `touched` reactors (and new ones) and calls `Dag.update`.
 - `remap` moves port values and epochs, action values, last tags, timer epochs, states (new ones
@@ -91,12 +92,16 @@ Code: `modules/core/src/reactors/Engine.scala`, `Scheduler.mutate`, `start`, `pr
   delayed outputs. It matches elements by identity: ports, timers, actions, states, reactions, and
   edges by (source, destination) port.
 - A physical event names its `Action`, not an id (`Phys(action, ...)`), so an event raised on a
-  foreign thread during a reassembly still finds its action. `Program.schedule` with a single
-  enclave goes to enclave 0, so physical actions of created reactors work.
-- Mutations work together with enclaves, watchdogs and federates since commit 877de0a
-  (2026-12-06; before, the assembly rejected them). A created reactor joins the enclave of its
-  nearest static ancestor (`Engine.scala`). Created reactors still cannot be enclaves (the
-  mutation is rejected).
+  foreign thread during a reassembly still finds its action. `Program.schedule` finds the enclave
+  of a created reactor through its nearest static ancestor.
+- Since 2026-12-06 mutations work with enclaves, watchdogs, supervision and inside federates
+  ([Feature Interplay](../project/feature-interplay.md)). `commit` applies the changes of a level
+  first (`restructure`, rolled back per mutation on rejection), then the effects with the old ids,
+  then `remap`. Restrictions: connections between enclaves (or federates) are static; a created
+  reactor may not contain an enclave; a reactor with a cross-enclave connection cannot be
+  deleted. A rejected mutation of a supervised reactor, or of any reactor in a federate, is a
+  `Crashed` fault instead of a run failure.
+- `Mutation.supervise(sup, child)` adds a child to a supervisor of the mutation's reactor.
 
 ## Incremental levels
 

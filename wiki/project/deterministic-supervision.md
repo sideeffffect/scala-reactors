@@ -130,6 +130,11 @@ reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
   an error (backward compatible).
 - Supervised children may not be or contain enclaves: a restart would change another
   enclave's scheduler state from the wrong thread. Supervise inside the enclave.
+- Since 2026-12-06 (see [Feature Interplay](feature-interplay.md)): dynamic children
+  (`Mutation.supervise`), deleted children leave the supervisor, a failed mutation is a fault,
+  **a restart restores the declared structure** (OTP child spec), rest-for-one uses start order
+  (declared, then dynamic). In a federate, a fault without a supervisor (also after Escalate at
+  the top) stops the federation by stop consensus and is reported in `RunResult.unhandled`.
 
 ## Gotchas
 
@@ -147,8 +152,8 @@ reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
 
 ## Open questions
 
-- Federation: the same `Fault.Tardy` and restart plans across processes (needs serialization of
-  state and of faults; Jerad & Lee transient federates).
+- Federation: faults stay inside the federate (tested); restart plans across processes would
+  need serialization of state (Jerad & Lee transient federates).
 - LF `tardy {= =}` reaction handlers are still ignored; a supervisor rule covers the case.
 - A user decider function (Pekko style) in addition to rules; how to export it to LF.
 - Restart of a child in an inactive mode: today it restarts at once; should it wait for entry?

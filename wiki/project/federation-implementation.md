@@ -164,10 +164,13 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
 - **Difference (reasoned).** PR #4's maxwait guards enclave-to-enclave messages in one process;
   here it guards link inputs, and it also has the intra-tag deadline with `absentAfter`, which
   enclaves do not have (they have no network latency to wait for inside a tag).
-- **Tardy.** Both deliver a tardy message at the next microstep with the intended tag. After the
-  merge, a late link message goes through the same `tardy` function in `Engine.scala` as a late
-  enclave message, so it raises `Fault.Tardy` for each supervised reactor it reaches. The `.tardy`
-  handler stays: LF has it, and it is local handling, not supervision.
+- **Tardy.** Both deliver a tardy message at the next microstep with the intended tag. Since the
+  merge, `drainRemote` also raises `Fault.Tardy` for each supervised receiver (tested in
+  `InterplayContract`). The `.tardy` handler stays: LF has it, and it is local handling.
+- **Mutations and faults in federates** (2026-12-06, [Feature Interplay](feature-interplay.md)):
+  mutations run inside federates; links stay static (a cross-federate connect is rejected). A
+  fault without a supervisor in a federate requests a stop at the next microstep; all federates
+  end at the consensus tag; `RunResult.unhandled` holds it and `runFederation` fails.
 
 ## Decisions and rejected alternatives
 
@@ -260,8 +263,8 @@ Command: `./mill runtime-typelevel.test.testOnly reactors.TypelevelFederationSui
   PTP-like sync. How much clock error can maxwait absorb before results differ?
 - **Optimal heartbeat period.** 5 ms horizons trade traffic for latency in decentralized mode with
   physical sources; LF has no heartbeat (it relies on STA expiry). Is there a principled bound?
-- **Tardy as a fault.** Should a tardy message without a handler be a supervised fault (PR #4) or a
-  stderr error as in LF? (See alignment section.)
+- **Tardy as a fault.** Decided: under a supervisor it is `Fault.Tardy`; without one it is
+  delivered late (LF behaviour, stderr note when no handler).
 
 ## See Also
 

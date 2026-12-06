@@ -545,3 +545,9 @@
 - Deterministic Supervision: a restart restores the declared structure (`startTree`, `Reactor.restoreDeclared`); mutation-added children are supervised.
 - Resolved alignment notes: Federation Implementation (late link messages raise `Fault.Tardy` through the shared `tardy` function) and LF Tools (`Elaborator.maxwaitOf(i, federate)`).
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
+## [2026-12-06] learn | Feature interplay (mutations × supervision × enclaves × watchdogs × federation)
+- New: project/feature-interplay.md (matrix with test names, decisions, rejected alternatives, concurrency design, bug in `Coordinator.sendLink`, gotchas).
+- Updated: reactors/mutations.md, project/deterministic-supervision.md, project/federation-implementation.md, project/runtime-implementation.md (limitation sections).
+
+## [2026-12-06] lint | feature interplay
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: removed stale "no mutations with enclaves/watchdogs" claims in Mutations and Runtime Implementation; "Tardy as a fault" open question in Federation Implementation marked decided; new article linked from all four.

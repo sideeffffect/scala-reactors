@@ -1,0 +1,118 @@
+# Feature Interplay: Mutations, Supervision, Enclaves, Watchdogs, Federation
+
+> Sources: First-hand implementation and tests, 2026-12-06; Erlang/OTP docs (living); Lohstroh, 2020; Schulz-Rosengarten et al., 2023-01-23
+> Raw: [OTP supervisor](../../raw/concurrency/2026-12-06-erlang-otp-supervisor-behaviour.md); [Modal reactors](../../raw/papers/2023-01-23-schulz-rosengarten-et-al-modal-reactors.md)
+
+## Overview
+
+Mutations, supervision, enclaves (with watchdogs) and federation were built separately and
+first excluded each other. Since 2026-12-06 they compose. A mutation may run in an enclave, next
+to watchdogs, and inside a federate. A reactor created by a mutation can be supervised. A
+restart restores the declared structure. A fault without a supervisor in a federate stops the
+whole federation through stop consensus. Connections between enclaves and federates stay
+static. Code: `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `restructure`,
+`applyChanges`, `finishMutations`, `rebuild`, `remap`, `startTree`, `raise`, `fireWatchdog`),
+`Model.scala` (`Reactor.restoreDeclared`, `Supervisor.supervised`), `Mutation.scala`
+(`Change.Supervise`, `Mutation.supervise`, `StructureLog`), `Assembly.scala`
+(`supervisorChildren`, `edgeBetween`, `findWatchdog`).
+
+## Interaction matrix
+
+| Pair | Behaviour | Tests (`InterplayContract`, both runtimes; `crosscheck`) |
+|------|-----------|-----------------------------------------------------------|
+| Mutation × watchdog | Armed watchdogs survive a reassembly; created reactors' watchdogs work; a deleted reactor's watchdog never fires | "a reassembly keeps armed watchdogs…", "(real time): watchdog handler threads across reassemblies"; crosscheck `watchdog-nursery` |
+| Mutation × enclave | Mutations inside an enclave; trace equals the program without enclaves (workers 1 and 4) | "mutations inside an enclave give the trace…"; crosscheck `enclave-bank` |
+| Mutation × enclave edges | Connect/disconnect across enclaves, deleting a reactor with a cross-enclave connection, creating a reactor that contains an enclave: rejected | "connections between enclaves are static" |
+| Mutation × supervision: created child | `Mutation.supervise(sup, child)` (OTP `start_child`) | "a reactor created by a mutation can be supervised"; crosscheck `supervise-created` |
+| … deleted child | No longer in the supervisor's children; not restarted by one-for-all | "one-for-all restarts dynamic children; a deleted child is not restarted"; `delete-supervised`, `one-for-all-dynamic` |
+| … mutation fails | Exception in the body or a rejected change → `Crashed` fault; changes rolled back | "an exception or a rejected change in a mutation is a fault"; `mutation-fault` |
+| … restart of a subtree | Declared structure restored: dynamic children dropped without shutdown, deleted declared children back, connections as declared | "restart restores the declared structure"; `restart-restores` |
+| … rest-for-one | Order = start order: declared children, then dynamic ones in `supervise` order | "rest-for-one follows start order…"; `rest-for-one-dynamic` |
+| … DynamicBank | A crashing responder restarts the bank empty | "a dynamic bank under a supervisor restarts empty…"; `supervised-bank` |
+| Mutation × federation | Mutations inside federates (in memory, TCP, mixed runtimes) | "(c): mutations and supervision inside federates give the twin's trace" (+ tcp); CrossFederationSuite "mutations and supervision in federates on both runtimes" |
+| … cross-federate connect | Rejected: "crosses federates (A, B)"; the federation stops | "a connection across federates is rejected; the federation stops" |
+| Supervision × federation: tardy | A tardy link message is `Fault.Tardy` of the supervised receiver | "(real time): a tardy link message is a Tardy fault of the receiver" |
+| … local handling | Faults handled inside the federate; trace equals the twin | FedBank tests above |
+| … escalation beyond the top | `RunResult.unhandled`, stop consensus, all federates end at one tag; `runFederation` fails | "(c): an escalation beyond a federate stops the federation" (+ tcp) |
+
+## Decisions
+
+- **Restart restores the declared structure.** OTP restarts a child from its child spec (the
+  `init` of a fresh process); dynamic children of a restarted supervisor are gone. Modal
+  reactors' reset likewise returns a region to its initial state. So `startTree` first calls
+  `Reactor.restoreDeclared` (constructor decls snapshot at the first `seal`), reassembles, then
+  starts the subtree fresh. Dropped dynamic children get no shutdown: they were already stopped
+  one microstep earlier (as an OTP shutdown of a dying supervisor's children, without
+  `terminate` callbacks guaranteed).
+- **Rest-for-one order = start order** (OTP): declared children first, then dynamic ones.
+- **Rejected mutation of a supervised reactor = crash.** Mutations are applied per reaction in
+  rid order, each reassembled and rolled back on rejection, before any effect of the level
+  commits (`restructure`). The failed reaction then has no effect, like any crashed reaction.
+- **Faults in a federate are faults even without a supervisor** (`faultable`): an exception that
+  would kill one federate process now becomes `unhandled`, a trace entry `unhandled -> fault`,
+  and `requestStop(next microstep)`. Every federate ends at the consensus tag. The alternative
+  (throw in one federate) left the others waiting or cancelled them in an undefined state.
+- **Enclave and federate boundaries are static.** Coordinators keep upstream sets, link ids and
+  maxwait per enclave from the initial assembly. Dynamic cross-enclave edges would need a
+  protocol to add upstream links at a tag (open question).
+- **Element identity, not ids, crosses threads.** Remote messages carry the source and
+  destination `Port`; watchdog generations are keyed by `Watchdog`; supervision plans hold
+  `Reactor`s. Only link edge ids travel in frames: they are stable because the federation's own
+  connections are first in edge order (`Assembly.reassemble` checks it).
+
+## Rejected alternatives
+
+- Keep "no mutations with enclaves/watchdogs": blocks mutations in federates (federates are
+  enclaves).
+- Restart keeps dynamic children: they would hold state from before the restart; OTP and modal
+  reset semantics both say "initial".
+- Re-run all mutations up to the restart tag to rebuild the structure: needs a replay log, and
+  the result equals the declared structure anyway for a fresh state.
+- A global lock around every tag of every enclave: removes enclave parallelism.
+
+## Concurrency design
+
+- `StructureLog` (one per top-level reactor, shared by all enclaves and, in one JVM, federates)
+  serializes declaration changes and reassemblies. Each records the reactors it touched; a
+  scheduler whose program is older reassembles `touched ∪ since(version)`, so incremental DAG
+  contributions of other enclaves' reactors are refreshed. Entries all registered schedulers
+  have seen are pruned.
+- A `ReentrantReadWriteLock` per scheduler: real-time watchdog handlers hold the read lock,
+  `remap` the write lock. Handler effects that can wake a driver (`requestStop`, schedules) run
+  after the locks are released: a zio-blocks wake may drive the loop inline on the waker's
+  thread, which would then deadlock on the write lock.
+- `Coordinator.addPhysicalSource` when a created reactor brings a physical action or watchdog to
+  an enclave; the federate heartbeat starts lazily.
+
+## Bugs found and fixed
+
+- `Coordinator.sendLink` read the destination of a scheduler's edge with its own (static) port
+  ids; after a mutation in a federate, port ids differ → `IndexOutOfBoundsException`. Fix: look
+  the link up by its stable id.
+
+## Gotchas
+
+- Fast-mode decentralized stop lands at the largest tag reached; a federate that finished the
+  whole run before the stop query keeps its own final tag. Escalation/rejection federation tests
+  therefore run in real time.
+- Real-time watchdog of a reactor deleted soon after: whether it fires first depends on physical
+  lag. Test only what must hold (own reactor, at most once).
+- A run with a timeout ends at `(last event, +1)` when nothing is left before the timeout; a
+  restart test's shutdown tag is that tag, not the timeout.
+
+## Open questions
+
+- Dynamic connections between enclaves/federates (needs coordinator protocol changes).
+- Restart of a dynamic child whose constructor arguments came from a request: today the same
+  object restarts with its declared structure; OTP `temporary`/`transient` restart types are not
+  modelled.
+- Cost: every reassembly still rebuilds id tables in O(program); with many enclaves the shared
+  lock serializes them.
+
+## See Also
+
+- [Mutations in the Scala Runtime](../reactors/mutations.md)
+- [Deterministic Supervision](deterministic-supervision.md)
+- [Federation Implementation](federation-implementation.md)
+- [Runtime Implementation](runtime-implementation.md)
+- [Dynamism, Location Transparency and Supervision](../concurrency/dynamism-location-supervision.md)
