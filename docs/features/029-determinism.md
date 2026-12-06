@@ -124,7 +124,9 @@ sequenceDiagram
 ```
 
 Random networks: up to 30 nodes (004 uses 8), timers, logical actions, delayed and undelayed
-connections, backward edges with a positive delay, pure and imperative reactions.
+connections, backward edges with a positive delay, pure and imperative reactions, nodes inside
+composites (up to two levels, pass-through ports). The federated and enclave placements put every
+node at the top (a federate or an enclave per node), so they use networks without composites.
 
 ## Deviations from upstream
 
@@ -146,6 +148,6 @@ Scala runtime.
 | `lf_async` / `lf_await` (C, Python, 2026) | It suspends a reaction across tags and lets other reactions of the reactor run meanwhile: reactions stop being atomic, by design. In the Scala runtime a reaction body is a plain function; a suspended body would need a continuation (a fiber per reaction) and a new rule for triggers that arrive while it is suspended (C drops them). The same effect is available deterministically with a feedback connection `after d` (the handbook's own explanation of `lf_await`). | 002-reactions + 008, if ever |
 | Formal verification (UCLID5 LF Verifier, Lean proofs) | A model checker for C reaction bodies (an ANTLR C subset) does not apply to Scala bodies; the Lean semantics is a separate mechanization. This project tests the Lean lemmas instead: Lemma 2 (independent reaction swap) is the `AnyTopologicalOrder` property above, Theorem 2 is the observer equality. | 029 (property tests only) |
 | Tracing (`tracing: true`, `trace_to_csv`, Chrome trace) | The runtime always records a logical trace (`RunResult.trace`, `RunConfig.trace`), which the features use as the observer. Binary LF trace files and physical-time trace points are tooling, not semantics. | — |
-| Target properties `scheduler`, `single-threaded`, `logging` | `scheduler` (NP, GEDF_NP, adaptive) and `single-threaded` choose how reactor-c runs a level; they change only speed, which is the claim of this feature (`workers` is the Scala counterpart, 1 = single-threaded). Deadline priority inside a level (GEDF; `DeadlineInherited.lf`) orders independent reactions, which the observer does not see; the test observes it only through a shared global in a preamble. `logging` is diagnostic output. The validator accepts and ignores them. | 008 target options |
+| Target properties `scheduler`, `single-threaded`, `logging` | `scheduler` (NP, GEDF_NP, adaptive) and `single-threaded` choose how reactor-c runs a level; they change only speed, which is the claim of this feature (`workers` is the Scala counterpart, 1 = single-threaded). Deadline priority (GEDF: a reaction with an earlier inferred deadline goes first; `DeadlinePriority.lf`, `DeadlineInherited.lf`) is in the engine for every value of `workers` (009 `DeadlinePriority`, `Scheduler.Priority`); it orders independent reactions, which this observer does not see. `logging` is diagnostic output. The validator accepts and ignores them. | 008 target options |
 | Clock synchronization (`clock-sync`, PTP/NTP) | Federates of this project run in one JVM or on one host in the tests; they share the clock. Clock-sync error is one more term of the CAL latency (`L = O + X + N + E`), which `maxwait` and the transport tests already cover; decentralized coordination stays correct for any error that the safe-to-process offsets cover. | 016 |
 | LET constructs | Not needed: `after` gives logical execution time (rule `LetOutputAtFixedDelay` and the example). The "generalized LET" runtime optimisation (a worker skips barriers until `t + LET`) is a speed-up, not semantics. | 029 (example) |

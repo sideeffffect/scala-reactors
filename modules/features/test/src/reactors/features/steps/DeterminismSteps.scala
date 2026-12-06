@@ -20,6 +20,11 @@ object DeterminismSteps:
   /** Random networks of up to `n` nodes (004 uses 8). */
   def nets(n: Int): Gen[NetSpec] = Gen.resize(n, genNet(maxNodes = n))
 
+  /** Random networks without composites, for placements that put every node at the top
+    * ([[RandomFederation]], [[RandomEnclaves]]): a federate or an enclave per node.
+    */
+  def flatNets(n: Int): Gen[NetSpec] = Gen.resize(n, genNet(maxNodes = n, nested = false))
+
   /** Real body delays: a quarter of the bodies park for up to 200 µs. */
   val realDelay: () => Unit = () =>
     val r = ThreadLocalRandom.current()
@@ -285,7 +290,7 @@ trait DeterminismSteps extends World:
     check(
       s"TransportJitterIrrelevant($c)",
       // A link joins two federates: no self loops.
-      Prop.forAll(nets(n).suchThat(_.edges.forall(e => e.from != e.to))) { spec =>
+      Prop.forAll(flatNets(n).suchThat(_.edges.forall(e => e.from != e.to))) { spec =>
         Prop.forAllNoShrink(Gen.choose(0L, Long.MaxValue)) { seed =>
           val r = federated(spec, coord, seed, 500_000L)(using family)
           val bad = againstReference(r, spec)
@@ -301,7 +306,7 @@ trait DeterminismSteps extends World:
   ) { (n: Int) =>
     check(
       "PlacementIrrelevant(enclaves)",
-      Prop.forAll(nets(n)) { spec =>
+      Prop.forAll(flatNets(n)) { spec =>
         Prop.forAllNoShrink(Gen.choose(1, 4)) { w =>
           val r = family.runSync(RandomEnclaves(spec, realDelay), fast.copy(workers = w))
           val bad = againstReference(r, spec)
