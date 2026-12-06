@@ -124,7 +124,7 @@ Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
    federate.c `update_ports_from_staa_offsets`); the STA wait to start the tag stays
    (`lf_wait_until_time` has no stop-tag check). Since 2026-12-06 (before: a deviation that kept
    the wait). Spec 016 rule `InputAbsentAtRequestedStopTag`; port `FedPorts.SlowStop` (a value
-   sent 50 ms late at (1 us, 1) is lost; kept in fast mode and at the timeout's stop tag). Real-time
+   sent 500 ms late at (1 us, 1) is lost; kept in fast mode and at the timeout's stop tag). Real-time
    LF `DistributedStop` and `DecentralizedMicrosteps` may now lose stop-tag inputs, as upstream;
    their scenarios compare the trace before the stop tag and a subsequence at it.
    An input with no reaction still blocks the start of a tag: LF makes a network input action per
@@ -352,6 +352,9 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   Gather then may see only some of its four inputs and exits with an error; the LF comment admits
   "we can't count on communication completing". The real-time scenario failed 1 of 6 loaded
   family runs until its step accepted Gather's "missing input" fault at the stop tag only.
+- **The stop grant must win the race.** `SlowAtRequestedStop` loses the late value only when the
+  receiver learns the stop tag before the value arrives (reactor-c too). With the sender 50 ms
+  late it failed once in 6 loaded family runs (stop consensus took longer); now 500 ms.
 
 - **Decentralized, fast mode, zero-delay cycle between federates deadlocks.** Inherent: with
   maxwait forever and zero lookahead, Chandy–Misra null messages make no progress. reactor-c has

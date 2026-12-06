@@ -51,7 +51,7 @@ object FedPorts:
     val t = timer(Duration.Zero, 1.us)
     val act = logicalAction[Unit]()
     reaction(t, act).effects(out, act) {
-      if elapsed == 1.us && tag.microstep == slowAt then sleep(50.ms)
+      if elapsed == 1.us && tag.microstep == slowAt then sleep(500.ms)
       out.set(42)
       if tag.microstep == 0 then act.schedule(())
       if stop && elapsed == 1.us then requestStop()
@@ -63,7 +63,7 @@ object FedPorts:
     reaction(in).effects(got)(got.set(in.get))
 
   /** reactor-c waits 0 for unknown inputs at a stop tag from a stop request (microstep > 0): the
-    * value sent 50 ms late at (1 us, 1) is lost there. A stop tag from the timeout keeps the wait.
+    * value sent 500 ms late at (1 us, 1) is lost there. A stop tag from the timeout keeps the wait.
     */
   final class SlowStop(c: Coordination, slowAt: Long, stop: Boolean) extends Federation(c):
     val sender = federate(SlowStopSender(slowAt, stop))
