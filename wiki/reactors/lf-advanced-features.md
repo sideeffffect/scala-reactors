@@ -26,6 +26,16 @@ and which targets support it.
   (LET) interface: parallel stages in a pipeline with `after` delays run concurrently.
 - A physical connection does not need timestamps on the wire and, in a federation, bypasses the
   centralized RTI. Near `timeout` its messages can be lost.
+- Testing `~>` (feature 003, 2026-12-06): a check "arrives after the sending tag" also passes on a
+  runtime that treats `~>` as `after`. A test must separate physical from logical time: a sender
+  that is busy for 30 ms at startup (tag `(0, 0)`), then records `physicalTime - startTime` and
+  sends; the receiver tag must be at least that time plus the delay, while a direct connection
+  from the same sender still delivers at `(0, 0)`. In fast mode the opposite case: a send at
+  logical 10 s arrives at `(10 s, 1)`, since physical time is far behind. Mutation check: an
+  engine that uses the logical tag for `~>` fails 3 scenarios. Physical time is read when the
+  engine commits the sending reaction (after its body), so the busy time counts.
+- `after` carries the final value of a tag: two writes at one tag deliver the last one;
+  several messages in flight on one connection all arrive, in order (LF `AfterOverlapped.lf`).
 - Multicast shortcut: `(a.y)+ -> b1.x, b2.x`. Lists on both sides: `c.y, s.y -> s.x, t.x`; the
   channel counts must match (a warning if not; extra outputs are dropped, extra inputs are absent).
 - `serializer "<name>"` (grammar rule `Serializer`) selects the serializer of a federated connection
