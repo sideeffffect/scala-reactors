@@ -125,6 +125,47 @@ trait CentralizedSteps extends FederationSteps:
     )
   }
 
+  // reactor-c `lf_tag_latest_earlier`: (d - 1 ns, largest microstep).
+  Then("""the RTI grants federate {int} TAG just before {duration}""") { (i: Int, d: Duration) =>
+    Steps.check(
+      grantsTo(i).contains(Frame.Grant(at(d).latestEarlier, provisional = false)),
+      s"grants to $i: ${grantsTo(i)}"
+    )
+  }
+
+  Then("""the RTI grants federate {int} TAG just before {duration} once""") {
+    (i: Int, d: Duration) =>
+      Steps.equal(
+        grantsTo(i).count(_ == Frame.Grant(at(d).latestEarlier, provisional = false)),
+        1,
+        s"grants to $i: ${grantsTo(i)}"
+      )
+  }
+
+  Then("""the RTI grants federate {int} TAG forever""") { (i: Int) =>
+    Steps.check(
+      grantsTo(i).contains(Frame.Grant(Tag.Forever, provisional = false)),
+      s"grants to $i: ${grantsTo(i)}"
+    )
+  }
+
+  Then("""the RTI's last grant to federate {int} is TAG just before {duration}""") {
+    (i: Int, d: Duration) =>
+      Steps.equal(
+        grantsTo(i).lastOption,
+        Some(Frame.Grant(at(d).latestEarlier, provisional = false)),
+        s"grants to $i"
+      )
+  }
+
+  Then("""the RTI's last grant to federate {int} is TAG {duration}""") { (i: Int, d: Duration) =>
+    Steps.equal(
+      grantsTo(i).lastOption,
+      Some(Frame.Grant(at(d), provisional = false)),
+      s"grants to $i"
+    )
+  }
+
   Then("""the RTI grants federate {int} TAG {duration} once""") { (i: Int, d: Duration) =>
     Steps.equal(
       grantsTo(i).count(_ == Frame.Grant(at(d), provisional = false)),

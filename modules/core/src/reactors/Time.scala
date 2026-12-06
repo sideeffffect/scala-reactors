@@ -138,7 +138,29 @@ final case class Tag(time: Long, microstep: Long):
     else if d == Duration.Forever || time >= Long.MaxValue - d.toNanos then Tag.Forever
     else Tag(time + d.toNanos, 0L)
 
-  def nextMicrostep: Tag = Tag(time, microstep + 1)
+  /** The next tag: one microstep later; after the largest microstep, (t + 1 ns, 0). */
+  def nextMicrostep: Tag =
+    if microstep != Long.MaxValue then Tag(time, microstep + 1)
+    else if time == Long.MaxValue then Tag.Forever
+    else Tag(time + 1, 0L)
+
+  /** reactor-c `lf_tag_latest_earlier`: the latest tag before this one. */
+  def latestEarlier: Tag =
+    if this == Tag.Forever || this == Tag.Never then this
+    else if microstep == 0L then Tag(time - 1, Long.MaxValue)
+    else Tag(time, microstep - 1)
+
+  /** reactor-c `lf_delay_strict`: the latest tag before this one delayed by `d` (`None`: no delay,
+    * the tag itself; 0: the next microstep).
+    */
+  def delayStrict(d: Option[Duration]): Tag = d match
+    case None                             => this
+    case Some(x) if !x.isPositive         => delay(x)
+    case Some(x) if x == Duration.Forever => Tag.Forever
+    case Some(x)                          =>
+      val r = delay(x)
+      if r.time == Long.MaxValue || r.time == Long.MinValue then r
+      else Tag(r.time - 1, Long.MaxValue)
 
   def relativeTo(start: Long): Tag = Tag(time - start, microstep)
 

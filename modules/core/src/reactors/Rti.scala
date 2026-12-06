@@ -67,6 +67,7 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   private def all(f: Frame): Unit = (0 until n).foreach(i => if !done(i) then endpoint.send(i, f))
   private def plus(t: Tag, d: Option[Duration]): Tag = d.fold(t)(t.delay)
   private def lt(a: Tag, b: Tag): Boolean = Ordering[Tag].lt(a, b)
+  private def lteq(a: Tag, b: Tag): Boolean = Ordering[Tag].lteq(a, b)
 
   private def receive(from: Int, f: Frame): Unit =
     val end = synchronized {
@@ -159,26 +160,43 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
           changed = true
     e
 
-  /** Sends every TAG or PTAG that has become safe (reactor-c `tag_advance_grant_if_safe`). */
+  /** Sends every TAG or PTAG that has become safe (reactor-c `tag_advance_grant_if_safe`, then
+    * `notify_tag_advance_grant`: a grant goes out only above the last TAG and the last PTAG).
+    *
+    *   - No connected upstream: TAG(forever) (no transient federates).
+    *   - Every upstream's LTC, delayed strictly (`lf_delay_strict`), at or above the NET and above
+    *     the last TAG: TAG(that bound).
+    *   - EIMT above the NET: TAG(the latest tag before the EIMT), which may be past the NET.
+    *   - EIMT = NET, the federate is in a zero-delay cycle and the strict EIMT is above it: PTAG.
+    */
   private def grants(): Unit = if centralized && start.isDefined then
     val e = eot()
-    for i <- 0 until n if !done(i) && upstream(i).nonEmpty; g <- net(i) do
-      val eimt =
-        upstream(i).flatMap((u, d) => if done(u) then None else e(u).map(plus(_, d))).minOption
-      // After `l`, `u` may still send from `l.nextMicrostep`: reactor-c `lf_delay_strict`.
-      val byLtc =
-        upstream(i).forall((u, d) => done(u) || ltc(u).exists(l => lt(g, plus(l.nextMicrostep, d))))
-      // reactor-c `eimt_strict`: EIMT over the upstreams outside zero-delay cycles.
-      val strict = upstream(i)
-        .flatMap((u, d) => if done(u) || inZeroDelayCycle(u) then None else e(u).map(plus(_, d)))
-        .minOption
-      val fresh = granted(i).forall(lt(_, g))
-      if byLtc || eimt.forall(lt(g, _)) then
-        if fresh then
-          granted(i) = Some(g)
-          endpoint.send(i, Frame.Grant(g, provisional = false))
-      else if eimt.contains(g) && inZeroDelayCycle(i) && strict.forall(lt(g, _)) && fresh &&
-        provisional(i).forall(lt(_, g))
-      then
-        provisional(i) = Some(g)
-        endpoint.send(i, Frame.Grant(g, provisional = true))
+    for i <- 0 until n if !done(i) && upstream(i).nonEmpty do
+      val nx = net(i).getOrElse(Tag.Forever)
+      val lastTag = granted(i).getOrElse(Tag.Never)
+      val lastPtag = provisional(i).getOrElse(Tag.Never)
+      val live = upstream(i).filterNot((u, _) => done(u))
+      val decision: Option[Frame.Grant] =
+        if live.isEmpty then Some(Frame.Grant(Tag.Forever, provisional = false))
+        else
+          val byLtc = live.map((u, d) => ltc(u).fold(Tag.Never)(_.delayStrict(d))).min
+          if lt(lastTag, byLtc) && lteq(nx, byLtc) then
+            Some(Frame.Grant(byLtc, provisional = false))
+          else
+            val eimt = live.flatMap((u, d) => e(u).map(plus(_, d))).minOption.getOrElse(Tag.Forever)
+            // reactor-c `eimt_strict`: EIMT over the upstreams outside zero-delay cycles.
+            val strict = live
+              .flatMap((u, d) => if inZeroDelayCycle(u) then None else e(u).map(plus(_, d)))
+              .minOption
+              .getOrElse(Tag.Forever)
+            if lt(nx, eimt) && lteq(lastPtag, eimt) && lt(lastTag, eimt) then
+              Some(Frame.Grant(eimt.latestEarlier, provisional = false))
+            else if eimt == nx && inZeroDelayCycle(i) && lt(nx, strict) && lt(lastPtag, eimt) &&
+              lt(lastTag, eimt)
+            then Some(Frame.Grant(nx, provisional = true))
+            else None
+      decision.foreach { g =>
+        if lt(lastTag, g.tag) && lt(lastPtag, g.tag) then
+          if g.provisional then provisional(i) = Some(g.tag) else granted(i) = Some(g.tag)
+          endpoint.send(i, g)
+      }

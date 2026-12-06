@@ -49,10 +49,15 @@ upstream sets. EIMT(f) = min over upstreams u of EOT(u) + delay(u → f).
 flowchart TD
   A[frame arrives: Hello, Net, Ltc, Msg, Done] --> B[update NET / LTC / in-transit]
   B --> C[compute EOT fixed point]
-  C --> D{for each federate f with NET g}
-  D -->|"all upstream LTC + delay ≥ g, or EIMT > g"| T["TAG(g) if not granted yet"]
-  D -->|"EIMT = g, f in a zero-delay cycle,<br/>strict EIMT > g"| P["PTAG(g) if not granted yet"]
+  C --> D{for each federate f with NET n}
+  D -->|"no upstream connected"| F["TAG(forever)"]
+  D -->|"LTC bound b = min strict(LTC + delay) ≥ n"| L["TAG(b)"]
+  D -->|"EIMT > n"| T["TAG(latest tag before EIMT)"]
+  D -->|"EIMT = n, f in a zero-delay cycle,<br/>strict EIMT > n"| P["PTAG(n)"]
   D -->|"else"| W[no grant: wait]
+  L & T & P & F --> S{"above the last TAG<br/>and the last PTAG?"}
+  S -->|yes| G[send]
+  S -->|no| W
 ```
 
 ## Messages in transit
@@ -75,7 +80,7 @@ sequenceDiagram
   Note over RTI: EOT(relay) = min(100, 10, 50) = 10 ms<br/>EIMT(sink) = 15 ms < 20 ms: no grant
   Relay->>RTI: LTC 10 ms
   Note over RTI: in transit cleared; EIMT(sink) = 55 ms
-  RTI->>Sink: TAG 20 ms
+  RTI->>Sink: TAG (55 ms - 1 ns, largest microstep)
 ```
 
 ## Physical actions and the NET
@@ -145,9 +150,14 @@ sequenceDiagram
   every federate has said hello.
 - **RtiCountsMessagesInTransit**, **LtcClearsMessagesInTransit**: forwarded messages count for
   EOT until the receiver completes their tag (tag order: LTC (t, 0) keeps a message for (t, 1)).
-- **RtiGrantsTag**: TAG(g) when every upstream has LTC + delay ≥ g or EIMT > g; once per tag;
-  only in centralized coordination. All comparisons are on whole tags (reactor-c
-  `lf_tag_compare`), not on times.
+- **RtiGrantsTag**: as reactor-c `tag_advance_grant_if_safe`, in this order: TAG(forever) when
+  no upstream is connected; TAG(b) when the LTC bound b (the least upstream LTC delayed strictly,
+  `lf_delay_strict`: `after d` gives (LTC + d - 1 ns, largest microstep)) is at or above the NET;
+  TAG(the latest tag before the EIMT, `lf_tag_latest_earlier`) when the EIMT is above the NET. The
+  grant may be past the NET: the federate advances up to it without a new grant (sink: NET 20 ms,
+  TAG just before 55 ms). A grant is sent only above the last TAG and the last PTAG (reactor-c
+  `notify_tag_advance_grant`); only in centralized coordination. All comparisons are on whole
+  tags (reactor-c `lf_tag_compare`), not on times.
 - **RtiGrantsProvisionalTag**: PTAG(g) when EIMT = g, the federate is on a cycle of links
   without `after` (reactor-c `is_in_zero_delay_cycle`), and the strict EIMT (over upstreams
   outside such cycles, reactor-c `eimt_strict`) is above g; once per tag; only centralized. A
@@ -181,9 +191,6 @@ Invariants:
 
 ## Deviations from upstream
 
-- **TAG value.** This RTI grants TAG(NET). reactor-c grants the tag just before the EIMT
-  (`lf_tag_latest_earlier(t_d)`), which can be later, so a federate may need fewer grant frames
-  there. Same tags.
 - **No minimum-delay matrix and no DNET.** Current reactor-c keeps an all-pairs minimum-delay
   matrix and sends downstream-next-event-tags so that federates skip useless NETs. This RTI
   computes EOT as a fixed point over the direct upstream sets each time. Same grants, more work.

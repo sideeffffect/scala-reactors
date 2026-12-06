@@ -70,8 +70,16 @@ entity FederateState {
     eimt_strict: Tag?
     -- The federate is on a cycle of links without `after` (reactor-c `is_in_zero_delay_cycle`).
     in_zero_delay_cycle: Boolean
-    -- Every upstream federate has LTC + delay at or above the NET.
-    upstream_completed: Boolean
+    -- Upstream federates that have not resigned (reactor-c `NOT_CONNECTED` excluded).
+    connected_upstreams: Integer
+    -- The least over the connected upstreams of LTC delayed strictly by the link delay (reactor-c
+    -- `lf_delay_strict`: no delay keeps the LTC, `after 0` adds a microstep, `after d` gives
+    -- (LTC.time + d - 1 ns, largest microstep)). Null: an upstream has no LTC yet.
+    ltc_bound: Tag?
+    -- reactor-c `lf_tag_latest_earlier(eimt)`: the latest tag before the EIMT.
+    before_eimt: Tag?
+    -- reactor-c `FOREVER_TAG`.
+    forever: Tag
     granted: Tag?
     provisionally_granted: Tag?
     done: Boolean
@@ -120,16 +128,23 @@ rule LtcClearsMessagesInTransit {
 }
 
 -- TAG(g): no message with a tag at or below g can still come to the federate. Tags compare as
--- (time, microstep) pairs (reactor-c `lf_tag_compare`), here and in every rule below.
+-- (time, microstep) pairs (reactor-c `lf_tag_compare`), here and in every rule below. As reactor-c
+-- `tag_advance_grant_if_safe`, g is, in this order: forever when no upstream is connected; the
+-- LTC bound when it is at or above the NET; the latest tag before the EIMT when the EIMT is above
+-- the NET. g may be past the NET: the federate then advances up to g without a new grant. A grant
+-- goes out only above the last TAG and the last PTAG (reactor-c `notify_tag_advance_grant`).
 -- Deviation (docs/features/017-federation-centralized.md): no minimum-delay matrix and no DNET;
--- EOT is a fixed point over the direct upstream sets, recomputed per frame. TAG grants the NET g;
--- reactor-c grants the tag just before the EIMT (`lf_tag_latest_earlier`), which may be later.
--- Same tags, more grant frames.
+-- EOT is a fixed point over the direct upstream sets, recomputed per frame. Same grants.
 rule RtiGrantsTag {
     when: GrantsComputed(state, g)
     requires: state.rti.federation.coordination = centralized
-    requires: state.upstream_completed or state.eimt = null or g.precedes(state.eimt)
-    requires: state.granted = null or state.granted.precedes(g)
+    requires: (state.connected_upstreams = 0 and g = state.forever)
+        or (state.ltc_bound != null and (state.net = null or not state.ltc_bound.precedes(state.net))
+            and g = state.ltc_bound)
+        or (state.eimt != null and state.net != null and state.net.precedes(state.eimt)
+            and g = state.before_eimt)
+    requires: (state.granted = null or state.granted.precedes(g))
+        and (state.provisionally_granted = null or state.provisionally_granted.precedes(g))
     ensures: state.granted = g
 }
 

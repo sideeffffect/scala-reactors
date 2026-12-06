@@ -30,7 +30,7 @@ Feature: Transports
     Then the RTI grants federate 1 no tag at or after 10 ms
     When the connection to federate 0 closes
     Then the RTI counts federate 0 as lost
-    And the RTI grants federate 1 TAG 10 ms
+    And the RTI grants federate 1 TAG forever
 
   @obligation:rule-failure.LostConnectionResigns.1
   Scenario: rule LostConnectionResigns — a connection that closes after Done changes nothing

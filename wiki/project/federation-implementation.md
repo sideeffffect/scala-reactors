@@ -139,7 +139,13 @@ receiver's NET on a `Msg`.
 
 - `eot()` = fixed point of min(NET(i), tags of messages in transit to i, EOT(upstream) + delay)
   over the static upstream sets.
-- **TAG(g)** when every upstream has LTC + delay ≥ g, or EIMT > g.
+- **TAG** (since 2026-12-06 as reactor-c `tag_advance_grant_if_safe`, in this order): forever
+  when no upstream is connected; the LTC bound (least upstream LTC delayed strictly,
+  `Tag.delayStrict` = `lf_delay_strict`) when it is ≥ NET; `Tag.latestEarlier` of the EIMT
+  (`lf_tag_latest_earlier`) when EIMT > NET. The grant may be past the NET; a grant goes out only
+  above the last TAG and the last PTAG (`notify_tag_advance_grant`), so no TAG(g) follows a
+  PTAG(g). `Tag.nextMicrostep` of the largest microstep is (t + 1 ns, 0), so `known` after TAG
+  (t - 1 ns, max) is (t, 0).
 - **PTAG(g)** when EIMT = g, the federate is on a cycle of links without `after`
   (`Rti.inZeroDelayCycle`, reactor-c `is_in_zero_delay_cycle`), and the EIMT over upstreams
   outside such cycles is above g (reactor-c `eimt_strict`). The federate may start g but must
@@ -149,7 +155,6 @@ receiver's NET on a `Msg`.
   traces (it waited inside the tag), but not upstream's protocol. Hand-fed scenarios in
   `features/017-federation-centralized/` fail before the fix (pipeline relay; "sourced-loop" =
   `FedPorts.SourcedLoop`).
-- TAG grants the NET; reactor-c grants `lf_tag_latest_earlier(EIMT)` (documented deviation).
 - The RTI calls `grants()` right after `Start`: NET does not change at start, so no `Net` frame
   would trigger the first grant.
 - **Physical floor.** A federate with physical sources sends NET ≤ its clock (reactor-c

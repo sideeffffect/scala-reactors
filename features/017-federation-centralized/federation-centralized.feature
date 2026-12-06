@@ -7,6 +7,7 @@ Feature: Centralized coordination, the RTI and stop consensus
   The pipeline (src, relay, sink) and the zero-delay loop (counter, doubler) are those of
   features/016-federation-decentralized. "The RTI fed by hand" runs the RTI alone: the scenario
   sends it frames and reads what it sends back; every federate's clock is 0, so tags are relative.
+  "TAG just before t" is reactor-c `lf_tag_latest_earlier(t)`: (t - 1 ns, the largest microstep).
 
   @obligation:invariant.CentralizedEqualsTwin
   Scenario: invariant CentralizedEqualsTwin — fast mode gives the trace of the program without federates
@@ -242,7 +243,7 @@ Feature: Centralized coordination, the RTI and stop consensus
     Then the RTI grants federate 2 no tag at or after 15 ms
 
   @obligation:rule-success.LtcClearsMessagesInTransit @obligation:rule-success.RtiGrantsTag
-  Scenario: rule LtcClearsMessagesInTransit — once the relay completes 10 ms, the sink gets TAG 20 ms
+  Scenario: rule LtcClearsMessagesInTransit — once the relay completes 10 ms, the sink gets TAG just before its EIMT 55 ms, past its NET 20 ms
     Given the RTI of the federated pipeline with centralized coordination, fed by hand
     When every federate says hello with clock 0 ms
     And federate 0 sends NET 50 ms
@@ -251,7 +252,7 @@ Feature: Centralized coordination, the RTI and stop consensus
     And federate 2 sends NET 20 ms
     And federate 1 sends LTC 10 ms
     And federate 1 sends NET 100 ms
-    Then the RTI grants federate 2 TAG 20 ms
+    Then the RTI grants federate 2 TAG just before 55 ms
 
   @obligation:rule-failure.RtiGrantsTag.1 @obligation:rule-failure.RtiGrantsProvisionalTag.1
   Scenario: rule RtiGrantsTag — in decentralized coordination the RTI grants nothing
@@ -269,7 +270,33 @@ Feature: Centralized coordination, the RTI and stop consensus
     And federate 1 sends NET 100 ms
     And federate 2 sends NET 20 ms
     And federate 2 sends NET 20 ms
-    Then the RTI grants federate 2 TAG 20 ms once
+    Then the RTI grants federate 2 TAG just before 55 ms once
+
+  @obligation:rule-success.RtiGrantsTag
+  Scenario: rule RtiGrantsTag — the upstream LTC bound is granted as it is, past the NET (reactor-c lf_delay_strict)
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 1 sends NET 10 ms
+    And federate 0 sends LTC 30 ms
+    Then the RTI's last grant to federate 1 is TAG 30 ms
+
+  @obligation:rule-success.RtiGrantsTag
+  Scenario: rule RtiGrantsTag — with an after delay the LTC bound is strict: LTC 10 ms + 5 ms gives TAG just before 15 ms
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 0 sends NET 100 ms
+    And federate 2 sends NET 12 ms
+    Then the RTI grants federate 2 no tag at or after 12 ms
+    When federate 1 sends LTC 10 ms
+    Then the RTI's last grant to federate 2 is TAG just before 15 ms
+
+  @obligation:rule-success.RtiGrantsTag
+  Scenario: rule RtiGrantsTag — a federate whose upstreams have all resigned gets TAG forever
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 1 sends NET 10 ms
+    And federate 0 resigns
+    Then the RTI grants federate 1 TAG forever
 
   @obligation:rule-success.RtiGrantsProvisionalTag @obligation:rule-failure.RtiGrantsProvisionalTag.5
   Scenario: rule RtiGrantsProvisionalTag — in a zero-delay cycle both federates get PTAG at the start tag, once
