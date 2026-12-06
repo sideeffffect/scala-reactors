@@ -1,7 +1,7 @@
 # Runtime Implementation
 
 > Sources: First-hand implementation, tests and benchmarks, 2026-12-02 and 2026-12-06
-> Raw: none (first-hand experience)
+> Raw: [reactor-c and reactor-cpp worker dispatch](../../raw/runtimes/2026-12-06-reactor-c-cpp-worker-dispatch.md)
 
 ## Overview
 
@@ -333,6 +333,38 @@ there), which is why `fanW4` paid most.
 fan 39 ms (0.36 µs), fanW4 1843 ms (16.8 µs). zio-blocks is 2–3 × faster with one worker and
 4 × slower with 4 workers (`Async.start` per group on the common pool for each level).
 
+**`LevelPool` vs old dispatch** (`7de9058` vs `83d9e5f`, both with the `91dff83` bench). Shapes
+added: `chainW4`; `heavy`/`heavyW4`: 1 + 1 level of 10 bodies of 20 000 xorshift steps (~31 µs),
+100 tags, so 1 100 reactions per op. Three alternating pairs (base, new, base, ...; load 4.0–6.7),
+each `./mill bench.runJmh -f 1 -wi 3 -w 1 -i 5 -r 1 -rf json 'ReactionBench.(zio|typelevelReal)'`;
+mean ms/op of the 3 runs, "wins" = pairs where new < base:
+
+| benchmark | shape | base | new | base/new | wins |
+| --- | --- | --- | --- | --- | --- |
+| typelevelReal | chain | 136.2 | 103.9 | 1.31 | 3/3 |
+| typelevelReal | chainW4 | 159.4 | 101.9 | 1.56 | 3/3 |
+| typelevelReal | fan | 100.0 | 60.5 | 1.65 | 3/3 |
+| typelevelReal | fanW4 | 357.9 | 67.3 | 5.32 | 3/3 |
+| typelevelReal | heavy | 35.7 | 34.6 | 1.03 | 3/3 |
+| typelevelReal | heavyW4 | 14.8 | 13.7 | 1.08 | 3/3 |
+| zio | chain | 58.6 | 60.2 | 0.97 | 2/3 |
+| zio | chainW4 | 62.1 | 60.7 | 1.02 | 2/3 |
+| zio | fan | 41.0 | 41.8 | 0.98 | 0/3 |
+| zio | fanW4 | 1670.8 | 48.3 | 34.6 | 3/3 |
+| zio | heavy | 33.8 | 33.8 | 1.00 | 2/3 |
+| zio | heavyW4 | 24.9 | 12.6 | 1.98 | 3/3 |
+
+- `workers = 4` now costs +0.06 µs per trivial reaction over `workers = 1` on both runtimes
+  (fanW4 − fan: 6.5 ms per 110 000), was +2.6 µs (Typelevel) and +14.8 µs (ZIO).
+- Heavy levels keep the speed-up: 4 workers are 2.5× (Typelevel) and 2.7× (ZIO) faster than
+  1. Not 4×: each of the 100 levels pays a helper wake and a barrier (~80 µs of work per thread).
+- Typelevel 1 worker is also faster (chain 1.31×, fan 1.65×): a real-time level is one `IO`
+  step instead of one per reaction. ZIO 1 worker: same code path, no change (within noise).
+- Root cause (JFR, `-prof jfr` with `jdk.ThreadPark#threshold=0ms`): see
+  [Implementation Gotchas](../scala/implementation-gotchas.md) ("A fiber or task per reaction").
+  ZIO was ~5× worse than Typelevel because `Async.start` starts a new OS thread per group
+  (3 per level), Typelevel only queued fibers to existing pool threads.
+
 ## Determinism notes
 
 - Reaction order inside a level does not change results: effects commit in a fixed order.
@@ -349,7 +381,11 @@ fan 39 ms (0.36 µs), fanW4 1843 ms (16.8 µs). zio-blocks is 2–3 × faster wi
 ## Open questions
 
 - Effects are boxed (`Any` values in maps). First numbers in Benchmarks; no profile yet.
-- `workers > 1` is slower than `workers = 1` on both runtimes for trivial bodies (see Benchmarks).
+- Resolved 2026-12-06: `workers > 1` was much slower than `workers = 1` for trivial bodies; now
+  +0.06 µs per reaction (`LevelPool`, see Parallel levels and Benchmarks). Still open: the
+  `TestControl` path (`BodyTime.Virtual`) keeps a fiber per reaction (virtual sleeps must overlap),
+  so `typelevelVirtual` fanW4 stays ~4× slower than fan; it serves tests only. Heavy levels reach
+  2.5–2.7×, not 4×, on 4 workers (one wake and barrier per level).
 - Federation exists since 2026-12-06 ([Federation Implementation](federation-implementation.md)).
   Mutations exist since 2026-12-06 ([Mutations](../reactors/mutations.md)) and compose with
   enclaves, watchdogs, supervision and federates ([Feature Interplay](feature-interplay.md));
