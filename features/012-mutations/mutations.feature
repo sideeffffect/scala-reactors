@@ -29,12 +29,24 @@ Feature: Mutations
   Scenario: rule DeletedReactorShutsDown — a deleted reactor runs shutdown at the deletion tag and is gone after it
     Given the mutation program "a spawner that creates a worker every 10 ms and deletes the previous one"
     When the program runs in fast mode with timeout 25 ms
+    # w0 and w1 are deleted at (10 ms, 0) and (20 ms, 0); w2 shuts down with the program, which
+    # starves after its last event (20 ms, 0): the timer event at 30 ms is past the timeout.
     Then the shutdown reactions run at
-      | time  | reaction           |
-      | 10 ms | main.w0.reaction_3 |
-      | 20 ms | main.w1.reaction_3 |
-      | 20 ms | main.w2.reaction_3 |
+      | time  | microstep | reaction           |
+      | 10 ms | 0         | main.w0.reaction_3 |
+      | 20 ms | 0         | main.w1.reaction_3 |
+      | 20 ms | 1         | main.w2.reaction_3 |
     And "main.w0" does not react after 10 ms
+
+  @obligation:rule-success.DeletedReactorShutsDown
+  Scenario: rule DeletedReactorShutsDown — deletion is recursive: the reactors inside a deleted child shut down at the same tag (thesis Algorithm 6)
+    Given the mutation program "a mutation that deletes at 10 ms a child that contains a worker"
+    When the program runs in fast mode with timeout 40 ms
+    Then the shutdown reactions run at
+      | time  | microstep | reaction            |
+      | 10 ms | 0         | main.h.on_shutdown  |
+      | 10 ms | 0         | main.h.w.reaction_3 |
+    And "main.h" does not react after 10 ms
 
   @obligation:rule-failure.DeletedReactorShutsDown.1
   Scenario: rule DeletedReactorShutsDown — a mutation can delete only its own children
@@ -95,8 +107,8 @@ Feature: Mutations
     Then the mutation is rejected with an error containing "causality loop"
 
   @obligation:invariant.WorkersDoNotChangeTrace
-  Scenario: invariant WorkersDoNotChangeTrace — for any spawner, parallel workers give the trace of one worker
-    Then for any number of kept workers, a spawner run with 2, 4 or 8 workers gives the trace of one worker
+  Scenario: invariant WorkersDoNotChangeTrace — for any sequence of structural changes, parallel workers give the trace of one worker
+    Then for any sequence of creates, connects, disconnects and deletes, a run with 2, 4 or 8 workers gives the trace of one worker
 
   Scenario: the sieve of Eratosthenes grows a filter per prime, with the same trace on 4 workers
     Given the mutation program "the sieve of Eratosthenes that adds a filter per prime"

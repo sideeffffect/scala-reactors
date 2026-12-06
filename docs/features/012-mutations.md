@@ -45,7 +45,7 @@ reactor Spawner {
 | Change | What it does |
 |---|---|
 | `create(name, r)` | `r` becomes a child of the mutation's reactor; startup runs at this tag |
-| `delete(r)` | the child `r` runs shutdown at this tag and is gone after it |
+| `delete(r)` | the child `r` and every reactor inside it run shutdown at this tag and are gone after it |
 | `connect(a, b)` (also `after`, `connectPhysical`) | adds a connection in the mutation's reactor |
 | `disconnect(a, b)` | removes that connection |
 | `effects(e)` | ordinary effects: ports, states, actions |
@@ -143,14 +143,17 @@ gantt
 
 - **CreatedReactorStartsAtTag**: a created reactor starts at the creation tag; the name must be
   free.
-- **DeletedReactorShutsDown**: a deleted child runs shutdown at the deletion tag and is gone
-  after it; only direct children outside banks.
+- **DeletedReactorShutsDown**: a deleted child and every reactor inside it run shutdown at the
+  deletion tag and are gone after it (recursive, thesis Algorithm 6); only direct children outside
+  banks.
 - **ConnectionAdded**: a new connection carries a value already present; own outputs must be
   declared; no causality loop; one source per port.
 - **ConnectionRemoved**: only an existing connection can be removed.
 - **RequestSpawnsResponder**, **RequestWaits**, **ResponderReleasesSlot**: the dynamic bank.
 
-Invariants: **MutationsBeforeContainedReactions** (priorities), **WorkersDoNotChangeTrace**,
+Invariants: **MutationsBeforeContainedReactions** (priorities), **WorkersDoNotChangeTrace** (a
+"for any" scenario runs random create / connect / disconnect / delete scripts with 1 and with 2, 4
+or 8 workers and compares the traces),
 **IncrementalLevelsEqualFull**, **UnreachableLevelsUntouched**, **ReassembleEqualsAssemble**,
 **StateSurvivesReassembly** (states and values move to the new ids), **AtMostCapacity**.
 
@@ -170,3 +173,16 @@ defines the semantics. This runtime deviates where the argument is recorded in
 - **Global acyclicity.** The check after a change is "the new program has no causality loop", not
   "the causality interface is unchanged": the runtime reanalyses the whole program.
 - **Created reactors start at the creation tag**, as in the thesis (not one microstep later).
+- **Delete takes a direct child outside a bank.** The thesis deletes a reactor "from its
+  container": a mutation changes the contained reactors of its own reactor. reactor-ts `delete`
+  takes any reactor and checks nothing (and its recursion over contained reactors is commented
+  out). Bank members cannot be deleted: a bank has a fixed width (the thesis has no banks; use
+  `DynamicBank` for a varying number). Deletion is recursive, as in thesis Algorithm 6: the
+  reactors inside the deleted child shut down at the same tag.
+
+## End of a run
+
+A run whose last event is before the timeout ends at that tag plus one microstep: events past the
+timeout are dropped, then the program starves. In the `DeletedReactorShutsDown` scenario the last
+worker shuts down at `(20 ms, 1)` with timeout 25 ms. See
+[008 Startup, shutdown and stop](008-startup-shutdown-stop.md).

@@ -25,6 +25,19 @@ final class MutDeleteGrandchild extends Reactor:
   val h: MutHolder = childNamed("h", MutHolder())
   mutation(startup)(_ => Mutation.delete(h.w))
 
+/** A child with a child of its own (a [[Worker]]) and a shutdown reaction. */
+final class MutDeepHolder extends Reactor:
+  val w: Worker = childNamed("w", Worker(7))
+  reaction(shutdown).named("on_shutdown")(())
+
+/** At 10 ms, the mutation deletes `h`, which contains `h.w`; a timer keeps the program to 30 ms. */
+final class MutDeleteSubtree extends Reactor:
+  val h: MutDeepHolder = childNamed("h", MutDeepHolder())
+  private val t = timerNamed("t", 10.ms, None)
+  mutation(t)(_ => Mutation.delete(h))
+  private val k = timerNamed("k", 30.ms, None)
+  reaction(k)(())
+
 /** At startup, the mutation deletes a member of a static bank. */
 final class MutDeleteBankMember extends Reactor:
   val b: Bank[Worker] = bankNamed("b", 2)(Worker(_))
@@ -48,6 +61,58 @@ final class MutDisconnectMissing extends Reactor:
 /** A container whose structure the "for any" property changes from outside. */
 final class MutContainer extends Reactor:
   mutation(startup)(_ => Mutation.unit)
+
+/** Runs one random structural change per tick (every 5 ms): [[MutationSteps.Op]]s on workers that a
+  * ticker feeds. Undelayed connections go only from older to newer workers (no causality loop); a
+  * worker input takes one source.
+  */
+final class MutScript(ops: Vector[MutationSteps.Op]) extends Reactor:
+  import MutationSteps.Op
+  val g: Ticker = childNamed("g", Ticker(5.ms))
+  private val t = timerNamed("t", Duration.Zero, Some(5.ms))
+  private val step = stateNamed[Int]("step", () => 0, false, "Int", "0")
+  private val live = stateNamed[Vector[Worker]]("live", () => Vector.empty, false, "Vector", "")
+  private val fed =
+    stateNamed[Vector[(PortSet[Int], Worker)]]("fed", () => Vector.empty, false, "Vector", "")
+  mutation(t) { v =>
+    val k = v(step)
+    val ws = v(live)
+    val cs = v(fed)
+    def free(w: Worker) = !cs.exists(_._2 eq w)
+    val next = Mutation.effects(step := k + 1)
+    if k >= ops.size then Mutation.unit
+    else
+      ops(k) match
+        case Op.Create =>
+          for
+            w <- Mutation.create(s"w$k", Worker(k))
+            feed = k % 3 == 0
+            _ <- if feed then Mutation.connect(g.out, w.in) else Mutation.unit
+            _ <- Mutation.effects(
+              (live := ws :+ w) ++ (fed := (if feed then cs :+ (g.out -> w) else cs))
+            )
+            _ <- next
+          yield ()
+        case Op.Connect(i, j, delayed) if ws.nonEmpty =>
+          val (a, b) = (ws(i % ws.size), ws(j % ws.size))
+          val forward = ws.indexWhere(_ eq a) < ws.indexWhere(_ eq b)
+          if !free(b) then next
+          else if delayed || !forward then
+            Mutation.connect(a.out, b.in, 1.ms) *> Mutation.effects(fed := cs :+ (a.out -> b)) *>
+              next
+          else Mutation.connect(a.out, b.in) *> Mutation.effects(fed := cs :+ (a.out -> b)) *> next
+        case Op.Disconnect(c) if cs.nonEmpty =>
+          val (from, to) = cs(c % cs.size)
+          Mutation.disconnect(from, to.in) *>
+            Mutation.effects(fed := cs.filterNot((f, w) => (f eq from) && (w eq to))) *> next
+        case Op.Delete(c) if ws.nonEmpty =>
+          val w = ws(c % ws.size)
+          Mutation.delete(w) *> Mutation.effects(
+            (live := ws.filterNot(_ eq w)) ++
+              (fed := cs.filterNot((f, x) => (x eq w) || f.channels.exists(_.owner eq w)))
+          ) *> next
+        case _ => next
+  }
 
 object MutationSteps:
 
@@ -143,6 +208,8 @@ trait MutationSteps extends World:
     "a mutation that creates two children with the same name" -> (() => MutTwiceNamed()),
     "a mutation that deletes a reactor inside a child" -> (() => MutDeleteGrandchild()),
     "a mutation that deletes a member of a bank" -> (() => MutDeleteBankMember()),
+    "a mutation that deletes at 10 ms a child that contains a worker" ->
+      (() => MutDeleteSubtree()),
     "a mutation that connects a second source to a worker's input" -> (() => MutSecondSource()),
     "a mutation that disconnects a connection that does not exist" ->
       (() => MutDisconnectMissing()),
@@ -189,10 +256,14 @@ trait MutationSteps extends World:
   }
 
   Then("""the shutdown reactions run at""") { (table: DataTable) =>
-    val exp = table.asLists().asScala.toVector.drop(1).map { row =>
-      Steps.duration(row.get(0)).toNanos -> row.get(1)
+    val exp = table.asMaps().asScala.toVector.map { row =>
+      val m = row.asScala
+      (Steps.duration(m("time")).toNanos, m("microstep").toLong, m("reaction"))
     }
-    val got = run.trace.filter(_.reaction.endsWith("reaction_3")).map(e => e.tag.time -> e.reaction)
+    // Shutdown reactions: `reaction_3` of a `Worker`, or named `on_shutdown`.
+    val got = run.trace
+      .filter(e => e.reaction.endsWith("reaction_3") || e.reaction.endsWith("on_shutdown"))
+      .map(e => (e.tag.time, e.tag.microstep, e.reaction))
     Steps.equal(got, exp, "shutdown reactions")
   }
 
@@ -261,15 +332,16 @@ trait MutationSteps extends World:
   }
 
   Then(
-    """for any number of kept workers, a spawner run with 2, 4 or 8 workers gives the trace of one worker"""
+    """for any sequence of creates, connects, disconnects and deletes, a run with 2, 4 or 8 workers gives the trace of one worker"""
   ) { () =>
-    val fast = RunConfig(fast = true, timeout = Some(95.ms))
-    val prop = Prop.forAllNoShrink(Gen.choose(1, 4), Gen.oneOf(2, 4, 8)) { (k, w) =>
-      val seq = family.runSync(Spawner(Some(k)), fast)
-      val par = family.runSync(Spawner(Some(k)), fast.copy(workers = w))
-      (par.trace == seq.trace) :| s"keep $k, workers $w"
+    val prop = Prop.forAllNoShrink(Gen.resize(14, Gen.listOf(genOp)), Gen.oneOf(2, 4, 8)) {
+      (ops, w) =>
+        val fast = RunConfig(fast = true, timeout = Some((5 * ops.size + 10).ms))
+        val seq = family.runSync(MutScript(ops.toVector), fast)
+        val par = family.runSync(MutScript(ops.toVector), fast.copy(workers = w))
+        (par.trace == seq.trace) :| s"$ops, workers $w"
     }
-    PropertyCheck.run("WorkersDoNotChangeTrace", prop, minSuccessfulTests = 30).orThrow
+    PropertyCheck.run("WorkersDoNotChangeTrace", prop, minSuccessfulTests = 60).orThrow
   }
 
   Then("""for any graph and change, the incremental level update equals a full rebuild""") { () =>
