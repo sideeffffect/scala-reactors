@@ -1,0 +1,93 @@
+(0, 0) main.a[0].reaction_1 [main.a[0].out[0]=0, main.a[0].out[1]=1, main.a[0].out[2]=2, main.a[0].out[3]=3]
+(0, 0) main.a[1].reaction_1 [main.a[1].out[0]=0, main.a[1].out[1]=1, main.a[1].out[2]=2, main.a[1].out[3]=3]
+(0, 0) main.a[2].reaction_1 [main.a[2].out[0]=0, main.a[2].out[1]=1, main.a[2].out[2]=2, main.a[2].out[3]=3]
+(0, 0) main.a[3].reaction_1 [main.a[3].out[0]=0, main.a[3].out[1]=1, main.a[3].out[2]=2, main.a[3].out[3]=3]
+(0, 0) main.b[0].reaction_1
+(0, 0) main.b[1].reaction_1
+(0, 0) main.b[2].reaction_1
+(0, 0) main.b[3].reaction_1
+(200000000, 0) main.a[0].reaction_1 [main.a[0].out[0]=4, main.a[0].out[1]=5, main.a[0].out[2]=6, main.a[0].out[3]=7]
+(200000000, 0) main.a[1].reaction_1 [main.a[1].out[0]=4, main.a[1].out[1]=5, main.a[1].out[2]=6, main.a[1].out[3]=7]
+(200000000, 0) main.a[2].reaction_1 [main.a[2].out[0]=4, main.a[2].out[1]=5, main.a[2].out[2]=6, main.a[2].out[3]=7]
+(200000000, 0) main.a[3].reaction_1 [main.a[3].out[0]=4, main.a[3].out[1]=5, main.a[3].out[2]=6, main.a[3].out[3]=7]
+(200000000, 0) main.b[0].reaction_1
+(200000000, 0) main.b[1].reaction_1
+(200000000, 0) main.b[2].reaction_1
+(200000000, 0) main.b[3].reaction_1
+(400000000, 0) main.a[0].reaction_1 [main.a[0].out[0]=8, main.a[0].out[1]=9, main.a[0].out[2]=10, main.a[0].out[3]=11]
+(400000000, 0) main.a[1].reaction_1 [main.a[1].out[0]=8, main.a[1].out[1]=9, main.a[1].out[2]=10, main.a[1].out[3]=11]
+(400000000, 0) main.a[2].reaction_1 [main.a[2].out[0]=8, main.a[2].out[1]=9, main.a[2].out[2]=10, main.a[2].out[3]=11]
+(400000000, 0) main.a[3].reaction_1 [main.a[3].out[0]=8, main.a[3].out[1]=9, main.a[3].out[2]=10, main.a[3].out[3]=11]
+(400000000, 0) main.b[0].reaction_1
+(400000000, 0) main.b[1].reaction_1
+(400000000, 0) main.b[2].reaction_1
+(400000000, 0) main.b[3].reaction_1
+(600000000, 0) main.a[0].reaction_1 [main.a[0].out[0]=12, main.a[0].out[1]=13, main.a[0].out[2]=14, main.a[0].out[3]=15]
+(600000000, 0) main.a[1].reaction_1 [main.a[1].out[0]=12, main.a[1].out[1]=13, main.a[1].out[2]=14, main.a[1].out[3]=15]
+(600000000, 0) main.a[2].reaction_1 [main.a[2].out[0]=12, main.a[2].out[1]=13, main.a[2].out[2]=14, main.a[2].out[3]=15]
+(600000000, 0) main.a[3].reaction_1 [main.a[3].out[0]=12, main.a[3].out[1]=13, main.a[3].out[2]=14, main.a[3].out[3]=15]
+(600000000, 0) main.b[0].reaction_1
+(600000000, 0) main.b[1].reaction_1
+(600000000, 0) main.b[2].reaction_1
+(600000000, 0) main.b[3].reaction_1
+(800000000, 0) main.a[0].reaction_1 [main.a[0].out[0]=16, main.a[0].out[1]=17, main.a[0].out[2]=18, main.a[0].out[3]=19]
+(800000000, 0) main.a[1].reaction_1 [main.a[1].out[0]=16, main.a[1].out[1]=17, main.a[1].out[2]=18, main.a[1].out[3]=19]
+(800000000, 0) main.a[2].reaction_1 [main.a[2].out[0]=16, main.a[2].out[1]=17, main.a[2].out[2]=18, main.a[2].out[3]=19]
+(800000000, 0) main.a[3].reaction_1 [main.a[3].out[0]=16, main.a[3].out[1]=17, main.a[3].out[2]=18, main.a[3].out[3]=19]
+(800000000, 0) main.b[0].reaction_1
+(800000000, 0) main.b[1].reaction_1
+(800000000, 0) main.b[2].reaction_1
+(800000000, 0) main.b[3].reaction_1
+(1000000000, 0) main.a[0].reaction_1 [main.a[0].out[0]=20, main.a[0].out[1]=21, main.a[0].out[2]=22, main.a[0].out[3]=23]
+(1000000000, 0) main.a[1].reaction_1 [main.a[1].out[0]=20, main.a[1].out[1]=21, main.a[1].out[2]=22, main.a[1].out[3]=23]
+(1000000000, 0) main.a[2].reaction_1 [main.a[2].out[0]=20, main.a[2].out[1]=21, main.a[2].out[2]=22, main.a[2].out[3]=23]
+(1000000000, 0) main.a[3].reaction_1 [main.a[3].out[0]=20, main.a[3].out[1]=21, main.a[3].out[2]=22, main.a[3].out[3]=23]
+(1000000000, 0) main.b[0].reaction_1
+(1000000000, 0) main.b[1].reaction_1
+(1000000000, 0) main.b[2].reaction_1
+(1000000000, 0) main.b[3].reaction_1
+(1200000000, 0) main.a[0].reaction_1 [main.a[0].out[0]=24, main.a[0].out[1]=25, main.a[0].out[2]=26, main.a[0].out[3]=27]
+(1200000000, 0) main.a[1].reaction_1 [main.a[1].out[0]=24, main.a[1].out[1]=25, main.a[1].out[2]=26, main.a[1].out[3]=27]
+(1200000000, 0) main.a[2].reaction_1 [main.a[2].out[0]=24, main.a[2].out[1]=25, main.a[2].out[2]=26, main.a[2].out[3]=27]
+(1200000000, 0) main.a[3].reaction_1 [main.a[3].out[0]=24, main.a[3].out[1]=25, main.a[3].out[2]=26, main.a[3].out[3]=27]
+(1200000000, 0) main.b[0].reaction_1
+(1200000000, 0) main.b[1].reaction_1
+(1200000000, 0) main.b[2].reaction_1
+(1200000000, 0) main.b[3].reaction_1
+(1400000000, 0) main.a[0].reaction_1 [main.a[0].out[0]=28, main.a[0].out[1]=29, main.a[0].out[2]=30, main.a[0].out[3]=31]
+(1400000000, 0) main.a[1].reaction_1 [main.a[1].out[0]=28, main.a[1].out[1]=29, main.a[1].out[2]=30, main.a[1].out[3]=31]
+(1400000000, 0) main.a[2].reaction_1 [main.a[2].out[0]=28, main.a[2].out[1]=29, main.a[2].out[2]=30, main.a[2].out[3]=31]
+(1400000000, 0) main.a[3].reaction_1 [main.a[3].out[0]=28, main.a[3].out[1]=29, main.a[3].out[2]=30, main.a[3].out[3]=31]
+(1400000000, 0) main.b[0].reaction_1
+(1400000000, 0) main.b[1].reaction_1
+(1400000000, 0) main.b[2].reaction_1
+(1400000000, 0) main.b[3].reaction_1
+(1600000000, 0) main.a[0].reaction_1 [main.a[0].out[0]=32, main.a[0].out[1]=33, main.a[0].out[2]=34, main.a[0].out[3]=35]
+(1600000000, 0) main.a[1].reaction_1 [main.a[1].out[0]=32, main.a[1].out[1]=33, main.a[1].out[2]=34, main.a[1].out[3]=35]
+(1600000000, 0) main.a[2].reaction_1 [main.a[2].out[0]=32, main.a[2].out[1]=33, main.a[2].out[2]=34, main.a[2].out[3]=35]
+(1600000000, 0) main.a[3].reaction_1 [main.a[3].out[0]=32, main.a[3].out[1]=33, main.a[3].out[2]=34, main.a[3].out[3]=35]
+(1600000000, 0) main.b[0].reaction_1
+(1600000000, 0) main.b[1].reaction_1
+(1600000000, 0) main.b[2].reaction_1
+(1600000000, 0) main.b[3].reaction_1
+(1800000000, 0) main.a[0].reaction_1 [main.a[0].out[0]=36, main.a[0].out[1]=37, main.a[0].out[2]=38, main.a[0].out[3]=39]
+(1800000000, 0) main.a[1].reaction_1 [main.a[1].out[0]=36, main.a[1].out[1]=37, main.a[1].out[2]=38, main.a[1].out[3]=39]
+(1800000000, 0) main.a[2].reaction_1 [main.a[2].out[0]=36, main.a[2].out[1]=37, main.a[2].out[2]=38, main.a[2].out[3]=39]
+(1800000000, 0) main.a[3].reaction_1 [main.a[3].out[0]=36, main.a[3].out[1]=37, main.a[3].out[2]=38, main.a[3].out[3]=39]
+(1800000000, 0) main.b[0].reaction_1
+(1800000000, 0) main.b[1].reaction_1
+(1800000000, 0) main.b[2].reaction_1
+(1800000000, 0) main.b[3].reaction_1
+(2000000000, 0) main.a[0].reaction_1 [main.a[0].out[0]=40, main.a[0].out[1]=41, main.a[0].out[2]=42, main.a[0].out[3]=43]
+(2000000000, 0) main.a[1].reaction_1 [main.a[1].out[0]=40, main.a[1].out[1]=41, main.a[1].out[2]=42, main.a[1].out[3]=43]
+(2000000000, 0) main.a[2].reaction_1 [main.a[2].out[0]=40, main.a[2].out[1]=41, main.a[2].out[2]=42, main.a[2].out[3]=43]
+(2000000000, 0) main.a[3].reaction_1 [main.a[3].out[0]=40, main.a[3].out[1]=41, main.a[3].out[2]=42, main.a[3].out[3]=43]
+(2000000000, 0) main.b[0].reaction_1
+(2000000000, 0) main.b[1].reaction_1
+(2000000000, 0) main.b[2].reaction_1
+(2000000000, 0) main.b[3].reaction_1
+(2000000000, 0) main.b[0].reaction_2
+(2000000000, 0) main.b[1].reaction_2
+(2000000000, 0) main.b[2].reaction_2
+(2000000000, 0) main.b[3].reaction_2
+final (2000000000, 0)

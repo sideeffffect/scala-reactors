@@ -80,8 +80,15 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
       case List(p) => f(Path.of(p))
       case _       => Outcome(2, "", usage)
 
+  /** The text of `p`, or a "file not found" diagnostic (as `LfProgram.load` reports it). */
+  private def read(p: Path): Either[Vector[Diagnostic], String] =
+    if Files.isRegularFile(p) then Right(Files.readString(p))
+    else
+      val f = p.toAbsolutePath.normalize.toString
+      Left(Vector(Diagnostic(Severity.Error, "file not found", f, ast.Pos.none)))
+
   private def parse(rest: List[String]): Outcome = one(rest) { p =>
-    LfProgram.parse(Files.readString(p), p.toString) match
+    read(p).flatMap(LfProgram.parse(_, p.toString)) match
       case Right(_) => Outcome(0, "ok\n", "")
       case Left(ds) => Outcome(1, "", show(ds))
   }
@@ -91,8 +98,9 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
     if files.isEmpty then Outcome(2, "", usage)
     else
       val results = files.map { p =>
-        val text = Files.readString(p)
-        LfProgram.parse(text, p.toString).map(m => (p, text, ast.Formatter.format(m)))
+        read(p).flatMap(text =>
+          LfProgram.parse(text, p.toString).map(m => (p, text, ast.Formatter.format(m)))
+        )
       }
       val errors = results.collect { case Left(ds) => ds }.flatten.toVector
       val ok = results.collect { case Right(x) => x }
@@ -100,7 +108,8 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
         val bad = ok.filter((_, t, f) => t != f).map(_._1.toString)
         val msg =
           bad.map(b => s"not formatted: $b").mkString("", "\n", if bad.isEmpty then "" else "\n")
-        Outcome(if bad.isEmpty && errors.isEmpty then 0 else 1, "", show(errors) + msg)
+        val errs = if errors.isEmpty then "" else show(errors)
+        Outcome(if bad.isEmpty && errors.isEmpty then 0 else 1, "", errs + msg)
       else if flag(rest, "--write") then
         ok.foreach((p, t, f) => if t != f then Files.writeString(p, f))
         Outcome(if errors.isEmpty then 0 else 1, "", if errors.isEmpty then "" else show(errors))
@@ -160,6 +169,12 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
     */
   private def genTree(rest: List[String], dir: Path, out: Path): Outcome =
     val root = dir.toAbsolutePath.normalize
+    if Files.isDirectory(root) then genTreeOf(rest, root, out)
+    else
+      val d = Diagnostic(Severity.Error, "directory not found", root.toString, ast.Pos.none)
+      Outcome(1, "", show(Vector(d)))
+
+  private def genTreeOf(rest: List[String], root: Path, out: Path): Outcome =
     val base = opt(rest, "--package").getOrElse("generated")
     def packageOf(file: String): String =
       val rel = root.relativize(Path.of(file).toAbsolutePath.normalize)
@@ -214,24 +229,28 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
       }
     }
 
-  /** Loads a reactor program by class name: a no-arg Reactor or a generated `...Main` object. */
+  /** Loads a reactor program by class name: a generated `...Main` object (an object with
+    * `program()`), or a no-arg Reactor class (whose companion object is not a program).
+    */
   def instantiate(name: String): Either[String, (Reactor, Option[RunConfig])] =
     def obj(n: String): Option[Any] =
       try Some(Class.forName(n + "$").getField("MODULE$").get(null))
       catch case _: ReflectiveOperationException => None
-    obj(name) match
+    obj(name).filter(_.getClass.getMethods.exists(_.getName == "program")) match
       case Some(o) =>
         try
           val prog = o.getClass.getMethod("program").invoke(o).asInstanceOf[Reactor]
           val cfg = o.getClass.getMethod("config").invoke(o).asInstanceOf[RunConfig]
           Right(prog -> Some(cfg))
-        catch case e: ReflectiveOperationException => Left(s"$name: $e")
+        catch case e: (ReflectiveOperationException | ClassCastException) => Left(s"$name: $e")
       case None =>
         try
           Right(
             Class.forName(name).getDeclaredConstructor().newInstance().asInstanceOf[Reactor] -> None
           )
-        catch case e: ReflectiveOperationException => Left(s"cannot instantiate $name: $e")
+        catch
+          case e: (ReflectiveOperationException | ClassCastException) =>
+            Left(s"cannot instantiate $name: $e")
 
   private def genLf(rest: List[String]): Outcome =
     positional(rest, Set("--out")) match

@@ -1,0 +1,150 @@
+-- allium: 3
+-- Cross-family conformance: the two library families (Typelevel: cats-parse parser, cats-effect
+-- runtime; ZIO: hand-written parser, zio-blocks runtime) agree. Each scenario runs on one family,
+-- so agreement is stated against a reference that both families must give: a reference trace per
+-- deterministic program, a reference AST digest and generated-Scala digest per LF file. Two
+-- families that each equal the reference equal each other.
+-- Sources: determinism of the reactor model (Lohstroh 2020 thesis; Lohstroh et al. 2021 TOPLAS
+-- "Toward a Lingua Franca for deterministic concurrent systems"): the observable behaviour of a
+-- program is a function of the program and its inputs, so any two correct runtimes give the same
+-- trace. Upstream checks the same LF test suite on each target (lingua-franca `test/<Target>`).
+-- Implementation: features/028-cross-family-conformance/golden/ (the references);
+-- modules/features/test/src/reactors/features/steps/ConformanceSteps.scala `Reference`.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- An LF file of the examples and conformance programs (see 027-examples).
+external entity LfFile {
+    path: String
+    parses: Boolean
+    -- The digests of the reference parser's AST and of the Scala generated from it.
+    reference_ast: String
+    reference_scala: String
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- A library family: one LF parser, one runtime, one `lfs` tool.
+entity Family {
+    name: String
+}
+
+-- A program that the cross-family check runs: a conformance program, an example, or a
+-- supervision or interplay program of the core tests.
+entity Program {
+    name: String
+    -- Enclaves that run free and stop at the max started tag, or physical actions scheduled from
+    -- other threads: the trace in fast mode depends on thread timing.
+    timing_dependent: Boolean
+    reference_trace: String?
+}
+
+-- One run of a program on a family in fast mode.
+entity Run {
+    family: Family
+    program: Program
+    workers: Integer
+    trace: String
+    failed: Boolean
+}
+
+-- What one family makes of one LF file: the digest of its parser's AST and of the Scala
+-- generated from that AST.
+entity ParseResult {
+    family: Family
+    file: LfFile
+    ast: String
+    scala: String
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- The worker counts with which the supervision and interplay programs run.
+    worker_counts: Set<Integer> = { 1, 4 }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- A deterministic program, run in fast mode on any family with any number of workers, gives the
+-- reference trace (every executed reaction with its tag and the values it set) and the reference
+-- final tag.
+rule RunMatchesReference {
+    when: ProgramRunsFast(family, program, workers)
+    requires: not program.timing_dependent
+    ensures: Run.created(
+        family: family,
+        program: program,
+        workers: workers,
+        trace: program.reference_trace,
+        failed: false
+    )
+}
+
+-- A timing-dependent program has no reference trace; it must still run to its end without
+-- error (it checks its own results).
+rule TimingDependentProgramRuns {
+    when: ProgramRunsFast(family, program, workers)
+    requires: program.timing_dependent
+    ensures: Run.created(
+        family: family,
+        program: program,
+        workers: workers,
+        trace: trace_of(family, program),
+        failed: false
+    )
+}
+
+-- Each family's LF parser gives the reference AST for every LF file, and the Scala generated
+-- from that AST is the reference Scala.
+rule ParserMatchesReference {
+    when: FileParsed(family, file)
+    ensures: ParseResult.created(
+        family: family,
+        file: file,
+        ast: file.reference_ast,
+        scala: file.reference_scala
+    )
+}
+
+-- Each family's `lfs parse` accepts what the reference accepts (code 0) and rejects what it
+-- rejects (code 1).
+rule ToolAcceptsLikeReference {
+    when: LfsParses(family, file)
+    ensures: lfs_parse_code(family, file) = if file.parses: 0 else: 1
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Each deterministic program has a reference trace; a timing-dependent one has none.
+invariant ReferenceForEachDeterministicProgram {
+    for p in Programs:
+        p.timing_dependent = (p.reference_trace = null)
+}
+
+-- Any two runs of a deterministic program give the same trace: across families and across
+-- worker counts. Follows from RunMatchesReference.
+invariant RuntimesAgree {
+    for a in Runs:
+        for b in Runs:
+            a.program = b.program and not a.program.timing_dependent
+                implies a.trace = b.trace
+}
+
+-- Any two families give the same AST and the same generated Scala for a file. Follows from
+-- ParserMatchesReference.
+invariant ParsersAgree {
+    for a in ParseResults:
+        for b in ParseResults:
+            a.file = b.file implies (a.ast = b.ast and a.scala = b.scala)
+}

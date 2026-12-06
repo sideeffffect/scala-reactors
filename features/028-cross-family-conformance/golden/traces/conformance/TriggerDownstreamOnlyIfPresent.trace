@@ -1,0 +1,27 @@
+(0, 0) main.s[0].reaction_1 [main.s[0].a=1]
+(0, 0) main.s[1].reaction_1 [main.s[1].a=1]
+(0, 0) main.d[0].reaction_1
+(0, 0) main.d[1].reaction_1
+(200000000, 0) main.s[0].reaction_1 [main.s[0].b=2]
+(200000000, 0) main.s[1].reaction_1 [main.s[1].b=2]
+(200000000, 0) main.d[0].reaction_2
+(200000000, 0) main.d[1].reaction_2
+(400000000, 0) main.s[0].reaction_1 [main.s[0].a=3]
+(400000000, 0) main.s[1].reaction_1 [main.s[1].a=3]
+(400000000, 0) main.d[0].reaction_1
+(400000000, 0) main.d[1].reaction_1
+(600000000, 0) main.s[0].reaction_1 [main.s[0].b=4]
+(600000000, 0) main.s[1].reaction_1 [main.s[1].b=4]
+(600000000, 0) main.d[0].reaction_2
+(600000000, 0) main.d[1].reaction_2
+(800000000, 0) main.s[0].reaction_1 [main.s[0].a=5]
+(800000000, 0) main.s[1].reaction_1 [main.s[1].a=5]
+(800000000, 0) main.d[0].reaction_1
+(800000000, 0) main.d[1].reaction_1
+(1000000000, 0) main.s[0].reaction_1 [main.s[0].b=6]
+(1000000000, 0) main.s[1].reaction_1 [main.s[1].b=6]
+(1000000000, 0) main.d[0].reaction_2
+(1000000000, 0) main.d[1].reaction_2
+(1000000000, 0) main.d[0].reaction_3
+(1000000000, 0) main.d[1].reaction_3
+final (1000000000, 0)

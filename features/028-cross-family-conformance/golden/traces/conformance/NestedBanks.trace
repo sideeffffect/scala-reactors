@@ -1,0 +1,13 @@
+(0, 0) main.a[0].b[0].reaction_1 [main.a[0].b[0].y[0]=0, main.a[0].b[0].y[1]=1]
+(0, 0) main.a[0].b[1].reaction_1 [main.a[0].b[1].y[0]=2, main.a[0].b[1].y[1]=3]
+(0, 0) main.a[1].b[0].reaction_1 [main.a[1].b[0].y[0]=4, main.a[1].b[0].y[1]=5]
+(0, 0) main.a[1].b[1].reaction_1 [main.a[1].b[1].y[0]=6, main.a[1].b[1].y[1]=7]
+(0, 0) main.c[0].f.reaction_1
+(0, 0) main.c[0].g.reaction_1
+(0, 0) main.c[1].f.reaction_1
+(0, 0) main.c[1].g.reaction_1
+(0, 0) main.c[2].f.reaction_1
+(0, 0) main.c[2].g.reaction_1
+(0, 0) main.d.reaction_1
+(0, 0) main.e.reaction_1
+final (0, 1)

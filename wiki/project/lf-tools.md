@@ -34,7 +34,8 @@ files in the LF test corpus (all targets), with round trip and idempotence.
     edited corpus files, both with fixed seeds 0..n-1 (`Gen.pureApply(params, Seed(i))`), so both
     families see the same texts. A module holds one family only, so a golden table replaces the
     old in-process differential suite (`crosscheck.ParserDifferentialSuite`; a one-off run of
-    30,000 random edits found no disagreement on accept/reject or AST). `crosscheck.CrossParserSuite`: same AST and same generated Scala for the example LF.
+    30,000 random edits found no disagreement on accept/reject or AST). Feature 028 (was `crosscheck.CrossParserSuite`): each parser gives the reference AST and
+    generated-Scala digest of every example LF file (`features/028-cross-family-conformance/golden/parsers.tsv`).
   - Intended differences: the hand-written parser returns a parse error where cats-parse throws
     (`NumberFormatException` on a time beyond `Long` or a width beyond `Int`;
     `StackOverflowError` at ~1000–1500 nesting levels); it stops at 256 levels
@@ -122,8 +123,8 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   file: `Pipeline.lf` -> `examples.pipeline`, `conformance/lib/Count.lf` ->
   `examples.conformance.lib.count`. Code that calls `reactors.zio.LfMain` needs `-experimental`
   (zio-blocks-next), so `examples-zio` has it.
-- **Conformance suite** (`ExamplesContract` in `modules/examples-common/test/src/examples/ExamplesContract.scala`,
-  run by `examples-typelevel` and `examples-zio` on their runtime): LF tests of the C
+- **Conformance suite** (feature 027, `features/027-examples/`; was `ExamplesContract`, deleted
+  2026-12-06; run by `features-typelevel` and `features-zio` on their runtime): LF tests of the C
   target ported to `target Scala` in `modules/examples-common/lf/conformance/` (multiports and banks,
   inheritance, generics, watchdogs, enclaves). Each program checks itself (`throw AssertionError`); the suite
   runs every program (generated at build time) in fast mode, on each runtime. Status 2026-12-02: 86 programs pass: 68 from multiports, banks,
@@ -175,7 +176,7 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - `coordination` is always written for a federation (`decentralized` too): this generator
   defaults to decentralized, upstream LF to centralized, so an omitted key would change the
   meaning for `lfc` (bug found 2026-12-06 by the federated round trip).
-- `ExamplesContract` checks the round trip LF → Scala → LF on the named and the federated
+- Feature 027 (was `ExamplesContract`) checks the round trip LF → Scala → LF on the named and the federated
   examples after normalization (times in ns, member order ignored except reactions, default
   arguments dropped, comments ignored). "formatter round trip" checks `Formatter.format` →
   parse gives the same classes and target for the same files.
@@ -192,15 +193,21 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   `--runtime` flag: `reactors.cli.Lfs(name, parser, runtime)` in `modules/lfs-common/src/reactors/cli/Lfs.scala`
   holds the commands, and `lfs-typelevel` / `lfs-zio` each have a `Main` with their parser and
   runtime package (the generated `main` calls `<runtime>.LfMain`; `ScalaGenerator.Options.runtime`).
-- Tests: `CliContract` (`modules/lfs-common/test`) is abstract; `modules/lfs-*/test` run it with
-  their parser. The validator, elaborator, generator, exporter and diagram tests are Gherkin
+- `gen-scala` does not run the validator: a file with an unknown trigger generates Scala that
+  does not compile (run `check` first). Bugs fixed 2026-12-06 while specifying feature 026:
+  `parse`/`fmt` threw `NoSuchFileException` on a missing file and `gen-scala --tree` on a missing
+  directory (now code 1, `file not found` / `directory not found`); `fmt --check` printed an
+  empty line on stderr even on success; `gen-lf` of a generated `Reactor` class took its
+  companion object for a `...Main` object (now: only an object with `program()`); `gen-lf` of a
+  non-`Reactor` class threw `ClassCastException` (now code 1).
+- Tests: the `lfs` commands are feature 026 (`features/026-lfs-cli/`, was `CliContract`). The validator, elaborator, generator, exporter and diagram tests are Gherkin
   features since 2026-12-06 (see [Allium Features](allium-features.md)):
   `features/022-lf-validator` … `features/025-lf-diagrams`, steps
   `modules/features/test/src/reactors/features/steps/Lf*Steps.scala` (shared state in
   `LfToolsWorld`); the old `ToolsSuite` and `DifferentialPropertySuite` are ported and deleted.
   The three differential properties are scenarios (`LoopVerdictAgreesWithDsl`,
   `ElaborationAgreesWithDsl`, `ExportKeepsLevels`, 300 cases per family).
-  `crosscheck.CrossParserSuite` checks that both tools accept and reject the same input.
+  Feature 028 checks that each tool accepts and rejects like the reference.
 - Upstream reference for the validator: `LFValidator.java` and `FedValidator.java` at f98cfbe
   ([raw](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md)). Differences: a watchdog
   handler may only schedule actions (upstream grammar: outputs and modes too); upstream rejects

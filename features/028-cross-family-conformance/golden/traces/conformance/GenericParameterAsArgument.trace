@@ -1,0 +1,4 @@
+(0, 0) main.reaction_1 [main.cc.in=42]
+(0, 0) main.cc.c.reaction_1 [main.cc.c.out=<42>]
+(0, 0) main.reaction_2
+final (0, 1)

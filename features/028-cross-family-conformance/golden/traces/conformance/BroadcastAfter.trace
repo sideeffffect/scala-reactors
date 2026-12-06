@@ -1,0 +1,10 @@
+(0, 0) main.a.reaction_1 [main.a.out=42]
+(1000000000, 0) main.b[0].reaction_1
+(1000000000, 0) main.b[1].reaction_1
+(1000000000, 0) main.b[2].reaction_1
+(1000000000, 0) main.b[3].reaction_1
+(1000000000, 1) main.b[0].reaction_2
+(1000000000, 1) main.b[1].reaction_2
+(1000000000, 1) main.b[2].reaction_2
+(1000000000, 1) main.b[3].reaction_2
+final (1000000000, 1)

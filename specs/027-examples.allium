@@ -1,0 +1,123 @@
+-- allium: 3
+-- The example programs: LF programs in `modules/examples-common/lf/` that show the features of
+-- the runtime, and the conformance programs in `lf/conformance/`, LF tests of the C target ported
+-- to `target Scala`. Each library family generates them at build time (`lfs-* gen-scala --tree`)
+-- and runs them on its own runtime.
+-- Sources: the LF test suite (lingua-franca `test/C/src/multiport`, `watchdog`, `enclave`;
+-- wiki/project/lf-tools.md "Conformance suite"); the Savina benchmarks (Sieve, ActorCreation);
+-- the LF handbook examples (HelloWorld, Count, Pipeline). PrimaryBackup and ResilientFederation
+-- use this project's supervision extension (013-supervision), which upstream LF does not have.
+-- Implementation: modules/examples-common/lf/*.lf; build.mill `ExamplesModule.generatedSources`;
+-- modules/examples-common/test/src/examples/Examples.scala `Examples` (loads a generated program).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- An LF file. Validation is 022-lf-validator; the generated Scala is 023-lf-scala-generator.
+external entity LfFile {
+    path: String
+    valid: Boolean
+    -- The file declares a `main` or `federated` reactor.
+    has_main: Boolean
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- A top-level example: `lf/<Name>.lf`. Its documented behaviour is in
+-- docs/features/027-examples.md.
+entity Example {
+    name: String
+    file: LfFile
+    -- A `federated reactor`: it runs only through the federated runners (016, 017).
+    federated: Boolean
+}
+
+-- A conformance program: `lf/conformance/<Name>.lf`, without the library files in `lib/`.
+-- Each program checks itself: a reaction throws when it sees a wrong value.
+entity ConformanceProgram {
+    file: LfFile
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- All LF files under `lf/`, the library files included.
+    min_lf_files: Integer = 90
+    min_conformance_programs: Integer = 80
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- An example with a `main reactor` runs in one process and gives its documented outputs.
+rule ExampleRuns {
+    when: ExampleRuns(example)
+    requires: example.file.has_main
+    requires: not example.federated
+    ensures: outputs(example) = documented_outputs(example)
+}
+
+-- A federated example runs all its federates in one process (in memory, as the generated `main`
+-- does without flags) and gives its documented outputs, merged over the federates.
+rule FederatedExampleRuns {
+    when: ExampleRuns(example)
+    requires: example.federated
+    ensures: merged_outputs(example) = documented_outputs(example)
+}
+
+-- A conformance program runs in fast mode to its end without error. It checks its own results.
+rule ConformanceProgramPasses {
+    when: ConformanceProgramRuns(program)
+    requires: program.file.has_main
+    ensures: run_error(program) = null
+}
+
+-- Formatting an example and parsing the text again gives the same program, in normal form
+-- (no comments, times in ns, declarations as a set, default arguments dropped).
+rule ExampleFormatRoundTrip {
+    when: ExampleFormatted(example)
+    ensures: normal_form(parse(format(example.file))) = normal_form(example.file)
+}
+
+-- Exporting the generated program of an example back to LF gives the classes of the source,
+-- class by class, in normal form, and the same target properties.
+rule ExampleExportRoundTrip {
+    when: ExampleExported(example)
+    requires: example.file.has_main
+    ensures: normal_form(export(generated_program(example))) = normal_form(example.file)
+}
+
+-- The Scala DSL twin of an example (the same program written with the DSL and the library) gives
+-- the same trace as the program generated from LF.
+rule DslTwinAgrees {
+    when: TwinRuns(example, twin)
+    ensures: trace(twin) = trace(example)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Every LF file of the examples validates without error.
+invariant EveryLfFileValidates {
+    for f in LfFiles:
+        f.valid
+}
+
+-- A federated example declares a `federated reactor`, the main reactor of a federation.
+invariant FederatedExamplesHaveMain {
+    for e in Examples:
+        e.federated implies e.file.has_main
+}
+
+-- The corpora are complete: no file was lost.
+invariant CorporaComplete {
+    LfFiles.count >= config.min_lf_files
+        and ConformancePrograms.count >= config.min_conformance_programs
+}

@@ -1,0 +1,7 @@
+(0, 0) main.reaction_1 [main.d.y[0]=42]
+(0, 0) main.reaction_2 [main.d.y[1]=43]
+(0, 0) main.d.t1.reaction_1
+(0, 0) main.d.t2.reaction_1
+(0, 1) main.d.t1.reaction_2
+(0, 1) main.d.t2.reaction_2
+final (0, 1)

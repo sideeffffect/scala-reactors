@@ -1,0 +1,8 @@
+(0, 0) main.source[0].reaction_1 [main.source[0].out=0]
+(0, 0) main.source[1].reaction_1 [main.source[1].out=1]
+(0, 0) main.source[2].reaction_1 [main.source[2].out=2]
+(0, 0) main.source[3].reaction_1 [main.source[3].out=3]
+(0, 0) main.source[4].reaction_1 [main.source[4].out=4]
+(0, 0) main.sink.reaction_1
+(0, 1) main.sink.reaction_2
+final (0, 1)

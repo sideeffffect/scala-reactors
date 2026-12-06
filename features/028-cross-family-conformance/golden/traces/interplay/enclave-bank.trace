@@ -1,0 +1,143 @@
+(0, 0) main.reqs.reaction_1 [main.reqs.out=3]
+(0, 0) main.spawner.reaction_1
+(0, 0) main.spawner.w0.reaction_1 [main.spawner.w0.out=0]
+(0, 0) main.bank.spawn
+(0, 0) main.bank.r0.reaction_1
+(1000000, 0) main.reqs.reaction_1 [main.reqs.out=0]
+(1000000, 0) main.bank.spawn
+(1000000, 0) main.bank.r1.reaction_1 [main.bank.r1.response=0]
+(1000000, 0) main.bank.gather.reaction_1 [main.bank.gather.out=Vector((1,0))]
+(1000000, 0) main.bank.reaction_2 [main.bank.out=Vector(0)]
+(1000000, 1) main.bank.spawn
+(2000000, 0) main.reqs.reaction_1 [main.reqs.out=2]
+(2000000, 0) main.sink.reaction_1 [main.sink.got=Vector(0)]
+(2000000, 0) main.bank.spawn
+(2000000, 0) main.bank.r2.reaction_1
+(3000000, 0) main.reqs.reaction_1 [main.reqs.out=1]
+(3000000, 0) main.bank.spawn
+(3000000, 0) main.bank.r0.reaction_2 [main.bank.r0.response=6]
+(3000000, 0) main.bank.gather.reaction_1 [main.bank.gather.out=Vector((0,6))]
+(3000000, 0) main.bank.reaction_2 [main.bank.out=Vector(6)]
+(3000000, 1) main.bank.spawn
+(3000000, 1) main.bank.r3.reaction_1
+(4000000, 0) main.reqs.reaction_1 [main.reqs.out=0]
+(4000000, 0) main.sink.reaction_1 [main.sink.got=Vector(6)]
+(4000000, 0) main.bank.spawn
+(4000000, 0) main.bank.r2.reaction_2 [main.bank.r2.response=4]
+(4000000, 0) main.bank.r3.reaction_2 [main.bank.r3.response=2]
+(4000000, 0) main.bank.gather.reaction_1 [main.bank.gather.out=Vector((0,2), (1,4))]
+(4000000, 0) main.bank.reaction_2 [main.bank.out=Vector(2, 4)]
+(4000000, 1) main.bank.spawn
+(4000000, 1) main.bank.r4.reaction_1 [main.bank.r4.response=0]
+(4000000, 1) main.bank.gather.reaction_1 [main.bank.gather.out=Vector((0,0))]
+(4000000, 1) main.bank.reaction_2 [main.bank.out=Vector(0)]
+(4000000, 2) main.bank.spawn
+(5000000, 0) main.reqs.reaction_1 [main.reqs.out=4]
+(5000000, 0) main.sink.reaction_1 [main.sink.got=Vector(2, 4)]
+(5000000, 0) main.bank.spawn
+(5000000, 0) main.bank.r5.reaction_1
+(5000000, 1) main.sink.reaction_1 [main.sink.got=Vector(0)]
+(6000000, 0) main.reqs.reaction_1 [main.reqs.out=0]
+(6000000, 0) main.bank.spawn
+(6000000, 0) main.bank.r6.reaction_1 [main.bank.r6.response=0]
+(6000000, 0) main.bank.gather.reaction_1 [main.bank.gather.out=Vector((1,0))]
+(6000000, 0) main.bank.reaction_2 [main.bank.out=Vector(0)]
+(6000000, 1) main.bank.spawn
+(7000000, 0) main.reqs.reaction_1
+(7000000, 0) main.sink.reaction_1 [main.sink.got=Vector(0)]
+(8000000, 0) main.reqs.reaction_1
+(9000000, 0) main.reqs.reaction_1
+(9000000, 0) main.bank.r5.reaction_2 [main.bank.r5.response=8]
+(9000000, 0) main.bank.gather.reaction_1 [main.bank.gather.out=Vector((0,8))]
+(9000000, 0) main.bank.reaction_2 [main.bank.out=Vector(8)]
+(9000000, 1) main.bank.spawn
+(10000000, 0) main.reqs.reaction_1
+(10000000, 0) main.sink.reaction_1 [main.sink.got=Vector(8)]
+(10000000, 0) main.spawner.reaction_1
+(10000000, 0) main.spawner.w1.reaction_1 [main.spawner.w1.out=10]
+(11000000, 0) main.reqs.reaction_1
+(12000000, 0) main.reqs.reaction_1
+(13000000, 0) main.reqs.reaction_1
+(14000000, 0) main.reqs.reaction_1
+(15000000, 0) main.reqs.reaction_1
+(16000000, 0) main.reqs.reaction_1
+(17000000, 0) main.reqs.reaction_1
+(18000000, 0) main.reqs.reaction_1
+(19000000, 0) main.reqs.reaction_1
+(20000000, 0) main.reqs.reaction_1
+(20000000, 0) main.spawner.reaction_1
+(20000000, 0) main.spawner.w2.reaction_1 [main.spawner.w2.out=20]
+(20000000, 0) main.spawner.w0.reaction_3
+(21000000, 0) main.reqs.reaction_1
+(22000000, 0) main.reqs.reaction_1
+(23000000, 0) main.reqs.reaction_1
+(24000000, 0) main.reqs.reaction_1
+(25000000, 0) main.reqs.reaction_1
+(26000000, 0) main.reqs.reaction_1
+(27000000, 0) main.reqs.reaction_1
+(28000000, 0) main.reqs.reaction_1
+(29000000, 0) main.reqs.reaction_1
+(30000000, 0) main.reqs.reaction_1
+(30000000, 0) main.spawner.reaction_1
+(30000000, 0) main.spawner.w3.reaction_1 [main.spawner.w3.out=30]
+(30000000, 0) main.spawner.w1.reaction_3
+(31000000, 0) main.reqs.reaction_1
+(32000000, 0) main.reqs.reaction_1
+(33000000, 0) main.reqs.reaction_1
+(34000000, 0) main.reqs.reaction_1
+(35000000, 0) main.reqs.reaction_1
+(36000000, 0) main.reqs.reaction_1
+(37000000, 0) main.reqs.reaction_1
+(38000000, 0) main.reqs.reaction_1
+(39000000, 0) main.reqs.reaction_1
+(40000000, 0) main.reqs.reaction_1
+(40000000, 0) main.spawner.reaction_1
+(40000000, 0) main.spawner.w4.reaction_1 [main.spawner.w4.out=40]
+(40000000, 0) main.spawner.w2.reaction_3
+(41000000, 0) main.reqs.reaction_1
+(42000000, 0) main.reqs.reaction_1
+(43000000, 0) main.reqs.reaction_1
+(44000000, 0) main.reqs.reaction_1
+(45000000, 0) main.reqs.reaction_1
+(46000000, 0) main.reqs.reaction_1
+(47000000, 0) main.reqs.reaction_1
+(48000000, 0) main.reqs.reaction_1
+(49000000, 0) main.reqs.reaction_1
+(50000000, 0) main.reqs.reaction_1
+(50000000, 0) main.spawner.reaction_1
+(50000000, 0) main.spawner.w5.reaction_1 [main.spawner.w5.out=50]
+(50000000, 0) main.spawner.w3.reaction_3
+(51000000, 0) main.reqs.reaction_1
+(52000000, 0) main.reqs.reaction_1
+(53000000, 0) main.reqs.reaction_1
+(54000000, 0) main.reqs.reaction_1
+(55000000, 0) main.reqs.reaction_1
+(56000000, 0) main.reqs.reaction_1
+(57000000, 0) main.reqs.reaction_1
+(58000000, 0) main.reqs.reaction_1
+(59000000, 0) main.reqs.reaction_1
+(60000000, 0) main.reqs.reaction_1
+(60000000, 0) main.spawner.reaction_1
+(60000000, 0) main.spawner.w6.reaction_1 [main.spawner.w6.out=60]
+(60000000, 0) main.spawner.w4.reaction_3
+(61000000, 0) main.reqs.reaction_1
+(62000000, 0) main.reqs.reaction_1
+(63000000, 0) main.reqs.reaction_1
+(64000000, 0) main.reqs.reaction_1
+(65000000, 0) main.reqs.reaction_1
+(66000000, 0) main.reqs.reaction_1
+(67000000, 0) main.reqs.reaction_1
+(68000000, 0) main.reqs.reaction_1
+(69000000, 0) main.reqs.reaction_1
+(70000000, 0) main.reqs.reaction_1
+(70000000, 0) main.spawner.reaction_1
+(70000000, 0) main.spawner.w7.reaction_1 [main.spawner.w7.out=70]
+(70000000, 0) main.spawner.w5.reaction_3
+(71000000, 0) main.reqs.reaction_1
+(72000000, 0) main.reqs.reaction_1
+(73000000, 0) main.reqs.reaction_1
+(74000000, 0) main.reqs.reaction_1
+(75000000, 0) main.reqs.reaction_1
+(75000000, 0) main.spawner.w6.reaction_3
+(75000000, 0) main.spawner.w7.reaction_3
+final (75000000, 0)

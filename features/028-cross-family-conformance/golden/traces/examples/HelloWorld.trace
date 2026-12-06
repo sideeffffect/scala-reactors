@@ -1,0 +1,5 @@
+(0, 0) main.reaction_1 [main.greeting=Hello World #1 at 0]
+(1000000000, 0) main.reaction_1 [main.greeting=Hello World #2 at 1 s]
+(2000000000, 0) main.reaction_1 [main.greeting=Hello World #3 at 2 s]
+(3000000000, 0) main.reaction_1 [main.greeting=Hello World #4 at 3 s]
+final (3000000000, 0)

@@ -1,0 +1,284 @@
+-- allium: 3
+-- The `lfs` command-line tool: parse, format, validate, levels, diagrams and code generation for
+-- Lingua Franca files, with the LF parser and the runtime of one library family (`lfs-typelevel`,
+-- `lfs-zio`).
+-- No upstream: `lfs` is a tool of this project. Its upstream analogues are the LF CLI tools
+-- `lfc` (compile), `lff` (format) and `lfd` (diagram) (wiki/reactors/lingua-franca.md). Upstream
+-- has no Scala target, no Scala -> LF exporter and no levels command.
+-- Implementation: modules/lfs-common/src/reactors/cli/Lfs.scala `Lfs`, `Commands`;
+-- modules/lfs-typelevel/src/reactors/cli/typelevel/Main.scala, modules/lfs-zio/src/reactors/cli/zio/Main.scala.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- An LF source file. Parsing is 020-lf-parser, formatting 021-lf-formatter, validation and
+-- assembly 022-lf-validator, generation 023-lf-scala-generator.
+external entity LfFile {
+    path: String
+    parses: Boolean
+    -- The text equals the formatter's output for it.
+    formatted: Boolean
+    -- `allium`-style shorthand for "the validator reports no error".
+    valid: Boolean
+    -- The program elaborates and assembles (no causality loop, widths match).
+    assembles: Boolean
+    target_scala: Boolean
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- One run of the tool: the exit code and the two output streams.
+entity Invocation {
+    -- The tool of one family: `lfs-typelevel` or `lfs-zio`.
+    tool: String
+    -- The package whose `LfMain` a generated `main` calls: `reactors.typelevel` or `reactors.zio`.
+    runtime: String
+    exit_code: Integer
+    out: String
+    err: String
+}
+
+-- One Scala source that `gen-scala` writes or prints.
+entity GeneratedSource {
+    invocation: Invocation
+    from: LfFile
+    package_name: String
+    -- Relative path under the output directory; null when printed to standard output.
+    path: String?
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- The command names; anything else is a usage error.
+    commands: Set<String> = { "parse", "fmt", "check", "levels", "diagram", "gen-scala", "gen-lf" }
+    help_flags: Set<String> = { "--help", "-h", "help" }
+    default_package: String = "generated"
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- `--help`, `-h` or `help` prints the usage and succeeds.
+rule HelpShown {
+    when: LfsRuns(invocation, command)
+    requires: command in config.help_flags
+    ensures: invocation.exit_code = 0
+    ensures: invocation.out = usage(invocation.tool)
+}
+
+-- No command, an unknown command, or a command with the wrong number of file arguments: exit
+-- code 2 and the usage on standard error.
+rule UsageError {
+    when: LfsRuns(invocation, command)
+    requires: command not in config.commands + config.help_flags or not well_formed(invocation)
+    ensures: invocation.exit_code = 2
+    ensures: invocation.err = usage(invocation.tool)
+}
+
+-- A command that reads a file or a directory that does not exist: exit code 1 and a
+-- `file not found` (or `directory not found`) diagnostic that names it.
+rule InputNotFound {
+    when: LfsReadsInput(invocation, path)
+    requires: not input_exists(path)
+    ensures: invocation.exit_code = 1
+    ensures: invocation.err = not_found_diagnostic(path)
+}
+
+-- `parse f`: `ok` when the file parses.
+rule ParseAccepts {
+    when: ParseRuns(invocation, file)
+    requires: file.parses
+    ensures: invocation.exit_code = 0
+    ensures: invocation.out = "ok"
+}
+
+-- `parse f`: exit code 1 and the parse error (line, column, message) when it does not.
+rule ParseRejects {
+    when: ParseRuns(invocation, file)
+    requires: not file.parses
+    ensures: invocation.exit_code = 1
+    ensures: invocation.err = parse_error(file)
+}
+
+-- `fmt f...`: prints the formatted text of every file.
+rule FmtPrints {
+    when: FmtRuns(invocation, files)
+    requires: files.all(f => f.parses)
+    ensures: invocation.exit_code = 0
+    ensures: invocation.out = formatted_text(files)
+}
+
+-- `fmt --check f...`: succeeds silently when every file is formatted.
+rule FmtCheckPasses {
+    when: FmtCheckRuns(invocation, files)
+    requires: files.all(f => f.parses and f.formatted)
+    ensures: invocation.exit_code = 0
+    ensures: invocation.err = ""
+}
+
+-- `fmt --check f...`: exit code 1 and one `not formatted: <path>` line per file that is not.
+rule FmtCheckFails {
+    when: FmtCheckRuns(invocation, files)
+    requires: files.any(f => f.parses and not f.formatted)
+    ensures: invocation.exit_code = 1
+    ensures: invocation.err = not_formatted_lines(files)
+}
+
+-- `fmt --write f...`: rewrites every file that is not formatted; afterwards `--check` passes.
+rule FmtWrites {
+    when: FmtWriteRuns(invocation, files)
+    requires: files.all(f => f.parses)
+    ensures: invocation.exit_code = 0
+    ensures:
+        for f in files:
+            f.formatted = true
+}
+
+-- `fmt`: a file that does not parse gives exit code 1 and its parse error. `--check` and
+-- `--write` do the same; `--write` does not change that file.
+rule FmtRejectsParseErrors {
+    when: FmtRuns(invocation, files)
+    requires: files.any(f => not f.parses)
+    ensures: invocation.exit_code = 1
+    ensures: invocation.err != ""
+}
+
+-- `check f`: `ok` when the validator finds no error.
+rule CheckAccepts {
+    when: CheckRuns(invocation, file)
+    requires: file.valid
+    ensures: invocation.exit_code = 0
+    ensures: invocation.out = "ok"
+}
+
+-- `check f`: exit code 1 and one diagnostic per problem (file:line:column: message).
+rule CheckRejects {
+    when: CheckRuns(invocation, file)
+    requires: not file.valid
+    ensures: invocation.exit_code = 1
+    ensures: invocation.err = diagnostics(file)
+}
+
+-- `levels f [--class C]`: one line `L<level> <reaction>` per reaction, in level order.
+rule LevelsListed {
+    when: LevelsRuns(invocation, file)
+    requires: file.assembles
+    ensures: invocation.exit_code = 0
+    ensures: invocation.out = level_lines(file)
+}
+
+-- `diagram f [--mermaid] [--precedence] [--class C]`: a Graphviz or a Mermaid diagram.
+rule DiagramDrawn {
+    when: DiagramRuns(invocation, file, mermaid)
+    requires: file.assembles
+    ensures: invocation.exit_code = 0
+    ensures:
+        if mermaid:
+            invocation.out = mermaid_diagram(file)
+        else:
+            invocation.out = dot_diagram(file)
+}
+
+-- `levels`, `diagram` and `gen-scala` on a file that does not load or assemble: exit code 1
+-- and the diagnostics.
+rule AssemblyFails {
+    when: AssemblyCommandRuns(invocation, file)
+    requires: not file.assembles
+    ensures: invocation.exit_code = 1
+    ensures: invocation.err = diagnostics(file)
+}
+
+-- `gen-scala f [--package p] [--out dir]`: one Scala source for the file and one per imported
+-- file, in package `p` (default `generated`). With `--out` the sources are written as
+-- `dir/<Name>.scala` and their paths printed; without, the sources are printed. The generated
+-- `main` runs the program on the runtime of the tool's family. The generator does not run the
+-- validator: use `check` first.
+rule ScalaGenerated {
+    when: GenScalaRuns(invocation, file, package_name, out_dir)
+    requires: file.parses
+    requires: file.target_scala
+    ensures: invocation.exit_code = 0
+    ensures:
+        for source in sources_of(file):
+            GeneratedSource.created(
+                invocation: invocation,
+                from: source,
+                package_name: package_name,
+                path: if out_dir = null: null else: scala_name(source)
+            )
+}
+
+-- `gen-scala` of a file whose target is not Scala: exit code 1 (other targets are rejected).
+rule OtherTargetRejected {
+    when: GenScalaRuns(invocation, file, package_name, out_dir)
+    requires: file.parses
+    requires: not file.target_scala
+    ensures: invocation.exit_code = 1
+    ensures: invocation.err = diagnostics(file)
+}
+
+-- `gen-scala --tree dir --out out [--package p]`: every `.lf` file under `dir`, each in its own
+-- package `p.<subdirs>.<file name>` (lower case), written to `out` with the same tree; imports
+-- refer to the package of the imported file.
+rule TreeGenerated {
+    when: GenScalaTreeRuns(invocation, files, package_name, out_dir)
+    requires: out_dir != null
+    requires: files.all(f => f.parses and f.target_scala)
+    ensures: invocation.exit_code = 0
+    ensures:
+        for f in files:
+            GeneratedSource.created(
+                invocation: invocation,
+                from: f,
+                package_name: tree_package(package_name, f),
+                path: tree_path(f)
+            )
+}
+
+-- `gen-lf <class> [--out f]`: `is_program` holds for a `Reactor` class with a no-argument
+-- constructor or a generated `...Main` object on the classpath (see 024-lf-exporter). The LF text of a Scala reactor program on the classpath.
+rule LfExported {
+    when: GenLfRuns(invocation, class_name)
+    requires: is_program(class_name)
+    ensures: invocation.exit_code = 0
+    ensures: invocation.out = exported_lf(class_name)
+}
+
+-- `gen-lf` of a class that is not on the classpath or is not a program: exit code 1 and an error
+-- that names the class.
+rule ExportFails {
+    when: GenLfRuns(invocation, class_name)
+    requires: not is_program(class_name)
+    ensures: invocation.exit_code = 1
+    ensures: invocation.err = export_error(class_name)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Exit codes: 0 success, 1 the input is wrong (parse, validation, generation, export), 2 the
+-- command line is wrong (usage on standard error).
+invariant ExitCodes {
+    for i in Invocations:
+        i.exit_code in { 0, 1, 2 }
+}
+
+-- A usage error prints the usage and nothing else.
+invariant UsageOnlyOnUsageError {
+    for i in Invocations:
+        i.exit_code = 2 implies (i.out = "" and i.err = usage(i.tool))
+}
+
+-- Every generated program runs on the runtime of the tool that generated it.
+invariant GeneratedMainUsesOwnRuntime {
+    for s in GeneratedSources:
+        main_runtime(s) = s.invocation.runtime
+}

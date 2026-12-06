@@ -1,0 +1,32 @@
+(0, 0) main.s[0].c1.reaction_1 [main.s[0].c1.out=1]
+(0, 0) main.s[0].c2.reaction_1 [main.s[0].c2.out=1]
+(0, 0) main.s[1].c1.reaction_1 [main.s[1].c1.out=1]
+(0, 0) main.s[1].c2.reaction_1 [main.s[1].c2.out=1]
+(0, 0) main.reaction_1
+(1000000000, 0) main.s[0].c1.reaction_1 [main.s[0].c1.out=2]
+(1000000000, 0) main.s[0].c2.reaction_1 [main.s[0].c2.out=2]
+(1000000000, 0) main.s[1].c1.reaction_1 [main.s[1].c1.out=2]
+(1000000000, 0) main.s[1].c2.reaction_1 [main.s[1].c2.out=2]
+(1000000000, 0) main.reaction_1
+(2000000000, 0) main.s[0].c1.reaction_1 [main.s[0].c1.out=3]
+(2000000000, 0) main.s[0].c2.reaction_1 [main.s[0].c2.out=3]
+(2000000000, 0) main.s[1].c1.reaction_1 [main.s[1].c1.out=3]
+(2000000000, 0) main.s[1].c2.reaction_1 [main.s[1].c2.out=3]
+(2000000000, 0) main.reaction_1
+(3000000000, 0) main.s[0].c1.reaction_1 [main.s[0].c1.out=4]
+(3000000000, 0) main.s[0].c2.reaction_1 [main.s[0].c2.out=4]
+(3000000000, 0) main.s[1].c1.reaction_1 [main.s[1].c1.out=4]
+(3000000000, 0) main.s[1].c2.reaction_1 [main.s[1].c2.out=4]
+(3000000000, 0) main.reaction_1
+(4000000000, 0) main.s[0].c1.reaction_1 [main.s[0].c1.out=5]
+(4000000000, 0) main.s[0].c2.reaction_1 [main.s[0].c2.out=5]
+(4000000000, 0) main.s[1].c1.reaction_1 [main.s[1].c1.out=5]
+(4000000000, 0) main.s[1].c2.reaction_1 [main.s[1].c2.out=5]
+(4000000000, 0) main.reaction_1
+(5000000000, 0) main.s[0].c1.reaction_1 [main.s[0].c1.out=6]
+(5000000000, 0) main.s[0].c2.reaction_1 [main.s[0].c2.out=6]
+(5000000000, 0) main.s[1].c1.reaction_1 [main.s[1].c1.out=6]
+(5000000000, 0) main.s[1].c2.reaction_1 [main.s[1].c2.out=6]
+(5000000000, 0) main.reaction_1
+(5000000000, 0) main.reaction_2
+final (5000000000, 0)

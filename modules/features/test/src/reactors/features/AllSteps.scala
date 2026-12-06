@@ -7,9 +7,12 @@ trait AllSteps
     extends World
     with BankSteps
     with CentralizedSteps
+    with CliSteps
+    with ConformanceSteps
     with ConnectionSteps
     with DeadlineSteps
     with EnclaveSteps
+    with ExampleSteps
     with FederationSteps
     with InterplaySteps
     with LfDiagramSteps

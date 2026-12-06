@@ -1,0 +1,5 @@
+(0, 0) main.source.reaction_1 [main.source.out=40]
+(500000000, 0) main.compute.reaction_1 [main.compute.out=42]
+(1000000000, 0) main.sink.reaction_1
+(1000000000, 1) main.sink.reaction_2
+final (1000000000, 1)

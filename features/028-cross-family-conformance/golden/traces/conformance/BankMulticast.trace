@@ -1,0 +1,57 @@
+(0, 0) main.bar.foo[0].c.reaction_1 [main.bar.foo[0].c.out=1]
+(0, 0) main.bar.foo[1].c.reaction_1 [main.bar.foo[1].c.out=1]
+(0, 0) main.bar.foo[2].c.reaction_1 [main.bar.foo[2].c.out=1]
+(0, 0) main.bar.foo[3].c.reaction_1 [main.bar.foo[3].c.out=1]
+(0, 0) main.bar.foo[0].d.reaction_1
+(0, 0) main.bar.foo[1].d.reaction_1
+(0, 0) main.bar.foo[2].d.reaction_1
+(0, 0) main.bar.foo[3].d.reaction_1
+(0, 0) main.d[0].reaction_1
+(0, 0) main.d[1].reaction_1
+(0, 0) main.d[2].reaction_1
+(0, 0) main.d[3].reaction_1
+(1000000000, 0) main.bar.foo[0].c.reaction_1 [main.bar.foo[0].c.out=2]
+(1000000000, 0) main.bar.foo[1].c.reaction_1 [main.bar.foo[1].c.out=2]
+(1000000000, 0) main.bar.foo[2].c.reaction_1 [main.bar.foo[2].c.out=2]
+(1000000000, 0) main.bar.foo[3].c.reaction_1 [main.bar.foo[3].c.out=2]
+(1000000000, 0) main.bar.foo[0].d.reaction_1
+(1000000000, 0) main.bar.foo[1].d.reaction_1
+(1000000000, 0) main.bar.foo[2].d.reaction_1
+(1000000000, 0) main.bar.foo[3].d.reaction_1
+(1000000000, 0) main.d[0].reaction_1
+(1000000000, 0) main.d[1].reaction_1
+(1000000000, 0) main.d[2].reaction_1
+(1000000000, 0) main.d[3].reaction_1
+(2000000000, 0) main.bar.foo[0].c.reaction_1 [main.bar.foo[0].c.out=3]
+(2000000000, 0) main.bar.foo[1].c.reaction_1 [main.bar.foo[1].c.out=3]
+(2000000000, 0) main.bar.foo[2].c.reaction_1 [main.bar.foo[2].c.out=3]
+(2000000000, 0) main.bar.foo[3].c.reaction_1 [main.bar.foo[3].c.out=3]
+(2000000000, 0) main.bar.foo[0].d.reaction_1
+(2000000000, 0) main.bar.foo[1].d.reaction_1
+(2000000000, 0) main.bar.foo[2].d.reaction_1
+(2000000000, 0) main.bar.foo[3].d.reaction_1
+(2000000000, 0) main.d[0].reaction_1
+(2000000000, 0) main.d[1].reaction_1
+(2000000000, 0) main.d[2].reaction_1
+(2000000000, 0) main.d[3].reaction_1
+(3000000000, 0) main.bar.foo[0].c.reaction_1 [main.bar.foo[0].c.out=4]
+(3000000000, 0) main.bar.foo[1].c.reaction_1 [main.bar.foo[1].c.out=4]
+(3000000000, 0) main.bar.foo[2].c.reaction_1 [main.bar.foo[2].c.out=4]
+(3000000000, 0) main.bar.foo[3].c.reaction_1 [main.bar.foo[3].c.out=4]
+(3000000000, 0) main.bar.foo[0].d.reaction_1
+(3000000000, 0) main.bar.foo[1].d.reaction_1
+(3000000000, 0) main.bar.foo[2].d.reaction_1
+(3000000000, 0) main.bar.foo[3].d.reaction_1
+(3000000000, 0) main.d[0].reaction_1
+(3000000000, 0) main.d[1].reaction_1
+(3000000000, 0) main.d[2].reaction_1
+(3000000000, 0) main.d[3].reaction_1
+(3000000000, 0) main.bar.foo[0].d.reaction_2
+(3000000000, 0) main.bar.foo[1].d.reaction_2
+(3000000000, 0) main.bar.foo[2].d.reaction_2
+(3000000000, 0) main.bar.foo[3].d.reaction_2
+(3000000000, 0) main.d[0].reaction_2
+(3000000000, 0) main.d[1].reaction_2
+(3000000000, 0) main.d[2].reaction_2
+(3000000000, 0) main.d[3].reaction_2
+final (3000000000, 0)

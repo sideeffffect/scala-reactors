@@ -1,0 +1,22 @@
+(0, 0) main.a1.reaction_1 [main.a1.out=1]
+(0, 0) main.a2.reaction_1 [main.a2.out=2]
+(0, 0) main.a3.reaction_1 [main.a3.out=3]
+(1000000000, 0) main.b[0].reaction_1
+(1000000000, 0) main.b[1].reaction_1
+(1000000000, 0) main.b[2].reaction_1
+(1000000000, 0) main.b[3].reaction_1
+(1000000000, 0) main.b[4].reaction_1
+(1000000000, 0) main.b[5].reaction_1
+(1000000000, 0) main.b[6].reaction_1
+(1000000000, 0) main.b[7].reaction_1
+(1000000000, 0) main.b[8].reaction_1
+(1000000000, 1) main.b[0].reaction_2
+(1000000000, 1) main.b[1].reaction_2
+(1000000000, 1) main.b[2].reaction_2
+(1000000000, 1) main.b[3].reaction_2
+(1000000000, 1) main.b[4].reaction_2
+(1000000000, 1) main.b[5].reaction_2
+(1000000000, 1) main.b[6].reaction_2
+(1000000000, 1) main.b[7].reaction_2
+(1000000000, 1) main.b[8].reaction_2
+final (1000000000, 1)

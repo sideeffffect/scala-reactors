@@ -49,7 +49,7 @@ static. Code: `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `res
   `on_watchdog_expired = "reset(Degraded)"`. The primary hangs from 40 ms; the watchdog armed at
   30 ms expires at (55 ms, 1); the backup's commands are applied from 60 ms.
 
-Tests (`ExamplesContract`, both `examples-*` suites): behaviour; the Scala DSL twin
+Tests (feature 027, `features/027-examples/`, on both families; was `ExamplesContract`): behaviour; the Scala DSL twin
 `modules/examples-common/test/src/examples/ResilientDsl.scala` (library `DynamicBank`, same
 names and reaction order) gives the same trace; LF → Scala → LF and formatter round trips;
 validator. `crosscheck/CrossFederationSuite` "federated example on both runtimes (in memory):

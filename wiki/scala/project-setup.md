@@ -21,13 +21,13 @@ munit-cats-effect `2.2.1`, munit-scalacheck `1.3.1`, scalacheck-effect-munit `2.
 | `lfparser-typelevel` | lfsyntax, cats-parse (test: + lfsyntax.test) | cats-parse `LfParser` (`reactors.lf.typelevel.Parser`) |
 | `lfparser-zio` | lfsyntax (test: + lfsyntax.test) | hand-written `LfParser` (`reactors.lf.zio.Parser`) |
 | `lf` | core, lfsyntax (test: + core.test) | validator, elaborator, generators, diagrams; abstract test suites ([LF Tools](../project/lf-tools.md)) |
-| `lfs-common` | lf | `lfs` commands: `reactors.cli.Lfs(name, parser, runtime)`; abstract `CliContract` |
+| `lfs-common` | lf | `lfs` commands: `reactors.cli.Lfs(name, parser, runtime)` (tests: feature 026) |
 | `lfs-typelevel` | lfs-common, lfparser-typelevel (test: + lfs-common.test, lf.test) | tool, `mainClass = reactors.cli.typelevel.Main` |
 | `lfs-zio` | lfs-common, lfparser-zio (test: + lfs-common.test, lf.test) | tool, `mainClass = reactors.cli.zio.Main` |
-| `examples-common` | none; `lfSources` = `lf/` (test: + lf) | LF example and conformance programs; abstract `ExamplesContract` |
+| `examples-common` | none; `lfSources` = `lf/` (test: + lf) | LF example and conformance programs; test helpers `Examples` (loads a generated program by reflection), `Canon`, `ResilientDsl` (tests: feature 027) |
 | `examples-typelevel` | runtime-typelevel; generated sources from `lfs-typelevel` (test: + examples-common.test, lfs-typelevel) | the examples on cats-effect |
 | `examples-zio` | runtime-zio; generated sources from `lfs-zio`; `-experimental` (test: + examples-common.test, lfs-zio) | the examples on zio-blocks |
-| `crosscheck` | test only: examples-typelevel, examples-common.test, runtime-zio, lfs-typelevel, lfs-zio, lfsyntax.test | both runtimes and both parsers against each other |
+| `crosscheck` | test only: examples-typelevel, examples-common.test, runtime-zio, lfs-typelevel, lfs-zio, lfsyntax.test | both families in one JVM; 2026-12-06: runtime and parser checks moved to feature 028 (references), left: `ParserDifferentialSuite`, `CrossFederationSuite` (being ported) |
 
 Rule (2026-12-03, owner): a module depends on one library family (Typelevel: cats-effect, fs2,
 cats-parse; ZIO: zio-blocks) or on none. Only `crosscheck` uses both. Shared code goes into

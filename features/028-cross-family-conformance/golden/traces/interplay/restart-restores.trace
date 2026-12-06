@@ -1,0 +1,38 @@
+(0, 0) main.pool.grow
+(0, 0) main.pool.reaction_2
+(0, 0) main.pool.fixed.reaction_1 [main.pool.fixed.out=70]
+(0, 0) main.pool.w0.reaction_1 [main.pool.w0.out=0]
+(10000000, 0) main.pool.grow
+(10000000, 0) main.pool.reaction_2
+(10000000, 0) main.pool.w1.reaction_1 [main.pool.w1.out=10]
+(10000000, 0) main.pool.fixed.reaction_3
+(20000000, 0) main.pool.grow
+(20000000, 0) main.pool.reaction_2
+(20000000, 0) main.pool.w2.reaction_1 [main.pool.w2.out=20]
+(30000000, 0) main.pool.grow
+(30000000, 0) main.pool.reaction_2 [!=Crashed(main.pool,main.pool.reaction_2,java.lang.IllegalStateException: pool)]
+(30000000, 0) main.pool.w3.reaction_1 [main.pool.w3.out=30]
+(30000000, 1) main.reaction_1 [main.log=Vector(Crashed(main.pool,main.pool.reaction_2,java.lang.IllegalStateException: pool))]
+(30000000, 1) main.pool.grow
+(30000000, 1) main.pool.reaction_2
+(30000000, 1) main.pool.fixed.reaction_1 [main.pool.fixed.out=70]
+(30000000, 1) main.pool.w0.reaction_1 [main.pool.w0.out=0]
+(40000000, 0) main.pool.grow
+(40000000, 0) main.pool.reaction_2
+(40000000, 0) main.pool.w1.reaction_1 [main.pool.w1.out=10]
+(40000000, 0) main.pool.fixed.reaction_3
+(50000000, 0) main.pool.grow
+(50000000, 0) main.pool.reaction_2
+(50000000, 0) main.pool.w2.reaction_1 [main.pool.w2.out=20]
+(60000000, 0) main.pool.grow
+(60000000, 0) main.pool.reaction_2
+(60000000, 0) main.pool.w3.reaction_1 [main.pool.w3.out=30]
+(70000000, 0) main.pool.grow
+(70000000, 0) main.pool.reaction_2
+(70000000, 0) main.pool.w4.reaction_1 [main.pool.w4.out=40]
+(70000000, 1) main.pool.w0.reaction_3
+(70000000, 1) main.pool.w1.reaction_3
+(70000000, 1) main.pool.w2.reaction_3
+(70000000, 1) main.pool.w3.reaction_3
+(70000000, 1) main.pool.w4.reaction_3
+final (70000000, 1)

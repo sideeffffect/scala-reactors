@@ -1,0 +1,5 @@
+(0, 0) main.s.reaction_2
+(0, 1) main.s.reaction_1 [main.s.y=42]
+(0, 1) main.d.reaction_1
+(0, 2) main.d.reaction_2
+final (0, 2)

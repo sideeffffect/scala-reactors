@@ -1,0 +1,11 @@
+(1000000000, 0) main.w.reaction_1 [main.w.d=42]
+(1000000000, 0) main.reaction_1
+(2000000000, 0) main.w.reaction_1 [main.w.d=42]
+(2000000000, 0) main.reaction_1
+(2500000000, 1) main.w.reaction_2 [main.w.d=1]
+(2500000000, 1) main.reaction_1
+(3000000000, 0) main.w.reaction_1 [main.w.d=42]
+(3000000000, 0) main.reaction_1
+(3000000000, 0) main.w.reaction_3
+(3000000000, 0) main.reaction_2
+final (3000000000, 0)

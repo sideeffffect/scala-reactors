@@ -1,0 +1,5 @@
+(0, 0) main.h.reaction_1
+(5000000, 0) main.h.reaction_2 [main.h.out=0]
+(5000000, 1) main.reaction_1 [main.log=Vector(Crashed(main.h,main.h.wd,java.lang.IllegalStateException: handler))]
+(20000000, 0) main.reaction_2
+final (20000000, 1)

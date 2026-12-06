@@ -1,6 +1,6 @@
 # Allium Features: Spec, Document, Scenarios
 
-> Sources: Project owner, 2026-12-06; scala-allium 0.1.0 README and docs/testing-strategy.md (github.com/Chili-Piper/scala-allium); Allium language reference 3 (juxt/allium); first-hand setup, 2026-12-06
+> Sources: Project owner, 2026-12-06; scala-allium 0.1.0 README and docs/testing-strategy.md (github.com/Chili-Piper/scala-allium); Allium language reference 3 (juxt/allium); first-hand setup, 2026-12-06; features 026–028, 2026-12-06
 > Raw: none (owner decision and first-hand setup)
 
 ## Overview
@@ -84,6 +84,23 @@ flowchart LR
   same diagnostics as CI.
 
 ## Gotchas
+
+- A Gherkin doc string has no final newline; a step that writes it as a file should add one
+  (the formatter's output ends with `\n`, so `fmt --check` fails otherwise).
+- Generated programs (`examples-*`) are invisible to `features.test` at compile time but on the
+  class path of `features-*` at run time: load them by reflection (`examples.Examples.mainOf`,
+  `Class.forName`). Each `features-*` module has exactly one `examples-*`, so no `Family` method
+  is needed (decision for 027/028, 2026-12-06).
+- Agreement of the two families is stated against a stored reference (feature 028:
+  `features/028-cross-family-conformance/golden/`): a missing reference is written from the run
+  and the scenario fails, so new references show up in review. Non-`.feature` files in a feature
+  directory do not disturb the gate.
+- `allium check` warns `entity.unused` / `definition.unused` when an external entity or enum is
+  used only through untyped trigger parameters; a black-box function (`is_program(name)`) or a
+  boolean trigger parameter avoids the warning. `config` entries give `config_default`
+  obligations; cover them with a scenario that uses the default.
+- Cucumber expressions: `worker(s)` is optional text; `{durations}` takes a bare list, not a
+  quoted string.
 
 - Cucumber passes with 0 scenarios (wrong glue package or path): `FeatureRunner` fails on
   `0 scenarios`.
