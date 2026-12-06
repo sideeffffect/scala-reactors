@@ -473,8 +473,11 @@ object Engine:
     /** Tag below which no more message can come on link `e`. */
     def knownBelow(e: Int): Tag = synchronized(known(e))
 
-    /** Sends a link value (`Some`) or its absence (`None`) at receiver tag `tag`. */
-    def sendLink(e: ChannelEdge, tag: Option[Tag], value: Option[Any]): Unit = synchronized {
+    /** Sends a link value (`Some`) or its absence (`None`) at receiver tag `tag`. `e0` may come
+      * from a reassembled program: link ids are stable, port ids are not.
+      */
+    def sendLink(e0: ChannelEdge, tag: Option[Tag], value: Option[Any]): Unit = synchronized {
+      val e = asm.edges(e0.id)
       link.foreach { l =>
         val to = if centralized then Transport.Rti else asm.federateOf(asm.ports(e.dst).owner)
         value match
@@ -734,6 +737,11 @@ object Engine:
 
     private def supervised(r: Reactor): Boolean = asm.cover(asm.reactorId(r)).isDefined
 
+    /** A failure of `r` is a fault: under a supervisor, or in a federate (without one, it stops the
+      * federation, see [[raise]]).
+      */
+    private def faultable(r: Reactor): Boolean = federated || supervised(r)
+
     private def stopTag: Option[Tag] = coord.stopTag
     private val timeoutTag = cfg.timeout.map(d => Tag(startTime + d.toNanos, 0))
     private def levelEnds(a: Assembly): Array[Int] =
@@ -977,9 +985,9 @@ object Engine:
             throw ReactorError(s"watchdog $w: pure handlers are not supported")
           case Body.Empty => (None, () => ())
       catch
-        case NonFatal(e) if supervised(w.owner) => (Some(e.toString), () => ())
-        case e: ReactorError                    => throw e
-        case e: Exception                       =>
+        case NonFatal(e) if faultable(w.owner) => (Some(e.toString), () => ())
+        case e: ReactorError                   => throw e
+        case e: Exception                      =>
           throw ReactorError(s"watchdog $w handler failed at ${t.relativeTo(startTime)}: $e")
 
     /** What a watchdog handler can do: state of its reactor, its physical actions, stop. */
@@ -1228,7 +1236,7 @@ object Engine:
             case None    => run()
           rid -> buf
         catch
-          case NonFatal(e) if supervised(r.owner) =>
+          case NonFatal(e) if faultable(r.owner) =>
             rid -> Buffer.failed(Fault.Crashed(r.owner.fqn, r.fqn, e.toString))
           case e: ReactorError => throw e
           case e: Exception    =>
@@ -1386,7 +1394,7 @@ object Engine:
                 case a           =>
                   s"mutation $m at ${current.relativeTo(startTime)} rejected: " +
                     a.asInstanceOf[AssemblyError].errors.mkString("; ")
-              if supervised(owner) then
+              if faultable(owner) then
                 failed(rid) =
                   Buffer.failed(Fault.Crashed(owner.fqn, m.fqn, ReactorError(why).toString))
               else throw ReactorError(why)
@@ -1541,6 +1549,8 @@ object Engine:
         activeMode.remove(r)
         modeRequests.remove(r)
       }
+      // Real time: a handler that fires before the reassembly does nothing.
+      asm.watchdogs.foreach(w => if gone.contains(w.owner) then gen(w).incrementAndGet())
       dying.clear()
       rebuild(touched) {
         roots.foreach { r =>

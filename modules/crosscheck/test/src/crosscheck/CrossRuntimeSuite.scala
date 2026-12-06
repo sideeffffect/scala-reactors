@@ -58,3 +58,18 @@ class CrossRuntimeSuite extends munit.FunSuite:
       check(n, make, cfg, sameTrace = true)
       check(n, make, cfg.copy(workers = 4), sameTrace = true)
   }
+
+  reactors.InterplayPrograms.deterministic.foreach { (n, make) =>
+    test(s"interplay on both runtimes, 1 and 4 workers: $n"):
+      val cfg = RunConfig(fast = true, timeout = Some(75.ms))
+      val t1 = typelevel(make(), cfg)
+      val runs = Vector(
+        typelevel(make(), cfg.copy(workers = 4)),
+        zio(make(), cfg),
+        zio(make(), cfg.copy(workers = 4))
+      )
+      runs.foreach { r =>
+        assertEquals(r.trace, t1.trace, n)
+        assertEquals(r.finalTag, t1.finalTag, n)
+      }
+  }

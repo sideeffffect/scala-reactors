@@ -392,7 +392,13 @@ object Assembly:
     * are recomputed only downstream of the change ([[Dag.update]]).
     */
   private[reactors] def reassemble(old: Assembly, touched: Set[Reactor]): Assembly =
-    build(old.main, Some(old -> touched))
+    val n = build(old.main, Some(old -> touched))
+    // Frames name links by edge id: the federation's own connections come first, so a mutation
+    // inside a federate does not renumber them.
+    def ids(a: Assembly) = a.links.map(e => (e.id, a.ports(e.src), a.ports(e.dst)))
+    if ids(n) != ids(old) then
+      throw AssemblyError(Vector("a mutation changed the federation's links"))
+    n
 
   private def build(main: Reactor, prev: Option[(Assembly, Set[Reactor])]): Assembly =
     if main.parent.isDefined then throw AssemblyError(Vector(s"$main is not a top-level reactor"))
