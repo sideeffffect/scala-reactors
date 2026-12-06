@@ -125,10 +125,11 @@ Keep pile-up (thesis semantics). Reasons:
 `update` is not in the thesis. Our pile-up keeps both events (case F), but 0 ms apart, so
 min_spacing does not hold. lsk567's TODO (fall back to `defer`) would give min_spacing; it is not
 implemented anywhere yet. Open question.
-Tests: `ActionPropertySuite` "min spacing policies follow the lf_schedule_trigger rules"
-(now also `min_spacing = 0`) and "same-tag collisions follow the thesis algorithm" (cases B-F,
-H). A mutation that removes pile-up for actions with min_spacing (the reactor-c behaviour) fails
-both tests.
+Tests: feature `features/006-logical-actions` (spec `specs/006-logical-actions.allium`): the
+"for any" scenario (model of Algorithm 2 plus `update`, `min_spacing` none, 0 or 1-10 ms, both
+families) and the scenario outline "same-tag collisions follow the thesis algorithm" (cases B-H;
+A and I as rule scenarios). A mutation that removes pile-up for actions with min_spacing (the
+reactor-c behaviour) fails both.
 
 ## See Also
 

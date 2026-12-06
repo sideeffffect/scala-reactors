@@ -210,14 +210,20 @@ object features extends Common:
 /** Runs the scenarios of `features` on the runtime and parser of one library family. */
 trait FeaturesModule extends Common:
   def family: ModuleRef[ExamplesModule]
+
+  /** Test libraries of the family (Typelevel: `TestControl` for virtual time). */
+  def familyTestDeps: Seq[Dep] = Seq.empty
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(features.test, family(), family().lfs())
+    override def mvnDeps = super.mvnDeps() ++ familyTestDeps
     def forkEnv = Task {
       super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
     }
 
 object `features-typelevel` extends FeaturesModule:
   def family = ModuleRef(`examples-typelevel`)
+  override def familyTestDeps =
+    Seq(mvn"org.typelevel::cats-effect-testkit:${Versions.catsEffect}")
 
 object `features-zio` extends FeaturesModule:
   def family = ModuleRef(`examples-zio`)

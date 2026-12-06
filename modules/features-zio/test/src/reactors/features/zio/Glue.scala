@@ -3,7 +3,7 @@ package reactors.features.zio
 import _root_.zio.blocks.async.*
 import reactors.*
 import reactors.cli.Lfs
-import reactors.features.{AllSteps, Family, FeatureRunner}
+import reactors.features.{AllSteps, Family, FeatureRunner, Outside, VirtualClock, VirtualRun}
 import reactors.lf.LfParser
 import reactors.zio.{Runtime, TcpTransport, given}
 
@@ -23,6 +23,10 @@ object Zio extends Family:
       drive((a, v) => run.schedule(a, v), () => run.stop())
       run.join.block
     }
+
+  /** zio-blocks has no virtual time: the shared engine under [[VirtualClock]]. */
+  def runVirtual(main: Reactor, cfg: RunConfig, seed: Long, outside: Vector[Outside]): VirtualRun =
+    VirtualClock.run(main, cfg, seed, outside)
 
   def runFederation(main: Federation, cfg: RunConfig, transport: Transport): Vector[RunResult] =
     Runtime.federationResults(main, cfg, transport).block

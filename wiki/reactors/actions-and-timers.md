@@ -91,12 +91,15 @@ main reactor {
 - Since logical time normally lags physical time (t < T), the event is in the logical future.
   In fast mode this is not true. Then reactor-c clamps a too-early time to the current time only
   in debug builds. Assumption: treat fast mode plus physical actions as unsupported.
-- Edge case (verified by `ActionPropertySuite`): a call at the start instant with min delay 0
+- Edge case (verified by feature 007, rule `PhysicalTagNotInPast`): a call at the start instant with min delay 0
   gives `(start, 1)`, because the start tag `(start, 0)` has already run (rule 5 above).
 - The tag of a physical action event is a measurement of when the external event happened. This
   is the bridge from the physical world into logical time.
 - A program with physical actions needs `keepalive: true`, otherwise it stops on an empty event
-  queue (starvation).
+  queue (starvation). Note: the handbook's Termination page says starvation needs "no physical
+  actions"; reactor-c's `_lf_next_locked` reads only the queue and `keepalive`. This project
+  follows the runtime code (keepalive must be set); no decision recorded (open question,
+  2026-12-06, feature 007/008 documents).
 
 ```lf
 target C { keepalive: true }

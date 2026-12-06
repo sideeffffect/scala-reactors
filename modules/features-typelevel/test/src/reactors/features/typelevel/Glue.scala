@@ -1,12 +1,17 @@
 package reactors.features.typelevel
 
 import cats.effect.IO
+import cats.effect.testkit.TestControl
+import cats.syntax.all.*
 import cats.effect.unsafe.implicits.global
 import reactors.*
 import reactors.cli.Lfs
-import reactors.features.{AllSteps, Family, FeatureRunner}
+import reactors.features.{AllSteps, Family, FeatureRunner, Outside, VirtualRun}
 import reactors.lf.LfParser
 import reactors.typelevel.{Runtime, TcpTransport}
+
+import java.util.Base64
+import scala.concurrent.duration.{FiniteDuration, NANOSECONDS}
 
 /** The Typelevel family: cats-effect runtime, cats-parse parser, `lfs-typelevel`. */
 object Typelevel extends Family:
@@ -28,6 +33,21 @@ object Typelevel extends Family:
         ) *> run.join
       }
       .unsafeRunSync()
+
+  /** `TestControl` seeds are Base64 of a decimal `Long`. */
+  def runVirtual(main: Reactor, cfg: RunConfig, seed: Long, outside: Vector[Outside]): VirtualRun =
+    val prog = Runtime
+      .start(main, cfg)
+      .use { run =>
+        outside.traverse_ {
+          case Outside.Sleep(d)       => IO.sleep(FiniteDuration(d.toNanos, NANOSECONDS))
+          case Outside.Schedule(a, v) => run.schedule(a.asInstanceOf[Action[Any]], v)
+          case Outside.Stop           => run.stop
+        } *> run.join
+      }
+      .flatMap(r => IO.realTime.map(t => VirtualRun(r, Duration.nanos(t.toNanos))))
+    val s = Base64.getEncoder.encodeToString(seed.toString.getBytes)
+    TestControl.executeEmbed(prog, seed = Some(s)).unsafeRunSync()
 
   def runFederation(main: Federation, cfg: RunConfig, transport: Transport): Vector[RunResult] =
     Runtime.federationResults(main, cfg, transport).unsafeRunSync()

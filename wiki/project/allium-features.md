@@ -94,6 +94,13 @@ flowchart LR
 - Obligation ids embed `requires` indexes (`rule-failure.TimerFires.2`): reordering `requires`
   renumbers them; the gate then reports unknown markers.
 - A scenario may carry several `@obligation:` tags when one run proves several obligations.
+- `Scenario Outline` with an `Examples` table works (cucumber-scala and the gate); a tag on the
+  outline covers its obligations when it has rows.
+- A regex step (`"""^the logical action delivers (.+)$"""`) matches any suffix: a second step
+  with the same prefix is ambiguous for Cucumber. Make the prefixes distinct.
+- Physical-time scenarios use `Family.runVirtual` (virtual clock: Typelevel `TestControl`, ZIO
+  `VirtualClock` over the shared engine) and the steps of `VirtualClockSteps`
+  ("the program runs under a virtual clock in real time with ... timeout ...", outside script).
 
 ## See Also
 

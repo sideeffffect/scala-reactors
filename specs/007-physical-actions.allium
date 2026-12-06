@@ -1,0 +1,145 @@
+-- allium: 3
+-- Physical actions: events from outside the program (other threads, callbacks). The tag is a
+-- measurement: the physical time of the call plus the delay.
+-- Sources: Lingua Franca handbook "Actions", physical actions (raw/lingua-franca/lf-handbook-actions.md);
+-- reactor-c `lf_schedule_trigger` (raw/lingua-franca/reactor-c-schedule-trigger.md); Lohstroh 2020
+-- thesis, Section 2.5 (raw/papers/2020-12-21-lohstroh-phd-thesis-reactors.md).
+-- Implementation: modules/core/src/reactors/Engine.scala `Program.schedule`,
+-- `Scheduler.enqueuePhysical`, `schedulePhysical`, `drainInbox`, `scheduleAction`;
+-- runtime-typelevel / runtime-zio `Running.schedule`, `Running.stop`.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A running reactor program (see 008-startup-shutdown-stop). Times are relative to the start.
+-- `physical_time` is the physical clock now; `current_*` the last tag that started.
+external entity Program {
+    physical_time: Duration
+    current_time: Duration
+    current_microstep: Integer
+    final_time: Duration?
+    final_microstep: Integer?
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+entity Action {
+    program: Program
+    is_physical: Boolean
+    min_delay: Duration
+    -- With min_spacing, the spacing policy of 006-logical-actions applies.
+    min_spacing: Duration?
+
+    events: PhysicalEvent with action = this
+}
+
+-- One event of a physical action, with the physical time of the call that made it.
+entity PhysicalEvent {
+    action: Action
+    call_time: Duration
+    -- Calls of one action are numbered in the order they happen.
+    call_index: Integer
+    time: Duration
+    microstep: Integer
+    payload: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Any thread outside the program schedules a physical action. The proposed time is the physical
+-- time of the call + max(extra, 0) + min_delay. A logical action cannot be scheduled from
+-- outside: the call fails.
+rule OutsideSchedules {
+    when: ScheduleFromOutside(action, extra, payload)
+    requires: action.is_physical
+    ensures: PhysicalTagProposed(action: action,
+        time: action.program.physical_time + max(extra, 0.seconds) + action.min_delay,
+        payload: payload)
+}
+
+-- A reaction may also schedule a physical action. The call takes effect after the reaction, at
+-- the physical time of that moment (not at the logical time of the reaction).
+rule ReactionSchedulesPhysical {
+    when: ReactionSchedulesPhysicalAction(action, extra, payload)
+    ensures: PhysicalTagProposed(action: action,
+        time: action.program.physical_time + max(extra, 0.seconds) + action.min_delay,
+        payload: payload)
+}
+
+-- Without min_spacing the proposed time stands.
+rule PhysicalWithoutSpacing {
+    when: PhysicalTagProposed(action, time, payload)
+    requires: action.min_spacing = null
+    ensures: PhysicalTagSpaced(action: action, time: time, payload: payload)
+}
+
+-- With min_spacing the rules of 006-logical-actions apply (SpacingRespected, SpacingViolated,
+-- DeferMovesEvent, DropDiscardsEvent, ReplaceOverwritesQueued, ReplaceDefersWhenGone,
+-- UpdateRemovesPrevious) with microstep 0. For a physical action the last event L may already
+-- have run when the call comes, so replace and update depend on that race.
+rule PhysicalWithSpacing {
+    when: PhysicalTagProposed(action, time, payload)
+    requires: action.min_spacing != null
+    ensures: ActionTagProposed(action: action, time: time, microstep: 0, payload: payload)
+}
+
+-- Normally logical time lags physical time, so the tag (time, 0) is in the logical future.
+rule PhysicalTagInFuture {
+    when: PhysicalTagSpaced(action, time, payload)
+    requires: time > action.program.current_time
+    ensures: PhysicalTagChosen(action: action, time: time, microstep: 0, payload: payload)
+}
+
+-- A tag at or before the current tag moves to the next microstep of the current tag. Example:
+-- a call at the start instant with min_delay 0 gives (0, 1), because the start tag (0, 0) has
+-- already run.
+rule PhysicalTagNotInPast {
+    when: PhysicalTagSpaced(action, time, payload)
+    requires: time <= action.program.current_time
+    ensures: PhysicalTagChosen(action: action, time: action.program.current_time,
+        microstep: action.program.current_microstep + 1, payload: payload)
+}
+
+-- The event piles up on the next free microstep: calls at one physical instant get the
+-- microsteps 0, 1, 2, ... in call order. An event after the final tag is discarded.
+rule PhysicalEventQueued {
+    when: PhysicalTagChosen(action, time, microstep, payload)
+    let m = first_free_microstep(action, time, microstep)
+    let program = action.program
+    requires:
+        program.final_time = null or time < program.final_time
+            or (time = program.final_time and m <= program.final_microstep)
+    ensures: PhysicalEvent.created(action: action, call_time: program.physical_time,
+        call_index: action.events.count, time: time, microstep: m, payload: payload)
+}
+
+-- The outside asks the running program to stop: the current tag completes; the final tag is its
+-- next microstep (as `lf_request_stop`); shutdown reactions run there.
+rule OutsideRequestsStop {
+    when: StopFromOutside(program)
+    ensures: program.final_time = program.current_time
+    ensures: program.final_microstep = program.current_microstep + 1
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- The tag of a physical event is never before the physical time of its call plus min_delay.
+invariant TagNotBeforeCall {
+    for e in PhysicalEvents:
+        e.time >= e.call_time + e.action.min_delay
+}
+
+-- Calls of one action at one physical instant keep their order in superdense time.
+invariant SameInstantKeepsCallOrder {
+    for a in PhysicalEvents:
+        for b in PhysicalEvents:
+            a.action = b.action and a.call_time = b.call_time and a.call_index < b.call_index
+                implies a.time < b.time or (a.time = b.time and a.microstep < b.microstep)
+}

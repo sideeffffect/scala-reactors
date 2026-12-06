@@ -1,0 +1,201 @@
+-- allium: 3
+-- Logical actions: events that a reaction schedules at a later tag of the same reactor.
+-- Sources: Lohstroh 2020 thesis, Section 2.5 (Definitions 10, 11; Algorithm 2 "schedule")
+-- (raw/papers/2020-12-21-lohstroh-phd-thesis-reactors.md); Lingua Franca handbook "Actions"
+-- (raw/lingua-franca/lf-handbook-actions.md); reactor-c `lf_schedule_trigger`
+-- (raw/lingua-franca/reactor-c-schedule-trigger.md); LF test LastTimeUpdate.lf (policy update).
+-- Implementation: modules/core/src/reactors/Engine.scala `Scheduler.scheduleAction`, `pileUp`;
+-- Model.scala `Action`, `Reactor.logicalAction`, `Policy`.
+--
+-- Deviation from reactor-c (aligned with the thesis): with min_spacing, a deferred event that
+-- would take the tag of an event already queued for the same action moves to the next free
+-- microstep ("pile-up", thesis Algorithm 2 line 26). reactor-c and reactor-uc put it at
+-- (earliest, 0) without a collision check and lose one value. Decision 2026-12-02,
+-- wiki/reactors/action-collision-semantics.md. `update` is not in the thesis; it follows
+-- reactor-c (remove the previous event if still queued) and then piles up.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A running reactor program (see 008-startup-shutdown-stop). `current_*` is the tag being
+-- processed; `final_*` is the last tag of the run (timeout or stop request), null if unknown.
+external entity Program {
+    current_time: Duration
+    current_microstep: Integer
+    final_time: Duration?
+    final_microstep: Integer?
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+entity LogicalAction {
+    program: Program
+    min_delay: Duration
+    -- Minimum distance between the tags of two scheduled events; null = no min_spacing.
+    min_spacing: Duration?
+    policy: defer | drop | replace | update
+    -- Tag of the last scheduled event (L in the thesis); null before the first schedule.
+    last_time: Duration?
+    last_microstep: Integer?
+    -- The last scheduled event is still in the event queue (its tag has not been processed).
+    last_queued: Boolean
+    -- Schedule calls whose tag is not after the final tag of the run.
+    calls_in_run: Integer
+
+    has_min_spacing: min_spacing != null
+    events: ActionEvent with action = this
+}
+
+-- One event of an action: the action is present at this tag with this payload.
+entity ActionEvent {
+    action: LogicalAction
+    time: Duration
+    microstep: Integer
+    payload: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- A reaction at the current tag (t, m) schedules the action with an extra delay. A negative extra
+-- delay counts as 0. The proposed tag is (t + min_delay + extra, 0); with a total delay of 0 it
+-- is (t, m + 1): one microstep later, never the current tag.
+rule ScheduleProposesTag {
+    when: ReactionSchedules(action, extra, payload)
+    let program = action.program
+    let delay = max(extra, 0.seconds) + action.min_delay
+    ensures:
+        if delay = 0.seconds:
+            ActionTagProposed(action: action, time: program.current_time,
+                microstep: program.current_microstep + 1, payload: payload)
+        else:
+            ActionTagProposed(action: action, time: program.current_time + delay,
+                microstep: 0, payload: payload)
+}
+
+-- Without a min_spacing conflict the proposed tag stands. There is no conflict without
+-- min_spacing, before the first schedule, or when the proposed time is at least
+-- last_time + min_spacing (with min_spacing 0: a later time than the last event).
+rule SpacingRespected {
+    when: ActionTagProposed(action, time, microstep, payload)
+    requires:
+        action.min_spacing = null or action.last_time = null
+            or (time >= action.last_time + action.min_spacing
+                and not (action.min_spacing = 0.seconds and time = action.last_time))
+    ensures: ActionTagChosen(action: action, time: time, microstep: microstep, payload: payload)
+}
+
+-- Thesis Algorithm 2, lines 17-18: the proposed time is before last_time + min_spacing, or equal
+-- to last_time when min_spacing is 0. The policy decides.
+rule SpacingViolated {
+    when: ActionTagProposed(action, time, microstep, payload)
+    requires: action.has_min_spacing
+    requires: action.last_time != null
+    requires:
+        time < action.last_time + action.min_spacing
+            or (action.min_spacing = 0.seconds and time = action.last_time)
+    ensures: SpacingViolation(action: action, time: time, microstep: microstep, payload: payload)
+}
+
+-- defer (the default): the event moves to max((last_time + min_spacing, 0), L + (0, 1)). It is
+-- never lost.
+rule DeferMovesEvent {
+    when: SpacingViolation(action, time, microstep, payload)
+    requires: action.policy = defer
+    ensures: ActionTagChosen(action: action, time: action.last_time + action.min_spacing,
+        microstep: 0, payload: payload)
+}
+
+-- drop: the new event is discarded; L stays the last event.
+rule DropDiscardsEvent {
+    when: SpacingViolation(action, time, microstep, payload)
+    requires: action.policy = drop
+    ensures: EventDiscarded(action: action, payload: payload)
+}
+
+-- replace, L still queued: L gets the new payload; no new event; L stays the last event.
+rule ReplaceOverwritesQueued {
+    when: SpacingViolation(action, time, microstep, payload)
+    requires: action.policy = replace
+    requires: action.last_queued
+    ensures:
+        for e in action.events where e.time = action.last_time and e.microstep = action.last_microstep:
+            e.payload = payload
+}
+
+-- replace, L already processed: as defer.
+rule ReplaceDefersWhenGone {
+    when: SpacingViolation(action, time, microstep, payload)
+    requires: action.policy = replace
+    requires: not action.last_queued
+    ensures: ActionTagChosen(action: action, time: action.last_time + action.min_spacing,
+        microstep: 0, payload: payload)
+}
+
+-- update (reactor-c, LastTimeUpdate.lf): L is removed if still queued; the new event keeps its
+-- proposed tag. min_spacing then does not hold between the remaining events.
+rule UpdateRemovesPrevious {
+    when: SpacingViolation(action, time, microstep, payload)
+    requires: action.policy = update
+    ensures:
+        for e in action.events where e.time = action.last_time and e.microstep = action.last_microstep:
+            not exists e
+    ensures: ActionTagChosen(action: action, time: time, microstep: microstep, payload: payload)
+}
+
+-- The chosen tag becomes an event. If the action already has an event at that tag, the event
+-- piles up: it takes the next free microstep (thesis Algorithm 2 line 14; reactor-c without
+-- min_spacing). An event after the final tag of the run is discarded.
+rule EventQueued {
+    when: ActionTagChosen(action, time, microstep, payload)
+    let m = first_free_microstep(action, time, microstep)
+    let program = action.program
+    requires:
+        program.final_time = null or time < program.final_time
+            or (time = program.final_time and m <= program.final_microstep)
+    ensures: ActionEvent.created(action: action, time: time, microstep: m, payload: payload)
+    ensures: action.last_time = time
+    ensures: action.last_microstep = m
+    ensures: action.last_queued = true
+}
+
+-- At the tag of an event the action is present with its payload; the reactions it triggers run
+-- and read the payload. At any other tag the action is absent.
+rule ActionPresent {
+    when: LogicalTimeReaches(event)
+    ensures: event.action.last_queued = false
+    ensures: ActionTriggers(action: event.action, payload: event.payload)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- No two events of one action share a tag: a collision piles up, it never merges two values.
+invariant OneEventPerTag {
+    for a in ActionEvents:
+        for b in ActionEvents:
+            a.action = b.action and a.time = b.time and a.microstep = b.microstep implies a = b
+}
+
+-- An action without min_spacing, or with policy defer, keeps every scheduled event: one event per
+-- schedule call before the final tag.
+invariant NoEventLost {
+    for a in LogicalActions:
+        a.min_spacing = null or a.policy = defer implies a.events.count = a.calls_in_run
+}
+
+-- Under defer, drop and replace, two successive events of an action are at least min_spacing
+-- apart (with min_spacing 0, their tags still increase). update does not keep this (open question
+-- in wiki/reactors/action-collision-semantics.md).
+invariant SpacingHolds {
+    for a in ActionEvents:
+        for b in ActionEvents:
+            a.action = b.action and a.action.min_spacing != null and a.action.policy != update
+                and a.time < b.time
+                implies b.time >= a.time + a.action.min_spacing
+}
