@@ -585,3 +585,10 @@
 
 ## [2026-12-06] lint | Tardy oracle
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: no other article claims tardy messages are always delivered.
+
+## [2026-12-06] learn | Allium features
+- Owner decision: features 1:1:1 as Allium spec, Markdown doc, Gherkin scenarios (scala-allium gate, cucumber-scala on both families). Pilot: 005-timers.
+- Created: project/allium-features.md
+
+## [2026-12-06] lint | Allium features
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: new article linked from index; no contradiction with runtime-implementation.

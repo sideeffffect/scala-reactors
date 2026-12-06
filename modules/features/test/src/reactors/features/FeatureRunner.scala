@@ -1,0 +1,49 @@
+package reactors.features
+
+import java.nio.file.{Files, Path}
+import scala.jdk.CollectionConverters.*
+
+/** The repository layout the features use. */
+object Repo:
+  val root: Path = Path.of(sys.env.getOrElse("REPO_ROOT", ".")).toAbsolutePath.normalize
+  val features: Path = root.resolve("features")
+  val specs: Path = root.resolve("specs")
+
+  /** The feature directories, one per spec: `features/NNN-name`. */
+  def featureDirs: Vector[Path] =
+    Files.list(features).iterator.asScala.filter(Files.isDirectory(_)).toVector.sortBy(_.toString)
+
+/** Runs the scenarios of every feature directory with the glue of one family: one munit test per
+  * feature, so a failure names the feature.
+  */
+abstract class FeatureRunner extends munit.FunSuite:
+
+  /** The package of the family's glue class. */
+  def gluePackage: String
+
+  override val munitTimeout = scala.concurrent.duration.Duration(10, "min")
+
+  Repo.featureDirs.foreach { dir =>
+    test(dir.getFileName.toString) {
+      val out = java.io.ByteArrayOutputStream()
+      val args = Array(
+        "--glue",
+        gluePackage,
+        "--plugin",
+        "summary",
+        "--monochrome",
+        dir.toString
+      )
+      val oldOut = System.out
+      val status =
+        try
+          System.setOut(java.io.PrintStream(out, true, "UTF-8"))
+          io.cucumber.core.cli.Main.run(args, getClass.getClassLoader)
+        finally System.setOut(oldOut)
+      val report = out.toString("UTF-8")
+      println(report)
+      assertEquals(status.toInt, 0, report)
+      // A run without scenarios (a glue or path mistake) passes in Cucumber: fail it here.
+      assert(!report.linesIterator.exists(_.startsWith("0 scenarios")), report)
+    }
+  }

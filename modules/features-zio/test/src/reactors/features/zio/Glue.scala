@@ -1,0 +1,47 @@
+package reactors.features.zio
+
+import _root_.zio.blocks.async.*
+import reactors.*
+import reactors.cli.Lfs
+import reactors.features.{AllSteps, Family, FeatureRunner}
+import reactors.lf.LfParser
+import reactors.zio.{Runtime, TcpTransport, given}
+
+/** The ZIO family: zio-blocks runtime, hand-written parser, `lfs-zio`. */
+object Zio extends Family:
+  def name = "zio"
+  given parser: LfParser = reactors.lf.zio.Parser
+  def lfs: Lfs = reactors.cli.zio.Main.lfs
+  def runtimePackage = "reactors.zio"
+
+  def runSync(main: Reactor, cfg: RunConfig): RunResult = Runtime.run(main, cfg).block
+
+  def startSync(main: Reactor, cfg: RunConfig)(
+      drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
+  ): RunResult =
+    Runtime.start(main, cfg).use { run =>
+      drive((a, v) => run.schedule(a, v), () => run.stop())
+      run.join.block
+    }
+
+  def runFederation(main: Federation, cfg: RunConfig, transport: Transport): Vector[RunResult] =
+    Runtime.federationResults(main, cfg, transport).block
+
+  def runFederationTcp(
+      main: Federation,
+      cfg: RunConfig,
+      addresses: Map[Int, Host]
+  ): Vector[RunResult] =
+    TcpTransport.resource(addresses, addresses.keySet).use { t =>
+      Runtime.federationResults(main, cfg, t).block
+    }
+
+  def runFederationSync(main: Federation, cfg: RunConfig): RunResult =
+    Runtime.runFederation(main, cfg).block
+
+/** The glue class Cucumber instantiates: every step, on the ZIO family. */
+class Glue extends AllSteps:
+  def family: Family = Zio
+
+class ZioFeaturesSuite extends FeatureRunner:
+  def gluePackage = "reactors.features.zio"

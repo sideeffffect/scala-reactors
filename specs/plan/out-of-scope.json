@@ -1,0 +1,5 @@
+[
+  { "category": "entity_fields", "reason": "shape, checked by the Scala compiler" },
+  { "category": "entity_optional", "reason": "shape, checked by the Scala compiler (Option)" },
+  { "category": "entity_relationship", "reason": "shape, checked by the Scala compiler" }
+]

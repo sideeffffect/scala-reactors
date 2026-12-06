@@ -1,0 +1,102 @@
+# Allium Features: Spec, Document, Scenarios
+
+> Sources: Project owner, 2026-12-06; scala-allium 0.1.0 README and docs/testing-strategy.md (github.com/Chili-Piper/scala-allium); Allium language reference 3 (juxt/allium); first-hand setup, 2026-12-06
+> Raw: none (owner decision and first-hand setup)
+
+## Overview
+
+Decision (project owner, 2026-12-06): every feature of the project is **specified in Allium**
+(`specs/NNN-name.allium`), **described for humans** (`docs/features/NNN-name.md`, with Mermaid
+diagrams) and **tested via Gherkin** (`features/NNN-name/*.feature`), 1:1:1. The Gherkin
+scenarios run with cucumber-scala on both library families. The coverage gate of scala-allium
+fails the build when an obligation of `allium plan` has no scenario. Old munit suites whose cases
+became scenarios are deleted. Semantics come from the reactor papers, theses and upstream
+implementations; a deviation needs an argument in the document and the spec.
+
+## Owner answers (2026-12-06)
+
+| Question | Answer |
+|---|---|
+| Granularity | ~28 fine features, one per concept (list below) |
+| Layout | `specs/` + `features/` + `docs/features/` (scala-allium defaults) |
+| Runtimes | Both families: each scenario runs on Typelevel and on ZIO |
+| Git | Push to `main` often (AGENTS.md) |
+| Property, fuzz, differential suites | Become "for any" scenarios: a step runs the ScalaCheck property with `PropertyCheck.run` |
+| Shape obligations (`entity_fields`, `entity_optional`, `entity_relationship`, …) | Out of scope by category in `specs/plan/out-of-scope.json` |
+| Gate in CI | Hard gate in `./mill __.test`, no pending baseline |
+
+## Feature list
+
+| # | Feature | Scope |
+|---|---|---|
+| 001 | logical-time | tags, microsteps, durations, tag order, delay |
+| 002 | reactions | reactors, reactions, triggers/sources/effects, state, order in a reactor, pure reactions, failing reactions |
+| 003 | connections | ports, connections, `after` delays, physical connections, fan-out, presence |
+| 004 | precedence-and-levels | precedence graph, levels, causality loops, parallel workers |
+| 005 | timers | offset, period, one-shot, timeout, microstep 0 |
+| 006 | logical-actions | min_delay, min_spacing, policies, microstep scheduling, collisions |
+| 007 | physical-actions | external scheduling, keepalive, physical tags |
+| 008 | startup-shutdown-stop | startup, shutdown, timeout, request stop, keepalive, fast vs real time, target options |
+| 009 | deadlines | deadline handlers, violations |
+| 010 | modes | reset/history transitions, mode-local time and state |
+| 011 | banks-and-multiports | banks, multiports, widths, interleaving |
+| 012 | mutations | create/delete/connect/disconnect, priorities, incremental levels, DynamicBank |
+| 013 | supervision | faults as events, restart/stop/escalate, strategies, intensity |
+| 014 | watchdogs | start, stop, expiry handler |
+| 015 | enclaves | enclaves, coordination, no busy wait |
+| 016 | federation-decentralized | federates, links, codecs, after, maxwait, absent_after, tardy |
+| 017 | federation-centralized | RTI, TAG/PTAG, stop consensus |
+| 018 | transports | in-memory and TCP transports, frames |
+| 019 | feature-interplay | mutations × supervision × enclaves × watchdogs × federation |
+| 020 | lf-parser | both LF parsers, corpus, fuzz, agreement |
+| 021 | lf-formatter | formatter, round trip |
+| 022 | lf-validator | elaboration and validation |
+| 023 | lf-scala-generator | LF → Scala |
+| 024 | lf-exporter | Scala → LF |
+| 025 | lf-diagrams | Graphviz and Mermaid diagrams |
+| 026 | lfs-cli | the `lfs` commands |
+| 027 | examples | the example programs |
+| 028 | cross-family-conformance | both runtimes and both parsers agree |
+
+## How it is built
+
+```mermaid
+flowchart LR
+  spec["specs/NNN-x.allium"] -->|allium plan| obl["obligations"]
+  feat["features/NNN-x/*.feature<br/>@obligation:id"] --> gate["CoverageGateSuite<br/>(features.test)"]
+  obl --> gate
+  doc["docs/features/NNN-x.md"] --> gate
+  feat --> tl["features-typelevel.test<br/>Glue extends AllSteps"]
+  feat --> zio["features-zio.test<br/>Glue extends AllSteps"]
+  steps["steps/*Steps.scala<br/>(traits over Family)"] --> tl
+  steps --> zio
+```
+
+- `modules/features/test/src/reactors/features/`: `Family` (runtime, parser, `lfs` of one
+  family), `World` (scenario state, shared `When` steps, `{duration}` parameter type),
+  `steps/*Steps.scala` (one trait per feature), `AllSteps` (mixes them),
+  `FeatureRunner` (one munit test per feature directory, runs Cucumber's `Main`),
+  `CoverageGateSuite` (1:1:1 names, coverage gate, `allium check` lint).
+- `features-typelevel` / `features-zio`: the `Family` object and `class Glue extends AllSteps`.
+  Cucumber makes one glue instance per scenario, so trait `var`s are per scenario.
+- The gate downloads the pinned `allium` CLI (3.7.2, `Release.latest` of scala-allium 0.1.0) to
+  `out/allium-cli`. The local `allium` may be older; use `out/allium-cli/3.7.2/allium` for the
+  same diagnostics as CI.
+
+## Gotchas
+
+- Cucumber passes with 0 scenarios (wrong glue package or path): `FeatureRunner` fails on
+  `0 scenarios`.
+- `ZIO`: `Resource.use` returning `RunResult` needs `given Unscoped[RunResult]` from package
+  `reactors.zio`; outside that package `import reactors.zio.given`.
+- Reactors built from step data cannot use `timer(...)` etc. (names come from `val`s through
+  `ValName`): use `timerNamed`, `inputNamed`, `actionNamed`.
+- Obligation ids embed `requires` indexes (`rule-failure.TimerFires.2`): reordering `requires`
+  renumbers them; the gate then reports unknown markers.
+- A scenario may carry several `@obligation:` tags when one run proves several obligations.
+
+## See Also
+
+- [Runtime Implementation](runtime-implementation.md)
+- [LF Tools](lf-tools.md)
+- [Skill: Property-Based Testing](../skills/property-based-testing.md)

@@ -24,8 +24,30 @@ The repository has two parts:
    Sources in `modules/<module>/src/`, tests in `modules/<module>/test/src/`.
    Shared behaviour goes in shared modules; tests for it are abstract suites that each family
    extends.
-2. **LLM wiki**: `raw/` + `wiki/`, in the Karpathy LLM wiki format. It is the long-term memory of
+2. **Features**: `specs/` (Allium), `docs/features/` (Markdown), `features/` (Gherkin); see below.
+3. **LLM wiki**: `raw/` + `wiki/`, in the Karpathy LLM wiki format. It is the long-term memory of
    this project.
+
+## Features: spec, document, scenarios (STRICT)
+
+Every feature of this project must be, **1:1:1**:
+
+- **specified in Allium**: `specs/NNN-name.allium` (language 3; `allium check` clean);
+- **described for humans**: `docs/features/NNN-name.md`, with Mermaid charts and diagrams;
+- **tested via Gherkin**: `features/NNN-name/*.feature`, run with cucumber-scala on both library
+  families (`features-typelevel`, `features-zio`). Each scenario carries the
+  `@obligation:<id>` tag of the obligation it proves; the coverage gate
+  ([scala-allium](https://github.com/Chili-Piper/scala-allium/), `features.test`
+  `CoverageGateSuite`) fails when an obligation has no scenario or the three sets of names differ.
+
+One feature = one spec = one document = one feature directory, with the same `NNN-name`. Step
+definitions are traits in `modules/features/test/src/reactors/features/steps/`, mixed into
+`AllSteps`. Shape-only obligations are out of scope in `specs/plan/out-of-scope.json`.
+The source of truth for semantics is the reactor papers, theses and upstream implementations
+(Lingua Franca, reactor-c/cpp/ts/rs/uc). Deviate only with an argument, written in the
+"Deviations from upstream" section of the document and in a comment in the spec.
+A change to a feature changes its spec, its document and its scenarios in the same commit.
+See `wiki/project/allium-features.md`.
 
 ## The wiki is mandatory (STRICT)
 

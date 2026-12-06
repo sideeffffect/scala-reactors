@@ -1,0 +1,88 @@
+-- allium: 3
+-- Timers: sources of events at fixed logical times.
+-- Sources: Lingua Franca handbook "Time and Timers" (raw/lingua-franca/lf-handbook-time-and-timers.md);
+-- Lohstroh 2020 thesis, timer semantics; reactor-c `_lf_initialize_timer` / `_lf_trigger_timer`.
+-- Implementation: modules/core/src/reactors/Model.scala `Timer`; Engine.scala timer scheduling.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A running reactor program (see 008-startup-shutdown-stop). Its logical clock advances from
+-- tag to tag; `elapsed` is the logical time since start.
+external entity Program {
+    timeout: Duration?
+    stopped: Boolean
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+entity Timer {
+    program: Program
+    offset: Duration
+    period: Duration?
+    -- Logical time (since start) of the next event; null when the timer fires no more.
+    next_time: Duration?
+
+    is_periodic: period != null
+    events: TimerEvent with timer = this
+}
+
+-- One event of a timer: the timer is present at this tag.
+entity TimerEvent {
+    timer: Timer
+    time: Duration
+    microstep: Integer
+
+    invariant AtMicrostepZero {
+        microstep = 0
+    }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- At start, each timer arms its first event at its offset. `timer t` without arguments has
+-- offset 0 and fires once, at the tag of `startup`.
+rule TimerArmsAtStart {
+    when: ProgramStarts(program)
+    for timer in Timers where program = program:
+        ensures: timer.next_time = timer.offset
+}
+
+-- When logical time reaches the next event, the timer is present at (time, 0). A periodic timer
+-- arms its next event one period later; a one-shot timer fires no more.
+rule TimerFires {
+    when: LogicalTimeReaches(timer, time)
+    requires: timer.next_time = time
+    requires: not timer.program.stopped
+    requires: timer.program.timeout = null or time <= timer.program.timeout
+    ensures: TimerEvent.created(timer: timer, time: time, microstep: 0)
+    ensures:
+        if timer.is_periodic:
+            timer.next_time = time + timer.period
+        else:
+            timer.next_time = null
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Two timers with the same offset and period fire at the same tags (they are logically
+-- simultaneous).
+invariant SameScheduleSameTags {
+    for a in Timers:
+        for b in Timers:
+            a.program = b.program and a.offset = b.offset and a.period = b.period
+                implies a.next_time = b.next_time
+}
+
+-- A timer never has an event before its offset.
+invariant NoEventBeforeOffset {
+    for e in TimerEvents:
+        e.time >= e.timer.offset
+}

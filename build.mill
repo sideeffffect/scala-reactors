@@ -17,6 +17,8 @@ object Versions:
   val munitScalacheck = "1.3.1"
   val scalacheckEffect = "2.1.0"
   val zioBlocks = "0.0.57"
+  val cucumberScala = "9.3.0"
+  val allium = "0.1.0"
 
 /** Modules live under `modules/<name>`. */
 trait Common extends ScalaModule with ScalafmtModule:
@@ -181,3 +183,42 @@ object crosscheck extends Common:
     def forkEnv = Task {
       super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
     }
+
+/** Feature tests: Gherkin scenarios under `features/`, one directory per Allium spec in `specs/`.
+  * Test-only. The step definitions are traits over `Family`; each `features-*` module mixes them into
+  * one glue class with its family and runs every scenario. The Allium coverage gate is here.
+  */
+object features extends Common:
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(
+      core.test,
+      lfsyntax.test,
+      lf.test,
+      `lfs-common`,
+      `examples-common`.test
+    )
+    override def mvnDeps = super.mvnDeps() ++ Seq(
+      mvn"io.cucumber::cucumber-scala:${Versions.cucumberScala}",
+      mvn"com.chilipiper::allium-gate:${Versions.allium}",
+      mvn"com.chilipiper::allium-gherkin:${Versions.allium}",
+      mvn"com.chilipiper::allium-scalacheck:${Versions.allium}"
+    )
+    def forkEnv = Task {
+      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
+    }
+
+/** Runs the scenarios of `features` on the runtime and parser of one library family. */
+trait FeaturesModule extends Common:
+  def family: ModuleRef[ExamplesModule]
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(features.test, family(), family().lfs())
+    def forkEnv = Task {
+      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
+    }
+
+object `features-typelevel` extends FeaturesModule:
+  def family = ModuleRef(`examples-typelevel`)
+
+object `features-zio` extends FeaturesModule:
+  def family = ModuleRef(`examples-zio`)
+  def scalacOptions = super.scalacOptions() ++ Seq("-experimental")

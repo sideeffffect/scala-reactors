@@ -1,0 +1,41 @@
+package reactors.features
+
+import reactors.*
+import reactors.cli.Lfs
+import reactors.lf.LfParser
+
+/** One library family: its runtime, LF parser and `lfs` tool. The steps run every scenario through
+  * this seam, so each scenario runs once per family.
+  */
+trait Family:
+  def name: String
+
+  /** The LF parser of the family. */
+  given parser: LfParser
+
+  /** The `lfs` tool of the family. */
+  def lfs: Lfs
+
+  /** The package of the family's runtime (`reactors.typelevel`, `reactors.zio`). */
+  def runtimePackage: String
+
+  /** Runs `main` to the end and returns the result, or throws the run's error. */
+  def runSync(main: Reactor, cfg: RunConfig): RunResult
+
+  /** Starts `main`, calls `drive(schedule, stop)` on this thread, then waits for the result. */
+  def startSync(main: Reactor, cfg: RunConfig)(
+      drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
+  ): RunResult
+
+  /** Runs every federate of `main` over `transport`; one result per federate. */
+  def runFederation(main: Federation, cfg: RunConfig, transport: Transport): Vector[RunResult]
+
+  /** Runs every federate of `main` over TCP on `addresses`; one result per federate. */
+  def runFederationTcp(
+      main: Federation,
+      cfg: RunConfig,
+      addresses: Map[Int, Host]
+  ): Vector[RunResult]
+
+  /** Runs `main` in memory and merges the federates' results, as a generated `main` does. */
+  def runFederationSync(main: Federation, cfg: RunConfig): RunResult
