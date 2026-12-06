@@ -108,6 +108,24 @@ trait LfValidatorSteps extends LfToolsWorld:
     }
   }
 
+  private def serializerText(target: String, s: String): String =
+    s"""target $target
+       |reactor A { output o: Int }
+       |reactor B { input i: Int  reaction(i) {= () =} }
+       |main reactor { a = new A()  b = new B()  a.o -> b.i serializer "$s" }
+       |""".stripMargin
+
+  Then("""^each of these serializers is valid: (.*)$""") { (list: String) =>
+    names(list).foreach { s =>
+      Steps.equal(lfErrors(serializerText("Scala", s)), Vector.empty, s"errors with serializer $s")
+    }
+  }
+
+  Then("""with target Python the serializer {string} is valid""") { (s: String) =>
+    val errs = lfErrors(serializerText("Python", s)).filter(_.contains("Serializer"))
+    Steps.equal(errs, Vector.empty, s"serializer errors with $s")
+  }
+
   Then("""the validator reports no errors""") { () =>
     Steps.equal(errorMessages, Vector.empty, "errors")
   }

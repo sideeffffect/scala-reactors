@@ -1,0 +1,39 @@
+// Feature 023: a physical link with `after`, and a link with `serializer "native"`.
+target Scala {
+  timeout: 400 ms,
+  keepalive: true,
+  coordination: decentralized
+}
+
+reactor Src {
+  output out: Int
+  output out2: Int
+
+  reaction(startup) -> out, out2 {=
+    out.set(1)
+    out2.set(2)
+  =}
+}
+
+reactor Dst {
+  input in: Int
+  input in2: Int
+  output got: Long
+  output got2: Int
+
+  // The tag of a physical link is the receiver's physical time plus `after`.
+  reaction(in) -> got {=
+    got.set(elapsed.toNanos / 1000000L)
+  =}
+
+  reaction(in2) -> got2 {=
+    got2.set(in2.get)
+  =}
+}
+
+federated reactor PhysicalLinkAfter {
+  s = new Src()
+  d = new Dst()
+  s.out ~> d.in after 100 ms
+  s.out2 -> d.in2 serializer "native"
+}

@@ -14,6 +14,9 @@ object Validator:
 
   val spacingPolicies: List[String] = List("defer", "drop", "replace", "update")
 
+  /** Upstream `SupportedSerializers`, lower case. */
+  val serializers: Set[String] = Set("native", "ros2", "proto", "custom")
+
   // Upstream messages (LFValidator.java private constants).
   val underscoreMessage: String =
     "Names of objects (inputs, outputs, actions, timers, parameters, state, reactor definitions, " +
@@ -494,6 +497,11 @@ object Validator:
           case d @ (_: ast.Expr.ParamRef | _: ast.Expr.TimeExpr | _: ast.Expr.Lit) =>
             checkTime(d, cn.pos, "after")
           case _ => err("After delays can only be given by time literals or parameters.", cn.pos)
+        }
+        // Upstream checkSerializer (SupportedSerializers; any name for Python).
+        cn.serializer.map(_.stripPrefix("\"").stripSuffix("\"")).foreach { s =>
+          if !serializers(s.toLowerCase) && !target.contains("Python") then
+            err("Serializer can be [NATIVE, ROS2, PROTO, CUSTOM]", cn.pos)
         }
       case _ => ()
     }

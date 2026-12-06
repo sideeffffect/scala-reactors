@@ -133,6 +133,9 @@ Connections (upstream `checkConnection`):
   `Cannot connect: Port named 'out' is already effect of a reaction.` and `... may only appear
   once on the right side of a connection.` Writers in two different modes of the reactor do not
   conflict: only one mode is active.
+- **UnknownSerializerIsError**: `serializer "json"` gives `Serializer can be [NATIVE, ROS2,
+  PROTO, CUSTOM]` (any case; Python accepts any name). Which serializers the Scala generator
+  supports: [LF to Scala Generator](023-lf-scala-generator.md).
 - **CausalityLoopIsError**: a cycle of reactions and ports without delay is a causality loop.
   An `after` delay on the cycle breaks it.
 

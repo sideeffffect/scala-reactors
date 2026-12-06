@@ -801,6 +801,23 @@ Feature: LF validator and elaborator
     When the LF validator checks the program
     Then the validator reports an error that mentions "After delays can only be given by time literals or parameters."
 
+  @obligation:rule-success.UnknownSerializerIsError @obligation:rule-entity-creation.UnknownSerializerIsError.1
+  Scenario: rule UnknownSerializerIsError — an unknown serializer is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output o: Int }
+      reactor B { input i: Int  reaction(i) {= () =} }
+      main reactor { a = new A()  b = new B()  a.o -> b.i serializer "json" }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "Serializer can be [NATIVE, ROS2, PROTO, CUSTOM]"
+
+  @obligation:rule-failure.UnknownSerializerIsError.1 @obligation:config-default.serializers
+  Scenario: rule UnknownSerializerIsError — the upstream serializers, in any case, and any name for Python
+    Then each of these serializers is valid: native, ros2, proto, custom, NATIVE, Proto
+    And with target Python the serializer "json" is valid
+
   @obligation:rule-failure.AfterDelayNeedsTimeOrParameter.1
   Scenario: rule AfterDelayNeedsTimeOrParameter — a time or a parameter as an after delay is valid
     Given the LF program for the tools:

@@ -163,9 +163,19 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   Some(d))`; `@maxwait(forever)` or none → `None`. The user part of a host is ignored; IPv6 in
   brackets. LF grammar: `at host` needs `;` (`('at' host ';') | ';'?`), both parsers follow it.
 - `@absent_after(d) a.out -> b.in after t` → `link(a.out(_.out), b.in(_.in), Some(t),
-  absentAfter = d)`; `~>` → `linkPhysical`. Values need a given `Codec` (compile error otherwise).
-- `reaction(..) {= =} tardy {= =}` → `.tardy { }` after the body (and after a deadline). `STP(v)`
-  is the old name: the value is ignored with a warning (use `@maxwait`); `STAA` is ignored.
+  absentAfter = d)`; `a.out ~> b.in after t` → `linkPhysical(..., Some(t))` (the receiver tags
+  the value with its physical time + t). `@absent_after` on `~>` is an error (no effect). Values
+  need a given `Codec` (compile error otherwise): it is upstream `serializer "native"` (and
+  `custom`); `proto`/`ros2` are errors.
+- `reaction(..) {= =} tardy {= =}` → `.tardy { }` after the body (and after a deadline).
+  `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream backward compatibility): `h` → `.tardy { h }`;
+  `v` is the `absentAfter` of a link into a port the reaction reads, when the link has no
+  `@absent_after` (or `@absent_after(0)`) and coordination is decentralized: the max over the
+  reactions of the federate and of the children the port feeds (upstream
+  `FedASTUtils.findMaxSTAA`).
+- Generated programs that run in the feature scenarios: `modules/examples-common/lf/generator/`
+  (`PhysicalLinkAfter.lf`, `StpFallback.lf`), built like the examples. `Examples.example` takes a
+  path such as `generator/StpFallback`.
 - Errors: a bank of federates, multiports or banks on a link, reactions/ports/state in a federated
   reactor.
 - Generated `main`: `LfMain.runFederation`: no flag = all in one process (in memory);

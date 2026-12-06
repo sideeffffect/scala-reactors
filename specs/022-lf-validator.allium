@@ -58,6 +58,8 @@ config {
     spacing_policies: Set<String> = { "defer", "drop", "replace", "update" }
     -- Targets that run mutations.
     mutation_targets: Set<String> = { "TypeScript", "Scala" }
+    -- Upstream SupportedSerializers (names compared in lower case).
+    serializers: Set<String> = { "native", "ros2", "proto", "custom" }
 }
 
 ------------------------------------------------------------
@@ -195,6 +197,8 @@ entity ReactionRef {
 -- give them.
 entity ConnectionStatement {
     file: LfFile
+    -- `serializer "s"` in lower case; null without it.
+    serializer: String?
     iterated: Boolean
     left_width: Integer?
     right_width: Integer?
@@ -455,6 +459,13 @@ rule AfterDelayNeedsTimeOrParameter {
     when: time: TimeExpression.created
     requires: time.position = after and time.form = code
     ensures: Diagnostic.created(file: time.file, severity: error, subject: "After delays can only be given by time literals or parameters")
+}
+
+-- Upstream checkSerializer: one of SupportedSerializers; Python accepts any package name.
+rule UnknownSerializerIsError {
+    when: connection: ConnectionStatement.created
+    requires: connection.serializer != null and connection.serializer not in config.serializers and connection.file.target != "Python"
+    ensures: Diagnostic.created(file: connection.file, severity: error, subject: "Serializer can be [NATIVE, ROS2, PROTO, CUSTOM]")
 }
 
 -- Upstream checkAction.

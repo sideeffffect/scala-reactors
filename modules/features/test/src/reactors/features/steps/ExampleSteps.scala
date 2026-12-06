@@ -65,6 +65,12 @@ trait ExampleSteps extends World:
       )
   }
 
+  Then("""the example port {string} carries one value from {long} to {long}""") {
+    (port: String, lo: Long, hi: Long) =>
+      val vs = valuesOf(port).map(_._2.toString.toLong)
+      Steps.check(vs.size == 1 && vs.forall(v => lo <= v && v <= hi), s"values of $port: $vs")
+  }
+
   Then("""the example port {string} carries {int} values""") { (port: String, n: Int) =>
     Steps.equal(valuesOf(port).size, n, s"number of values of $port")
   }
