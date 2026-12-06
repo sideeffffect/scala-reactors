@@ -76,7 +76,9 @@ Reaction bodies come from the source text that a macro captures. Recorded LF exp
 Invariants:
 
 - **CoordinationIsExplicit**: every exported federation writes `coordination`, `decentralized` too.
-- **ExportRoundTrips**: the exported LF parses, validates without errors, and generates back.
+- **ExportRoundTrips**: for every Scala program of the scenarios, the exported LF parses back to
+  the model that the exporter built (compared in normal form, `examples.Canon`: classes and
+  target), validates without errors, and generates back.
 - **ExportKeepsLevels**: for any random network, the exported LF elaborates to the levels of the
   Scala network (300 cases per family).
 

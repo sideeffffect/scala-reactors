@@ -6,6 +6,8 @@ import org.scalacheck.Prop
 import reactors.*
 import reactors.RandomNetworks.*
 import reactors.features.Steps
+import examples.Canon
+import reactors.lf as ast
 import reactors.tools.*
 
 /** Scala programs that the scenarios of 024 export. The class names appear in the LF. */
@@ -125,9 +127,43 @@ trait LfExporterSteps extends LfToolsWorld:
     }
   }
 
-  Then("""the exported LF parses, and the Scala generator generates it back""") { () =>
-    val back = ScalaGenerator.generate(lfProgram(exported), ScalaGenerator.Options("my.runtime"))
-    Steps.check(back.isRight, s"${back.left.toOption.mkString}\n$exported")
+  /** Invariant ExportRoundTrips for one program: the LF text parses back to the model that the
+    * exporter built (in normal form), validates without errors, and generates back.
+    */
+  private def roundTrip(name: String, main: Reactor): Unit =
+    val model = LfExporter
+      .exportModel(main)
+      .fold(es => throw AssertionError(s"$name: ${es.mkString("\n")}"), _.model)
+    val text = ast.Formatter.format(model)
+    val parsed = family.parser
+      .parse(text)
+      .fold(e => throw AssertionError(s"$name: ${e.message}\n$text"), identity)
+    val canon = Canon(model.reactors)
+    Steps.equal(
+      parsed.reactors.map(canon.reactor),
+      model.reactors.map(canon.reactor),
+      s"$name: classes read back\n$text"
+    )
+    Steps.equal(canon.target(parsed.target), canon.target(model.target), s"$name: target")
+    val prog = lfProgram(text)
+    Steps.equal(
+      Validator.validate(prog).filter(_.isError).map(_.message),
+      Vector.empty,
+      s"$name: validation errors\n$text"
+    )
+    val back = ScalaGenerator.generate(prog, ScalaGenerator.Options("my.runtime"))
+    Steps.check(back.isRight, s"$name: ${back.left.toOption.mkString}\n$text")
+
+  Then(
+    """the exported LF parses back to the exported model, validates without errors, and the Scala generator generates it back"""
+  ) { () =>
+    roundTrip("program", scalaProgram.getOrElse(sys.error("no Scala program"))())
+  }
+
+  Then(
+    """every Scala program of these scenarios, exported to LF, parses back to the exported model, validates without errors, and generates back"""
+  ) { () =>
+    LfExporterFixtures.programs.toVector.sortBy(_._1).foreach((n, make) => roundTrip(n, make()))
   }
 
   Then("""the exported LF declares the reactor classes {string}""") { (cs: String) =>

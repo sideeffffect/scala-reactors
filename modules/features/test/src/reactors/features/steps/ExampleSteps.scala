@@ -4,8 +4,9 @@ import examples.{Canon, Examples, ResilientDsl}
 import io.cucumber.datatable.DataTable
 import reactors.*
 import reactors.features.{Steps, World}
+import reactors.lf as ast
 import reactors.lf.{Formatter, LfParser}
-import reactors.tools.{LfExporter, LfProgram, Validator}
+import reactors.tools.{ClassRef, LfExporter, LfProgram, Validator}
 
 import java.nio.file.Path
 import scala.jdk.CollectionConverters.*
@@ -197,7 +198,7 @@ trait ExampleSteps extends World:
   }
 
   Then(
-    """each generated example, exported to LF and parsed by the family's parser, gives the classes and target of its source"""
+    """each generated example, exported to LF and parsed by the family's parser, gives the whole model of its source"""
   ) { () =>
     allExamples.foreach { name =>
       val file = s"$name.lf"
@@ -209,17 +210,36 @@ trait ExampleSteps extends World:
         .parse(text)
         .fold(e => throw AssertionError(s"$file: ${e.message}\n$text"), identity)
       val source = load(Examples.lfDir.resolve(file))
-      val sourceClasses = source.classes.values.map(_.cls).map(c => c.name -> c).toMap
-      val canon = Canon(sourceClasses.values)
-      exported.reactors.foreach { c =>
-        val orig =
-          sourceClasses.getOrElse(c.name, throw AssertionError(s"$file: no class ${c.name}"))
-        Steps.equal(canon.reactor(c), canon.reactor(orig), s"$file: class ${c.name}\n$text")
-      }
+      val canon = Canon(source.classes.values.map(_.cls))
+      // The classes the program uses: the main class and what it instantiates or extends.
+      val used = scala.collection.mutable.LinkedHashMap.empty[(String, String), ClassRef]
+      def visit(c: ClassRef): Unit =
+        if !used.contains((c.file, c.name)) then
+          used((c.file, c.name)) = c
+          val visible = source.classesOf(c.file)
+          def insts(ms: List[ast.Member]): List[String] = ms.flatMap {
+            case i: ast.Instantiation => List(i.reactorClass)
+            case m: ast.Mode          => insts(m.members)
+            case _                    => Nil
+          }
+          (c.cls.superClasses ++ insts(c.cls.members)).flatMap(visible.get).foreach(visit)
+      source.mainClass.foreach(visit)
+      val sourceModel = used.values.toVector.map(c => canon.reactor(c.cls))
+      Steps.equal(
+        exported.reactors.map(canon.reactor).toSet,
+        sourceModel.toSet,
+        s"$file: classes\n$text"
+      )
+      Steps.equal(exported.reactors.size, sourceModel.size, s"$file: number of classes")
       Steps.equal(
         canon.target(exported.target),
         canon.target(source.model.target),
         s"$file: target"
+      )
+      Steps.equal(
+        exported.preambles.map(_.code.raw.trim),
+        source.model.preambles.map(_.code.raw.trim),
+        s"$file: preambles"
       )
     }
   }

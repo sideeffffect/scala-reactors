@@ -162,8 +162,8 @@ Feature: The example and conformance programs
     Then each example, formatted and parsed again by the family's parser, gives the same classes and target
 
   @obligation:rule-success.ExampleExportRoundTrip
-  Scenario: rule ExampleExportRoundTrip — every generated example, exported to LF, gives the classes of the source
-    Then each generated example, exported to LF and parsed by the family's parser, gives the classes and target of its source
+  Scenario: rule ExampleExportRoundTrip — every generated example, exported to LF, gives the whole model of the source
+    Then each generated example, exported to LF and parsed by the family's parser, gives the whole model of its source
 
   @obligation:rule-failure.ExampleExportRoundTrip.1
   Scenario: rule ExampleExportRoundTrip — a library file without a main reactor has no program to export

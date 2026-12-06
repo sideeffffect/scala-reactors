@@ -235,6 +235,12 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   The three differential properties are scenarios (`LoopVerdictAgreesWithDsl`,
   `ElaborationAgreesWithDsl`, `ExportKeepsLevels`, 300 cases per family).
   Feature 028 checks that each tool accepts and rejects like the reference.
+  Round trips compare whole models in normal form (`examples.Canon`): 024 `ExportRoundTrips`
+  reads every exported fixture back and compares it with the exporter's own model (then
+  validates and generates); 027 `ExampleExportRoundTrip` compares the exported example with
+  exactly the classes its source uses, the target and the preambles. A re-export through the
+  elaborator is not possible: a `DynReactor` is never a `Federation`, and the elaborator keeps no
+  deadline or tardy handlers.
 - Upstream reference for the validator: `LFValidator.java` and `FedValidator.java` at f98cfbe
   ([raw](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md)). Differences: a watchdog
   handler may only schedule actions (upstream grammar: outputs and modes too); upstream rejects
