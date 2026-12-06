@@ -757,3 +757,13 @@
 - Checked the new text in Federation Implementation, LF Advanced Features, Precedence Graph and Allium Features: every named symbol exists in `modules/` (`Rti.inZeroDelayCycle`, `physFloor`, `stampPhysical`, `Scheduler.readLevel`, `tardyDown`, `Frame.Lost`, `crashAfter`, `stoppedLikeTwin`, `enclaveCount`, `linkPhysical`, ...); `ModalCycleBreaker.lf` is an upstream LF test ported in `steps/ModeUpstream.scala`.
 - No other article still calls enclave starvation an open deviation or says the enclave ports need keepalive. No contradictions found.
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] learn | Obligation tag lint
+- ObligationTagLint (features.test): at most 3 @obligation tags per scenario/Examples block; rule-failure.<R>.<n> only where the title head names R; every scenario tagged. Offenders reported as path:line. Fixture tests first (red on a stub).
+- Fixed 001–015, 020–032: 33 new scenarios, 2 moved across features (the gate scopes markers by directory), ~110 retitled or newly tagged (60 untagged). No spec changed.
+- 016–019 on a temporary allow-list (11 entries) until the federation follow-up merges.
+- Real-time scenarios that failed once under load (load average ~20): 013 TardyMessageIsFault (ZIO), 014 "a slow reaction elsewhere" (Typelevel); open.
+- Updated: project/allium-features.md, project/feature-review-2026-12.md, project/deterministic-supervision.md.
+
+## [2026-12-06] lint | obligation tag lint merge
+- Script: `python3 scripts/wiki-lint.py`.
