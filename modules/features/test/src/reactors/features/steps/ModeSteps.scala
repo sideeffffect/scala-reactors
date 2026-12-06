@@ -51,6 +51,60 @@ object ModeSteps:
         (e.tag.time, e.tag.microstep, e.reaction.drop(path.length + 1), out.getOrElse(""))
     }
 
+  /** Parses `"0 @ 0 ms; 2 @ 500 ms; 0 @ 500 ms/1"` (value @ time/microstep); `"none"` is empty. */
+  def parseTagged(s: String): Vector[(Tag, String)] =
+    if s.trim == "none" then Vector.empty
+    else
+      s.split(";").toVector.map(_.trim).map { item =>
+        val i = item.lastIndexOf(" @ ")
+        Steps.check(i > 0, s"bad entry '$item', expected 'value @ time[/microstep]'")
+        val (d, m) = item.drop(i + 3).split("/").toList match
+          case List(d)    => (d, 0L)
+          case List(d, m) => (d, m.trim.toLong)
+          case _          => throw AssertionError(s"bad tag in '$item'")
+        Tag(Steps.duration(d).toNanos, m) -> item.take(i).trim
+      }
+
+  /** Expands `a{1,2}[0..1].b` to `a1[0].b`, `a1[1].b`, `a2[0].b`, `a2[1].b`. */
+  def expand(port: String): Vector[String] =
+    val range = """\[(\d+)\.\.(\d+)\]""".r
+    val alts = """\{([^}]*)\}""".r
+    (alts.findFirstMatchIn(port), range.findFirstMatchIn(port)) match
+      case (Some(m), _) =>
+        m.group(1)
+          .split(",")
+          .toVector
+          .flatMap(a => expand(port.take(m.start) + a.trim + port.drop(m.end)))
+      case (None, Some(m)) =>
+        (m.group(1).toInt to m.group(2).toInt).toVector.flatMap(k =>
+          expand(port.take(m.start) + s"[$k]" + port.drop(m.end))
+        )
+      case (None, None) => Vector(port)
+
+  /** A tag at which one modal reactor runs reactions of two of its modes, if any. Shutdown
+    * reactions at the last tag are exempt: they run for every mode that was ever active.
+    */
+  def twoModesAtOneTag(main: Reactor, r: RunResult): Option[String] =
+    val asm = Assembly.of(main)
+    val info = asm.reactions.map(ri => ri.reaction.fqn -> ri).toMap
+    Steps.check(asm.modes.nonEmpty, "the program has no modes")
+    r.trace
+      .groupBy(_.tag)
+      .toVector
+      .sortBy(_._1)
+      .flatMap { (tag, es) =>
+        val ms = es.flatMap { e =>
+          val ri =
+            info.getOrElse(e.reaction, throw AssertionError(s"unknown reaction ${e.reaction}"))
+          val atEnd = tag == r.finalTag && ri.triggerBuiltins.contains(BuiltinKind.Shutdown)
+          if atEnd then Nil else ri.chain
+        }.distinct
+        ms.groupBy(_.owner).collect {
+          case (o, xs) if xs.size > 1 => s"$o runs the modes ${xs.mkString(", ")} at $tag"
+        }
+      }
+      .headOption
+
 /** A modal reactor built from [[ModeSteps.ModeDef]]s. Each mode has a counter state; its timer
   * reaction increments it and writes it to `out`; the timer may schedule a mode-local action. Each
   * switch is a reaction of its source mode, triggered by `next` (the indices of the switches due).
@@ -345,4 +399,57 @@ trait ModeSteps extends World:
           (fired(after, "main.x", spec) == fired(exp, "main", spec)) :| s"after\n$spec"
       }
     PropertyCheck.run("HistoryEntry", prop, minSuccessfulTests = 150).orThrow
+  }
+
+  private var upstreamCfg = fast
+
+  Given("""the modal test program {string} of the LF test suite""") { (n: String) =>
+    val (make, cfg) =
+      ModeUpstream.programs.getOrElse(n, throw AssertionError(s"no ported program $n"))
+    program = Some(make)
+    upstreamCfg = cfg
+  }
+
+  Given("""the MultipleOutputFeeder program with a second {word} source of "count" {string}""") {
+    (second: String, where: String) =>
+      program = Some(() => ModeUpstream.FeederClashMain(where, second))
+  }
+
+  When("""the program runs with the options of its LF target""") { () =>
+    runProgram(upstreamCfg)
+  }
+
+  Then("""the ports carry these values at these tags:""") { (table: DataTable) =>
+    table.asMaps().asScala.toVector.foreach { row =>
+      val m = row.asScala
+      val exp = parseTagged(m("values"))
+      expand(m("port")).foreach { p =>
+        val got = run.valuesOf(p).map((t, v) => t -> v.toString)
+        Steps.equal(got, exp, s"values of $p")
+      }
+    }
+  }
+
+  Then("""no modal reactor runs reactions of two of its modes at one tag""") { () =>
+    twoModesAtOneTag(program.get(), run).foreach(m => throw AssertionError(m))
+  }
+
+  Then(
+    """for any network in two modes with random switches, no modal reactor runs two modes at one tag"""
+  ) { () =>
+    val prop =
+      Prop.forAllNoShrink(genSmallNet, Gen.choose(1L, 20L), Gen.choose(0L, 15L)) {
+        (spec, s1ms, gap) =>
+          val (s1, s2) = (s1ms.ms, (s1ms + gap).ms)
+          val progs = Vector[() => Reactor](
+            () => ModeSwitched(spec, s1),
+            () => ModeToggled(spec, s1, s2),
+            () => ModeNestedTop(gap % 2 == 0)
+          )
+          Prop.all(progs.map { p =>
+            val clash = twoModesAtOneTag(p(), family.runSync(p(), fast))
+            clash.isEmpty :| s"$clash\n$spec"
+          }*)
+      }
+    PropertyCheck.run("OneActiveMode", prop, minSuccessfulTests = 100).orThrow
   }

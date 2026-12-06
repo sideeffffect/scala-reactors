@@ -93,7 +93,14 @@ reactor TwoModes {
   current mode. So several mode-local shutdown reactions can run.
 - State variables are not reset automatically, because they often hold resources from `startup`.
   Use `reset state x: int = 0` or `reaction(reset)`.
-- Precedence edges between reactions in different modes of one reactor are omitted.
+- Precedence edges between reactions in different modes of one reactor are omitted
+  (`ModalCycleBreaker.lf`: a loop through two modes is no causality loop).
+- **One source per mode**: a port may have a source (connection or reaction) in each mode of one
+  reactor; LF rejects two sources only when one is outside all modes or both are in the same mode
+  (`LFValidator.checkConnection`, [raw](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md);
+  `MultipleOutputFeeder_2Connections.lf`). Our `Assembly` counted sources across modes until
+  2026-12-06; now `exclusive(chainA, chainB)` (two different modes of one reactor in the chains)
+  exempts a pair. All sources of a port are declared in one reactor, so this equals LF's rule.
 - reactor-c details (`modes.c`, [raw](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md)):
   every reset transition sets `NEEDS_RESET`, so `reaction(reset)` runs also on the **first**
   entry of a mode; a history transition clears it. `NEEDS_STARTUP` is set while the mode never
@@ -104,7 +111,10 @@ reactor TwoModes {
 - Our runtime (fixed 2026-12-06): reset reactions on the first reset entry and shutdown of
   inactive modes were missing; both now follow reactor-c. A resumed event with positive remaining
   delay keeps its old microstep (reactor-c: 0); same tags for timers and positive-delay actions.
-  Feature: [Modes](../../docs/features/010-modes.md).
+  Feature: [Modes](../../docs/features/010-modes.md). Ported LF tests (scenarios):
+  `MultipleOutputFeeder_*`, `ModalStartupShutdown` (`Four -> Four` reset self-transition),
+  `ModalAfter`, `ModalCycleBreaker`, `ModalMultiport(Bank)`, `BanksModalStateReset`,
+  `concurrent/ModesWithWatchdog` (`modules/features/test/src/reactors/features/steps/ModeUpstream.scala`).
 
 ## Multiports and banks
 
