@@ -155,15 +155,16 @@ object Runtime:
 
   private val now: IO[Long] = IO.realTime.map(_.toNanos)
 
-  /** Runs an enclave's loop on its own `workers` threads when bodies take real time, as reactor-c
-    * runs reactions on its worker threads. A body may block (`sleep`, I/O); on a compute worker it
-    * would hold the fibers queued there (a federate missed a stop grant for its peer's 500 ms
-    * `sleep`). Unlike `IO.blocking` per body, this costs no thread hand-off per reaction.
-    * `BodyTime.Virtual` (`TestControl`) stays on the compute pool.
+  /** Runs an enclave's loop on its own thread when bodies take real time, as reactor-c runs
+    * reactions on its worker threads; the other `workers - 1` are the helpers of the driver's
+    * [[LevelPool]]. A body may block (`sleep`, I/O); on a compute worker it would hold the fibers
+    * queued there (a federate missed a stop grant for its peer's 500 ms `sleep`). Unlike
+    * `IO.blocking` per body, this costs no thread hand-off per reaction. `BodyTime.Virtual`
+    * (`TestControl`) stays on the compute pool.
     */
   private def onOwnThreads[A](s: Scheduler)(io: IO[A]): IO[A] =
     if !s.realBodies then io
-    else IO(ownThreads(s.workers)).flatMap(e => io.evalOn(ExecutionContext.fromExecutor(e)))
+    else IO(ownThreads(1)).flatMap(e => io.evalOn(ExecutionContext.fromExecutor(e)))
 
   /** `n` threads that end after 1 s idle. No `shutdown`: a fiber may still resume on the pool after
     * the loop (a run that fails, then cancels), and a shut-down pool would drop it.
@@ -233,12 +234,20 @@ object Runtime:
         IO.sleep(FiniteDuration(b.slept, TimeUnit.NANOSECONDS)).whenA(b.slept > 0)
       }
 
+    /** Real time: a level is one step on this thread, with helpers if `workers > 1`. */
+    private val pool = Option.when(s.realBodies)(LevelPool(s.workers))
+
+    /** A level in real time runs on [[pool]] (it blocks this own thread while helpers finish).
+      * `BodyTime.Virtual` keeps one fiber per reaction: bodies that sleep overlap in virtual time.
+      */
     private def runLevels: IO[Unit] = ready *> IO(s.nextBatch()).flatMap { batch =>
       if batch.isEmpty then IO.unit
       else
-        val exec =
-          if s.workers > 1 && batch.size > 1 then IO.parTraverseN(s.workers)(batch)(runOne)
-          else batch.traverse(runOne)
+        val exec = pool match
+          case Some(p) => IO(p.run(batch, rid => s.runOne(rid, Engine.wallNanos())))
+          case None    =>
+            if s.workers > 1 && batch.size > 1 then IO.parTraverseN(s.workers)(batch)(runOne)
+            else batch.traverse(runOne)
         exec.flatMap(bufs => now.flatMap(t => IO(s.commit(bufs, t)))) *> runLevels
     }
 

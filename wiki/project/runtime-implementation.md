@@ -1,7 +1,7 @@
 # Runtime Implementation
 
 > Sources: First-hand implementation, tests and benchmarks, 2026-12-02 and 2026-12-06
-> Raw: none (first-hand experience)
+> Raw: [reactor-c and reactor-cpp worker dispatch](../../raw/runtimes/2026-12-06-reactor-c-cpp-worker-dispatch.md)
 
 ## Overview
 
@@ -35,13 +35,15 @@ are ported and deleted.
   `unsafeSchedule`). `Running.schedule` of each runtime returns its own effect type.
 - `LfOptions` (core) parses the flags of generated `main` objects; each runtime has an `LfMain`.
 - **Typelevel driver** (`modules/runtime-typelevel/src/reactors/typelevel/Runtime.scala`): one
-  fiber per enclave, `IO.race(IO.sleep, awaitSignal)` for the physical wait,
-  `IO.parTraverseN(workers)` per level, `Platform` through a `Dispatcher` (work submitted after
-  release is dropped). In real time (`BodyTime.Real`) each enclave's loop runs on its own
-  `workers` threads (`Runtime.onOwnThreads`, `evalOn` a pool whose threads end after 1 s idle;
-  never shut down, see [Implementation Gotchas](../scala/implementation-gotchas.md)), as reactor-c runs reactions
-  on its worker threads: a body may block without holding compute workers. Since 2026-12-06; it
-  replaced `IO.blocking` per body (see Benchmarks). API: `Runtime.run: IO[RunResult]`, `Runtime.start: Resource[IO, Running]`,
+  fiber per enclave, `IO.race(IO.sleep, awaitSignal)` for the physical wait, `Platform` through a
+  `Dispatcher` (work submitted after release is dropped). In real time (`BodyTime.Real`) each
+  enclave's loop runs on its own thread (`Runtime.onOwnThreads`, `evalOn` a pool whose thread ends
+  after 1 s idle; never shut down, see [Implementation Gotchas](../scala/implementation-gotchas.md)),
+  as reactor-c runs reactions on its worker threads: a body may block without holding compute
+  workers. Since 2026-12-06; it replaced `IO.blocking` per body (see Benchmarks). A level in real
+  time is one `IO` step: `LevelPool.run` on that thread, with up to `workers - 1` helper threads
+  (see Parallel levels). `BodyTime.Virtual` (`TestControl`) keeps `IO.parTraverseN(workers)`
+  per level, so bodies that sleep overlap in virtual time. API: `Runtime.run: IO[RunResult]`, `Runtime.start: Resource[IO, Running]`,
   `Running.schedule: IO[Unit]`, `Running.feed(fs2.Stream)`.
 - **zio-blocks driver** (`modules/runtime-zio/src/reactors/zio/Runtime.scala`): one
   `Async.async` direct-style `while` loop per enclave, started with
@@ -49,7 +51,8 @@ are ported and deleted.
   held while waiting). Waits are `Completer`s, completed directly by a timer thread or a wake.
   Since zio-blocks 0.0.57 a wake inside a driver is scheduled, not run nested (0.0.56 needed a
   pool hop; see [ZIO Blocks](../scala/zio-blocks.md)).
-  Parallel levels: at most `workers` groups, each in `Async.start`, joined with `collectAll`.
+  Levels run with `LevelPool` on the driver's thread (see Parallel levels). Not `Async.start`
+  per group: it starts a new thread per call (old code: 3 threads per level, 16.8 µs/reaction).
   `Platform.submit` runs inline (it only enqueues and wakes). Clock: `Instant.now()`. API:
   `Runtime.run: Async[RunResult]`, `Runtime.start: zio.blocks.scope.Resource[Running]`,
   `Running.schedule: Unit`, `Running.feed(zio.blocks.streams.Stream)`, `Running.cancel()`.
@@ -109,10 +112,38 @@ are ported and deleted.
   Delayed and physical connections break edges. Deadlines are inferred backwards
   ([Precedence Graph](../reactors/precedence-graph.md)).
 
+## Parallel levels (`modules/core/src/reactors/LevelPool.scala`)
+
+Since 2026-12-06, both runtimes (Typelevel in real time) run a level with `LevelPool.run(batch, f)`,
+one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
+(`raw/runtimes/2026-12-06-reactor-c-cpp-worker-dispatch.md`).
+
+- The driver's thread runs reactions itself. Helpers (`workers - 1` daemon threads, `reactor-worker-N`,
+  end after 1 s idle) and the driver claim reactions from one `AtomicInteger`; the last one to
+  finish unparks the driver (`ForkJoinPool.managedBlock`, so a commonPool driver is compensated).
+  No task, fiber or thread per reaction or per group.
+- Wake only for work that pays: a helper costs a queue hand-off and a futex wake (5–50 µs here).
+  The pool keeps a smoothed duration per reaction id (`est`, unknown = one grain) and wakes
+  `min(workers - 1, n - 1, sum / Grain - 1)` helpers, `Grain` = 20 µs. If the level runs longer
+  than predicted, the driver wakes the rest after one grain on it. So trivial levels stay on one
+  thread, heavy ones go parallel, and a first run is parallel.
+- Upstream: reactor-c `_lf_sched_notify_workers` wakes `min(idle, reactions - 1)` workers (the
+  distributing worker runs one itself); the last idle worker advances the level
+  (`_lf_sched_try_advance_tag_and_distribute`), no coordinator thread. reactor-cpp `fill_up` wakes
+  `min(waiting, new_size - running)`; the worker that finishes the last reaction calls
+  `schedule()`; `using_workers_` is false for 1 worker. Neither looks at body cost: a level of 10
+  trivial reactions wakes all workers there too. The cost estimate is this project's addition;
+  it changes only speed (effects commit in a fixed order).
+- A failure in a reaction: unclaimed reactions of the level do not run; the first failure is
+  rethrown on the driver, also a fatal one from a helper (no hang).
+- Tests: `modules/core/test/src/reactors/LevelPoolSuite.scala` (order, heavy level uses helpers,
+  1000 trivial levels start no thread and stay on the caller, failure and fatal error).
+
 ## Scheduler (`modules/core/src/reactors/Engine.scala`)
 
 - `RunConfig(fast, timeout, keepalive, workers, trace)`. `fast = true` skips waits for physical
-  time. `workers > 1` runs the reactions of one batch (one level) in parallel (Typelevel driver: `IO.parTraverseN`), then
+  time. `workers > 1` runs the reactions of one batch (one level) in parallel (`LevelPool`; Typelevel
+  under `TestControl`: `IO.parTraverseN`), then
   commits their effects in batch order (deadline priority, then reaction id), so traces do not depend on thread timing.
 - Event queue: `TreeMap[Tag, LinkedHashMap[Key, Any]]`; keys are startup, timer, action,
   delayed edge, mode entry. One key per tag gives the LF rule "one value per action per tag".
@@ -302,6 +333,38 @@ there), which is why `fanW4` paid most.
 fan 39 ms (0.36 µs), fanW4 1843 ms (16.8 µs). zio-blocks is 2–3 × faster with one worker and
 4 × slower with 4 workers (`Async.start` per group on the common pool for each level).
 
+**`LevelPool` vs old dispatch** (`7de9058` vs `83d9e5f`, both with the `91dff83` bench). Shapes
+added: `chainW4`; `heavy`/`heavyW4`: 1 + 1 level of 10 bodies of 20 000 xorshift steps (~31 µs),
+100 tags, so 1 100 reactions per op. Three alternating pairs (base, new, base, ...; load 4.0–6.7),
+each `./mill bench.runJmh -f 1 -wi 3 -w 1 -i 5 -r 1 -rf json 'ReactionBench.(zio|typelevelReal)'`;
+mean ms/op of the 3 runs, "wins" = pairs where new < base:
+
+| benchmark | shape | base | new | base/new | wins |
+| --- | --- | --- | --- | --- | --- |
+| typelevelReal | chain | 136.2 | 103.9 | 1.31 | 3/3 |
+| typelevelReal | chainW4 | 159.4 | 101.9 | 1.56 | 3/3 |
+| typelevelReal | fan | 100.0 | 60.5 | 1.65 | 3/3 |
+| typelevelReal | fanW4 | 357.9 | 67.3 | 5.32 | 3/3 |
+| typelevelReal | heavy | 35.7 | 34.6 | 1.03 | 3/3 |
+| typelevelReal | heavyW4 | 14.8 | 13.7 | 1.08 | 3/3 |
+| zio | chain | 58.6 | 60.2 | 0.97 | 2/3 |
+| zio | chainW4 | 62.1 | 60.7 | 1.02 | 2/3 |
+| zio | fan | 41.0 | 41.8 | 0.98 | 0/3 |
+| zio | fanW4 | 1670.8 | 48.3 | 34.6 | 3/3 |
+| zio | heavy | 33.8 | 33.8 | 1.00 | 2/3 |
+| zio | heavyW4 | 24.9 | 12.6 | 1.98 | 3/3 |
+
+- `workers = 4` now costs +0.06 µs per trivial reaction over `workers = 1` on both runtimes
+  (fanW4 − fan: 6.5 ms per 110 000), was +2.6 µs (Typelevel) and +14.8 µs (ZIO).
+- Heavy levels keep the speed-up: 4 workers are 2.5× (Typelevel) and 2.7× (ZIO) faster than
+  1. Not 4×: each of the 100 levels pays a helper wake and a barrier (~80 µs of work per thread).
+- Typelevel 1 worker is also faster (chain 1.31×, fan 1.65×): a real-time level is one `IO`
+  step instead of one per reaction. ZIO 1 worker: same code path, no change (within noise).
+- Root cause (JFR, `-prof jfr` with `jdk.ThreadPark#threshold=0ms`): see
+  [Implementation Gotchas](../scala/implementation-gotchas.md) ("A fiber or task per reaction").
+  ZIO was ~5× worse than Typelevel because `Async.start` starts a new OS thread per group
+  (3 per level), Typelevel only queued fibers to existing pool threads.
+
 ## Determinism notes
 
 - Reaction order inside a level does not change results: effects commit in a fixed order.
@@ -318,7 +381,11 @@ fan 39 ms (0.36 µs), fanW4 1843 ms (16.8 µs). zio-blocks is 2–3 × faster wi
 ## Open questions
 
 - Effects are boxed (`Any` values in maps). First numbers in Benchmarks; no profile yet.
-- `workers > 1` is slower than `workers = 1` on both runtimes for trivial bodies (see Benchmarks).
+- Resolved 2026-12-06: `workers > 1` was much slower than `workers = 1` for trivial bodies; now
+  +0.06 µs per reaction (`LevelPool`, see Parallel levels and Benchmarks). Still open: the
+  `TestControl` path (`BodyTime.Virtual`) keeps a fiber per reaction (virtual sleeps must overlap),
+  so `typelevelVirtual` fanW4 stays ~4× slower than fan; it serves tests only. Heavy levels reach
+  2.5–2.7×, not 4×, on 4 workers (one wake and barrier per level).
 - Federation exists since 2026-12-06 ([Federation Implementation](federation-implementation.md)).
   Mutations exist since 2026-12-06 ([Mutations](../reactors/mutations.md)) and compose with
   enclaves, watchdogs, supervision and federates ([Feature Interplay](feature-interplay.md));
