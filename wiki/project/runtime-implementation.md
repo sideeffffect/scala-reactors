@@ -129,7 +129,7 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
   thread, heavy ones go parallel, and a first run is parallel.
 - Upstream: reactor-c `_lf_sched_notify_workers` wakes `min(idle, reactions - 1)` workers (the
   distributing worker runs one itself); the last idle worker advances the level
-  (`_lf_sched_try_advance_tag_and_distribute`), no coordinator thread. reactor-cpp `fill_up` wakes
+  (`_lf_scheduler_try_advance_tag_and_distribute`), no coordinator thread. reactor-cpp `fill_up` wakes
   `min(waiting, new_size - running)`; the worker that finishes the last reaction calls
   `schedule()`; `using_workers_` is false for 1 worker. Neither looks at body cost: a level of 10
   trivial reactions wakes all workers there too. The cost estimate is this project's addition;

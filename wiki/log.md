@@ -880,3 +880,8 @@
 - Script: `python3 scripts/wiki-lint.py` clean; new raw file linked from Runtime Implementation.
 
 ## [2026-12-06] lint | index date of ZIO Blocks bumped (updated by the worker overhead fix)
+
+## [2026-12-07] lint | LevelPool merge (72892df..cdde802)
+- Runtime Implementation named reactor-c's `_lf_sched_try_advance_tag_and_distribute`; the raw source (`raw/runtimes/2026-12-06-reactor-c-cpp-worker-dispatch.md` line 119) has `_lf_scheduler_try_advance_tag_and_distribute`. Fixed.
+- Other names checked: `LevelPool` (core, `LevelPoolSuite`) exists; JFR events (`jdk.ThreadPark`), JDK and zio-blocks internals (`ThreadPoolExecutor.getTask`, `AsyncRunner.startEval`) are external. New raw is linked from Runtime Implementation.
+- Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
