@@ -39,9 +39,15 @@ external entity Tag {
 entity Rti {
     federation: Federation
     hellos: Integer
+    -- The largest clock in the hellos so far (null: none yet).
+    largest_clock: Duration?
+    -- LF: about 1 s; 0 in the tests.
+    start_delay: Duration
     start_time: Duration?
     stop_round_open: Boolean
     stop_replies: Integer
+    -- The largest reply of the open stop round (null: none yet).
+    largest_reply: Tag?
     stop_tag: Tag?
     federates: FederateState with rti = this
     live_federates: federates where done = false
@@ -84,13 +90,16 @@ entity FederateRun {
 -- Rules
 ------------------------------------------------------------
 
--- Start: each federate sends its clock; the RTI answers max(clocks) + start delay, once.
+-- Start: each federate sends its clock; at the last hello the RTI answers max(clocks) + start
+-- delay to every federate, once.
 rule RtiFixesStartTime {
     when: HelloReceived(rti, clock)
     requires: rti.hellos + 1 = rti.federation.federate_count
     requires: rti.start_time = null
+    let largest = if rti.largest_clock != null and clock < rti.largest_clock: rti.largest_clock else: clock
     ensures: rti.hellos = rti.hellos + 1
-    ensures: StartSent(rti, clock)
+    ensures: rti.start_time = largest + rti.start_delay
+    ensures: StartSent(rti, largest + rti.start_delay)
 }
 
 -- The RTI forwards every message and remembers its tag until the receiver completes it
@@ -171,8 +180,10 @@ rule StopRequestOpensRound {
 rule StopGrantedAtLargestReply {
     when: StopReplyReceived(rti, reply)
     requires: rti.stop_replies + 1 >= rti.live_federates.count
+    let largest = if rti.largest_reply != null and reply.precedes(rti.largest_reply): rti.largest_reply else: reply
     ensures: rti.stop_round_open = false
-    ensures: rti.stop_tag = reply
+    ensures: rti.stop_tag = largest
+    ensures: StopGrantSent(rti, largest)
 }
 
 ------------------------------------------------------------

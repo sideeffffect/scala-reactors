@@ -171,6 +171,12 @@ on an empty queue unless `keepalive`. Documented in `docs/features/007-physical-
   (`Gen.pureApply(params, Seed(i))`) so both families see the same inputs
   (`features/020-lf-parser/reference-results.tsv`, see [LF Tools](lf-tools.md)).
 
+- **`becomes true` plus the same `requires` is unreachable.** A rule `when: x: E.f becomes true`
+  with `requires: x.f` has a failure obligation no scenario can reach (the trigger implies it).
+  Use an event trigger instead (`when: MutationEnds(change)`, `when: LinkMessageArrives(m)`); then
+  the failure obligations mean "not failed" and "no supervisor" (spec 019, review 2026-12, fixed
+  2026-12-06).
+
 ## See Also
 
 - [Runtime Implementation](runtime-implementation.md)

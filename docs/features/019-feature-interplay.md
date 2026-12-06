@@ -129,7 +129,10 @@ The Scala DSL twin (library `DynamicBank`) gives the same trace.
 - **RestForOneFollowsStartOrder**: rest-for-one restarts only children started after the failed
   one, declared before dynamic.
 - **UnhandledFederateFaultStopsFederation**: a fault no supervisor handles stops the federation.
-- **TardyMessageIsFault**: a tardy link message is a `Tardy` fault of a supervised receiver.
+- **TardyMessageIsFault**: a tardy link message is a `Tardy` fault of a supervised receiver,
+  with the intended tag; the supervisor decides, and may escalate beyond the federate. A message
+  on time is no fault; nor is a tardy message to an unsupervised receiver (its `tardy` handler or
+  body runs, [016](016-federation-decentralized.md)).
 
 Invariant **CompositionEqualsTwin**: mutations in an enclave or in federates give the trace of the
 program without enclaves or federates, for 1 and 4 workers and over any transport.

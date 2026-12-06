@@ -243,11 +243,13 @@ rule FederateSelected {
 -- Invariants
 ------------------------------------------------------------
 
--- With maxwait forever (or in fast mode), a decentralized federation behaves as the same program
--- without federates: the same trace and every federate ends at the twin's final tag.
+-- With maxwait forever, or in fast mode (maxwait acts as forever there), a decentralized
+-- federation behaves as the same program without federates: the same trace and every federate
+-- ends at the twin's final tag.
 invariant DecentralizedEqualsTwin {
     for m in Messages:
-        m.link.federation.coordination = decentralized and m.link.receiver.maxwait = null
+        m.link.federation.coordination = decentralized
+            and (m.link.receiver.maxwait = null or m.link.federation.program.fast)
             implies not m.tardy
 }
 
