@@ -446,7 +446,7 @@ object ScalaGenerator:
           val per = t.period.fold("None")(e => s"Some(${expr(e, asTime = true)})")
           line(ind, s"val ${ident(t.name)} = timerNamed(${lit(t.name)}, $off, $per)")
           sources(ind, ident(t.name), "offset" -> t.offset, "period" -> t.period)
-        case a: ast.Action =>
+        case a: ast.Action if !a.attributes.exists(_.name == SupervisionLf.name) =>
           checkName(a.name, a.pos)
           val t = a.tpe.fold("Unit")(tpe(_, a.pos))
           val physical = a.origin.contains(ast.ActionOrigin.Physical)
@@ -495,6 +495,12 @@ object ScalaGenerator:
       ms.foreach {
         case i: ast.Instantiation => instance(ind, i)
         case _                    => ()
+      }
+      // Supervisors after their children.
+      ms.foreach {
+        case a: ast.Action =>
+          a.attributes.find(_.name == SupervisionLf.name).foreach(supervisor(ind, a, _, s))
+        case _ => ()
       }
       ms.foreach {
         case c: ast.Connection => connection(ind, c, s)
@@ -591,6 +597,41 @@ object ScalaGenerator:
           )
           sources(ind, s"${ident(i.name)}.members", argSources*)
 
+    /** `val sup = superviseNamed(...).faults`: in LF the action is the supervisor's faults. */
+    private def supervisor(ind: Int, a: ast.Action, at: ast.Attribute, s: Scope): Unit =
+      checkName(a.name, a.pos)
+      if a.origin.contains(ast.ActionOrigin.Physical) then
+        err(s"supervisor ${a.name} must be a logical action", a.pos)
+      SupervisionLf.parse(at) match
+        case Left(es)    => es.foreach(err(_, a.pos))
+        case Right(spec) =>
+          def members(n: String) =
+            if s.banks(n) then s"${ident(n)}.members" else s"Vector(${ident(n)})"
+          def dir(d: SupervisionLf.Dir): String = d match
+            case SupervisionLf.Dir.Switch(m, h) =>
+              s"Directive.Switch(${ident(m)}.${if h then "history" else "reset"})"
+            case other => s"Directive.$other"
+          val children = spec.children.map(members).mkString(" ++ ")
+          val watched = spec.watch.map { (c, w) =>
+            if s.banks(c) then s"${ident(c)}.members.map(_.${ident(w)})"
+            else s"Vector(${ident(c)}.${ident(w)})"
+          }
+          val rules = spec.rules.map((k, d) => s"FaultKind.$k -> ${dir(d)}")
+          val base = reactors.Strategy()
+          val args = Vector(
+            s"RestartScope.${spec.scope}",
+            dir(spec.default),
+            s"Vector(${rules.mkString(", ")})",
+            spec.restartAfter.fold(s"Duration.nanos(${base.restartDelay.toNanos}L)")(time),
+            spec.maxRestarts.getOrElse(base.maxRestarts).toString,
+            spec.within.fold(s"Duration.nanos(${base.within.toNanos}L)")(time),
+            if watched.isEmpty then "Vector()" else watched.mkString(" ++ ")
+          )
+          line(
+            ind,
+            s"val ${ident(a.name)} = superviseNamed(${lit(a.name)}, $children, Strategy(${args.mkString(", ")})).faults"
+          )
+
     private def connection(ind: Int, c: ast.Connection, s: Scope): Unit =
       c.serializer.foreach(_ => warn("serializers are ignored", c.pos))
       val l = c.left.map(portRef(_, s))
@@ -655,7 +696,9 @@ object ScalaGenerator:
           line(ind, s"$head${if pure then ".pure" else ""} {")
           block(ind + 1, code.raw)
           dl match
-            case None               => line(ind, "}")
+            case None => line(ind, "}")
+            case Some((d, None)) if r.attributes.exists(_.name == SupervisionLf.deadlineFault) =>
+              line(ind, s"}.deadlineFault($d)$dlSrc")
             case Some((d, None))    => line(ind, s"}.deadlineHint($d)$dlSrc")
             case Some((d, Some(h))) =>
               line(ind, s"}.deadline($d) {")

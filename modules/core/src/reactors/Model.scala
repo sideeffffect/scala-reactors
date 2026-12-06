@@ -44,7 +44,9 @@ sealed abstract class Port[T](
 
   /** Value at the current tag. Fails if absent. */
   def get(using ctx: ReactionContext): T =
-    ctx.read(this).getOrElse(throw ReactorError(s"port $fqn is absent at ${ctx.tag}"))
+    ctx
+      .read(this)
+      .getOrElse(throw ReactorError(s"port $fqn is absent at ${ctx.tag.relativeTo(ctx.startTime)}"))
   def isPresent(using ctx: ReactionContext): Boolean = ctx.read(this).isDefined
 
   /** Makes the port present with value `v` at the current tag. */
@@ -143,7 +145,11 @@ final class Action[T] private[reactors] (
     with EffectRef:
   def getOption(using ctx: ReactionContext): Option[T] = ctx.readAction(this)
   def get(using ctx: ReactionContext): T =
-    ctx.readAction(this).getOrElse(throw ReactorError(s"action $fqn is absent at ${ctx.tag}"))
+    ctx
+      .readAction(this)
+      .getOrElse(
+        throw ReactorError(s"action $fqn is absent at ${ctx.tag.relativeTo(ctx.startTime)}")
+      )
   def isPresent(using ctx: ReactionContext): Boolean = ctx.readAction(this).isDefined
 
   /** Schedules the action at `min_delay + extra` after the current tag. */
@@ -191,6 +197,21 @@ final class Watchdog private[reactors] (
 
   /** Pure form of [[stop]]. */
   def stopped: Effects = Effects(Vector(Effect.WatchdogStop(this)))
+  override def toString: String = fqn
+
+/** A supervisor of some children of `owner` (Erlang/OTP style, but deterministic). Faults of the
+  * children (and their descendants) are logical events: `faults` is a logical action, present one
+  * microstep after the fault's tag with all faults of that tag in a fixed order. The strategy's
+  * directive (restart, stop, ...) applies at defined tags. See [[Strategy]].
+  */
+final class Supervisor private[reactors] (
+    val name: String,
+    val owner: Reactor,
+    val mode: Option[Mode],
+    val children: Vector[Reactor],
+    val strategy: Strategy,
+    val faults: Action[Vector[Fault]]
+) extends Element:
   override def toString: String = fqn
 
 extension (a: Action[Unit])
@@ -264,7 +285,19 @@ final class Reaction private[reactors] (
     val body: Body
 ):
   private var dl: Option[Deadline] = None
+  private var dlFault = false
   def deadline: Option[Deadline] = dl
+
+  /** True if a deadline violation is reported to the supervisor (see [[deadlineFault]]). */
+  def deadlineIsFault: Boolean = dlFault
+
+  /** LF `deadline(d)` whose violation is a [[Fault.DeadlineMissed]] for the supervisor of this
+    * reactor: the body does not run and the reaction has no effects.
+    */
+  def deadlineFault(d: Duration): Reaction =
+    setDeadline(Deadline(d, None))
+    dlFault = true
+    this
 
   /** LF `deadline(d) {= handler =}`. */
   inline def deadline(d: Duration)(inline handler: ReactionContext ?=> Unit): Reaction =
@@ -353,6 +386,7 @@ enum Decl:
   case TimerDecl(timer: Timer)
   case ActionDecl(action: Action[?])
   case WatchdogDecl(watchdog: Watchdog)
+  case SupervisorDecl(supervisor: Supervisor)
   case StateDecl(state: State[?])
 
   /** `defaultSource`: LF source of the class default (or of the value, if unknown). */
@@ -506,6 +540,35 @@ abstract class Reactor:
   ): Watchdog =
     val w = Watchdog(name, this, currentMode, timeout, effects, handler)
     add(Decl.WatchdogDecl(w), w)
+
+  // Supervision
+
+  /** Supervises `children` (direct children of this reactor) with the default strategy. */
+  protected def supervise(children: Reactor*)(using n: ValName): Supervisor =
+    superviseNamed(n.value, children.toVector, Strategy())
+
+  /** Supervises `children` (direct children of this reactor) with `strategy`. */
+  protected def supervise(strategy: Strategy, children: Reactor*)(using n: ValName): Supervisor =
+    superviseNamed(n.value, children.toVector, strategy)
+
+  protected def superviseNamed(
+      name: String,
+      children: Vector[Reactor],
+      strategy: Strategy
+  ): Supervisor =
+    checkOpen()
+    val faults = Action[Vector[Fault]](
+      name,
+      this,
+      currentMode,
+      physical = false,
+      Duration.Zero,
+      None,
+      Policy.Defer,
+      "Vector[Fault]"
+    )
+    val s = Supervisor(name, this, currentMode, children, strategy, faults)
+    add(Decl.SupervisorDecl(s), s)
 
   // State and parameters
 

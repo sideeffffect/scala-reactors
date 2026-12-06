@@ -47,6 +47,11 @@ object LfExporter:
             ast.Expr.CodeExpr(ast.Code(s.drop(2).dropRight(2).trim))
           case _ => ast.Expr.CodeExpr(ast.Code(s))
 
+  /** Target code of a body. Multi-line code starts on its own line: `Code.normalize` drops the
+    * indentation of a first line that follows `{=`, and nested lines would lose theirs.
+    */
+  def body(src: String): ast.Code = ast.Code(if src.contains('\n') then "\n" + src else src)
+
   private def isTime(t: String) = t == "Duration" || t == "time"
 
   /** Class default of a parameter. */
@@ -199,6 +204,23 @@ object LfExporter:
               typeOf(a.typeName)
             )()
           )
+        case Decl.SupervisorDecl(sv) =>
+          SupervisionLf.specOf(r, sv) match
+            case Left(e)     => errors += e
+            case Right(spec) =>
+              val faultType = ast.Type.Named("Fault", Nil, 0, None)
+              put(
+                sv.mode,
+                ast.Action(
+                  List(SupervisionLf.attribute(spec)),
+                  Some(ast.ActionOrigin.Logical),
+                  sv.name,
+                  None,
+                  None,
+                  None,
+                  Some(ast.Type.Named("Vector", List(faultType), 0, None))
+                )()
+              )
         case Decl.WatchdogDecl(w) =>
           put(
             w.mode,
@@ -209,7 +231,7 @@ object LfExporter:
               w.effects.toList.collect { case a: Action[?] =>
                 ast.Effect.Ref(ast.VarRef(None, a.name, false, None)())
               },
-              ast.Code(w.handler.source)
+              body(w.handler.source)
             )()
           )
         case Decl.StateDecl(s) =>
@@ -267,10 +289,10 @@ object LfExporter:
               n,
               as.toList.map((a, t) => ast.MethodArg(a, typeOf(t))),
               ret.flatMap(typeOf),
-              ast.Code(b)
+              body(b)
             )()
           )
-        case Decl.PreambleDecl(code)    => put(None, ast.Preamble(None, ast.Code(code))())
+        case Decl.PreambleDecl(code)    => put(None, ast.Preamble(None, body(code))())
         case Decl.ParamDecl(_, _, _, _) => ()
       }
       (top.result(), inMode.toMap)
@@ -339,12 +361,13 @@ object LfExporter:
         case w: Watchdog    => ast.Effect.Ref(ast.VarRef(None, w.name, false, None)())
         case ps: PortSet[?] => ast.Effect.Ref(ref(owner, ps))
       }
-      val attrs = x.body match
+      val attrs = (x.body match
         case Body.Pure(_, _) => List(ast.Attribute("pure", Nil))
         case _               => Nil
+      ) ++ Option.when(x.deadlineIsFault)(ast.Attribute(SupervisionLf.deadlineFault, Nil))
       val code = x.body match
         case Body.Empty => None
-        case b          => Some(ast.Code(b.source))
+        case b          => Some(body(b.source))
       val dl =
-        x.deadline.map(d => ast.Deadline(timeExpr(d.delay), d.handler.map(h => ast.Code(h.source))))
+        x.deadline.map(d => ast.Deadline(timeExpr(d.delay), d.handler.map(h => body(h.source))))
       ast.Reaction(attrs, false, x.label, triggers, sources, effects, code, None, dl)()

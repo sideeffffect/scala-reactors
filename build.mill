@@ -170,6 +170,7 @@ object crosscheck extends Common:
     def moduleDeps = super.moduleDeps ++ Seq(
       `examples-typelevel`,
       `examples-common`.test,
+      core.test,
       `runtime-zio`,
       `lfs-typelevel`,
       `lfs-zio`,

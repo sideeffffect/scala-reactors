@@ -37,7 +37,11 @@ object SourceText:
 
   private def sourceImpl[A](a: Expr[A])(using Quotes): Expr[String] =
     import quotes.reflect.*
-    def src(t: Term): Option[String] = t.pos.sourceCode.filter(_.trim.nonEmpty)
+    // Without braces the first line keeps its column: nested lines keep their relative indent.
+    def src(t: Term): Option[String] =
+      t.pos.sourceCode.filter(_.trim.nonEmpty).map { c =>
+        if c.trim.startsWith("{") then c else "\n" + " " * t.pos.startColumn + c
+      }
     // Context-function literals are synthetic closures: use the body of the closure.
     def find(t: Term): Option[String] = t match
       case Inlined(_, _, e)                                      => find(e)
@@ -47,7 +51,7 @@ object SourceText:
       case _ => src(t)
     // Constants lose their position after inlining: print the tree instead.
     val text = find(a.asTerm).getOrElse(a.asTerm.show(using Printer.TreeShortCode))
-    Expr(Code.strip(text))
+    Expr(if text.trim.startsWith("{") then Code.strip(text) else Code.dedent(text))
 
 /** Helpers for captured code. */
 object Code:

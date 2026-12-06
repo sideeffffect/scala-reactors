@@ -50,6 +50,9 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
   def addWatchdog(name: String, timeout: Duration, effects: Vector[EffectRef], code: String): Unit =
     watchdogs(name) = watchdogWith(name, timeout, effects, Body.Imperative(_ => (), code))
 
+  def addSupervisor(name: String, children: Vector[Reactor], strategy: Strategy): Unit =
+    actions(name) = superviseNamed(name, children, strategy).faults
+
   def addState(name: String, tpe: String, init: String, reset: Boolean): Unit =
     val _ = stateNamed[Any](name, () => (), reset, tpe, init)
 
@@ -78,7 +81,8 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
       s: Vector[SourceRef],
       e: Vector[EffectRef],
       deadline: Option[Duration],
-      code: String
+      code: String,
+      deadlineFault: Boolean = false
   ): Unit =
     val r = addReaction(
       label,
@@ -87,7 +91,9 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
       e,
       if code.isEmpty then Body.Empty else Body.Imperative(_ => (), code)
     )
-    deadline.foreach(d => r.setDeadline(Deadline(d, None)))
+    deadline.foreach(d =>
+      if deadlineFault then r.deadlineFault(d) else r.setDeadline(Deadline(d, None))
+    )
 
   def within(m: Option[Mode])(body: => Unit): Unit = m match
     case Some(x) => inMode(x)(body)
@@ -231,7 +237,7 @@ final class Elaborator(prog: LfProgram):
             t.period.map(time(_, env, k.file, t.pos)).filterNot(_.isZero)
           )
         }
-      case (k, mn, a: ast.Action) =>
+      case (k, mn, a: ast.Action) if !a.attributes.exists(_.name == SupervisionLf.name) =>
         val policy = a.policy.map(_.stripPrefix("\"").stripSuffix("\"")) match
           case None | Some("defer") => Policy.Defer
           case Some("drop")         => Policy.Drop
@@ -268,6 +274,15 @@ final class Elaborator(prog: LfProgram):
         }
         r.within(modeOf(mn)) {
           r.addWatchdog(w.name, time(w.timeout, env, k.file, w.pos), effs, w.code.raw)
+        }
+      case _ => ()
+    }
+    // Supervisors after children and watchdogs.
+    members.foreach {
+      case (k, mn, a: ast.Action) =>
+        a.attributes.find(_.name == SupervisionLf.name).foreach { at =>
+          supervisor(r, k, a, at)
+            .foreach(st => r.within(modeOf(mn))(r.addSupervisor(a.name, st._1, st._2)))
         }
       case _ => ()
     }
@@ -393,7 +408,60 @@ final class Elaborator(prog: LfProgram):
             None
     }
     val dl = x.deadline.map(d => time(d.delay, env, f, x.pos))
-    r.addReaction(x.name, triggers, sources, effects, dl, x.code.fold("")(_.raw))
+    val dlFault = x.attributes.exists(_.name == SupervisionLf.deadlineFault)
+    if dlFault && x.deadline.exists(_.code.isDefined) then
+      err("@deadline_fault: the deadline must not have a handler", f, x.pos)
+    r.addReaction(x.name, triggers, sources, effects, dl, x.code.fold("")(_.raw), dlFault)
+
+  /** Children and strategy of an `@supervise` action. */
+  private def supervisor(
+      r: DynReactor,
+      k: ClassRef,
+      a: ast.Action,
+      at: ast.Attribute
+  ): Option[(Vector[Reactor], Strategy)] =
+    val f = k.file
+    def members(n: String): Vector[Reactor] = r.children.get(n) match
+      case Some(Left(c))  => Vector(c)
+      case Some(Right(b)) => b.members
+      case None           =>
+        err(s"supervisor ${a.name}: unknown child $n", f, a.pos)
+        Vector.empty
+    SupervisionLf.parse(at) match
+      case Left(es) =>
+        es.foreach(err(_, f, a.pos))
+        None
+      case Right(spec) =>
+        if a.origin.contains(ast.ActionOrigin.Physical) then
+          err(s"supervisor ${a.name} must be a logical action", f, a.pos)
+        val children = spec.children.flatMap(members)
+        val watched = spec.watch.flatMap { (c, w) =>
+          members(c).flatMap { m =>
+            val wd = m match
+              case d: DynReactor => d.watchdogs.get(w)
+              case _             => None
+            if wd.isEmpty then err(s"supervisor ${a.name}: $c has no watchdog $w", f, a.pos)
+            wd
+          }
+        }
+        def dir(d: SupervisionLf.Dir): Directive =
+          SupervisionLf.toDirective(d, r.modes.get) match
+            case Right(x) => x
+            case Left(e)  =>
+              err(s"supervisor ${a.name}: $e", f, a.pos)
+              Directive.Restart
+        def dur(t: ast.Time): Duration = SupervisionLf.duration(t).getOrElse(Duration.Zero)
+        val base = Strategy()
+        val st = Strategy(
+          spec.scope,
+          dir(spec.default),
+          spec.rules.map((kd, d) => kd -> dir(d)),
+          spec.restartAfter.fold(base.restartDelay)(dur),
+          spec.maxRestarts.getOrElse(base.maxRestarts),
+          spec.within.fold(base.within)(dur),
+          watched
+        )
+        Some(children -> st)
 
 object Elaborator:
 
