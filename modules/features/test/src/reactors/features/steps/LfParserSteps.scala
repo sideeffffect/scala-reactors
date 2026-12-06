@@ -8,7 +8,7 @@ import reactors.features.{Repo, Steps, World}
 import reactors.lf.*
 
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, Path}
 import java.security.MessageDigest
 import scala.jdk.CollectionConverters.*
 
@@ -171,10 +171,12 @@ trait LfParserSteps extends World:
     checkReference(corpus.map((n, t) => (s"vendored $n", t)))
   }
 
-  Then("""every file of LF_CORPUS gives the reference result, when the directory exists""") { () =>
+  Then("""every file of LF_CORPUS gives the reference result""") { () =>
     lfCorpusFiles match
-      case None        => println(s"LF_CORPUS: no corpus at $lfCorpusRoot; nothing to check")
-      case Some(files) => checkReference(files)
+      case None        => throw AssertionError(s"LF_CORPUS: no corpus at $lfCorpusRoot")
+      case Some(files) =>
+        Steps.check(files.size >= 1304, s"LF_CORPUS: only ${files.size} files at $lfCorpusRoot")
+        checkReference(files)
   }
 
   Then("""{int} formatted generated ASTs parse and give the reference result""") { (n: Int) =>
@@ -187,19 +189,20 @@ trait LfParserSteps extends World:
     checkReference(mutatedSample(n).zipWithIndex.map((t, i) => (s"mutated file $i", t)))
   }
 
-  /** Compares each text's result with the reference table, or adds it in update mode. */
+  /** Compares each text's result with the result that the other family's parser recorded, or
+    * records this family's result in update mode. A family never checks against itself.
+    */
   private def checkReference(texts: Seq[(String, String)]): Unit =
     val results =
       texts.map((name, t) => (name, Reference.key(t), Reference.result(family.parser, t)))
-    if Reference.updating then
-      Steps.check(family.name == "typelevel", "update the reference with the Typelevel family")
-      Reference.add(results.map((_, k, r) => k -> r))
+    if Reference.updating then Reference.add(family.name, results.map((_, k, r) => k -> r))
     else
+      val other = Reference.other(family.name)
       val table = Reference.table
       val bad = results.flatMap { (name, k, r) =>
-        table.get(k) match
-          case None              => Some(s"$name: no reference result (${Reference.UpdateHint})")
-          case Some(e) if e != r => Some(s"$name: $r, the reference says $e")
+        table.get(k).flatMap(_.get(other)) match
+          case None              => Some(s"$name: no $other result (${Reference.UpdateHint})")
+          case Some(e) if e != r => Some(s"$name: $r, the $other parser gives $e")
           case _                 => None
       }
       Steps.check(bad.isEmpty, bad.take(10).mkString("\n"))
@@ -251,10 +254,7 @@ object LfParserSteps:
     finally s.close()
 
   /** `LF_CORPUS`, else `~/Projects/lingua-franca/test`. */
-  def lfCorpusRoot: Path = sys.env
-    .get("LF_CORPUS")
-    .map(Paths.get(_))
-    .getOrElse(Paths.get(sys.props("user.home"), "Projects", "lingua-franca", "test"))
+  def lfCorpusRoot: Path = Repo.lfCorpusRoot
 
   def lfCorpusFiles: Option[Vector[(String, String)]] =
     Option.when(Files.isDirectory(lfCorpusRoot))(lfFiles(lfCorpusRoot))
@@ -429,31 +429,44 @@ object LfParserSteps:
 
   // ------------------------------------------------------------ reference results
 
-  /** Parse results of the reference parser (cats-parse), keyed by a hash of the text. A result is
-    * `reject`, or `accept:` + a hash of the AST, every position and the exact code text. Both
-    * families must give the same result, so they agree with each other. Regenerate with
-    * `LF_REFERENCE_UPDATE=1 ./mill features-typelevel.test` (and `LF_CORPUS` set).
+  /** Parse results of each family's parser, keyed by a hash of the text: one column per family. A
+    * result is `reject`, or `accept:` + a hash of the AST, every position and the exact code text.
+    * Each family must give the result of the other family's parser, so the cats-parse parser is
+    * checked against the hand-written one and the other way round. Regenerate with
+    * `LF_REFERENCE_UPDATE=1` on both families (and `LF_CORPUS` set), then review the diff.
     */
   object Reference:
-    val UpdateHint = "regenerate with LF_REFERENCE_UPDATE=1 ./mill features-typelevel.test"
+    val Families: Vector[String] = Vector("typelevel", "zio")
+    val UpdateHint =
+      "regenerate with LF_REFERENCE_UPDATE=1 ./mill features-typelevel.test + features-zio.test"
     def file: Path = Repo.features.resolve("020-lf-parser/reference-results.tsv")
     def updating: Boolean = sys.env.get("LF_REFERENCE_UPDATE").contains("1")
+    def other(family: String): String = Families.filterNot(_ == family).head
 
-    def table: Map[String, String] =
-      Files
-        .readAllLines(file, UTF_8)
-        .asScala
-        .filter(l => l.nonEmpty && !l.startsWith("#"))
-        .map(_.split('\t') match
-          case Array(k, r) => k -> r
-          case a           => sys.error(s"bad reference line ${a.mkString("\t")}"))
-        .toMap
+    /** Text key -> family -> result; `-` is no result. */
+    def table: Map[String, Map[String, String]] =
+      if !Files.exists(file) then Map.empty
+      else
+        Files
+          .readAllLines(file, UTF_8)
+          .asScala
+          .filter(l => l.nonEmpty && !l.startsWith("#"))
+          .map { l =>
+            val cols = l.split('\t').toVector
+            cols.head -> Families.zip(cols.tail).filter(_._2 != "-").toMap
+          }
+          .toMap
 
-    def add(entries: Seq[(String, String)]): Unit = synchronized {
-      val old = if Files.exists(file) then table else Map.empty
-      val all = (old ++ entries).toVector.sortBy(_._1)
-      val header = s"# key\tresult: parse results of the reference parser; $UpdateHint"
-      Files.writeString(file, (header +: all.map((k, r) => s"$k\t$r")).mkString("", "\n", "\n"))
+    def add(family: String, entries: Seq[(String, String)]): Unit = synchronized {
+      val old = table
+      val all = entries.foldLeft(old)((t, e) =>
+        t.updated(e._1, t.getOrElse(e._1, Map.empty).updated(family, e._2))
+      )
+      val header = s"# key\t${Families.mkString("\t")}: parse results of each family; $UpdateHint"
+      val lines = all.toVector
+        .sortBy(_._1)
+        .map((k, rs) => (k +: Families.map(f => rs.getOrElse(f, "-"))).mkString("\t"))
+      Files.writeString(file, (header +: lines).mkString("", "\n", "\n"))
     }
 
     def hash(s: String): String =

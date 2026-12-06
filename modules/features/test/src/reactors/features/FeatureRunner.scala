@@ -9,6 +9,14 @@ object Repo:
   val features: Path = root.resolve("features")
   val specs: Path = root.resolve("specs")
 
+  /** The LF test corpus: `LF_CORPUS`, else `~/Projects/lingua-franca/test`. */
+  val lfCorpusRoot: Path = sys.env
+    .get("LF_CORPUS")
+    .map(Path.of(_))
+    .getOrElse(Path.of(sys.props("user.home"), "Projects", "lingua-franca", "test"))
+
+  def lfCorpusPresent: Boolean = Files.isDirectory(lfCorpusRoot)
+
   /** The feature directories, one per spec: `features/NNN-name`. */
   def featureDirs: Vector[Path] =
     Files.list(features).iterator.asScala.filter(Files.isDirectory(_)).toVector.sortBy(_.toString)
@@ -22,8 +30,13 @@ abstract class FeatureRunner extends munit.FunSuite:
   def gluePackage: String
 
   /** Which scenarios run. `@cross` scenarios need both families in one JVM: `crosscheck` runs them.
+    * `@lf-corpus` scenarios need the LF test corpus: without it they are skipped, with a notice.
     */
-  def tags: String = "not @cross"
+  def tags: String =
+    if Repo.lfCorpusPresent then "not @cross"
+    else
+      println(s"LF_CORPUS: no corpus at ${Repo.lfCorpusRoot}: @lf-corpus scenarios are SKIPPED")
+      "not @cross and not @lf-corpus"
 
   /** The feature directories to run. */
   def dirs: Vector[java.nio.file.Path] = Repo.featureDirs

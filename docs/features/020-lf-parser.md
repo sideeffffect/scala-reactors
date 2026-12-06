@@ -103,14 +103,17 @@ Invariants:
 - **CodeIsKeptExactly**: `=}` inside a string, a character or a comment does not end target
   code. Equality compares the normalized code (`Code.normalize`: common indentation removed).
 - **EqualityIgnoresPositions**: positions are in a second parameter list, so `==` ignores them.
-- **SameResultAsReference**: every parser gives the result of the reference parser.
+- **SameResultAsReference**: each parser gives the result of the other family's parser.
 
 ## The reference results
 
 The old differential suite compared the hand-written parser with cats-parse in one module.
 The feature modules hold one family each, so the comparison now goes through a table:
-`reference-results.tsv` maps a hash of a text to the result of the reference parser
-(`reject`, or `accept:` and a hash of the AST, every position and the exact code text).
+`reference-results.tsv` maps a hash of a text to the result of each family's parser, one
+column per family (`reject`, or `accept:` and a hash of the AST, every position and the exact
+code text). A family is checked against the **other** family's column: the Typelevel run
+compares cats-parse with the hand-written parser, the ZIO run the other way round. No parser is
+checked against its own recorded results.
 
 ```mermaid
 sequenceDiagram
@@ -120,23 +123,26 @@ sequenceDiagram
   S->>P: parse(text)
   P-->>S: result
   S->>S: hash(text), hash(AST + positions + code)
-  S->>T: look up hash(text)
-  T-->>S: reference result
+  S->>T: look up hash(text), the other family's column
+  T-->>S: the other parser's result
   S->>S: equal, else fail
 ```
 
-Each family must give the table's result, so the two families agree. The texts are: the 20
-vendored corpus files, 300 formatted generated ASTs and 500 edited corpus files (fixed
-ScalaCheck seeds 0, 1, …, so the same texts on every run), and the 1304 files of the LF test
-corpus. Regenerate the table with the reference parser:
+The texts are: the 20 vendored corpus files, 300 formatted generated ASTs and 500 edited
+corpus files (fixed ScalaCheck seeds 0, 1, …, so the same texts on every run), and the 1304
+files of the LF test corpus. Each family writes only its own column; regenerate both and review
+the diff:
 
 ```sh
 LF_REFERENCE_UPDATE=1 ./mill features-typelevel.test   # with ~/Projects/lingua-franca/test or LF_CORPUS
+LF_REFERENCE_UPDATE=1 ./mill features-zio.test
 ```
 
-The LF test corpus is optional: `LF_CORPUS`, else `~/Projects/lingua-franca/test`. When the
-directory does not exist, its scenario prints a notice and checks nothing. That scenario has no
-obligation tag, so the coverage gate never depends on it.
+The LF test corpus is optional: `LF_CORPUS`, else `~/Projects/lingua-franca/test`. Its scenario
+has the tag `@lf-corpus`. When the directory does not exist, the runner (`FeatureRunner.tags`)
+leaves out `@lf-corpus` scenarios and prints `@lf-corpus scenarios are SKIPPED`; the step itself
+fails without the corpus or with fewer than 1304 files. The scenario has no obligation tag, so
+the coverage gate never depends on it.
 
 ## Deviations from upstream
 

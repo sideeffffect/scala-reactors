@@ -205,8 +205,10 @@ invariant EqualityIgnoresPositions {
             same_structure(a, b) implies a = b
 }
 
--- Both parsers give the same result as the reference (the cats-parse parser): same acceptance,
--- same AST, same positions, same code text.
+-- Both parsers give the same result: same acceptance, same AST, same positions, same code text.
+-- Each family checks its result against the result that the other family's parser recorded
+-- (features/020-lf-parser/reference-results.tsv, one column per family), so neither parser is
+-- checked against itself.
 invariant SameResultAsReference {
     for m in LfModels:
         digest(m) = reference_digest(m.source.text)

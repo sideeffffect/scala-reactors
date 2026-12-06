@@ -432,5 +432,7 @@ Feature: LF parser
   Scenario: invariant SameResultAsReference — edited corpus files: same acceptance and AST as the reference
     Then 500 mutated corpus files give the reference result
 
-  Scenario: the LF test corpus (LF_CORPUS, optional) gives the reference result
-    Then every file of LF_CORPUS gives the reference result, when the directory exists
+  # Runs only when the corpus exists; otherwise the runner skips @lf-corpus with a notice.
+  @lf-corpus
+  Scenario: the LF test corpus (LF_CORPUS) gives the result of the other family's parser
+    Then every file of LF_CORPUS gives the reference result

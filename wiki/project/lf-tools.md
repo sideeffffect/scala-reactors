@@ -28,8 +28,13 @@ files in the LF test corpus (all targets), with round trip and idempotence.
     the label of the enclosing method and a soft failure jumps to the wrong place.
   - Equality (since 2026-12-06, feature 020-lf-parser): each family's parser must give the
     **reference results** `features/020-lf-parser/reference-results.tsv`: hash of the text →
-    `reject` or `accept:` + hash of AST, every `Pos` and exact `Code.raw` text, written by the
-    cats-parse parser (`LF_REFERENCE_UPDATE=1 ./mill features-typelevel.test`). Texts: the vendored
+    one column per family (`typelevel`, `zio`), each `reject` or `accept:` + hash of AST, every
+    `Pos` and exact `Code.raw` text. Each family writes its own column
+    (`LF_REFERENCE_UPDATE=1 ./mill features-typelevel.test` and `features-zio.test`) and is
+    checked against the **other** column, so cats-parse is never checked against itself (it was
+    before 2026-12-06, a review finding). The `LF_CORPUS` scenario has the tag `@lf-corpus`:
+    without the corpus `FeatureRunner.tags` skips it with a printed notice; the step fails
+    without the corpus. Texts: the vendored
     corpus, the 1304-file LF corpus (1304/1304 agree), 300 formatted `AstGen` models and 500
     edited corpus files, both with fixed seeds 0..n-1 (`Gen.pureApply(params, Seed(i))`), so both
     families see the same texts. A module holds one family only, so a golden table replaces the
