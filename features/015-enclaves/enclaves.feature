@@ -9,7 +9,7 @@ Feature: Enclaves
   Scenario: invariant OneTracePerProgram — enclaves give the tags and values of the program without enclaves
     Then the sink sees 11 values, and the same tags and values with the source an enclave, the sink an enclave, or both
 
-  @obligation:rule-success.MessageCrosses @obligation:rule-failure.EnclaveStarves.2
+  @obligation:rule-success.MessageCrosses @obligation:rule-failure.EnclaveStarves.3
   Scenario: rule MessageCrosses — delayed and microstep connections between enclaves
     # The sink enclave has no events of its own; it does not starve while its upstream can send.
     Then across enclaves, a connection after 50 ms delivers at 50 ms and 150 ms
@@ -68,9 +68,9 @@ Feature: Enclaves
     Then assembly fails with an enclave error that mentions "another enclave"
 
   @obligation:rule-success.PhysicalMessageCrosses @obligation:invariant.PhysicalConnectionIsNoUpstream
-  @obligation:rule-failure.EnclaveStarves.1
+  @obligation:rule-failure.EnclaveStarves.2
   Scenario: rule PhysicalMessageCrosses — a physical connection between enclaves does not stall the receiver (LF PhysicalEnclavedConnection)
-    # The port sets keepalive: here an enclave starves also with a timeout (reactor-c: not before it).
+    # No keepalive, as in C: with a timeout the sink does not starve after its 1 ms timer.
     Given the LF test program "PhysicalEnclavedConnection"
     When the program runs with the options of its LF target
     Then the sink gets the value 0 at a tag of 100 ms or later, after its 1 ms timer ran
@@ -103,8 +103,36 @@ Feature: Enclaves
       | main.e1.stopped   | 1 @ 1 s/1  |
       | main.e2.stopped   | 0 @ 0 ms/1 |
 
-  @obligation:rule-success.MessageCrosses
+  @obligation:rule-failure.EnclaveStarves.2
+  Scenario: rule EnclaveStarves — with a timeout no enclave starves before it (ShutdownStarvation1 with timeout 1 s)
+    # reactor-c (LF_ENCLAVES) starves an enclave only when its next tag is FOREVER.
+    Given the LF test program "ShutdownStarvation1 + timeout 1 s"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port                | values    |
+      | main.e{1,2}.stopped | 0 @ 1 s   |
+
+  Scenario: without enclaves the same program starves before the timeout (008 Starvation)
+    Given the LF test program "ShutdownStarvation1 + timeout 1 s + no enclaves"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port                | values     |
+      | main.e{1,2}.stopped | 0 @ 0 ms/1 |
+
+  @obligation:rule-failure.EnclaveStarves.1
+  Scenario: rule EnclaveStarves — with keepalive an enclave without events does not starve (ShutdownStarvation2 with keepalive)
+    # The first enclave requests stop at 1 s; the second waits until then.
+    Given the LF test program "ShutdownStarvation2 + keepalive + stop at 1 s"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port                | values    |
+      | main.e1.triggered   | 1 @ 1 s   |
+      | main.e1.stopped     | 1 @ 1 s/1 |
+      | main.e2.stopped     | 0 @ 1 s/1 |
+
+  @obligation:rule-success.MessageCrosses @obligation:rule-failure.EnclaveStarves.2
   Scenario: rule MessageCrosses — an enclave inside a container sends to its parent with a delay (LF ContainedEnclaveToParent)
+    # No keepalive, as in C: the run ends at the timeout, not by starvation at (975 ms, 1).
     Given the LF test program "ContainedEnclaveToParent"
     When the program runs with the options of its LF target
     Then the ports carry these values at these tags:

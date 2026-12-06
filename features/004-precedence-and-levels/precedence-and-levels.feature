@@ -28,6 +28,13 @@ Feature: Precedence and levels
     Then the precedence edges are "main.reaction_1 -> main.reaction_2, main.reaction_1 -> main.reaction_3"
     And the levels are "main.reaction_1: 0, main.reaction_2: 1, main.reaction_3: 1"
 
+  @obligation:rule-success.DeclarationOrderEdge
+  Scenario: rule DeclarationOrderEdge — a reaction in a mode precedes a later reaction outside modes (as lfc)
+    # Both run at one tag and share the reactor's state, so they stay ordered (lfc: same edge).
+    Given a reactor with one reaction on startup in each of two modes and then one outside modes
+    Then the precedence edges are "main.reaction_1 -> main.reaction_3, main.reaction_2 -> main.reaction_3"
+    And the levels are "main.reaction_1: 0, main.reaction_2: 0, main.reaction_3: 1"
+
   @obligation:rule-success.DataDependencyEdge @obligation:rule-entity-creation.DataDependencyEdge.1 @obligation:rule-success.LevelsAssigned
   Scenario: rule DataDependencyEdge — a connection orders the writer before the reader
     Given a counter connected to a doubler connected to a sink, with a direct connection
@@ -78,6 +85,13 @@ Feature: Precedence and levels
     Then the run writes 1, 3 to port "main.m.outB" at the tags (0 ms, 0), (2 ms, 0)
     And the run writes 2, 4 to port "main.m.outA" at the tags (1 ms, 0), (3 ms, 0)
     And runs with 1 and with 4 workers and timeout 3 ms give the same trace
+
+  @obligation:rule-failure.DeclarationOrderEdge.3
+  Scenario: rule DeclarationOrderEdge — no declaration order across modes, so a loop closed by it is no causality loop (lfc: a loop)
+    # Deviation: lfc chains reactions across modes and rejects this program (ModeLoop.lf, lfc 0.13.0).
+    Given a modal reactor whose earlier reaction in one mode reads what its later reaction in another mode writes, through an echo reactor
+    Then the precedence edges are "main.m.reaction_2 -> main.e.reaction_1, main.e.reaction_1 -> main.m.reaction_1"
+    And the levels are "main.m.reaction_2: 0, main.e.reaction_1: 1, main.m.reaction_1: 2"
 
   @obligation:rule-success.CausalityLoopRejected
   Scenario: rule CausalityLoopRejected — a loop through two reactions of one mode is a causality loop

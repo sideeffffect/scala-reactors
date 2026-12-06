@@ -109,12 +109,14 @@ object PrecedenceSteps:
     connect(m.out, m.in)
 
   /** One reaction outside modes, then one in each of two modes. */
-  final class TwoModes extends Reactor:
+  /** With `outsideLast`, the reaction outside modes is declared after the two modal ones. */
+  final class TwoModes(outsideLast: Boolean = false) extends Reactor:
     val a = initialMode
     val b = mode
-    reaction(startup)(())
+    if !outsideLast then reaction(startup)(())
     inMode(a)(reaction(startup)(()))
     inMode(b)(reaction(startup)(()))
+    if outsideLast then reaction(startup)(())
 
   /** Mode `a` reads `inA` and writes `outB`; mode `b` (or `a` too, if `oneMode`) reads `inB` and
     * writes `outA`. Each reaction switches to the other mode; a 1 ms timer triggers both.
@@ -146,6 +148,22 @@ object PrecedenceSteps:
     connect(m.outB, m.inB)
 
   /** Two echoes in modes `x` and `y` of the parent, connected in a ring outside modes. */
+  /** lfc ModeLoop: mode `two` reads `in2` (declared first); mode `one` writes `out` at startup. */
+  final class ModalAcrossLoop extends Reactor:
+    val in2 = input[Int]
+    val out = output[Int]
+    val two = mode
+    val one = initialMode
+    inMode(two)(reaction(in2)(()))
+    inMode(one)(reaction(startup).effects(out)(out.set(1)))
+
+  /** `out` of the modal reactor goes through an echo back to its `in2`, without delay. */
+  final class ModeLoop extends Reactor:
+    val m = childNamed("m", ModalAcrossLoop())
+    val e = childNamed("e", Echo())
+    connect(m.out, e.in)
+    connect(e.out, m.in2)
+
   final class EchoesInModes extends Reactor:
     val x = initialMode
     val y = mode
@@ -233,6 +251,12 @@ trait PrecedenceSteps extends World:
     () => program = Some(() => TwoModes())
   }
 
+  Given(
+    """a reactor with one reaction on startup in each of two modes and then one outside modes"""
+  ) { () =>
+    program = Some(() => TwoModes(outsideLast = true))
+  }
+
   Given("""a reactor whose two reactions in two exclusive modes feed each other without delay""") {
     () => program = Some(() => FlipLoop(oneMode = false))
   }
@@ -245,6 +269,12 @@ trait PrecedenceSteps extends World:
     """two echo reactors in two different modes of their parent, connected in a ring without delay"""
   ) { () =>
     program = Some(() => EchoesInModes())
+  }
+
+  Given(
+    """a modal reactor whose earlier reaction in one mode reads what its later reaction in another mode writes, through an echo reactor"""
+  ) { () =>
+    program = Some(() => ModeLoop())
   }
 
   Given("""two echo reactors connected in a ring without delay""") { () =>

@@ -239,6 +239,10 @@ due. See [008 Startup, shutdown and stop](008-startup-shutdown-stop.md).
 - A history entry gives a resumed event its old microstep when its remaining delay is positive;
   reactor-c uses microstep 0. Timer events and actions with a positive delay have microstep 0
   anyway, so the tags are the same for them.
+- Declaration order gives two reactions in different modes of one reactor no precedence, as the
+  lfc comment and the handbook ("modes in the same reactor are always mutually exclusive"). lfc's
+  code orders them anyway (a test that is always true), so lfc rejects a loop that only this
+  order closes; see [004](004-precedence-and-levels.md#deviations-from-upstream).
 - The handbook lists modes for the C and Python targets only. The Scala runtime supports them in
   both library families.
 - A watchdog expires at the logical tag start + timeout (feature 014), so in `ModesWithWatchdog.lf`

@@ -1,7 +1,7 @@
 # Precedence Graph
 
 > Sources: lf-lang/lingua-franca ReactionInstanceGraph.java and DelayedConnectionTransformation.java, commit f98cfbe, 2026-11-25; Lingua Franca handbook (Causality Loops, Reactions, Deadlines, C target), snapshot 2026-11-13; lf-lang/reactor-c commit cce628a and LF tests, 2026-12-05
-> Raw: [lfc ReactionInstanceGraph](../../raw/lingua-franca/lfc-reaction-instance-graph.md); [Causality loops](../../raw/lingua-franca/lf-handbook-causality-loops.md); [Reactions](../../raw/lingua-franca/lf-handbook-reactions.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [C target details](../../raw/lingua-franca/lf-handbook-target-language-details.md); [reactor-c deadline priority](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md)
+> Raw: [lfc ReactionInstanceGraph](../../raw/lingua-franca/lfc-reaction-instance-graph.md); [Causality loops](../../raw/lingua-franca/lf-handbook-causality-loops.md); [Reactions](../../raw/lingua-franca/lf-handbook-reactions.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [C target details](../../raw/lingua-franca/lf-handbook-target-language-details.md); [reactor-c deadline priority](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md); [lfc declaration order across modes](../../raw/lingua-franca/2026-12-06-lfc-declaration-order-across-modes.md)
 
 ## Overview
 
@@ -23,8 +23,15 @@ Built in `addNodesAndEdges` and `addDownstreamReactions`:
 2. **Data dependency**: if reaction r has port p as an effect, then r → every reaction that has
    an *eventual destination* of p as a trigger **or as a source (uses)**. Eventual destination
    follows connections through hierarchy levels (output → parent output → sibling input ...).
-3. **Modes**: edges are omitted between reactions in different modes of the same reactor.
-   Modes are mutually exclusive, so this lets modes break apparent cycles. The test uses the
+3. **Modes**: *data* edges are omitted between reactions in different modes of the same reactor.
+   Modes are mutually exclusive, so this lets modes break apparent cycles. *Declaration-order*
+   edges are not omitted: the mode test in `addNodesAndEdges` compares the mode of the current
+   reaction with itself (`runtime.getReaction()` is `reaction`), so it is always true, although
+   its comment says "only if previous reaction is outside of a mode or both are in the same mode".
+   lfc 0.13.0 gives levels 1, 2, 3, 4 to reactions outside / mode A / mode B / outside, and
+   rejects a loop that only the order across modes closes
+   ([raw](../../raw/lingua-franca/2026-12-06-lfc-declaration-order-across-modes.md);
+   `ModalCycleBreaker.lf` still assembles because its loop is a data edge). The data test uses the
    *direct* mode (`getMode(true)`: the mode of the reaction's own reactor, not of an ancestor) and
    the same parent `ReactorInstance`. Reactions of two reactors in different modes of their parent
    stay ordered. A `ReactorInstance` stands for a whole bank, so lfc also drops the data edge
@@ -112,9 +119,15 @@ Design observations, not LF facts.
   reaction of its reactor (except between different modes), not only to the next one as lfc
   `addNodesAndEdges` does. The transitive closure is the same, so the order and the levels are
   the same; `Assembly.precedence` therefore lists `r1 -> r3` too. With modes, the full set keeps
-  `r1 -> r3` when `r2` is in another mode (lfc then has no chain through `r2`). Found while
-  specifying feature 004 (2026-12-06); recorded as a deviation in
+  `r1 -> r3` when `r2` is in another mode. Found while specifying feature 004 (2026-12-06);
+  recorded as a deviation in
   [docs/features/004-precedence-and-levels.md](../../docs/features/004-precedence-and-levels.md).
+- Declaration order and modes (checked 2026-12-06 with lfc 0.13.0): lfc orders reactions of
+  different modes (chain), this project does not (deviation, argued in 004: they never run at one
+  tag; levels differ and a loop closed only by that order assembles here). A reaction in a mode
+  and a later reaction outside modes stay ordered in both. Dropping that edge, as the lfc comment
+  suggests, would let them share a level and run in parallel on the reactor's state, which is not
+  deterministic. Scenarios in `features/004-precedence-and-levels`.
 - Data edges between modes: as lfc `addDownstreamReactions`, no data edge joins two reactions of
   one reactor in different modes of it, so a loop through two exclusive modes assembles. Ports are
   shared nodes, so one reaction-to-reaction edge cannot be removed by deleting a graph edge.

@@ -150,16 +150,18 @@ rule PhysicalMessageCrosses {
     ensures: PhysicalEventScheduled(connection.target, physical_time)
 }
 
--- An enclave with an empty event queue, without keepalive, whose upstream enclaves cannot send
--- any more, shuts down one microstep after its last tag, alone: the other enclaves go on
--- (ShutdownStarvation1.lf, ShutdownStarvation2.lf; reactor-c: each environment starves alone).
--- Deviation (open): reactor-c with enclaves starves an environment only when its next tag is
--- FOREVER (`_lf_next_locked`); with a timeout, `get_next_event_tag` gives at most the stop tag, so
--- no enclave starves before the timeout. Here an enclave starves also with a timeout, so the ports of
--- PhysicalEnclavedConnection and ContainedEnclaveToParent set keepalive.
+-- An enclave with an empty event queue, without keepalive, without a stop tag (no timeout and no
+-- stop request), whose upstream enclaves cannot send any more, shuts down one microstep after its
+-- last tag, alone: the other enclaves go on (ShutdownStarvation1.lf, ShutdownStarvation2.lf;
+-- reactor-c: each environment starves alone). As reactor-c with enclaves (`_lf_next_locked`,
+-- `LF_ENCLAVES` branch; every environment, the main one too): an environment starves only when its
+-- next tag is FOREVER, and `get_next_event_tag` gives at most the stop tag, so with a timeout no
+-- enclave starves before it (raw/runtimes/2026-12-06-reactor-c-enclave-starvation.md). A program
+-- without enclaves starves also with a timeout (008 Starvation), as reactor-c without LF_ENCLAVES.
 rule EnclaveStarves {
     when: EnclaveQueueEmpty(enclave, time, microstep)
     requires: not enclave.program.keepalive
+    requires: enclave.program.stop_time = null
     requires: no_upstream_can_send(enclave)
     ensures: enclave.done = true
     ensures: EnclaveShutsDown(enclave, time, microstep + 1)
@@ -187,7 +189,8 @@ invariant NoLateMessageWithoutMaxwait {
 }
 
 -- Determinism: a program gives one trace with or without enclaves, in fast and real-time mode,
--- and in repeated runs in parallel.
+-- and in repeated runs in parallel. Exception, as reactor-c: with a timeout, a program that starves
+-- without enclaves runs to the timeout with enclaves (EnclaveStarves), so its shutdown tag differs.
 invariant OneTracePerProgram {
     for a in EnclaveRuns:
         for b in EnclaveRuns:

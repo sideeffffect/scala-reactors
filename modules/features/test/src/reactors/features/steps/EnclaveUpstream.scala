@@ -57,7 +57,8 @@ object EnclaveUpstream:
 
   // ShutdownStarvation1.lf, ShutdownStarvation2.lf
 
-  final class Starving(id: Int) extends Reactor:
+  /** With `stopAtA`, the reaction to `a` requests stop (a variant, not in LF). */
+  final class Starving(id: Int, stopAtA: Boolean = false) extends Reactor:
     val a = logicalAction[Int](1.sec)
     val cnt = state(0)
     val started = output[Int]
@@ -70,14 +71,23 @@ object EnclaveUpstream:
     reaction(a).effects(triggered) {
       cnt.update(_ + 1)
       triggered.set(cnt.get)
+      if stopAtA then requestStop()
     }
     // LF: `cnt == 0` at shutdown of enclave 0 is "Enclave shutdown prematurely".
     reaction(shutdown).effects(stopped)(stopped.set(cnt.get))
 
-  /** Two enclaves; with `scheduleInFirst` the first one schedules an event at 1 s. */
-  final class ShutdownStarvation(scheduleInFirst: Boolean) extends Reactor:
-    val e1 = enclaveNamed("e1", Starving(if scheduleInFirst then 0 else -1))
-    val e2 = enclaveNamed("e2", Starving(1))
+  /** Two enclaves; with `scheduleInFirst` the first one schedules an event at 1 s. Variants: the
+    * first one requests stop at 1 s (`stopAtA`); no enclaves (`enclaves = false`).
+    */
+  final class ShutdownStarvation(
+      scheduleInFirst: Boolean,
+      stopAtA: Boolean = false,
+      enclaves: Boolean = true
+  ) extends Reactor:
+    private def place(n: String, r: Starving): Starving =
+      if enclaves then enclaveNamed(n, r) else childNamed(n, r)
+    val e1 = place("e1", Starving(if scheduleInFirst then 0 else -1, stopAtA))
+    val e2 = place("e2", Starving(1))
 
   // ContainedEnclaveToParent.lf (lib/SimpleEnclave.lf)
 
@@ -118,15 +128,13 @@ object EnclaveUpstream:
     val r = childNamed("r", EnclaveSink())
     connect(c.out, r.in)
 
-  /** Keepalive is explicit, as in lfc (an enclave connection does not set it). reactor-c does not
-    * starve an enclave before the timeout; this runtime does (015 deviation), so
-    * `PhysicalEnclavedConnection` and `ContainedEnclaveToParent` set keepalive. The C test of
-    * `EnclaveBlockingReaction` sets it itself.
+  /** Keepalive is explicit, as in lfc (an enclave connection does not set it). The C test of
+    * `EnclaveBlockingReaction` sets it itself. Names with `+` are variants of an LF test.
     */
   val programs: Map[String, (() => Reactor, RunConfig)] = Map(
     "PhysicalEnclavedConnection" -> (
       () => PhysicalEnclavedConnection(),
-      RunConfig(keepalive = true, timeout = Some(1.sec))
+      RunConfig(timeout = Some(1.sec))
     ),
     "EnclaveBlockingReaction" -> (
       () => EnclaveBlockingReaction(),
@@ -134,8 +142,20 @@ object EnclaveUpstream:
     ),
     "ShutdownStarvation1" -> (() => ShutdownStarvation(scheduleInFirst = false), RunConfig()),
     "ShutdownStarvation2" -> (() => ShutdownStarvation(scheduleInFirst = true), RunConfig()),
+    "ShutdownStarvation1 + timeout 1 s" -> (
+      () => ShutdownStarvation(scheduleInFirst = false),
+      RunConfig(timeout = Some(1.sec))
+    ),
+    "ShutdownStarvation1 + timeout 1 s + no enclaves" -> (
+      () => ShutdownStarvation(scheduleInFirst = false, enclaves = false),
+      RunConfig(timeout = Some(1.sec))
+    ),
+    "ShutdownStarvation2 + keepalive + stop at 1 s" -> (
+      () => ShutdownStarvation(scheduleInFirst = true, stopAtA = true),
+      RunConfig(keepalive = true)
+    ),
     "ContainedEnclaveToParent" -> (
       () => ContainedEnclaveToParent(),
-      RunConfig(fast = true, keepalive = true, timeout = Some(1.sec))
+      RunConfig(fast = true, timeout = Some(1.sec))
     )
   )

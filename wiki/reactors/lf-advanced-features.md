@@ -1,7 +1,7 @@
 # LF Advanced Features
 
 > Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/lingua-franca grammar, tests and TS generator, commit f98cfbe, 2026-11-25; lf-lang/reactor-c core/threaded/watchdog.c, 2026-11-13; lf-lang/reactor-c core/modal_models/modes.c, commit cce628a, 2026-12-06; lf-lang/reactor-ts src/core/reactor.ts, 2026-10-14; lf-lang/reactor-c core (deadlines, timers, next tag), GitHub main, 2026-12-06
-> Raw: [lfc: modes, broadcast, enclave connections and tests](../../raw/lingua-franca/2026-12-06-lfc-modes-broadcast-enclave-sources.md); [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md); [reactor-c timers, deadlines, next tag](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md); [reactor-c deadline priority](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md)
+> Raw: [lfc: modes, broadcast, enclave connections and tests](../../raw/lingua-franca/2026-12-06-lfc-modes-broadcast-enclave-sources.md); [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md); [reactor-c timers, deadlines, next tag](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md); [reactor-c deadline priority](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md); [reactor-c enclave starvation](../../raw/runtimes/2026-12-06-reactor-c-enclave-starvation.md)
 
 ## Overview
 
@@ -263,9 +263,14 @@ reaction(watch) -> watch {= /* logical reaction at the expiry tag */ =}
 - With enclaves (`LF_ENCLAVES`), reactor-c starves an environment only when its next tag is
   `FOREVER`. `get_next_event_tag` clamps the next tag to the stop tag, so with a `timeout` no
   enclave starves before the timeout. This is why C `PhysicalEnclavedConnection.lf` and
-  `ContainedEnclaveToParent.lf` work without keepalive. Without enclaves, reactor-c starves on an
-  empty queue also with a timeout. The Scala runtime starves an enclave also with a timeout, so
-  its two ports set keepalive (feature 015, open deviation).
+  `ContainedEnclaveToParent.lf` work without keepalive. `LF_ENCLAVES` is defined only with more
+  than one enclave (the main one counts), and then the rule holds for every environment, the
+  main one too. Without enclaves, reactor-c starves on an empty queue also with a timeout
+  ([raw](../../raw/runtimes/2026-12-06-reactor-c-enclave-starvation.md)). The Scala runtime
+  follows this since 2026-12-06 (`Engine.scala` `Scheduler.next`: with `enclaveCount > 1` and a
+  final tag, step to the final tag); the two ports run without keepalive, as in C. A side effect,
+  also in reactor-c: with a timeout, a program that starves without enclaves runs to the timeout
+  with enclaves, so its shutdown tag differs.
 - The Scala runtime implements enclaves; see [Runtime Implementation](../project/runtime-implementation.md#enclaves-2026-12-02).
   Feature 015 ports `EnclaveRequestStop`, `PhysicalEnclavedConnection`, `EnclaveBlockingReaction`,
   `ShutdownStarvation1/2` and `ContainedEnclaveToParent`
