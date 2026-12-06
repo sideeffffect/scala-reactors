@@ -81,6 +81,17 @@ final class Assembly private (
   private[reactors] def findAction(a: Action[?]): Option[Int] = actionIds.get(a)
   private[reactors] def findState(s: State[?]): Option[Int] = stateIds.get(s)
   private[reactors] def hasReactor(r: Reactor): Boolean = reactorIds.contains(r)
+  private[reactors] def findWatchdog(w: Watchdog): Option[Int] = watchdogIds.get(w)
+
+  /** Version of [[Reactor.structureLog]] that this assembly reflects. */
+  @volatile private[reactors] var structureVersion: Long = 0L
+
+  private lazy val edgeIds: Map[(Port[?], Port[?]), ChannelEdge] =
+    edges.map(e => (ports(e.src), ports(e.dst)) -> e).toMap
+
+  /** The edge from channel `src` to channel `dst`, if any. */
+  private[reactors] def edgeBetween(src: Port[?], dst: Port[?]): Option[ChannelEdge] =
+    edgeIds.get((src, dst))
 
   /** Enclave of a reactor: 0 is the main enclave, then enclave roots in instance order. */
   def enclaveOf(r: Reactor): Int = enclaveIds(reactorIds(r))
@@ -208,9 +219,15 @@ final class Assembly private (
     edges.foreach(e => b(e.src) += e)
     b.map(_.result())
 
+  /** Reactor ids of the children of each supervisor, in start order (declared, then added by
+    * mutations); children that a mutation deleted are left out.
+    */
+  val supervisorChildren: Vector[Vector[Int]] =
+    supervisors.map(_.supervised.flatMap(reactorIds.get))
+
   /** Supervisor id of each supervised child, by reactor id. */
   val supervisedBy: Map[Int, Int] =
-    supervisors.zipWithIndex.flatMap((s, i) => s.children.map(c => reactorId(c) -> i)).toMap
+    supervisorChildren.zipWithIndex.flatMap((cs, i) => cs.map(_ -> i)).toMap
 
   /** Nearest supervisor that covers each reactor: (supervisor id, reactor id of its supervised
     * child that contains the reactor).
@@ -241,7 +258,7 @@ final class Assembly private (
   /** Supervisor id watching each watchdog id. */
   val watchedBy: Map[Int, Int] =
     supervisors.zipWithIndex
-      .flatMap((s, i) => s.strategy.watched.map(w => watchdogId(w) -> i))
+      .flatMap((s, i) => s.strategy.watched.flatMap(findWatchdog).map(_ -> i))
       .toMap
 
   val portChains: Vector[List[Mode]] = ports.map(p => Assembly.reactorChain(p.owner))
@@ -364,7 +381,12 @@ object Assembly:
     memo.toMap
 
   /** Builds and checks the program rooted at `main`. Throws [[AssemblyError]]. */
-  def of(main: Reactor): Assembly = build(main, None)
+  def of(main: Reactor): Assembly =
+    main.structureLog.synchronized {
+      val a = build(main, None)
+      a.structureVersion = main.structureLog.version
+      a
+    }
 
   /** Assembles `main` again after mutations changed the declarations of `touched` reactors. Levels
     * are recomputed only downstream of the change ([[Dag.update]]).
@@ -499,7 +521,9 @@ object Assembly:
     val supervisedOnce = mutable.Map.empty[Reactor, Supervisor]
     supervisors.foreach { s =>
       if s.children.isEmpty then errors += s"supervisor $s has no children"
-      s.children.foreach { c =>
+      // A deleted child is no longer supervised.
+      val alive = s.supervised.filter(reactorIds.contains)
+      alive.foreach { c =>
         if !c.parent.exists(_ eq s.owner) then
           errors += s"supervisor $s: $c is not a child of ${s.owner}"
         else if enclaveIds(reactorIds(c)) != enclaveIds(reactorIds(s.owner)) then
@@ -510,8 +534,8 @@ object Assembly:
           case Some(o) => errors += s"$c has two supervisors: $o and $s"
           case None    => supervisedOnce(c) = s
       }
-      s.strategy.watched.foreach { w =>
-        if !s.children.exists(inside(w.owner, _)) then
+      s.strategy.watched.filter(watchdogIds.contains).foreach { w =>
+        if !alive.exists(inside(w.owner, _)) then
           errors += s"supervisor $s watches $w, which is not in a supervised child"
       }
       val directives = s.strategy.default +: s.strategy.rules.map(_._2)
@@ -686,12 +710,6 @@ object Assembly:
             if s == 0 then main else roots(s - 1)
           }; add `after`"
     }
-
-    // Mutations rebuild the program at run time; enclaves and watchdogs keep per-element state on
-    // other threads, which a rebuild cannot remap yet.
-    if pres.exists(_.reaction.isMutation) then
-      if roots.nonEmpty then errors += "mutations are not supported in programs with enclaves"
-      if watchdogs.nonEmpty then errors += "mutations are not supported in programs with watchdogs"
 
     val errs = errors.result()
     if errs.nonEmpty then throw AssemblyError(errs)

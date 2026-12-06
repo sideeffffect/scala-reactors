@@ -106,10 +106,12 @@ object Runtime:
       startDelay: Duration = Duration.Zero
   ): Async[RunResult] =
     federationResults(main, cfg, transport, startDelay).map(rs =>
-      Engine.merge(rs.map(_.startTime).min, rs)
+      Engine.checkUnhandled(Engine.merge(rs.map(_.startTime).min, rs))
     )
 
-  /** As [[runFederation]], one result per federate. */
+  /** As [[runFederation]], one result per federate. A fault without a supervisor in a federate
+    * stops the federation and is in [[RunResult.unhandled]] (`runFederation` fails then).
+    */
   def federationResults(
       main: Federation,
       cfg: RunConfig = RunConfig(),
@@ -258,7 +260,7 @@ object LfMain:
           Some(
             TcpTransport
               .resource(Transport.addresses(asm), Set(i))
-              .use(t => Runtime.runFederate(asm, i, cfg, t).block)
+              .use(t => Engine.checkUnhandled(Runtime.runFederate(asm, i, cfg, t).block))
           )
     }
 

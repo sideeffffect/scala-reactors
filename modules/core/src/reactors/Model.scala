@@ -212,6 +212,16 @@ final class Supervisor private[reactors] (
     val strategy: Strategy,
     val faults: Action[Vector[Fault]]
 ) extends Element:
+  private var added = Vector.empty[Reactor]
+
+  /** All supervised children: the declared ones, then those a mutation added
+    * ([[Mutation.supervise]], OTP `start_child`), in that order. Deleted children stay here; the
+    * assembly ignores them.
+    */
+  def supervised: Vector[Reactor] = children ++ added
+
+  private[reactors] def dynamicChildren: Vector[Reactor] = added
+  private[reactors] def setDynamicChildren(cs: Vector[Reactor]): Unit = added = cs
   override def toString: String = fqn
 
 extension (a: Action[Unit])
@@ -471,6 +481,8 @@ abstract class Reactor:
   private var currentMode: Option[Mode] = None
   private var sealedFlag = false
   private val declBuf = ArrayBuffer.empty[Decl]
+  private var declaredDecls: Option[Vector[Decl]] = None
+  private var structureLogRef: StructureLog | Null = null
   private val sources = java.util.IdentityHashMap[AnyRef, Map[String, String]]()
   private var reactionCount = 0
 
@@ -513,8 +525,58 @@ abstract class Reactor:
   private[reactors] def checkOpen(): Unit =
     if sealedFlag then throw ReactorError(s"$fqn is already assembled; it cannot change")
 
-  private[reactors] def seal(): Unit = sealedFlag = true
+  private[reactors] def seal(): Unit =
+    if !sealedFlag then declaredDecls = Some(declBuf.toVector)
+    sealedFlag = true
   private[reactors] def isSealed: Boolean = sealedFlag
+
+  /** Structural changes of the program rooted here (used on the top-level reactor). */
+  private[reactors] def structureLog: StructureLog = synchronized {
+    if structureLogRef == null then structureLogRef = StructureLog()
+    structureLogRef.nn
+  }
+
+  /** The declarations made by the constructor, before any mutation. */
+  private[reactors] def declared: Vector[Decl] = declaredDecls.getOrElse(decls)
+
+  /** Restores the declared structure of this subtree (a supervisor restart): children created by
+    * mutations are dropped, deleted declared children come back, connections and dynamically
+    * supervised children are as declared. Returns the reactors whose declarations changed.
+    */
+  private[reactors] def restoreDeclared(): Vector[Reactor] =
+    val mine = declared
+    val changed = Vector.newBuilder[Reactor]
+    if declBuf.toVector != mine then
+      declBuf.clear()
+      declBuf ++= mine
+      changed += this
+    mine.foreach {
+      case Decl.SupervisorDecl(s) if s.dynamicChildren.nonEmpty =>
+        s.setDynamicChildren(Vector.empty)
+        changed += this
+      case _ => ()
+    }
+    mine.foreach {
+      case Decl.ChildDecl(_, _, ms, _) =>
+        ms.foreach { c =>
+          if !c.parentRef.exists(_ eq this) then
+            c.parentRef = Some(this)
+            changed += this
+          changed ++= c.restoreDeclared()
+        }
+      case _ => ()
+    }
+    changed.result().distinct
+
+  /** Current declarations, to roll back a rejected mutation. */
+  private[reactors] def snapshotDecls: Vector[Decl] = declBuf.toVector
+
+  private[reactors] def restoreDecls(ds: Vector[Decl]): Unit =
+    declBuf.clear()
+    declBuf ++= ds
+
+  /** Undoes [[adoptDynamic]] of a rejected mutation. */
+  private[reactors] def detach(): Unit = parentRef = None
 
   private def add[A](d: Decl, a: A): A =
     checkOpen()
