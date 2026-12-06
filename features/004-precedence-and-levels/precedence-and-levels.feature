@@ -58,7 +58,7 @@ Feature: Precedence and levels
     And for any random network, each shrink is valid and smaller
 
   @obligation:rule-success.DataDependencyEdge @obligation:rule-failure.CausalityLoopRejected.1
-  Scenario: rule DataDependencyEdge — a loop of reactors through a composite with independent paths is no causality loop (LF Hierarchy.lf, ToReactionNested.lf)
+  Scenario: rule DataDependencyEdge, CausalityLoopRejected — a loop of reactors through a composite with independent paths is no causality loop (LF Hierarchy.lf, ToReactionNested.lf)
     Given a composite with two independent paths, its first output fed back to its second input through a sibling
     Then the precedence edges are "main.w.reaction_1 -> main.m.p.reaction_1, main.m.p.reaction_1 -> main.e.reaction_1, main.e.reaction_1 -> main.m.q.reaction_1"
     And the levels are "main.w.reaction_1: 0, main.m.p.reaction_1: 1, main.e.reaction_1: 2, main.m.q.reaction_1: 3"
@@ -77,7 +77,7 @@ Feature: Precedence and levels
     Then assembly rejects the program with an error that contains "causality loop: main.e.reaction_1"
 
   @obligation:rule-failure.DataDependencyEdge.2 @obligation:rule-failure.CausalityLoopRejected.1
-  Scenario: rule DataDependencyEdge — a loop through two exclusive modes of one reactor is no causality loop (lfc addDownstreamReactions)
+  Scenario: rule DataDependencyEdge, CausalityLoopRejected — a loop through two exclusive modes of one reactor is no causality loop (lfc addDownstreamReactions)
     Given a reactor whose two reactions in two exclusive modes feed each other without delay
     Then the program has no precedence edges
     And the levels are "main.m.reaction_1: 0, main.m.reaction_2: 0"
@@ -115,7 +115,7 @@ Feature: Precedence and levels
     Then assembly rejects the program with an error that contains "causality loop: main.m.p.reaction_1"
 
   @obligation:rule-failure.CausalityLoopRejected.1 @obligation:rule-failure.DataDependencyEdge.1
-  Scenario: rule CausalityLoopRejected — a physical connection breaks the loop (LF PhysicalConnectionCycle.lf)
+  Scenario: rule CausalityLoopRejected, DataDependencyEdge — a physical connection breaks the loop (LF PhysicalConnectionCycle.lf)
     Given two echo reactors in a ring, one connection physical
     Then the precedence edges are "main.b.reaction_1 -> main.a.reaction_1"
     And the levels are "main.b.reaction_1: 0, main.a.reaction_1: 1"

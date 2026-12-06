@@ -16,7 +16,13 @@ Feature: Logical time
     When that tag is delayed by 1 ns
     Then the delayed tag is at time 5000001 ns and microstep 0
 
-  @obligation:rule-failure.ZeroDelayIsNextMicrostep.2 @obligation:rule-success.DelayOfForeverStaysForever @obligation:rule-entity-creation.DelayOfForeverStaysForever.1
+  @obligation:rule-failure.ZeroDelayIsNextMicrostep.2
+  Scenario: rule ZeroDelayIsNextMicrostep — the tag forever has no next microstep
+    Given the tag forever
+    When that tag is delayed by 0 ms
+    Then the delayed tag is the tag forever
+
+  @obligation:rule-success.DelayOfForeverStaysForever @obligation:rule-entity-creation.DelayOfForeverStaysForever.1
   Scenario: rule DelayOfForeverStaysForever — delay 0 of the tag forever is forever, not a later microstep
     Given the tag forever
     When that tag is delayed by 0 ms
@@ -41,7 +47,13 @@ Feature: Logical time
     When that tag is delayed by 0 ms
     Then the delayed tag is at time 5 ms and microstep 3
 
-  @obligation:rule-failure.PositiveDelayResetsMicrostep.2 @obligation:rule-success.DelayOfNeverStaysNever @obligation:rule-entity-creation.DelayOfNeverStaysNever.1
+  @obligation:rule-failure.PositiveDelayResetsMicrostep.2
+  Scenario: rule PositiveDelayResetsMicrostep — a positive delay does not move the tag never
+    Given the tag never
+    When that tag is delayed by 10 ms
+    Then the delayed tag is the tag never
+
+  @obligation:rule-success.DelayOfNeverStaysNever @obligation:rule-entity-creation.DelayOfNeverStaysNever.1
   Scenario: rule DelayOfNeverStaysNever — a delay of the tag never is never
     Given the tag never
     When that tag is delayed by 10 ms
@@ -54,7 +66,13 @@ Feature: Logical time
     When that tag is delayed by 10 ms
     Then the delayed tag is 10000001 ns after never at microstep 0
 
-  @obligation:rule-failure.PositiveDelayResetsMicrostep.3 @obligation:rule-success.ForeverDelayNeverArrives @obligation:rule-entity-creation.ForeverDelayNeverArrives.1
+  @obligation:rule-failure.PositiveDelayResetsMicrostep.3
+  Scenario: rule PositiveDelayResetsMicrostep — a delay past the largest time gives no finite tag
+    Given a tag 1 ms before forever
+    When that tag is delayed by 2 ms
+    Then the delayed tag is the tag forever
+
+  @obligation:rule-success.ForeverDelayNeverArrives @obligation:rule-entity-creation.ForeverDelayNeverArrives.1
   Scenario: rule ForeverDelayNeverArrives — a delay past the largest time gives forever, not a wrap to the past
     Given a tag 1 ms before forever
     When that tag is delayed by 2 ms

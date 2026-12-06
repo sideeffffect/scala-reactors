@@ -54,13 +54,15 @@ Feature: Timers
     When the program runs in fast mode with timeout 30 ms
     Then every event of timer "t" is at microstep 0
 
-  Scenario: a timer without arguments fires once, with startup
+  @obligation:rule-success.TimerArmsAtStart @obligation:rule-failure.TimerFires.1
+  Scenario: rule TimerArmsAtStart, TimerFires — a timer without arguments fires once, with startup
     Given a timer "t" without arguments
     When the program runs in fast mode with timeout 10 ms
     Then timer "t" fires only once
     And timer "t" fires at the tag of startup
 
-  Scenario: a timer in real time fires at the tags of fast mode
+  @obligation:rule-success.TimerFires
+  Scenario: rule TimerFires — in real time a timer fires at the tags of fast mode
     Given a timer "t" with offset 2 ms and period 5 ms
     When the program runs in real time with timeout 20 ms
     Then timer "t" fires at the times 2 ms, 7 ms, 12 ms, 17 ms

@@ -11,6 +11,12 @@ import reactors.features.{Steps, World}
 import scala.jdk.CollectionConverters.*
 import scala.util.{Failure, Success, Try}
 
+/** Sends `requests`, one per ms, to a dynamic bank of `capacity` doubling responders. */
+final class BankOf(capacity: Int, requests: Vector[Int]) extends Reactor:
+  val reqs = child(Requests(requests))
+  val bank = child(DynamicBank[Int, Int](capacity, Doubling(_)))
+  connect(reqs.out, bank.in)
+
 /** At startup, creates two children with the same name. */
 final class MutTwiceNamed extends Reactor:
   mutation(startup) { _ =>
@@ -309,6 +315,19 @@ trait MutationSteps extends World:
       .valuesOf("main.bank.out")
       .map((t, v) => (t.time, t.microstep, v.asInstanceOf[Vector[Any]].mkString(", ")))
     Steps.equal(got, exp, "responses")
+  }
+
+  Given("""a dynamic bank of capacity {int} that receives the requests {string}, one per ms""") {
+    (cap: Int, reqs: String) =>
+      val rs = reqs.split(",").map(_.trim.toInt).toVector
+      program = Some(() => BankOf(cap, rs))
+  }
+
+  Then("""the dynamic bank starts {int} responders""") { (n: Int) =>
+    val responders = run.trace.map(_.reaction).collect {
+      case r if r.matches("""main\.bank\.r\d+\..*""") => r.split('.')(2)
+    }
+    Steps.equal(responders.distinct.size, n, "responders started")
   }
 
   Then("""at most {int} responders of the dynamic bank are alive at any tag""") { (cap: Int) =>

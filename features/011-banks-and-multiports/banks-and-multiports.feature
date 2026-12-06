@@ -10,8 +10,7 @@ Feature: Banks and multiports
     Then the bank has 3 members with the bank indexes "0, 1, 2"
 
   @obligation:rule-success.ConnectionPairsChannels @obligation:rule-failure.WidthMismatchWarns.2
-  @obligation:rule-failure.BroadcastRepeatsLeft.1
-  Scenario: rule ConnectionPairsChannels — a bank connects to a multiport channel by channel
+  Scenario: rule ConnectionPairsChannels, WidthMismatchWarns — a bank connects to a multiport channel by channel
     Given a bank of 4 sources, each writing its bank index, connected to a multiport of width 4
     When the program runs in fast mode with timeout 10 ms
     Then the multiport receives "0, 1, 2, 3"
@@ -30,6 +29,7 @@ Feature: Banks and multiports
     Then bank node 0 receives "0, 10"
     And bank node 1 receives "1, 11"
 
+  @obligation:invariant.InterleavedOrder
   Scenario: invariant InterleavedOrder — a mesh of three nodes
     Given a bank of 3 nodes connected to themselves with interleaved
     When the program runs in fast mode with timeout 10 ms
@@ -38,13 +38,14 @@ Feature: Banks and multiports
     And bank node 2 receives "2, 12, 22"
 
   @obligation:rule-failure.ConnectionPairsChannels.2 @obligation:rule-success.WidthMismatchWarns
-  Scenario: rule WidthMismatchWarns — a narrower right side gives a warning and leaves channels unconnected
+  Scenario: rule WidthMismatchWarns, ConnectionPairsChannels — a narrower right side gives a warning and leaves channels unconnected
     Given a bank of 3 sources, each writing its bank index, connected to a multiport of width 2
     When the program runs in fast mode with timeout 10 ms
     Then the connection gives a width warning
     And the multiport receives "0, 1"
 
-  Scenario: rule WidthMismatchWarns — a wider right side gives a warning and leaves channels absent
+  @obligation:rule-success.WidthMismatchWarns @obligation:rule-failure.BroadcastRepeatsLeft.1
+  Scenario: rule WidthMismatchWarns, BroadcastRepeatsLeft — a wider right side gives a warning and leaves channels absent, not repeated
     Given a bank of 2 sources, each writing its bank index, connected to a multiport of width 3
     When the program runs in fast mode with timeout 10 ms
     Then the connection gives a width warning
@@ -52,12 +53,13 @@ Feature: Banks and multiports
 
   @obligation:rule-success.BroadcastRepeatsLeft @obligation:rule-failure.ConnectionPairsChannels.1
   @obligation:rule-failure.WidthMismatchWarns.1
-  Scenario: rule BroadcastRepeatsLeft — broadcast repeats one source on every channel
+  Scenario: rule BroadcastRepeatsLeft, ConnectionPairsChannels, WidthMismatchWarns — broadcast repeats one source on every channel
     Given one source writing 7 broadcast to a multiport of width 3
     When the program runs in fast mode with timeout 10 ms
     Then the multiport receives "7, 7, 7"
     And the connection gives no width warning
 
+  @obligation:rule-success.BroadcastRepeatsLeft
   Scenario: rule BroadcastRepeatsLeft — broadcast repeats a bank in order
     Given a bank of 2 sources, each writing its bank index, broadcast to a multiport of width 4
     When the program runs in fast mode with timeout 10 ms

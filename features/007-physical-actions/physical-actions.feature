@@ -5,9 +5,24 @@ Feature: Physical actions
   Most scenarios run under a virtual clock: physical time starts at 0 and moves only when every
   task waits, so physical tags are exact.
 
-  @obligation:rule-success.OutsideSchedules @obligation:rule-success.PhysicalWithoutSpacing
-  @obligation:rule-success.PhysicalTagInFuture @obligation:rule-failure.PhysicalTagNotInPast.1
+  @obligation:rule-failure.PhysicalTagNotInPast.1
+  Scenario: rule PhysicalTagNotInPast — a call tag after the current tag stays at microstep 0
+    Given a physical action with min delay 5 ms
+    And the outside world waits 100 ms
+    And the outside world schedules the physical action with payload 7
+    When the program runs under a virtual clock in real time with keepalive and timeout 1 sec
+    Then the physical action delivers 7@(105 ms, 0)
+
   @obligation:rule-success.PhysicalEventQueued @obligation:rule-entity-creation.PhysicalEventQueued.1
+  Scenario: rule PhysicalEventQueued — an event before the final tag is queued
+    Given a physical action with min delay 5 ms
+    And the outside world waits 100 ms
+    And the outside world schedules the physical action with payload 7
+    When the program runs under a virtual clock in real time with keepalive and timeout 1 sec
+    Then the physical action delivers 7@(105 ms, 0)
+
+  @obligation:rule-success.OutsideSchedules @obligation:rule-success.PhysicalWithoutSpacing
+  @obligation:rule-success.PhysicalTagInFuture
   Scenario: rule OutsideSchedules — a call at physical time 100 ms with min delay 5 ms gives the tag (105 ms, 0)
     Given a physical action with min delay 5 ms
     And the outside world waits 100 ms
@@ -31,6 +46,7 @@ Feature: Physical actions
     When the program runs under a virtual clock in real time with keepalive and timeout 100 ms
     Then the physical action delivers 3@(5 ms, 0)
 
+  @obligation:rule-success.ReactionSchedulesPhysical
   Scenario: rule ReactionSchedulesPhysical — a slow reaction: the tag is the time of the call, not the end of the reaction
     # reactor-c reads lf_time_physical() in lf_schedule_trigger; a read after the reaction gives 30 ms.
     Given a physical action with min delay 0 ms
@@ -39,7 +55,7 @@ Feature: Physical actions
     Then the physical action delivers 3@(10 ms, 0)
 
   @obligation:rule-success.PhysicalTagNotInPast @obligation:rule-failure.PhysicalTagInFuture.1
-  Scenario: rule PhysicalTagNotInPast — a call at the start instant gives (0, 1): the start tag has run
+  Scenario: rule PhysicalTagNotInPast, PhysicalTagInFuture — a call at the start instant gives (0, 1): the start tag has run
     Given a physical action with min delay 0 ms
     And the outside world schedules the physical action with payload 7
     When the program runs under a virtual clock in real time with keepalive and timeout 1 sec
@@ -64,7 +80,7 @@ Feature: Physical actions
     Then the physical action delivers 1@(50 ms, 0), 2@(50 ms, 1)
 
   @obligation:rule-success.PhysicalWithSpacing @obligation:rule-failure.PhysicalWithoutSpacing.1
-  Scenario: rule PhysicalWithSpacing — with min_spacing 10 ms and defer, the second call at one instant moves 10 ms
+  Scenario: rule PhysicalWithSpacing, PhysicalWithoutSpacing — with min_spacing 10 ms and defer, the second call at one instant moves 10 ms
     Given a physical action with min delay 0 ms, min spacing 10 ms and policy defer
     And the outside world waits 50 ms
     And the outside world schedules the physical action with payload 1
@@ -72,6 +88,7 @@ Feature: Physical actions
     When the program runs under a virtual clock in real time with keepalive and timeout 1 sec
     Then the physical action delivers 1@(50 ms, 0), 2@(60 ms, 0)
 
+  @obligation:rule-success.PhysicalWithSpacing
   Scenario: rule PhysicalWithSpacing — for any spacing and policy, physical calls follow the rules of logical actions
     Then for any min spacing, policy and gaps between calls, under a virtual clock, the events follow the lf_schedule_trigger rules
 
@@ -86,6 +103,7 @@ Feature: Physical actions
     Then the physical action delivers 1@(30 ms, 0)
     And the run ends at the tag (30 ms, 1)
 
+  @obligation:rule-success.OutsideRequestsStop
   Scenario: rule OutsideRequestsStop — another thread feeds the physical action, then stops the run
     Given a physical action with min delay 0 ms
     When the program runs in real time with keepalive and timeout 5 sec, while another thread schedules the physical action with payloads "1, 2" 20 ms apart and then requests stop
