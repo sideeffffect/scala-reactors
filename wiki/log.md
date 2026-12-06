@@ -677,3 +677,10 @@
 
 ## [2026-12-06] lint | deadline priority merge
 - Script: `python3 scripts/wiki-lint.py`.
+
+## [2026-12-06] learn | Exclusive-mode loops (004); enclave keepalive (015, 023)
+- 004: Assembly drops the data edge between two reactions of one reactor in different modes of it (lfc addDownstreamReactions; getMode(true) = direct mode). Ports are shared nodes, so Assembly.exclusiveModeEdges replaces port->reader edges of an affected reader by direct writer edges; a mutation then rebuilds the whole DAG. Kept deviation: different bank members (lfc: one ReactorInstance per bank). Updated: reactors/precedence-graph.md.
+- 015/023: lfc does NOT turn keepalive on for enclave connections (accommodatePhysicalActionsIfPresent runs before CEnclavedReactorTransformation adds _EnclaveConnection; C ConnectionNoDelay.lf ends without timeout/keepalive). This corrects the 010-015 entry above. reactor-c (LF_ENCLAVES) starves an enclave only at next tag FOREVER, so never before a timeout; the Scala runtime does (open deviation, 015). Raw: raw/lingua-franca/2026-12-06-lfc-generator-order-keepalive-enclaves.md. Updated: reactors/lf-advanced-features.md.
+
+## [2026-12-06] lint | exclusive-mode loops merge
+- Script: `python3 scripts/wiki-lint.py`; removed the contradiction on lfc enclave keepalive.
