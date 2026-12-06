@@ -8,39 +8,6 @@ final class Src(idx: Int) extends Reactor:
   val out = output[Int]
   reaction(startup).effects(out)(out.set(idx))
 
-final class Gather(width: Int) extends Reactor:
-  val in = multiInput[Int](width)
-  val sum = output[Int]
-  reaction(in).effects(sum)(sum.set(in.values.flatten.sum))
-
-final class Node(idx: Int, n: Int) extends Reactor:
-  val in = multiInput[Int](n)
-  val out = multiOutput[Int](n)
-  val got = output[String]
-  reaction(startup).effects(out)((0 until n).foreach(j => out(j).set(10 * idx + j)))
-  reaction(in).effects(got)(got.set(in.values.flatten.mkString(",")))
-
-final class Modal extends Reactor:
-  val next = input[Unit]
-  val out = output[String]
-  val one = initialMode
-  val two = mode
-  inMode(one) {
-    val t = timer(Duration.Zero, 100.ms)
-    reaction(t).effects(out)(out.set("one"))
-    reaction(next).effects(two.reset)(setMode(two))
-  }
-  inMode(two) {
-    val t = timer(Duration.Zero, 100.ms)
-    reaction(t).effects(out)(out.set("two"))
-    reaction(next).effects(one.history)(setMode(one))
-  }
-
-final class ModeTop extends Reactor:
-  val m = child(Modal())
-  val t = timer(250.ms, 250.ms)
-  reaction(t).effects(m.next)(m.next.set(()))
-
 final class Work(idx: Int) extends Reactor:
   val in = input[Int]
   val out = output[Int]
@@ -61,47 +28,3 @@ final class Fan(n: Int) extends Reactor:
   reaction(ws.ports(_.out)).effects(sum)(sum.set(ws.members.map(_.out.get).sum))
 
 class StructureSuite extends CatsEffectSuite:
-  private val fast = RunConfig(fast = true, timeout = Some(1.sec))
-
-  test("bank to multiport, bank-major order"):
-    final class Top extends Reactor:
-      val b = bank(4)(Src(_))
-      val g = child(Gather(4))
-      connect(b.ports(_.out), g.in)
-    Runtime.run(Top(), fast).map(r => assertEquals(r.valuesOf("main.g.sum").map(_._2), Vector(6)))
-
-  test("interleaved builds a full mesh: channel = peer"):
-    final class Top extends Reactor:
-      val nodes = bank(2)(Node(_, 2))
-      connect(nodes.ports(_.out), interleaved(nodes.ports(_.in)))
-    Runtime.run(Top(), fast).map { r =>
-      assertEquals(r.valuesOf("main.nodes[0].got").map(_._2), Vector("0,10"))
-      assertEquals(r.valuesOf("main.nodes[1].got").map(_._2), Vector("1,11"))
-    }
-
-  test("broadcast repeats the left side"):
-    final class Top extends Reactor:
-      val s = child(Src(7))
-      val g = child(Gather(3))
-      broadcast(s.out, g.in)
-    Runtime.run(Top(), fast).map(r => assertEquals(r.valuesOf("main.g.sum").map(_._2), Vector(21)))
-
-  test("modes: history keeps local time, reset restarts timers"):
-    Runtime.run(ModeTop(), RunConfig(fast = true, timeout = Some(800.ms))).map { r =>
-      val got = r.valuesOf("main.m.out").map((t, v) => (t.time / 1000000L, t.microstep, v))
-      assertEquals(
-        got,
-        Vector(
-          (0L, 0L, "one"),
-          (100L, 0L, "one"),
-          (200L, 0L, "one"),
-          (250L, 1L, "two"),
-          (350L, 0L, "two"),
-          (450L, 0L, "two"),
-          (550L, 0L, "one"),
-          (650L, 0L, "one"),
-          (750L, 0L, "one"),
-          (750L, 1L, "two")
-        )
-      )
-    }

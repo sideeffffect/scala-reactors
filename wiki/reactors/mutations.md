@@ -128,11 +128,15 @@ Code: `modules/core/src/reactors/Dag.scala` (`Dag`, `DagDelta`),
 - The old global `reach` closure per writer (superlinear) is gone. Inferred deadlines are an
   iterative post-order pass over the DAG (linear; long chains of created reactors would overflow
   a recursive one).
-- Tests (`modules/core/test/src/reactors/IncrementalLevelsSuite.scala`): `Dag.update` equals
-  `Dag.build` on random graphs and deltas (300 cases, including cycle-closing edges and
-  re-weighted nodes). `Assembly.reassemble` equals `Assembly.of` after random sequences of
-  create / connect (delayed or not) / disconnect / delete. Both checks fail when a seed of the
-  update (targets of removed edges) is removed on purpose.
+- Tests (since 2026-12-06 "for any" scenarios of `features/012-mutations`, steps in
+  `modules/features/test/src/reactors/features/steps/MutationSteps.scala`; before:
+  `IncrementalLevelsSuite`): `Dag.update` equals `Dag.build` on random graphs and deltas (300
+  cases, including cycle-closing edges and re-weighted nodes). Nodes that the change cannot reach
+  (not reachable in the new graph from new or re-weighted nodes, targets of added or removed
+  edges, successors of removed nodes) keep their levels exactly; every edge respects the levels.
+  `Assembly.reassemble` equals `Assembly.of` after random sequences of create / connect (delayed
+  or not) / disconnect / delete. The first and third checks failed when a seed of the update
+  (targets of removed edges) was removed on purpose.
 - Remaining cost: the id tables, arrays and validation are still rebuilt in O(program size) per
   tag that mutates. Only levels and the cycle check are incremental.
 
@@ -142,7 +146,7 @@ Code: `modules/core/src/reactors/Dag.scala` (`Dag`, `DagDelta`),
   causality loop by L7. Put a reaction in between that schedules a logical action, and trigger
   the mutation with the action. It runs one microstep later. Sieve example: the collector's
   `found` output → reaction → `prime` action → mutation appends a filter
-  (`MutationContract.scala`, `Sieve`).
+  (`MutationPrograms.scala`, `Sieve`).
 - **Replace a source in one tag:** `disconnect` the old one first. Deletion removes connections
   only at the end of the tag, so connecting a new reactor to a port the deleted one still feeds
   is "two sources".
@@ -185,12 +189,18 @@ Code: `modules/core/src/reactors/DynamicBank.scala` (`DynamicBank`, `Responder`,
 
 ## Tests
 
-- `modules/core/test/src/reactors/MutationContract.scala`: abstract suite. Both runtimes extend
-  it (`TypelevelMutationSuite`, `ZioMutationSuite`): startup at the creation tag; shutdown at the
+- Since 2026-12-06: Gherkin scenarios `features/012-mutations/mutations.feature` (spec
+  `specs/012-mutations.allium`, document `docs/features/012-mutations.md`), run on both families.
+  The test programs (`Worker`, `Spawner`, `LazyTop`, `Rewire`, `Sieve`, `BankTop`, ...) are in
+  `modules/core/test/src/reactors/MutationPrograms.scala`. The scenarios replace the old
+  `MutationContract` (and its `TypelevelMutationSuite`, `ZioMutationSuite`) and add rejections:
+  duplicate child name, delete of a grandchild or a bank member, a second source for a port,
+  disconnect of a missing connection. Old coverage: startup at the creation tag; shutdown at the
   deletion tag, then the reactor is gone; a new connection carries a present value; connect
   then disconnect; causality-loop rejection; undeclared own output; L7 loop at assembly;
   `workers` 2/4/8 give the trace of 1 (property); Sieve primes up to 61 (also with 4 workers);
-  dynamic bank FIFO order and slot reuse with a hand-checked timeline.
+  dynamic bank FIFO order and slot reuse with a hand-checked timeline. New: at most `capacity`
+  responders are alive at any tag (from startup tag to response tag, read off the trace).
 
 ## Alternatives rejected
 

@@ -120,7 +120,9 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   program stops (starvation) at `current.nextMicrostep`, which runs shutdown reactions.
 - Modes: reset/history transitions; mode-local timers and actions are stashed while inactive;
   entry happens at `(t, m+1)`; startup reactions run on the first activation; reset reactions
-  and reset state on reset entry; shutdown only for modes that were ever active.
+  and reset state on every reset entry (also the first, as reactor-c; fixed 2026-12-06); shutdown
+  for every mode that was ever active, active now or not (fixed 2026-12-06, before only the
+  active mode's shutdown ran).
 - Deadlines: checked lazily against physical time before a reaction runs; the handler runs
   instead of the body on a violation.
 - **Watchdogs** (2026-12-02, `Watchdog` in `Model.scala`, `watch`/`HandlerCtx` in

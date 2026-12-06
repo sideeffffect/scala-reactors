@@ -1,0 +1,229 @@
+-- allium: 3
+-- Mutations: reactions that change the structure of the program at run time. A mutation returns
+-- a pure description of changes (create, delete, connect, disconnect). The runtime applies them at
+-- the tag of the mutation, after the mutation's level, and then reassembles the program.
+-- Sources: Lohstroh 2020 thesis, Remark 4, Algorithms 7 and 9 (raw/papers/2020-12-21-lohstroh-phd-thesis-reactors.md);
+-- reactor-ts MutationSandbox (raw/runtimes/2026-12-06-reactor-ts-mutation-sandbox-canconnect-source.md);
+-- reactor-cpp mutations branch (raw/runtimes/2026-12-06-reactor-cpp-mutations-branch-source.md).
+-- Implementation: modules/core/src/reactors/Mutation.scala `Mutation`, `Change`; Model.scala
+-- `Reactor.mutation`; Engine.scala `restructure`, `applyChanges`, `finishMutations`;
+-- Assembly.scala `reassemble`; Dag.scala `Dag.update`; DynamicBank.scala `DynamicBank`.
+--
+-- Upstream: LF has mutations only in the TypeScript target (imperative sandbox) and on a
+-- reactor-cpp branch. Deviations, with their arguments (wiki/reactors/mutations.md):
+-- * A mutation is a pure value, not an imperative sandbox: with parallel workers, the order of
+--   imperative changes would depend on thread timing. A value is applied at one deterministic point.
+-- * Declaration rule: the thesis lets a mutation connect only ports among its sources/effects or of
+--   reactors it created. Here only an own output as a destination must be a declared effect: by
+--   the priority rule every contained reaction already runs after the mutation, so declaring a
+--   child output as a source would be a causality loop and forbid wiring static children at all.
+-- * Rejection checks global acyclicity of the new program, not "the causality interface is
+--   unchanged": the whole program is reanalysed, so global acyclicity is enough.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A running reactor program (see 008-startup-shutdown-stop).
+external entity Program {
+    workers: Integer
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+entity Reactor {
+    program: Program
+    name: String
+    parent: Reactor?
+    -- All reactors that contain this one.
+    ancestors: Set<Reactor>
+    in_bank: Boolean
+    children: Reactor with parent = this
+    connections: Connection with owner = this
+    child_names: Set<String>
+}
+
+entity Reaction {
+    reactor: Reactor
+    is_mutation: Boolean
+    level: Integer
+    declared_effects: Set<Port>
+}
+
+entity Port {
+    owner: Reactor
+    is_output: Boolean
+    present: Boolean
+}
+
+-- A connection that a mutation adds or removes.
+entity Connection {
+    owner: Reactor
+    source: Port
+    destination: Port
+    -- The program with this connection has a cycle of undelayed dependencies.
+    closes_causality_loop: Boolean
+    -- The destination already has another source.
+    second_source: Boolean
+    -- The connection is in the program (for a disconnect: there is something to remove).
+    in_program: Boolean
+}
+
+-- The levels of the precedence graph after a structural change, computed two ways.
+entity LevelUpdate {
+    -- Levels and edges from the incremental update of the old graph.
+    incremental: String
+    -- Levels and edges built from scratch.
+    full: String
+    -- Levels of the nodes that the change cannot reach, before and after the update.
+    unreachable_before: String
+    unreachable_after: String
+}
+
+-- The program after a structural change: reassembled from the old assembly (only the touched
+-- reactors are recomputed) and assembled from scratch. Run-time state (port values, states,
+-- pending events) moves to the new element ids by identity.
+entity Rebuild {
+    reassembled: String
+    assembled: String
+    state_before: String
+    state_after: String
+}
+
+-- One run of a program, with some number of parallel workers.
+entity Run {
+    program: Program
+    trace: String
+    trace_with_one_worker: String
+}
+
+-- A dynamic bank: spawn per request, at most `capacity` responders at once.
+entity DynamicBank {
+    capacity: Integer
+    busy: Integer
+    waiting: Integer
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- A created reactor becomes a child of the mutation's reactor. Its startup reactions, initial
+-- modes and zero-offset timers fire at the creation tag, after the mutation (the priority rule
+-- puts the mutation before every reaction it contains). The name must be free.
+rule CreatedReactorStartsAtTag {
+    when: MutationCreates(mutation, name, time, microstep)
+    requires: name not in mutation.reactor.child_names
+    ensures: Reactor.created(program: mutation.reactor.program, name: name, parent: mutation.reactor)
+    ensures: StartupRuns(mutation.reactor, name, time, microstep)
+}
+
+-- A deleted reactor runs its shutdown reactions at the deletion tag. At the end of the tag it is
+-- gone, with every connection that touches it and its pending events. Only a child outside a
+-- bank can be deleted.
+rule DeletedReactorShutsDown {
+    when: MutationDeletes(mutation, reactor, time, microstep)
+    requires: reactor.parent = mutation.reactor
+    requires: not reactor.in_bank
+    ensures: ShutdownRuns(reactor, time, microstep)
+    ensures: not exists reactor
+}
+
+-- A new connection is local to the mutation's reactor. An own output as its destination must be a
+-- declared effect of the mutation. It must not close a causality loop, and a port takes one
+-- source. It carries a value that its source already has at this tag (thesis Algorithm 7).
+rule ConnectionAdded {
+    when: MutationConnects(mutation, connection, time, microstep)
+    requires: connection.destination.owner != mutation.reactor or not connection.destination.is_output or connection.destination in mutation.declared_effects
+    requires: not connection.closes_causality_loop
+    requires: not connection.second_source
+    ensures: connection.in_program = true
+    ensures:
+        if connection.source.present:
+            connection.destination.present = true
+}
+
+-- A disconnect removes an existing connection. From the end of the mutation's level on, the
+-- connection carries no more values.
+rule ConnectionRemoved {
+    when: MutationDisconnects(mutation, connection, time, microstep)
+    requires: connection.in_program
+    ensures: connection.in_program = false
+}
+
+-- Each value on the bank's input creates a responder in the lowest free slot, at the same tag.
+rule RequestSpawnsResponder {
+    when: RequestArrives(bank, time, microstep)
+    requires: bank.busy < bank.capacity
+    ensures: bank.busy = bank.busy + 1
+    ensures: ResponderCreated(bank, time, microstep)
+}
+
+-- When all slots are busy, the request waits in FIFO order.
+rule RequestWaits {
+    when: RequestArrives(bank, time, microstep)
+    requires: bank.busy = bank.capacity
+    ensures: bank.waiting = bank.waiting + 1
+}
+
+-- A responder that answers leaves its response on the bank's output (responses of one tag in slot
+-- order) and is deleted one microstep later; its slot is then free. The oldest waiting request
+-- takes the slot at that microstep.
+rule ResponderReleasesSlot {
+    when: ResponderAnswers(bank, time, microstep)
+    requires: bank.waiting > 0
+    ensures: bank.waiting = bank.waiting - 1
+    ensures: ResponderCreated(bank, time, microstep + 1)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Priority (thesis Remark 4, Algorithm 9, rule L7): a mutation comes before every reaction of its
+-- reactor and of every reactor it contains, including reactors it creates. So a mutation cannot be
+-- triggered by an output of a contained reactor: that is a causality loop.
+invariant MutationsBeforeContainedReactions {
+    for m in Reactions:
+        for r in Reactions:
+            (m.is_mutation and not r.is_mutation and (r.reactor = m.reactor or m.reactor in r.reactor.ancestors))
+                implies m.level < r.level
+}
+
+-- Mutations keep determinism: any number of workers gives the trace of one worker.
+invariant WorkersDoNotChangeTrace {
+    for r in Runs:
+        r.trace = r.trace_with_one_worker
+}
+
+-- The incremental level update gives the levels and edges of a full recomputation.
+invariant IncrementalLevelsEqualFull {
+    for u in LevelUpdates:
+        u.incremental = u.full
+}
+
+-- Nodes that the change cannot reach keep their levels.
+invariant UnreachableLevelsUntouched {
+    for u in LevelUpdates:
+        u.unreachable_after = u.unreachable_before
+}
+
+-- Reassembly gives the levels and precedence edges of a full assembly.
+invariant ReassembleEqualsAssemble {
+    for r in Rebuilds:
+        r.reassembled = r.assembled
+}
+
+-- State survives a reassembly: elements keep their values across the new ids.
+invariant StateSurvivesReassembly {
+    for r in Rebuilds:
+        r.state_after = r.state_before
+}
+
+-- A dynamic bank never runs more responders than its capacity.
+invariant AtMostCapacity {
+    for b in DynamicBanks:
+        b.busy <= b.capacity
+}

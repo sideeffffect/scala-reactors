@@ -1,0 +1,172 @@
+# Mutations
+
+A **mutation** is a reaction that changes the structure of the program while it runs. It creates
+and deletes child reactors, and it adds and removes connections. The body of a mutation returns a
+pure `Mutation` value: a description of the changes. The runtime applies the changes at the tag
+of the mutation, after the mutation's level. Then it reassembles the program and keeps all
+run-time state. Any number of workers gives the same trace.
+
+| Artefact | Path |
+|---|---|
+| Spec | [`specs/012-mutations.allium`](../../specs/012-mutations.allium) |
+| Scenarios | [`features/012-mutations/`](../../features/012-mutations/) |
+| Code | `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`), `Model.scala` (`Reactor.mutation`, `MutationBuilder`), `Engine.scala` (`restructure`, `applyChanges`, `finishMutations`, `remap`), `Assembly.scala` (`reassemble`), `Dag.scala` (`Dag`, `DagDelta`), `DynamicBank.scala` (`DynamicBank`, `Responder`) |
+| Test programs | `modules/core/test/src/reactors/MutationPrograms.scala` (`Spawner`, `LazyTop`, `Rewire`, `Sieve`, `BankTop`, ...) |
+| Wiki | [Mutations in the Scala Runtime](../../wiki/reactors/mutations.md), [Dynamism, Location Transparency and Supervision](../../wiki/concurrency/dynamism-location-supervision.md), [Feature Interplay](../../wiki/project/feature-interplay.md) |
+
+## Writing a mutation
+
+```scala
+final class Spawner extends Reactor:
+  val t = timer(Duration.Zero, 10.ms)
+  val n = state(0)
+  val sink = child(Sink())
+  mutation(t) { v =>
+    for
+      w <- Mutation.create(s"w${v(n)}", Worker(v(n)))   // the created reactor is its own handle
+      _ <- Mutation.connect(w.out, sink.in)
+      _ <- Mutation.effects(n := v(n) + 1)              // ordinary effects
+    yield ()
+  }
+```
+
+```lf
+target Scala
+reactor Spawner {
+  timer t(0, 10 ms)
+  state n: Int = 0
+  sink = new Sink()
+  mutation(t) -> sink.in {= v =>
+    Mutation.create(s"w${v(n)}", Worker(v(n))).flatMap(w => Mutation.connect(w.out, sink.in))
+  =}
+}
+```
+
+| Change | What it does |
+|---|---|
+| `create(name, r)` | `r` becomes a child of the mutation's reactor; startup runs at this tag |
+| `delete(r)` | the child `r` runs shutdown at this tag and is gone after it |
+| `connect(a, b)` (also `after`, `connectPhysical`) | adds a connection in the mutation's reactor |
+| `disconnect(a, b)` | removes that connection |
+| `effects(e)` | ordinary effects: ports, states, actions |
+
+## When the changes apply
+
+```mermaid
+sequenceDiagram
+  participant M as mutation (level k)
+  participant E as engine
+  participant C as created reactor
+  participant D as deleted reactor
+  Note over M,D: tag (t, m)
+  M->>E: Mutation value (changes + effects)
+  E->>E: after level k: apply changes in reaction order,<br/>reassemble, move state to the new ids
+  E->>C: startup reactions at (t, m)
+  E->>E: new connections carry values already present
+  E->>D: shutdown reactions at (t, m)
+  Note over E,D: end of tag: D and its connections are gone
+```
+
+## Priorities
+
+In each reactor, mutations come before its reactions. Every reaction of a reactor also comes after
+the last mutation of its nearest ancestor that has mutations (thesis Remark 4 and Algorithm 9,
+rule L7). So a mutation runs before every reaction of every reactor it contains, including the
+reactors it creates.
+
+```mermaid
+flowchart TD
+  m["main: mutation (level 0)"] --> r1["main: reaction"]
+  m --> c1["child g: reaction"]
+  m --> c2["created w: startup reaction"]
+  c1 -. "mutation(g.out) would need g before m" .-> loop["causality loop"]
+```
+
+A consequence: a mutation cannot be triggered by an output of a contained reactor. Put a reaction
+in between that schedules a logical action, and trigger the mutation with the action (the Sieve
+does this).
+
+## Checks and rejection
+
+A change that breaks the program fails the run with an error that names the mutation and the tag:
+
+- a child name that is already taken;
+- deleting a reactor that is not a direct child, or a member of a bank;
+- an own output as a destination that the mutation does not declare as an effect;
+- a connection that closes a causality loop, or a second source for a port;
+- disconnecting a connection that does not exist.
+
+## Incremental levels
+
+After a change, the runtime does not recompute all levels. The precedence graph is a DAG over
+reactions (weight 1) and ports (weight 0). `Dag.update` re-levels only the nodes that the change
+can reach. `Assembly.reassemble` recomputes only the contributions of the reactors that changed.
+
+```mermaid
+flowchart LR
+  subgraph untouched["unreachable: levels kept"]
+    a((a)) --> b((b))
+  end
+  subgraph changed["reachable from the change: re-levelled"]
+    x((x)) ==>|added edge| y((y)) --> z((z))
+  end
+  b --> x
+```
+
+Three "for any" scenarios (300 cases each) check this: `Dag.update` equals `Dag.build` on random
+graphs and changes; nodes the change cannot reach keep their levels; `Assembly.reassemble` equals
+`Assembly.of` after random create / connect / disconnect / delete sequences.
+
+## Dynamic bank
+
+`DynamicBank(capacity, make)` spawns one responder per request, actor style, but deterministic. At
+most `capacity` responders live at once; later requests wait in FIFO order. Responses of one tag
+leave in slot order. A responder is deleted one microstep after its response.
+
+```mermaid
+gantt
+  title DynamicBank(capacity 2), requests 3, 0, 2, 1, 0, 4, 0 (one per ms)
+  dateFormat x
+  axisFormat %L
+  section slot 0
+  req 3 :0, 3
+  req 1 :3, 4
+  req 0 :milestone, 4, 0
+  req 4 :5, 9
+  section slot 1
+  req 0 :milestone, 1, 0
+  req 2 :2, 4
+  req 0 :milestone, 6, 0
+```
+
+## Rules
+
+- **CreatedReactorStartsAtTag**: a created reactor starts at the creation tag; the name must be
+  free.
+- **DeletedReactorShutsDown**: a deleted child runs shutdown at the deletion tag and is gone
+  after it; only direct children outside banks.
+- **ConnectionAdded**: a new connection carries a value already present; own outputs must be
+  declared; no causality loop; one source per port.
+- **ConnectionRemoved**: only an existing connection can be removed.
+- **RequestSpawnsResponder**, **RequestWaits**, **ResponderReleasesSlot**: the dynamic bank.
+
+Invariants: **MutationsBeforeContainedReactions** (priorities), **WorkersDoNotChangeTrace**,
+**IncrementalLevelsEqualFull**, **UnreachableLevelsUntouched**, **ReassembleEqualsAssemble**,
+**StateSurvivesReassembly** (states and values move to the new ids), **AtMostCapacity**.
+
+## Deviations from upstream
+
+LF has mutations only in the TypeScript target and on a reactor-cpp branch; the Lohstroh thesis
+defines the semantics. This runtime deviates where the argument is recorded in
+[Mutations in the Scala Runtime](../../wiki/reactors/mutations.md):
+
+- **Pure values, not a sandbox.** reactor-ts changes the program while the mutation body runs.
+  With parallel workers the order of such changes would depend on thread timing. A pure value is
+  applied at one deterministic point.
+- **Declaration rule.** The thesis lets a mutation connect only ports among its sources and
+  effects or of reactors it created. Here only an own output as a destination must be declared.
+  By rule L7, declaring a child output as a source is always a causality loop, so the thesis rule
+  would forbid wiring static children at all.
+- **Global acyclicity.** The check after a change is "the new program has no causality loop", not
+  "the causality interface is unchanged": the runtime reanalyses the whole program.
+- **Created reactors start at the creation tag**, as in the thesis (not one microstep later).
