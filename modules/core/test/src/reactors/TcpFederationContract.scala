@@ -52,9 +52,7 @@ abstract class TcpFederationContract extends FunSuite:
 
     test(s"tcp ($c, real time): stop consensus matches the twin"):
       val f = limited(Pipeline(c, stopAt = 3), real, loopback(3))
-      val t = runSync(PipelineTwin(stopAt = 3), real)
-      assertEquals(f.map(_.finalTag).distinct, Vector(t.finalTag))
-      assertEquals(FedPrograms.norm(merged(f)), FedPrograms.norm(t))
+      FedPrograms.assertStoppedLikeTwin(c, f, runSync(PipelineTwin(stopAt = 3), real))
 
   test("tcp (Centralized, fast): zero-delay cycle between federates (PTAG)"):
     val f = merged(limited(Loop(Coordination.Centralized), fast, loopback(2)))
