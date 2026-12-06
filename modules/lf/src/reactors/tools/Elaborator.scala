@@ -90,15 +90,14 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
       e: Vector[EffectRef],
       deadline: Option[Duration],
       code: String,
+      mutation: Boolean = false,
       deadlineFault: Boolean = false
   ): Unit =
-    val r = addReaction(
-      label,
-      t,
-      s,
-      e,
-      if code.isEmpty then Body.Empty else Body.Imperative(_ => (), code)
-    )
+    val body =
+      if mutation then Body.Mutate(_ => Mutation.unit, code)
+      else if code.isEmpty then Body.Empty
+      else Body.Imperative(_ => (), code)
+    val r = addReaction(label, t, s, e, body)
     deadline.foreach(d =>
       if deadlineFault then r.deadlineFault(d) else r.setDeadline(Deadline(d, None))
     )
@@ -425,7 +424,16 @@ final class Elaborator(prog: LfProgram):
     val dlFault = x.attributes.exists(_.name == SupervisionLf.deadlineFault)
     if dlFault && x.deadline.exists(_.code.isDefined) then
       err("@deadline_fault: the deadline must not have a handler", f, x.pos)
-    r.addReaction(x.name, triggers, sources, effects, dl, x.code.fold("")(_.raw), dlFault)
+    r.addReaction(
+      x.name,
+      triggers,
+      sources,
+      effects,
+      dl,
+      x.code.fold("")(_.raw),
+      x.mutation,
+      dlFault
+    )
 
   /** Children and strategy of an `@supervise` action. */
   private def supervisor(

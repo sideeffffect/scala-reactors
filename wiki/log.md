@@ -484,3 +484,9 @@
 
 ## [2026-12-06] lint | mutations article
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: "No mutations" claims in Runtime Implementation and Dynamism updated; thesis Algorithm 7/9 and Remark 4 checked against the raw thesis; new article linked from four articles.
+
+## [2026-12-06] learn | Mutations: dynamic bank, LF syntax, Savina examples
+- Updated: Mutations in the Scala Runtime (DynamicBank, LF syntax, Sieve/ActorCreation, round-trip and name-clash gotchas), LF Tools (mutations supported).
+
+## [2026-12-06] lint | mutations follow-up
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: LF Tools no longer claims mutations do not run.

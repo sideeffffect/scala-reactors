@@ -667,7 +667,6 @@ object ScalaGenerator:
       }
 
     private def reaction(ind: Int, r: ast.Reaction, s: Scope): Unit =
-      if r.mutation then err("mutations are not supported in Scala", r.pos)
       r.lateness.foreach(_ => warn("tardy/STP handlers are ignored (federated only)", r.pos))
       val trig = r.triggers.map {
         case ast.Trigger.Startup  => "startup"
@@ -683,7 +682,10 @@ object ScalaGenerator:
         case ast.Effect.Transition(ast.TransitionKind.Reset, m)   => s"${ident(m)}.reset"
         case ast.Effect.Transition(ast.TransitionKind.History, m) => s"${ident(m)}.history"
       }
-      val head = StringBuilder(s"reaction(${trig.mkString(", ")})")
+      // A mutation body is `View => Mutation[?]`, like a `@pure` body returns `Effects`.
+      val head = StringBuilder(
+        s"${if r.mutation then "mutation" else "reaction"}(${trig.mkString(", ")})"
+      )
       if src.nonEmpty then head ++= s".uses(${src.mkString(", ")})"
       if eff.nonEmpty then head ++= s".effects(${eff.mkString(", ")})"
       r.name.foreach(n => head ++= s".named(${lit(n)})")
@@ -695,7 +697,8 @@ object ScalaGenerator:
         .map(e => s".withLfSource(\"deadline\", ${lit(exprSource(e))})")
         .getOrElse("")
       r.code match
-        case None =>
+        case None if r.mutation => err("a mutation needs a body", r.pos)
+        case None               =>
           line(ind, s"$head.declared" + dl.fold("")((d, _) => s".deadlineHint($d)") + dlSrc)
           dl.flatMap(_._2).foreach(_ => err("deadline handler on a reaction without a body", r.pos))
         case Some(code) =>

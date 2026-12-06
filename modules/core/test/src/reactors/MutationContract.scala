@@ -90,6 +90,73 @@ final class Undeclared extends Reactor:
     Mutation.create("w", Worker(1)).flatMap(w => Mutation.connect(w.out, out))
   }
 
+/** Emits `from`, `from + 1`, ... one per millisecond. */
+final class Numbers(from: Int) extends Reactor:
+  val out = output[Int]
+  val t = timer(Duration.Zero, 1.ms)
+  val n = state(from)
+  reaction(t).effects(out) {
+    out.set(n.get)
+    n.update(_ + 1)
+  }
+
+final class Filter(val prime: Int) extends Reactor:
+  val in = input[Int]
+  val out = output[Int]
+  reaction(in).effects(out)(if in.get % prime != 0 then out.set(in.get))
+
+final class Found extends Reactor:
+  val in = input[Int]
+  val out = output[Int]
+  reaction(in).effects(out)(out.set(in.get))
+
+/** Sieve of Eratosthenes with a chain of filters that grows at run time (Savina `Sieve`). A number
+  * that passes every filter is prime; a mutation one microstep later appends a filter for it.
+  */
+final class Sieve extends Reactor:
+  val numbers = child(Numbers(2))
+  val found = child(Found())
+  val prime = logicalAction[Int]()
+  val last = state(Option.empty[Filter])
+  connect(numbers.out, found.in)
+  reaction(found.out).effects(prime)(prime.schedule(found.out.get))
+  mutation(prime) { v =>
+    val p = v(prime).getOrElse(0)
+    val tail: PortSet[Int] = v(last).fold(numbers.out)(_.out)
+    for
+      f <- Mutation.create(s"f$p", Filter(p))
+      _ <- Mutation.disconnect(tail, found.in)
+      _ <- Mutation.connect(tail, f.in)
+      _ <- Mutation.connect(f.out, found.in)
+      _ <- Mutation.effects(last := Some(f))
+    yield ()
+  }
+
+/** Answers `2 * req` after `req` milliseconds (at startup when `req` is 0). */
+final class Doubling(req: Int) extends Responder[Int]:
+  val response = output[Int]
+  val later = logicalAction[Unit](req.ms)
+  reaction(startup).effects(response, later) {
+    if req == 0 then response.set(0) else later.schedule(())
+  }
+  reaction(later).effects(response)(response.set(2 * req))
+
+/** Sends one request per millisecond. */
+final class Requests(reqs: Vector[Int]) extends Reactor:
+  val t = timer(Duration.Zero, 1.ms)
+  val i = state(0)
+  val out = output[Int]
+  reaction(t).effects(out) {
+    if i.get < reqs.size then out.set(reqs(i.get))
+    i.update(_ + 1)
+  }
+
+/** Sends 3, 0, 2, 1, 0, 4, 0 to a dynamic bank of capacity 2. */
+final class BankTop extends Reactor:
+  val reqs = child(Requests(Vector(3, 0, 2, 1, 0, 4, 0)))
+  val bank = child(DynamicBank[Int, Int](2, Doubling(_)))
+  connect(reqs.out, bank.in)
+
 /** Behaviour of mutations that every runtime must have. Each runtime's tests extend it. */
 abstract class MutationContract extends ScalaCheckSuite:
 
@@ -162,6 +229,31 @@ abstract class MutationContract extends ScalaCheckSuite:
       mutation(g.out)(_ => Mutation.unit)
     val e = intercept[AssemblyError](runSync(Bad(), fast(10)))
     assert(e.getMessage.contains("causality loop"), e.getMessage)
+
+  test("mutation: the sieve grows a filter per prime"):
+    val r = runSync(Sieve(), fast(60))
+    val primes = r.valuesOf("main.found.out").map(_._2)
+    assertEquals(primes, Vector(2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61))
+    assertEquals(runSync(Sieve(), fast(60).copy(workers = 4)).trace, r.trace)
+
+  test("mutation: a dynamic bank spawns per request within its capacity, in FIFO order"):
+    val r = runSync(BankTop(), fast(30))
+    // t0: 3 -> slot 0 (answers at 3). t1: 0 -> slot 1, answers at once. t2: 2 -> slot 1 (freed
+    // at (1, 1)), answers at 4. t3: 1 waits; slot 0 answers 6 and is freed, 1 starts there at
+    // (3, 1), answers at 4. t4: 0 waits; slots 0 and 1 answer 2 and 4; 0 starts at (4, 1) and
+    // answers at once. t5: 4 -> slot 0 (answers at 9). t6: 0 -> slot 1, answers at once.
+    assertEquals(
+      r.valuesOf("main.bank.out").map((t, v) => (t.time / 1_000_000, t.microstep, v)),
+      Vector(
+        (1L, 0L, Vector(0)),
+        (3L, 0L, Vector(6)),
+        (4L, 0L, Vector(2, 4)),
+        (4L, 1L, Vector(0)),
+        (6L, 0L, Vector(0)),
+        (9L, 0L, Vector(8))
+      )
+    )
+    assertEquals(runSync(BankTop(), fast(30).copy(workers = 4)).trace, r.trace)
 
   test("mutation: workers > 1 give the trace of one worker"):
     forAll(Gen.choose(1, 4), Gen.oneOf(2, 4, 8)) { (k, w) =>
