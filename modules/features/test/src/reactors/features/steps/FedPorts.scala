@@ -43,6 +43,38 @@ object FedPorts:
       if elapsed == 1.us then requestStop()
     }
 
+  /** As [[StopSender]], but at 1 us, microstep `slowAt`, it sleeps 50 ms before it sends; it
+    * requests stop at 1 us only when `stop`.
+    */
+  final class SlowStopSender(slowAt: Long, stop: Boolean) extends Reactor:
+    val out = output[Int]
+    val t = timer(Duration.Zero, 1.us)
+    val act = logicalAction[Unit]()
+    reaction(t, act).effects(out, act) {
+      if elapsed == 1.us && tag.microstep == slowAt then sleep(50.ms)
+      out.set(42)
+      if tag.microstep == 0 then act.schedule(())
+      if stop && elapsed == 1.us then requestStop()
+    }
+
+  final class GotReceiver extends Reactor:
+    val in = input[Int]
+    val got = output[Int]
+    reaction(in).effects(got)(got.set(in.get))
+
+  /** reactor-c waits 0 for unknown inputs at a stop tag from a stop request (microstep > 0): the
+    * value sent 50 ms late at (1 us, 1) is lost there. A stop tag from the timeout keeps the wait.
+    */
+  final class SlowStop(c: Coordination, slowAt: Long, stop: Boolean) extends Federation(c):
+    val sender = federate(SlowStopSender(slowAt, stop))
+    val receiver = federate(GotReceiver())
+    link(sender.out(_.out), receiver.in(_.in))
+
+  final class SlowStopTwin(slowAt: Long, stop: Boolean) extends Reactor:
+    val sender = child(SlowStopSender(slowAt, stop))
+    val receiver = child(GotReceiver())
+    connect(sender.out, receiver.in)
+
   final class DistributedStop(c: Coordination) extends Federation(c):
     val sender = federate(StopSender())
     val receiver = federate(StopReceiver())
@@ -623,8 +655,8 @@ object FedPorts:
       out.set(in.get)
     }
 
-  final class DisconnectedInput(c: Coordination) extends Federation(c):
-    val a = federate(DisA())
+  final class DisconnectedInput(c: Coordination, k: Knobs) extends Federation(c):
+    val a = federate(DisA(), maxwait = k.maxwait)
     val b = federate(DisB())
     link(a.out(_.out), b.in(_.in))
     link(b.out(_.out), a.in(_.in))
@@ -635,8 +667,82 @@ object FedPorts:
     connect(a.out, b.in)
     connect(b.out, a.in)
 
+  // Federation × deadline priority (Engine `ready`, `headLevel`): in federate `r`, `b.r` (level 1,
+  // deadline 100 s, reads the link) runs before the independent `a.r` (level 0, no deadline), as
+  // LF DeadlineInherited.lf; it sees the shared counter at 0 only then. It must also wait for the
+  // link, read at its level, before it runs: `got` is the sender's value at every tag.
+  final class PrioSender extends Reactor:
+    val out = output[Int]
+    val t = timer(Duration.Zero, 100.ms)
+    val n = state(0)
+    reaction(t).effects(out) {
+      n.update(_ + 1)
+      out.set(n.get)
+    }
+
+  final class PrioReceiver extends Reactor:
+    val in = input[Int]
+    private var shared = 0
+    final class NoDeadline extends Reactor:
+      val t = timer(Duration.Zero, 100.ms)
+      reaction(t)(shared += 1)
+    final class WithDeadline extends Reactor:
+      val in = input[Int]
+      val t = timer(Duration.Zero, 100.ms)
+      val seen = output[Int]
+      val got = output[Int]
+      reaction(t)(())
+      reaction(t, in)
+        .effects(seen, got) {
+          seen.set(shared)
+          shared -= 1
+          got.set(in.get)
+        }
+        .deadline(100.sec)(())
+    val a = child(NoDeadline())
+    val b = child(WithDeadline())
+    connect(in, b.in)
+
+  final class DeadlinePriorityFederation(c: Coordination) extends Federation(c):
+    val s = federate(PrioSender())
+    val r = federate(PrioReceiver())
+    link(s.out(_.out), r.in(_.in))
+
+  final class DeadlinePriorityFederationTwin extends Reactor:
+    val s = child(PrioSender())
+    val r = child(PrioReceiver())
+    connect(s.out, r.in)
+
   // For the RTI fed by hand: src -> m, and m <-> d without delays (a zero-delay cycle with an
   // upstream outside it).
+
+  // reactor-c `bounded_NET`: a physical action with min delay 30 ms. `toOutput`: its reaction
+  // writes the federate's linked output; else only a local port (no path to an output).
+  final class Sensed(toOutput: Boolean) extends Reactor:
+    val out = output[Int]
+    val local = output[Int]
+    val a = physicalAction[Int](minDelay = 30.ms)
+    if toOutput then reaction(a).effects(out)(out.set(a.get))
+    else reaction(a).effects(local)(local.set(a.get))
+
+  final class PhysicalNet(c: Coordination, toOutput: Boolean) extends Federation(c):
+    val p = federate(Sensed(toOutput))
+    val s = federate(FedPrograms.FedSink(10.ms))
+    link(p.out(_.out), s.in(_.in))
+
+  // A watchdog of 5 ms, restarted every 10 ms; its handler takes 8 ms; its expiry reaction writes
+  // the linked output. While the handler runs, the federate's NET must not pass the expiry.
+  final class SlowWatchdog extends Reactor:
+    val out = output[Int]
+    val t = timer(Duration.Zero, 10.ms)
+    val wd = watchdog(5.ms)(Thread.sleep(8))
+    reaction(t).effects(wd)(wd.start())
+    reaction(wd).effects(out)(out.set(1))
+
+  final class WatchdogNet(c: Coordination) extends Federation(c):
+    val w = federate(SlowWatchdog())
+    val s = federate(FedPrograms.FedSink(1.ms))
+    link(w.out(_.out), s.in(_.in))
 
   final class Merge extends Reactor:
     val in1 = input[Int]
@@ -666,6 +772,14 @@ object FedPorts:
     "DecentralizedMicrosteps" ->
       Port(DecentralizedMicrosteps(_, _), Some(() => DecentralizedMicrostepsTwin())),
     "BusyMicrosteps" -> Port(BusyMicrosteps(_, _), None),
+    "PhysicalActionToOutput" -> Port((c, _) => PhysicalNet(c, toOutput = true), None),
+    "PhysicalActionWithoutOutput" -> Port((c, _) => PhysicalNet(c, toOutput = false), None),
+    "WatchdogNet" -> Port((c, _) => WatchdogNet(c), None),
+    "DeadlinePriorityFederation" ->
+      plain(DeadlinePriorityFederation(_), () => DeadlinePriorityFederationTwin()),
+    "SlowAtRequestedStop" ->
+      plain(SlowStop(_, 1L, stop = true), () => SlowStopTwin(1L, stop = true)),
+    "SlowAtTimeout" -> plain(SlowStop(_, 0L, stop = false), () => SlowStopTwin(0L, stop = false)),
     "DecentralizedLagging" ->
       plain(DecentralizedLagging(_), () => DecentralizedLaggingTwin()),
     "MultipleSTP" -> Port((c, _) => MultipleSTP(c), None),
@@ -674,7 +788,7 @@ object FedPorts:
     "StpViolation" -> Port((c, _) => StpViolation(c), None),
     "StopAtShutdown" -> plain(StopAtShutdown(_), () => StopAtShutdownTwin()),
     "PingPongDistributed" -> plain(PingPongDistributed(_), () => PingPongDistributedTwin()),
-    "DisconnectedInput" -> plain(DisconnectedInput(_), () => DisconnectedInputTwin()),
+    "DisconnectedInput" -> Port(DisconnectedInput(_, _), Some(() => DisconnectedInputTwin())),
     "OuterHandlesTardy" -> Port(TwoLevelTardy(_, _, handler = true), None),
     "OuterWithoutTardyHandler" -> Port(TwoLevelTardy(_, _, handler = false), None),
     "DistributedCountPhysical" -> Port((c, _) => DistributedCountPhysical(c), None),

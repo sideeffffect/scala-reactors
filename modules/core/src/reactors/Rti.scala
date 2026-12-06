@@ -49,6 +49,8 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   private val provisional = Array.fill[Option[Tag]](n)(None)
   // Federates whose connection closed without `Done` (counted as resigned).
   private val lostSet = mutable.Set.empty[Int]
+  // Federates that reported failure (`FAILED`; counted as resigned).
+  private val failedSet = mutable.Set.empty[Int]
   private var stopRound: Option[mutable.Map[Int, Tag]] = None
   private var stopTag: Option[Tag] = None
   private var over = false
@@ -62,11 +64,27 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   /** Federates whose connection closed without `Done`; the RTI counted them as resigned. */
   def lost: Set[Int] = synchronized(lostSet.toSet)
 
+  /** Federates that reported failure (reactor-c `_lf_federate_reports_error`: the RTI exits with an
+    * error); the RTI counted them as resigned.
+    */
+  def failed: Set[Int] = synchronized(failedSet.toSet)
+
   def close(): Unit = endpoint.close()
+
+  /** Stops before the federation has finished (reactor-c `termination` on a signal): `Failed` to
+    * every federate still running, then the connections close.
+    */
+  def abort(): Unit =
+    synchronized {
+      over = true
+      all(Frame.Failed(Transport.Rti))
+    }
+    endpoint.close()
 
   private def all(f: Frame): Unit = (0 until n).foreach(i => if !done(i) then endpoint.send(i, f))
   private def plus(t: Tag, d: Option[Duration]): Tag = d.fold(t)(t.delay)
   private def lt(a: Tag, b: Tag): Boolean = Ordering[Tag].lt(a, b)
+  private def lteq(a: Tag, b: Tag): Boolean = Ordering[Tag].lteq(a, b)
 
   private def receive(from: Int, f: Frame): Unit =
     val end = synchronized {
@@ -82,12 +100,12 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
         // reactor-c drops messages to a federate that is `NOT_CONNECTED`.
         case m @ Frame.Msg(e, tag, _) =>
           val to = federateOfPort(asm.edges(e).dst)
-          if !lostSet(to) then
+          if !lostSet(to) && !failedSet(to) then
             tag.foreach(inTransit(to) += _)
             endpoint.send(to, m)
         case k @ Frame.Known(e, _) =>
           val to = federateOfPort(asm.edges(e).dst)
-          if !lostSet(to) then endpoint.send(to, k)
+          if !lostSet(to) && !failedSet(to) then endpoint.send(to, k)
         case Frame.Net(i, t) =>
           net(i) = Option.unless(t == Tag.Forever)(t)
           grants()
@@ -110,17 +128,26 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
               s"reactors: RTI: the connection to federate $i closed without Done; it counts as resigned"
             )
             lostSet += i
-            // Its physical links end (a centralized receiver gets their end marker from here).
-            asm.links
-              .filter(e => e.physical && federateOfPort(e.src) == i)
-              .foreach(e => endpoint.send(federateOfPort(e.dst), Frame.Known(e.id, Tag.Forever)))
-            resign(i)
+            disconnect(i)
+        // reactor-c `handle_federate_failed`: as a lost connection, and the run reports an error.
+        case Frame.Failed(i) =>
+          if i >= 0 && !done(i) then
+            System.err.println(s"reactors: RTI: federate $i reports an error and has exited")
+            failedSet += i
+            disconnect(i)
         case other => throw ReactorError(s"RTI: unexpected $other from $from")
       val end = !over && done.forall(identity)
       if end then over = true
       end
     }
     if end then finished()
+
+  private def disconnect(i: Int): Unit =
+    // Its physical links end (a centralized receiver gets their end marker from here).
+    asm.links
+      .filter(e => e.physical && federateOfPort(e.src) == i)
+      .foreach(e => endpoint.send(federateOfPort(e.dst), Frame.Known(e.id, Tag.Forever)))
+    resign(i)
 
   private def resign(i: Int): Unit =
     done(i) = true
@@ -159,26 +186,43 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
           changed = true
     e
 
-  /** Sends every TAG or PTAG that has become safe (reactor-c `tag_advance_grant_if_safe`). */
+  /** Sends every TAG or PTAG that has become safe (reactor-c `tag_advance_grant_if_safe`, then
+    * `notify_tag_advance_grant`: a grant goes out only above the last TAG and the last PTAG).
+    *
+    *   - No connected upstream: TAG(forever) (no transient federates).
+    *   - Every upstream's LTC, delayed strictly (`lf_delay_strict`), at or above the NET and above
+    *     the last TAG: TAG(that bound).
+    *   - EIMT above the NET: TAG(the latest tag before the EIMT), which may be past the NET.
+    *   - EIMT = NET, the federate is in a zero-delay cycle and the strict EIMT is above it: PTAG.
+    */
   private def grants(): Unit = if centralized && start.isDefined then
     val e = eot()
-    for i <- 0 until n if !done(i) && upstream(i).nonEmpty; g <- net(i) do
-      val eimt =
-        upstream(i).flatMap((u, d) => if done(u) then None else e(u).map(plus(_, d))).minOption
-      // After `l`, `u` may still send from `l.nextMicrostep`: reactor-c `lf_delay_strict`.
-      val byLtc =
-        upstream(i).forall((u, d) => done(u) || ltc(u).exists(l => lt(g, plus(l.nextMicrostep, d))))
-      // reactor-c `eimt_strict`: EIMT over the upstreams outside zero-delay cycles.
-      val strict = upstream(i)
-        .flatMap((u, d) => if done(u) || inZeroDelayCycle(u) then None else e(u).map(plus(_, d)))
-        .minOption
-      val fresh = granted(i).forall(lt(_, g))
-      if byLtc || eimt.forall(lt(g, _)) then
-        if fresh then
-          granted(i) = Some(g)
-          endpoint.send(i, Frame.Grant(g, provisional = false))
-      else if eimt.contains(g) && inZeroDelayCycle(i) && strict.forall(lt(g, _)) && fresh &&
-        provisional(i).forall(lt(_, g))
-      then
-        provisional(i) = Some(g)
-        endpoint.send(i, Frame.Grant(g, provisional = true))
+    for i <- 0 until n if !done(i) && upstream(i).nonEmpty do
+      val nx = net(i).getOrElse(Tag.Forever)
+      val lastTag = granted(i).getOrElse(Tag.Never)
+      val lastPtag = provisional(i).getOrElse(Tag.Never)
+      val live = upstream(i).filterNot((u, _) => done(u))
+      val decision: Option[Frame.Grant] =
+        if live.isEmpty then Some(Frame.Grant(Tag.Forever, provisional = false))
+        else
+          val byLtc = live.map((u, d) => ltc(u).fold(Tag.Never)(_.delayStrict(d))).min
+          if lt(lastTag, byLtc) && lteq(nx, byLtc) then
+            Some(Frame.Grant(byLtc, provisional = false))
+          else
+            val eimt = live.flatMap((u, d) => e(u).map(plus(_, d))).minOption.getOrElse(Tag.Forever)
+            // reactor-c `eimt_strict`: EIMT over the upstreams outside zero-delay cycles.
+            val strict = live
+              .flatMap((u, d) => if inZeroDelayCycle(u) then None else e(u).map(plus(_, d)))
+              .minOption
+              .getOrElse(Tag.Forever)
+            if lt(nx, eimt) && lteq(lastPtag, eimt) && lt(lastTag, eimt) then
+              Some(Frame.Grant(eimt.latestEarlier, provisional = false))
+            else if eimt == nx && inZeroDelayCycle(i) && lt(nx, strict) && lt(lastPtag, eimt) &&
+              lt(lastTag, eimt)
+            then Some(Frame.Grant(nx, provisional = true))
+            else None
+      decision.foreach { g =>
+        if lt(lastTag, g.tag) && lt(lastPtag, g.tag) then
+          if g.provisional then provisional(i) = Some(g.tag) else granted(i) = Some(g.tag)
+          endpoint.send(i, g)
+      }

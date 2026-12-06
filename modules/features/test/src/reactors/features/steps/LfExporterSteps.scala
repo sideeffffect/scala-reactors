@@ -113,6 +113,11 @@ trait LfExporterSteps extends LfToolsWorld:
     toolsLfText = Some(exportLf(main))
   }
 
+  When("""the LF exporter exports it with RunConfig\(keepalive = true)""") { () =>
+    val main = scalaProgram.getOrElse(sys.error("no Scala program"))()
+    toolsLfText = Some(exportLf(main, Some(RunConfig(keepalive = true))))
+  }
+
   Then("""the exported LF contains {string}""") { (s: String) =>
     Steps.check(exported.contains(unescape(s)), s"missing '$s' in:\n$exported")
   }

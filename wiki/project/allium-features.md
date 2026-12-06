@@ -126,16 +126,14 @@ scenario that proves the failure of another rule: name both in the head,
 
 ## Status (2026-12-06)
 
-All 28 features exist 1:1:1. `allium plan` gives 827 obligations: 196 `rule_success`, 208
-`rule_failure`, 46 `rule_entity_creation`, 95 `invariant`, 15 `config_default`, 8 `derived`,
-3 `projection` (all covered by scenarios) and 256 shape obligations (`entity_fields`,
-`entity_optional`, `entity_relationship`; out of scope). 528 scenarios ran per family before the tag-lint split (33 more, see below)
-(Scenario Outline rows counted), plus 5 `@cross` scenarios. Every old munit suite is ported and
-deleted; `./mill __.test` runs only `CoverageGateSuite`, the two family runners and
-`CrossFeaturesSuite` (about 45 s per family).
-
-Features 029–032 were added later the same day (branch `feat/determinism-inheritance-params-imports`);
-the counts above are for 001–028.
+All 32 features exist 1:1:1. `allium plan` (per spec, summed) gives 1229 obligations: 302
+`rule_success`, 335 `rule_failure`, 113 `rule_entity_creation`, 120 `invariant`, 22
+`config_default`, 11 `derived`, 3 `projection` (all covered by scenarios) and 323 shape
+obligations (`entity_fields`, `entity_optional`, `entity_relationship`; out of scope).
+`features-typelevel.test` runs 948 tests (scenarios and Outline rows); 5 scenarios are `@cross`. Every old munit suite is ported and deleted; `./mill __.test`
+runs only `CoverageGateSuite`, `ObligationTagLintSuite`, the two family runners and
+`CrossFeaturesSuite` (about 90 s per family). Counted 2026-12-06 after the federation parity
+merge; `ObligationTagLint.allowList` is empty.
 
 Found while specifying (each with a scenario):
 

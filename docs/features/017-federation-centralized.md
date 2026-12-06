@@ -49,10 +49,15 @@ upstream sets. EIMT(f) = min over upstreams u of EOT(u) + delay(u → f).
 flowchart TD
   A[frame arrives: Hello, Net, Ltc, Msg, Done] --> B[update NET / LTC / in-transit]
   B --> C[compute EOT fixed point]
-  C --> D{for each federate f with NET g}
-  D -->|"all upstream LTC + delay ≥ g, or EIMT > g"| T["TAG(g) if not granted yet"]
-  D -->|"EIMT = g, f in a zero-delay cycle,<br/>strict EIMT > g"| P["PTAG(g) if not granted yet"]
+  C --> D{for each federate f with NET n}
+  D -->|"no upstream connected"| F["TAG(forever)"]
+  D -->|"LTC bound b = min strict(LTC + delay) ≥ n"| L["TAG(b)"]
+  D -->|"EIMT > n"| T["TAG(latest tag before EIMT)"]
+  D -->|"EIMT = n, f in a zero-delay cycle,<br/>strict EIMT > n"| P["PTAG(n)"]
   D -->|"else"| W[no grant: wait]
+  L & T & P & F --> S{"above the last TAG<br/>and the last PTAG?"}
+  S -->|yes| G[send]
+  S -->|no| W
 ```
 
 ## Messages in transit
@@ -75,14 +80,27 @@ sequenceDiagram
   Note over RTI: EOT(relay) = min(100, 10, 50) = 10 ms<br/>EIMT(sink) = 15 ms < 20 ms: no grant
   Relay->>RTI: LTC 10 ms
   Note over RTI: in transit cleared; EIMT(sink) = 55 ms
-  RTI->>Sink: TAG 20 ms
+  RTI->>Sink: TAG (55 ms - 1 ns, largest microstep)
 ```
 
 ## Physical actions and the NET
 
-A federate with a physical action may produce an output at any physical time. So its NET is at
-most its physical clock (reactor-c `bounded_NET`); a 5 ms heartbeat republishes it as the clock
-moves. A physical event scheduled later gets a tag at or above every bound the federate already
+A federate with a physical action may produce an output at any physical time. An event of the
+action reaches an output link no earlier than the least delay d on a path from the action to that
+output (min delays of physical and logical actions, `after` of local connections). So its NET is
+at most (clock + d - 1 ns, 0) (reactor-c `bounded_NET` with
+`min_delay_from_physical_action_to_federate_output`); a 5 ms heartbeat republishes it as the clock
+moves. A physical action without a path to an output does not bound the NET: the federate claims
+its next queued event. A watchdog expiry and the input of a physical link are physical sources too
+(d from them on). Decentralized federates bound the horizons of their outputs the same way.
+
+```mermaid
+flowchart LR
+  P["physical action<br/>min delay 30 ms"] --> R[reaction] --> O[output link]
+  O -. "NET ≤ clock + 30 ms - 1 ns" .-> RTI
+```
+
+A physical event scheduled later gets a tag at or above every bound the federate already
 claimed: reactor-c reads the clock for `lf_schedule` under the mutex that `bounded_NET` holds. This
 runtime records the claimed bound under the coordinator lock. It stamps each physical event no
 lower, and counts events drained from the inbox but not yet in the NET.
@@ -145,17 +163,27 @@ sequenceDiagram
   every federate has said hello.
 - **RtiCountsMessagesInTransit**, **LtcClearsMessagesInTransit**: forwarded messages count for
   EOT until the receiver completes their tag (tag order: LTC (t, 0) keeps a message for (t, 1)).
-- **RtiGrantsTag**: TAG(g) when every upstream has LTC + delay ≥ g or EIMT > g; once per tag;
-  only in centralized coordination. All comparisons are on whole tags (reactor-c
-  `lf_tag_compare`), not on times.
+- **RtiGrantsTag**: as reactor-c `tag_advance_grant_if_safe`, in this order: TAG(forever) when
+  no upstream is connected; TAG(b) when the LTC bound b (the least upstream LTC delayed strictly,
+  `lf_delay_strict`: `after d` gives (LTC + d - 1 ns, largest microstep)) is at or above the NET;
+  TAG(the latest tag before the EIMT, `lf_tag_latest_earlier`) when the EIMT is above the NET. The
+  grant may be past the NET: the federate advances up to it without a new grant (sink: NET 20 ms,
+  TAG just before 55 ms). A grant is sent only above the last TAG and the last PTAG (reactor-c
+  `notify_tag_advance_grant`); only in centralized coordination. All comparisons are on whole
+  tags (reactor-c `lf_tag_compare`), not on times.
 - **RtiGrantsProvisionalTag**: PTAG(g) when EIMT = g, the federate is on a cycle of links
   without `after` (reactor-c `is_in_zero_delay_cycle`), and the strict EIMT (over upstreams
   outside such cycles, reactor-c `eimt_strict`) is above g; once per tag; only centralized. A
   pipeline relay with EIMT = NET gets no PTAG; it waits for its upstream's LTC and then gets TAG.
   Ported LF test: `LoopDistributedCentralizedPrecedence.lf` (period 10 ms here), fast and real
   time: in the cycle, reaction(in) runs before the later reaction(t) at every tag.
+- **NetBoundedByPhysicalPath**: a federate with a path from a physical source to an output link
+  claims as NET at most (clock + least delay on the path - 1 ns, 0); a min delay of 30 ms gives
+  NETs above the clock and below clock + 30 ms. Without such a path, the NET is the next queued
+  event (here the timeout).
 - **PhysicalEventNotBelowClaimedNet**: a physical event gets a tag at or above every NET bound
-  its federate claimed; the NET never goes back. Ported LF test: `StpViolation.lf`.
+  its federate claimed; the NET never goes back. A watchdog expiry counts as a physical event: its
+  logical actions and its reaction stay at or above the bound. Ported LF test: `StpViolation.lf`.
 - **StopRequestOpensRound**, **StopGrantedAtLargestReply**: stop consensus, both coordinations.
 
 Invariants:
@@ -164,7 +192,8 @@ Invariants:
   program without federates, also in real time and for zero-delay cycles. Ported LF tests:
   `DistributedLoopedAction.lf` (ten values per time in superdense time cross the RTI with their
   microsteps) and `DisconnectedInput.lf` (a federate loop where one input has no reaction), fast
-  and real time.
+  and real time. Also with deadline priority: in the receiving federate a reaction with a
+  deadline at level 1 runs before an independent one at level 0 (20 ms per link message).
 - **FederatesStopAtOneTag**: after a stop request every federate ends at one tag, never before
   the twin's. Centralized, or without `after` delays: exactly the twin's. Ported LF tests:
   `DistributedStop(Decentralized).lf` ends both federates at (1 us, 1),
@@ -172,7 +201,9 @@ Invariants:
   Decentralized with `after d`: from the twin's final tag (t, m) up to (t + d, m), because a
   receiver may begin a tag up to d past the stop tag before the query reaches it and then replies
   with that tag plus one microstep (reactor-c counteroffer). The trace up to the twin's final tag
-  is the twin's. A stop that is ignored ends at the timeout and fails every check. More ported
+  is the twin's. Decentralized in real time, an input at a stop tag from a stop request may be
+  assumed absent (016 rule InputAbsentAtRequestedStopTag; LF `DistributedStop.lf`'s receiver does
+  not check it); then the trace before the stop tag is the twin's. A stop that is ignored ends at the timeout and fails every check. More ported
   tests, both coordinations, fast and real time: `PingPongDistributed.lf` (ten round trips in
   microsteps, both federates end at (0, 10)) and `StopAtShutdown.lf` (stop requests in shutdown
   reactions do not extend the run; it ends at the timeout). The program without federates of
@@ -181,20 +212,25 @@ Invariants:
 
 ## Deviations from upstream
 
-- **TAG value.** This RTI grants TAG(NET). reactor-c grants the tag just before the EIMT
-  (`lf_tag_latest_earlier(t_d)`), which can be later, so a federate may need fewer grant frames
-  there. Same tags.
 - **No minimum-delay matrix and no DNET.** Current reactor-c keeps an all-pairs minimum-delay
   matrix and sends downstream-next-event-tags so that federates skip useless NETs. This RTI
   computes EOT as a fixed point over the direct upstream sets each time. Same grants, more work.
 - **Start delay 0 in tests.** LF waits about 1 s after the latest clock. Tests use 0 because all
-  nodes share one clock.
+  nodes share one clock. A federate also says hello before it builds its engine (reactor-c: after
+  it initialized). In a cold JVM the build takes about 80 ms and the startup reaction runs about
+  130 ms after the start time; a real-time scenario that runs alone (as `StpViolation` with a
+  200 ms timeout) can lose its physical events past the timeout then. In the full suite the JVM
+  is warm.
 - **No clock synchronization, no federation id, no transient federates.**
-- **NET bound by the clock alone.** reactor-c bounds the NET of a federate with physical actions
-  by the clock plus the least delay from a physical action to an output, minus 1 ns, and inserts
-  dummy events every `ADVANCE_MESSAGE_INTERVAL`. This runtime bounds it by the clock (or the
-  oldest physical event not yet queued) and republishes on a 5 ms heartbeat. More grants, same
-  tags.
+- **More physical sources.** reactor-c computes the bound from physical actions only (LF
+  `FederateInstance.findOutputsConnectedToPhysicalActions`). This runtime also counts watchdogs
+  and inputs of physical links as sources: they schedule from a physical clock outside the event
+  queue, as a physical action does. Without them the NET could pass a watchdog expiry. reactor-c
+  also inserts dummy events every `ADVANCE_MESSAGE_INTERVAL`; this runtime republishes the NET on
+  a 5 ms heartbeat. Same tags.
+- **Decentralized horizons.** LF generates the minimum delay only for centralized federates. This
+  runtime also bounds the output horizons of decentralized federates by it, so that an output
+  of a federate with a slow physical path is known absent sooner. Same tags.
 - **Stop cap.** While a stop is pending, a federate caps its horizons and NET at the stop bound so
   that zero-delay paths cannot run past it. reactor-c has no such cap; it reduces how far past the
   twin's stop tag a decentralized federation may end.

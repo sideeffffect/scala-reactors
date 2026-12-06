@@ -788,3 +788,30 @@
 - Missing cross-links: its See Also targets did not link back. Added links from Property-Based Testing, Implementation Gotchas and Federation Implementation (open 016/019 flakes).
 - Own mistake in c97c10e: a `sed "/(dir/file.md)/s/...//"` address with a slash in the path became an `i` (insert) command and added 7 junk lines to `wiki/index.md`; removed. `scripts/wiki-lint.py` does not flag non-table lines in the index. Lesson: edit index rows with Python, not sed addresses that contain paths.
 - Script: `python3 scripts/wiki-lint.py` clean (62 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] learn | federation reactor-c parity (branch fix/federation-reactor-c-parity)
+- 019 flake root cause: the window step assumed one stop tag from wall-clock arithmetic; replaced by the semantic bound (microstep 1, a multiple of 10 ms, at most the elapsed physical time).
+- TAG value as reactor-c `tag_advance_grant_if_safe`: LTC bound via `lf_delay_strict`, else the latest tag before the EIMT (`lf_tag_latest_earlier`), may pass the NET; `notify_tag_advance_grant` sends only above the last TAG and PTAG.
+- NET bounded by clock + least delay from a physical source to an output − 1 ns (reactor-c `bounded_NET`; LF generates it for centralized only); spec 017 NetBoundedByPhysicalPath. Watchdog expiries and their logical actions count as physical events under the coordinator lock.
+- Decentralized: wait 0 for unknown inputs at a stop tag from a stop request (reactor-c STAA thread); spec 016 InputAbsentAtRequestedStopTag. LF DecentralizedMicrosteps(MW) has the same race (Gather exits on a missing input at the stop tag).
+- DisconnectedInput, decentralized: maxwait forever blocks as reactor-c; maxwait 10 ms reaches the timeout. Scenarios restored.
+- Federation × deadline priority scenario, both coordinations (ready() waits for links up to headLevel).
+- Generator already emits `after` on `~>` (023 PhysicalLinkKeepsAfter); stale deviation removed.
+- Lost RTI and MSG_TYPE_FAILED: Frame.Failed, Rti.abort/failed, federate stops at current + 1 µstep with TAG forever; spec 018 FailedFederateResigns, FederateStopsWhenRtiFails; TCP crash scenario. Raw: raw/distributed/2026-12-06-reactor-c-failed-and-lost-rti.md. Gotcha: end the RTI only after it sent Start (timer from the call raced the TCP connects).
+- Keepalive: lfc FedGenerator forces keepalive for federates; lfs now too (023 FederatedProgramKeepsAlive), the exporter omits it for a federation (024 FederationExportsNoKeepalive); DSL federations stay explicit, starvation without keepalive is the 016 deviation (reactor-c's centralized FIXME). Raw: raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md.
+- Typelevel root-cause fix: a fiber woken from another thread waited in the local queue of a compute worker blocked in a reaction body's `Thread.sleep` (016 SlowAtRequestedStop missed the stop grant). Real-time bodies now run with `IO.blocking`. Found with an in-memory event log; stderr logging hid it.
+- 016 DecentralizedMicrosteps real time: Gather may see only some inputs at the stop tag (LF's own race); the step accepts that fault only at the stop tag.
+- Tags 016–019: at most 3 per scenario; failure tags on exercising scenarios.
+- Load: 014 real-time scenarios and lone cold-JVM runs (023 PhysicalLinkAfter, 017 StpViolation) fail under heavy machine load on main too (measured: base 3/28 vs branch 4/28 with 16 busy loops).
+
+## [2026-12-06] lint | federation reactor-c parity
+- Script: `python3 scripts/wiki-lint.py`: 61 articles, 0 errors.
+- Heuristic: federation-implementation.md (failed nodes, keepalive, stop-tag race, Typelevel blocking body); scala/implementation-gotchas.md (blocking body strands queued fibers); feature-review-2026-12.md (tag check, load flakes). index.md dates bumped on merge.
+
+## [2026-12-06] learn | Federation parity merged; tag lint allow-list emptied; review resolved
+- Merge conflicts: 024 feature (new FederationExportsNoKeepalive scenarios + lint-split tags), PhysicalLinkAfter.lf (1 s timeout from the deflake branch, keepalive dropped: implied for federations), 028 golden regenerated.
+- The federation branch predated the "title names the rule" check: 16 scenarios in 016, 017, 019, 023 carried a failure tag of a rule their title did not name; each exercises that rule, so the title head now names both rules. `ObligationTagLint.allowList` is empty.
+- Updated: Feature Review 2026-12 (resolution table; all findings resolved), Allium Features (status counts: 32 features, 1229 obligations, 948 tests per family run).
+## [2026-12-06] lint | federation merge
+- Script: `python3 scripts/wiki-lint.py` clean. Heuristic: the 028-era counts (827/528) in Allium Features were stale, fixed.
+

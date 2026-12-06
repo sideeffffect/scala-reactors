@@ -9,13 +9,15 @@ import java.util.concurrent.{Executors, TimeUnit}
 object FederationSupport:
 
   /** Runs `f` on a daemon thread with a time limit: a hang fails the scenario, not the build. */
-  def limited[A](seconds: Int)(f: => A): A =
+  def limited[A](seconds: Int)(f: => A): A = limitedMillis(seconds * 1000L)(f)
+
+  def limitedMillis[A](millis: Long)(f: => A): A =
     val pool = Executors.newSingleThreadExecutor { r =>
       val t = Thread(r)
       t.setDaemon(true)
       t
     }
-    try pool.submit(() => f).get(seconds.toLong, TimeUnit.SECONDS)
+    try pool.submit(() => f).get(millis, TimeUnit.MILLISECONDS)
     catch case e: java.util.concurrent.ExecutionException => throw e.getCause
     finally pool.shutdownNow().forEach(_ => ())
 
@@ -65,6 +67,33 @@ object FederationSupport:
               crashed = true
               e.close()
           }
+
+  /** `base`, recording each frame a node sends with the wall clock (ns) at the send. */
+  final class Recording(base: Transport) extends Transport:
+    val sent = java.util.concurrent.ConcurrentLinkedQueue[(Long, Int, Int, Frame)]()
+    def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint =
+      val e = base.join(me, deliver)
+      new Endpoint:
+        def send(to: Int, f: Frame): Unit =
+          sent.add((Engine.wallNanos(), me, to, f))
+          e.send(to, f)
+        def close(): Unit = e.close()
+
+    /** Tags of the link messages sent by federate `i`, relative to the start time. */
+    def linkTags(i: Int): Vector[Tag] =
+      import scala.jdk.CollectionConverters.*
+      val all = sent.asScala.toVector
+      val start = all
+        .collectFirst { case (_, _, _, Frame.Start(t)) => t }
+        .getOrElse(throw AssertionError("no start frame"))
+      all.collect { case (_, `i`, _, Frame.Msg(_, Some(t), _)) => t.relativeTo(start) }
+
+    /** NETs sent by federate `i`: (clock at the send, tag), without `forever`. */
+    def nets(i: Int): Vector[(Long, Tag)] =
+      import scala.jdk.CollectionConverters.*
+      sent.asScala.toVector.collect {
+        case (at, `i`, _, Frame.Net(_, t)) if t != Tag.Forever => at -> t
+      }
 
   /** An in-memory transport where each stop-consensus frame takes `d`. */
   def stopLatency(d: Duration): InMemoryTransport = InMemoryTransport((_, _, f) =>

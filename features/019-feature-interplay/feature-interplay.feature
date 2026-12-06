@@ -32,7 +32,7 @@ Feature: Feature interplay
   # Mutations and enclaves
 
   @obligation:invariant.CompositionEqualsTwin @obligation:rule-failure.BoundaryChangeRejected.1
-  Scenario: invariant CompositionEqualsTwin — mutations inside an enclave give the trace of the program without enclaves
+  Scenario: invariant CompositionEqualsTwin, BoundaryChangeRejected — mutations inside an enclave give the trace of the program without enclaves
     When the interplay program "enclave bank" runs in fast mode with timeout 30 ms on 1 and 4 workers
     Then the trace equals the trace of the interplay program "bank without enclaves"
     And interplay port "main.sink.got" has the lists "2 ms: 0 | 4 ms: 6 | 5 ms: 2 4 | 5 ms microstep 1: 0 | 7 ms: 0 | 10 ms: 8"
@@ -46,15 +46,15 @@ Feature: Feature interplay
 
   # Mutations and supervision
 
-  @obligation:rule-success.CreatedChildSupervised @obligation:rule-entity-creation.CreatedChildSupervised.1 @obligation:rule-failure.FailedMutationIsFault.1 @obligation:rule-failure.RestForOneFollowsStartOrder.1
-  Scenario: rule CreatedChildSupervised — a reactor created by a mutation can be supervised
+  @obligation:rule-success.CreatedChildSupervised @obligation:rule-entity-creation.CreatedChildSupervised.1 @obligation:rule-failure.FailedMutationIsFault.1
+  Scenario: rule CreatedChildSupervised, FailedMutationIsFault — a reactor created by a mutation can be supervised
     When the interplay program "supervised created child" runs in fast mode with timeout 45 ms on 1 and 4 workers
     Then interplay port "main.d.out" has the values "10 ms: 1, 20 ms: 2, 30 ms microstep 1: 1, 40 ms: 2"
     And interplay port "main.s0.out" has the values "0 ms: 1, 10 ms: 2, 20 ms: 3, 30 ms: 4, 40 ms: 5"
     And the supervisor log "main.log" is "30 ms microstep 1: Crashed(main.d, main.d.reaction_1, java.lang.IllegalStateException: boom)"
 
-  @obligation:rule-success.RestartRestoresDeclared
-  Scenario: rule RestartRestoresDeclared — one-for-all restarts dynamic children too
+  @obligation:rule-success.RestartRestoresDeclared @obligation:rule-failure.RestForOneFollowsStartOrder.1
+  Scenario: rule RestartRestoresDeclared, RestForOneFollowsStartOrder — one-for-all restarts dynamic children too, and the declared child started before the failing one
     When the interplay program "one-for-all with a dynamic child" runs in fast mode with timeout 45 ms on 1 and 4 workers
     Then interplay port "main.d.out" has the values "10 ms: 1, 20 ms: 2, 30 ms: 3, 30 ms microstep 1: 1, 40 ms: 2"
     And interplay port "main.s0.out" has the values "0 ms: 1, 10 ms: 2, 20 ms: 3, 30 ms microstep 1: 1, 40 ms: 2"
@@ -119,7 +119,7 @@ Feature: Feature interplay
   # Mutations, supervision and federation
 
   @obligation:invariant.CompositionEqualsTwin @obligation:rule-failure.UnhandledFederateFaultStopsFederation.1
-  Scenario Template: invariant CompositionEqualsTwin — mutations and supervision inside federates give the trace without federates (<coordination>, <transport>)
+  Scenario Template: invariant CompositionEqualsTwin, UnhandledFederateFaultStopsFederation — mutations and supervision inside federates give the trace without federates (<coordination>, <transport>)
     When the federated supervised bank runs with <coordination> coordination <transport> in fast mode with timeout 20 ms
     Then the federation gives the trace and final tags of the supervised bank without federates
     And the bank's supervisor logs a fault
@@ -134,7 +134,7 @@ Feature: Feature interplay
   @obligation:rule-success.UnhandledFederateFaultStopsFederation
   Scenario Template: rule UnhandledFederateFaultStopsFederation — an escalation beyond a federate stops the federation (<coordination>, <transport>)
     When the escalating federation runs with <coordination> coordination <transport> in real time with timeout 500 ms
-    Then every federate ends at one tag from (20 ms, 1) to (30 ms, 1)
+    Then every federate ends at one tag (t, 1) with t a multiple of 10 ms from 20 ms up to the physical time the run took
     And the federation reports one unhandled fault containing "Escalated(main.esc,main.esc.sup"
     And checking the federation result fails with "unsupervised fault at"
 
@@ -148,7 +148,7 @@ Feature: Feature interplay
   @obligation:rule-success.UnhandledFederateFaultStopsFederation @obligation:rule-success.BoundaryChangeRejected
   Scenario: rule UnhandledFederateFaultStopsFederation — a connection across federates is rejected; the federation stops
     When the thief federation runs with decentralized coordination in memory in real time with timeout 500 ms
-    Then every federate ends at one tag from (0 ms, 1) to (10 ms, 1)
+    Then every federate ends at one tag (t, 1) with t a multiple of 10 ms from 0 ms up to the physical time the run took
     And the federation reports one unhandled fault containing "crosses federates (main.src, main.thief)"
 
   @obligation:rule-success.TardyMessageIsFault

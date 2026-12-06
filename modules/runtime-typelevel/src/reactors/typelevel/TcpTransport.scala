@@ -72,7 +72,9 @@ object TcpTransport:
         new Endpoint:
           def send(to: Int, f: Frame): Unit =
             outbox.getOrElse((me, to), throw ReactorError(s"no node $to")).unsafeOffer(Some(f))
-          def close(): Unit = ()
+          // Its connections close after their queued frames: the peers read the end (`Lost`).
+          def close(): Unit =
+            outbox.foreach { case ((f, _), q) => if f == me then q.unsafeOffer(None) }
 
   private enum Inbound:
     case Join(deliver: (Int, Frame) => Unit)
@@ -113,7 +115,7 @@ object TcpTransport:
     }
     // End of stream (or a broken socket): the peer is gone, after its last frame (reactor-c:
     // socket closed). Not on release: then this fiber is canceled.
-    def lost(from: Int): IO[Unit] = q.offer(Inbound.Got(from, Frame.Lost(from))).whenA(from >= 0)
+    def lost(from: Int): IO[Unit] = q.offer(Inbound.Got(from, Frame.Lost(from)))
     Stream.exec(int.flatMap(_.traverse_(from => frames(from).attempt >> lost(from))).attempt.void)
 
   private def writeLoop(

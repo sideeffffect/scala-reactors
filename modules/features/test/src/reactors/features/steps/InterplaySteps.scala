@@ -59,6 +59,8 @@ trait InterplaySteps extends FederationSteps:
   private var interplay: Option[RunResult] = None
   private var blockTimer = false
   private var example: Option[(RunResult, RunConfig)] = None
+  // Physical time a federation run took (ns): a real-time federate begins no tag after it.
+  private var fedElapsed = 0L
 
   private def ir: RunResult = interplay.getOrElse(sys.error("no interplay run"))
 
@@ -155,12 +157,14 @@ trait InterplaySteps extends FederationSteps:
     customFederation = Some(make)
     fedConfig = Some(c)
     val n = Assembly.of(make()).federates.size
+    val began = System.nanoTime()
     try
       fedResults = how match
         case "in memory" => limited(30)(family.runFederation(make(), c, transport()))
         case "over TCP"  => limited(30)(family.runFederationTcp(make(), c, loopback(n)))
         case other       => throw AssertionError(s"no transport $other")
     catch case e: Exception => fedError = Some(e)
+    fedElapsed = System.nanoTime() - began
 
   private def cfgOf(mode: String, d: Duration): RunConfig =
     if mode == "fast mode" then RunConfig(fast = true, timeout = Some(d))
@@ -206,19 +210,22 @@ trait InterplaySteps extends FederationSteps:
     Steps.check(fedMerged.valuesOf("main.host.log").nonEmpty, "no fault logged")
   }
 
-  // A source federate runs free in real time: it may begin its next timer tag (one period later)
-  // before the stop query reaches it (reactor-c counteroffer), so the stop tag lies in a window.
+  // Stop consensus ends every federate at max(requested tag, each federate's begun tag + 1
+  // microstep when the query reached it). A free-running federate (no logical upstream) is as far
+  // as physical time took it, and the requester may lag physical time without bound (load, a cold
+  // JVM): the stop tag is (t, 1), t on the timer grid from the requested time, and no later than
+  // the physical time of the run. An ignored stop ends at the timeout (microstep 0).
   Then(
-    """every federate ends at one tag from \({duration}, {int}) to \({duration}, {int})"""
-  ) { (from: Duration, m: Int, to: Duration, n: Int) =>
+    """every federate ends at one tag \(t, 1) with t a multiple of {duration} from {duration} up to the physical time the run took"""
+  ) { (grid: Duration, from: Duration) =>
     fedError.foreach(e => throw AssertionError(s"the federation failed: $e", e))
     val tags = fedResults.map(_.finalTag).distinct
     Steps.equal(tags.size, 1, s"final tags $tags")
-    Steps.check(
-      Ordering[Tag].gteq(tags.head, Tag(from.toNanos, m.toLong)),
-      s"final tag ${tags.head}"
-    )
-    Steps.check(Ordering[Tag].lteq(tags.head, Tag(to.toNanos, n.toLong)), s"final tag ${tags.head}")
+    val t = tags.head
+    Steps.equal(t.microstep, 1L, s"microstep of the final tag $t")
+    Steps.equal(t.time % grid.toNanos, 0L, s"final tag $t on the $grid grid")
+    Steps.check(t.time >= from.toNanos, s"final tag $t before $from")
+    Steps.check(t.time <= fedElapsed, s"final tag $t after the run's ${fedElapsed / 1000} us")
   }
 
   Then("""the federation reports one unhandled fault containing {string}""") { (text: String) =>

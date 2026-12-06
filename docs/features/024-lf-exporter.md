@@ -65,6 +65,10 @@ Reaction bodies come from the source text that a macro captures. Recorded LF exp
   with `at host;` per federate, `@maxwait(d)`, `@absent_after(d)`, `after d` and `tardy {= =}`.
 - **ReactorExportsAsMainReactor**: a plain reactor exports as `main reactor`; there is no
   `coordination`.
+- **FederationExportsNoKeepalive**: a federation's export writes no `keepalive`, also when the
+  run config has it: lfc and the Scala generator run every federate with keepalive
+  ([023 FederatedProgramKeepsAlive](023-lf-scala-generator.md)). A plain reactor writes
+  `keepalive: true` when its run config has it.
 - **WatchdogIsExported**: `watchdog(5.ms, a)(...)` exports as `watchdog w(5 ms) -> a {= ... =}`.
 - **EnclaveIsExported**: `enclave(Leaf())` exports as `@enclave`; with a maxwait also
   `@maxwait(20 ms)`.
@@ -95,6 +99,9 @@ flowchart TB
 - Inheritance is flattened: a subclass exports all inherited members, without `extends`.
 - One LF class per Scala class: the first instance defines it.
 - A reference to one bank member cannot be written in LF: it is an error.
+- A DSL federation without keepalive (it may starve, see
+  [016](016-federation-decentralized.md)) exports to LF that runs with keepalive: LF cannot say
+  `keepalive: false` for federates.
 
 ## Deviations from upstream
 

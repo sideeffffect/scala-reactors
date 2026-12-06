@@ -33,8 +33,8 @@ trait LfToolsWorld extends World:
       .fold(ds => throw AssertionError(s"elaboration failed: ${ds.mkString("\n")}"), identity)
 
   /** Exports `main` to LF; an export error fails the step. */
-  def exportLf(main: Reactor): String =
-    LfExporter.toLf(main, None).fold(es => throw AssertionError(es.mkString("\n")), identity)
+  def exportLf(main: Reactor, cfg: Option[RunConfig] = None): String =
+    LfExporter.toLf(main, cfg).fold(es => throw AssertionError(es.mkString("\n")), identity)
 
   /** The program without its first line (`target Scala`), as the exporter writes it. */
   def withoutTarget(text: String): String = text.linesIterator.drop(1).mkString("\n")

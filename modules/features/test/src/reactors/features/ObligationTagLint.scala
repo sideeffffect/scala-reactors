@@ -25,22 +25,8 @@ object ObligationTagLint:
   /** The most `@obligation` tags one scenario may carry. */
   val MaxTags: Int = 3
 
-  /** Offenders that may stay, as `path:line`. Only features 016–019, which another branch splits;
-    * this list must be empty once that branch is merged.
-    */
-  val allowList: Set[String] = Set(
-    "features/016-federation-decentralized/federation-decentralized.feature:119",
-    "features/016-federation-decentralized/federation-decentralized.feature:130",
-    "features/016-federation-decentralized/federation-decentralized.feature:140",
-    "features/016-federation-decentralized/federation-decentralized.feature:149",
-    "features/016-federation-decentralized/federation-decentralized.feature:183",
-    "features/016-federation-decentralized/federation-decentralized.feature:228",
-    "features/017-federation-centralized/federation-centralized.feature:235",
-    "features/017-federation-centralized/federation-centralized.feature:257",
-    "features/019-feature-interplay/feature-interplay.feature:35",
-    "features/019-feature-interplay/feature-interplay.feature:50",
-    "features/019-feature-interplay/feature-interplay.feature:127"
-  )
+  /** Offenders that may stay, as `path:line`. Empty: fix an offender, do not list it. */
+  val allowList: Set[String] = Set.empty
 
   final case class Offender(path: Path, line: Int, title: String, message: String):
     def where: String = s"$path:$line"

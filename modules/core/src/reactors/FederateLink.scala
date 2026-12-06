@@ -14,7 +14,11 @@ final class FederateLink(val asm: Assembly, val me: Int, transport: Transport, c
   val federation: Federation = asm.federation.get
   val spec: FederateSpec = asm.federates(me).federateSpec.get
   private var start: Option[Long] = None
-  private var onStartCbs = Vector.empty[Long => Unit]
+  private var onStartCbs = Vector.empty[Either[ReactorError, Long] => Unit]
+  private var failedBeforeStart: Option[ReactorError] = None
+  // The RTI has failed or its connection closed: nothing more goes to it (reactor-c `rti_failed`).
+  @volatile private var rtiGone = false
+  @volatile private var closed = false
   private var target: Option[Engine.Coordinator] = None
   private val early = mutable.ArrayBuffer.empty[(Int, Frame)]
 
@@ -22,21 +26,35 @@ final class FederateLink(val asm: Assembly, val me: Int, transport: Transport, c
   private val endpoint: Endpoint = synchronized(transport.join(me, receive))
   endpoint.send(Transport.Rti, Frame.Hello(me, clock))
 
-  /** Calls `cb` with the start time once the RTI has sent it (at once if it has). */
-  def onStart(cb: Long => Unit): Unit =
+  /** Calls `cb` with the start time once the RTI has sent it (at once if it has), or with an error
+    * if the RTI fails before (reactor-c: "RTI has failed" while it waits for the start time).
+    */
+  def onStart(cb: Either[ReactorError, Long] => Unit): Unit =
     val now = synchronized {
-      if start.isEmpty then onStartCbs :+= cb
-      start
+      val r = failedBeforeStart.map(Left(_)).orElse(start.map(Right(_)))
+      if r.isEmpty then onStartCbs :+= cb
+      r
     }
     now.foreach(cb)
 
   /** Name of this federate. */
   def name: String = asm.federates(me).name
 
-  /** Sends `f` to node `to`. */
-  def send(to: Int, f: Frame): Unit = endpoint.send(to, f)
+  /** Sends `f` to node `to`; nothing goes to an RTI that has failed. */
+  def send(to: Int, f: Frame): Unit = if !(to == Transport.Rti && rtiGone) then endpoint.send(to, f)
 
-  def close(): Unit = endpoint.close()
+  def close(): Unit =
+    closed = true
+    endpoint.close()
+
+  /** The run of this federate failed: `Failed` to the RTI (reactor-c `send_failed_signal`), then
+    * the connections close.
+    */
+  def fail(): Unit =
+    send(Transport.Rti, Frame.Failed(me))
+    close()
+
+  private[reactors] def rtiFailed(): Unit = rtiGone = true
 
   private[reactors] def attach(c: Engine.Coordinator): Unit = synchronized {
     target = Some(c)
@@ -48,11 +66,19 @@ final class FederateLink(val asm: Assembly, val me: Int, transport: Transport, c
   private def receive(from: Int, f: Frame): Unit =
     val started = synchronized {
       f match
+        case _ if closed    => Vector.empty
         case Frame.Start(t) =>
           start = Some(t)
           val cbs = onStartCbs
           onStartCbs = Vector.empty
-          cbs.map(cb => () => cb(t))
+          cbs.map(cb => () => cb(Right(t)))
+        case Frame.Lost(Transport.Rti) | Frame.Failed(Transport.Rti) if start.isEmpty =>
+          rtiGone = true
+          val e = ReactorError(s"federate $name: the RTI failed before the start")
+          failedBeforeStart = Some(e)
+          val cbs = onStartCbs
+          onStartCbs = Vector.empty
+          cbs.map(cb => () => cb(Left(e)))
         case other =>
           target match
             case Some(c) => c.receive(from, other)

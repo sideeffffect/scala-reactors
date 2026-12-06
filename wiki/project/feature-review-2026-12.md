@@ -6,7 +6,8 @@
 ## Overview
 
 A review of all 28 features ([Allium Features](allium-features.md)) against the reactor papers,
-the LF handbook, the LF test suite and reactor-c. Most semantics match. The open findings below
+the LF handbook, the LF test suite and reactor-c. Most semantics match. **All findings below are
+resolved (fixed or rebutted with a source) as of 2026-12-06; see [Resolution status](#resolution-status-2026-12-06).** The findings below
 are the HIGH and MEDIUM ones. Each is a claim from code reading; it was not run. Findings marked
 "checked" were confirmed in the source by a second reader.
 
@@ -39,10 +40,32 @@ are the HIGH and MEDIUM ones. Each is a claim from code reading; it was not run.
 
 ## Cross-cutting
 
-- **Coverage gate counts tags, not exercise.** 171 of 571 obligations appear only in scenarios with 3+ tags; some scenarios carry 7–8. Failure obligations ride on success scenarios. Fix: a tag-count lint. **Done 2026-12-06** for 001–015 and 020–032: `ObligationTagLint` (at most 3 tags, failure tags only on the named rule's scenario, every scenario tagged; see [Allium Features](allium-features.md)); 016–019 on the allow-list until their branch merges.
+- **Coverage gate counts tags, not exercise.** 171 of 571 obligations appear only in scenarios with 3+ tags; some scenarios carry 7–8. Failure obligations ride on success scenarios. Fix: a tag-count lint. **Done 2026-12-06** for 001–015 and 020–032: `ObligationTagLint` (at most 3 tags, failure tags only on the named rule's scenario, every scenario tagged; see [Allium Features](allium-features.md)); 016–019 followed with the federation parity merge; `ObligationTagLint.allowList` is empty.
 - **Unreachable failure obligations** in 019: `requires` repeats the trigger.
+- **016–019 tags checked 2026-12-06.** At most 3 obligations per scenario; each `rule-failure.N` sits on a scenario whose run makes the N-th `requires` false (019 `RestForOneFollowsStartOrder.1` moved to the one-for-all scenario). The other `rule-failure` tags in 016–019 were already on exercising scenarios.
+- **Real-time margins under machine load.** 014 `ExpiryAtLogicalExpiration` (a 50 ms margin: restart at 200 ms vs expiry at 250 ms) and "in real time the expiry is at the tag of fast mode" fail under heavy CPU load on main too: with 16 busy loops on 16 CPUs, base 0417b92 failed 3 of 28 runs of `features/014-watchdogs`, the federation branch 4 of 28; without the extra load, base 0 of 20 and the branch 1 of 34 (the machine had other builds running). A lone scenario on a cold JVM fails nearly always (first restart late: expiry at 150 ms); so does 023 "run: a physical link after 100 ms" on Typelevel (value 327–393 or none, base too). Run timing scenarios in a warm suite, and do not judge a change by one loaded run. **Resolved 2026-12-06**: latches or derived margins in 003, 007, 013, 014, 015, 023 ([Skill: Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md)); 016/019 by the federation parity branch (stop-bound oracle; Typelevel real-time bodies on `IO.blocking`). Open: 017 `StpViolation` cold-start lag (the hello should come after the engine build).
 - **Determinism tests are medium strength.** The engine commits each level sorted by reaction id, so worker-count tests cannot fail on data races; both families share one `Engine`. Fix: a test-only bad scheduler that must make the properties fail (mutation testing of the oracle), random body delays, random transport latency.
 - **Concepts with no feature:** a determinism observer (trace equivalence) feature; inheritance semantics; import resolution failures; parameters and overrides; `lf_async`/`lf_await`; verification (Uclid, Lean swap lemma); tracing and scheduler target properties. Unrecorded in `specs/plan/out-of-scope.json`.
+
+## Resolution status (2026-12-06)
+
+| Finding | Resolution |
+|---|---|
+| HIGH 1 (001 overflow) | Fixed: time and tag arithmetic saturate as `lf_time_add` / `lf_delay_tag`; NEVER in the spec; overflow scenarios |
+| HIGH 2 (003 `~>`) | Fixed: scenarios separate physical from logical time (busy sender) |
+| HIGH 3 (006/007 clamp) | Fixed (see row) |
+| HIGH 4 (010 modes) | Fixed: one writer per port per mode; edges of exclusive modes dropped as lfc |
+| HIGH 5 (013 tardy) | Fixed: exactly one tardy message, forced by latches |
+| HIGH 6, 7 (016–019) | Fixed: whole-tag order, tardy at +1 microstep, exact stop tags, `DistributedStop(Zero)` ported |
+| HIGH 8, 9 (022–024) | Fixed (see 020–028 section) |
+| MEDIUM 002–004 | Fixed: `DoubleTrigger`, `AfterOverlapped`, pass-through, `~>` in the 004 spec, nested random networks |
+| MEDIUM 007–009 | Fixed: keepalive follows lfc (generator), deadline 0, `updateDeadline`, deadline priority |
+| MEDIUM 010–015 | Fixed or rebutted: modal and bank scenarios added; lfc gives no keepalive for enclave links; lfc chains reactions across modes (deviation documented) |
+| MEDIUM 016 | Fixed: `absent_after` default, PTAG only in zero-delay cycles, physical links, crash and `MSG_TYPE_FAILED`, lost RTI, TAG value and NET bound as reactor-c |
+| Cross-cutting | Tag lint (all features); 019 rules use event triggers; determinism feature 029 with an oracle test (bad scheduler); features 030–032; the rest in "Not covered" |
+
+Kept deviations are in each feature document's "Deviations from upstream" section. DSL federations
+without `keepalive` can still starve (016 deviation; lfs-generated programs force keepalive as lfc).
 
 ## Resolution of the 020–028 findings (2026-12-06)
 

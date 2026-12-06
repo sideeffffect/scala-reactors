@@ -74,10 +74,18 @@ object PipelineMain:
   physical action ([raw](../../raw/lingua-franca/2026-12-06-lfc-generator-order-keepalive-enclaves.md);
   [Enclaves](015-enclaves.md)).
 - **KeepaliveFromTarget**: an explicit `keepalive` property is kept as it is, also `false`,
-  and there is no warning.
+  and there is no warning (not in a federated program).
+- **FederatedProgramKeepsAlive**: a federated program always gets `keepalive = true`, also over
+  an explicit `keepalive: false`, without a warning (lfc `FedGenerator.doGenerate`: "otherwise a
+  federate could exit simply because it hasn't received any messages";
+  [raw](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)). A federate then never
+  starves: it ends at the timeout or a stop, as in reactor-c (see
+  [Decentralized Federation](016-federation-decentralized.md)).
 
 ```mermaid
 flowchart TD
+  f{"federated<br/>reactor?"} -- yes --> fed["RunConfig(keepalive = true)<br/>no warning, as lfc"]
+  f -- no --> k
   k{"target property<br/>keepalive?"} -- set --> keep["RunConfig(keepalive = value)<br/>no warning"]
   k -- not set --> p{"physical action<br/>in the program?<br/>(an enclave connection<br/>does not count)"}
   p -- yes --> auto["RunConfig(keepalive = true)<br/>warning, as lfc"]

@@ -103,20 +103,46 @@ Feature: Federation and decentralized coordination
       | real time |
 
   @obligation:invariant.DecentralizedEqualsTwin
-  Scenario Template: invariant DecentralizedEqualsTwin — LF DecentralizedMicrosteps: a zero-delay cycle through four federates takes one microstep per round and stops at (0, 5) (<mode>)
+  Scenario: invariant DecentralizedEqualsTwin — LF DecentralizedMicrosteps: a zero-delay cycle through four federates takes one microstep per round and stops at (0, 5) (fast mode)
     Given the federation DecentralizedMicrosteps ported from LF, with decentralized coordination
-    When the federation runs in memory in <mode> until it stops
+    When the federation runs in memory in fast mode until it stops
     Then federated port "main.g.rounds" has the values "0: 1, 0 microstep 1: 2, 0 microstep 2: 3, 0 microstep 3: 4, 0 microstep 4: 5, 0 microstep 5: 6"
     And every federate ends at (0 ms, 5)
     And the federation trace equals the trace of the program without federates
 
-    Examples:
-      | mode      |
-      | fast mode |
-      | real time |
+  @obligation:invariant.DecentralizedEqualsTwin
+  Scenario: invariant DecentralizedEqualsTwin — LF DecentralizedMicrosteps in real time: the rounds before the stop tag (0, 5) are the twin's; at the stop tag inputs may be absent (reactor-c waits 0 there; LF checks "at least 5"), and Gather may then see only some of them
+    Given the federation DecentralizedMicrosteps ported from LF, with decentralized coordination
+    When the federation runs in memory in real time until it stops
+    Then federated port "main.g.rounds" has the values "0: 1, 0 microstep 1: 2, 0 microstep 2: 3, 0 microstep 3: 4, 0 microstep 4: 5" before the stop tag
+    And every federate ends at (0 ms, 5)
+    And the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent and Gather may report a missing input
+
+  @obligation:rule-success.InputAbsentAtRequestedStopTag
+  Scenario: rule InputAbsentAtRequestedStopTag — at the stop tag (1 us, 1) of a stop request the receiver does not wait: the value its sender sends there 50 ms late is lost, although maxwait is forever
+    Given the federation SlowAtRequestedStop with decentralized coordination
+    When the federation runs in memory in real time until it stops
+    Then every federate ends at (1 us, 1)
+    And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42"
+
+  @obligation:rule-failure.InputAbsentAtRequestedStopTag.1
+  Scenario: rule InputAbsentAtRequestedStopTag — fast mode keeps the wait at the stop tag: the value sent 50 ms late at (1 us, 1) comes on time
+    Given the federation SlowAtRequestedStop with decentralized coordination
+    When the federation runs in memory in fast mode until it stops
+    Then every federate ends at (1 us, 1)
+    And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42, 1 us microstep 1: 42"
+    And the federation trace equals the trace of the program without federates
+
+  @obligation:rule-failure.InputAbsentAtRequestedStopTag.2
+  Scenario: rule InputAbsentAtRequestedStopTag — the stop tag of a timeout (microstep 0) keeps the wait: the value sent 50 ms late at the timeout 1 us comes on time
+    Given the federation SlowAtTimeout with decentralized coordination
+    When the federation runs in memory in real time with timeout 1 us
+    Then every federate ends at (1 us, 0)
+    And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42"
+    And the federation trace equals the trace of the program without federates
 
   @obligation:rule-success.TagStartsAfterMaxwait @obligation:rule-failure.UnknownInputAssumedAbsent.3
-  Scenario: rule TagStartsAfterMaxwait — maxwait 0 starts each tag at once; absent_after 60 ms on a link with after 60 ms still waits 60 ms inside the tag (no subtraction of the delay)
+  Scenario: rule TagStartsAfterMaxwait, UnknownInputAssumedAbsent — maxwait 0 starts each tag at once; absent_after 60 ms on a link with after 60 ms still waits 60 ms inside the tag (no subtraction of the delay)
     Given the federated pipeline with decentralized coordination
     And the relay-to-sink link has after 60 ms
     And the relay-to-sink link has absent_after 60 ms
@@ -127,7 +153,7 @@ Feature: Federation and decentralized coordination
     And the sink's reaction body runs 6 times
 
   @obligation:rule-failure.UnknownInputAssumedAbsent.1 @obligation:rule-failure.TagStartsAfterMaxwait.1
-  Scenario: rule UnknownInputAssumedAbsent — fast mode ignores maxwait: no message is tardy
+  Scenario: rule UnknownInputAssumedAbsent, TagStartsAfterMaxwait — fast mode ignores maxwait: no message is tardy
     Given the federated pipeline with decentralized coordination
     And the relay-to-sink link has no after delay
     And the sink federate has maxwait 0 ms
@@ -137,7 +163,7 @@ Feature: Federation and decentralized coordination
     And the federation trace equals the trace of the program without federates
 
   @obligation:rule-failure.UnknownInputAssumedAbsent.2 @obligation:rule-failure.TagStartsAfterMaxwait.2
-  Scenario: rule UnknownInputAssumedAbsent — maxwait forever (the default) waits for late messages
+  Scenario: rule UnknownInputAssumedAbsent, TagStartsAfterMaxwait — maxwait forever (the default) waits for late messages
     Given the federated pipeline with decentralized coordination
     And the relay-to-sink link has no after delay
     And every link message takes 15 ms on the in-memory transport
@@ -146,7 +172,7 @@ Feature: Federation and decentralized coordination
     And the federation trace equals the trace of the program without federates
 
   @obligation:rule-failure.UnknownInputAssumedAbsent.3 @obligation:rule-failure.TagStartsAfterMaxwait.3
-  Scenario: rule UnknownInputAssumedAbsent — a maxwait above the latency gives no tardy message
+  Scenario: rule UnknownInputAssumedAbsent, TagStartsAfterMaxwait — a maxwait above the latency gives no tardy message
     Given the federated pipeline with decentralized coordination
     And the relay-to-sink link has no after delay
     And the sink federate has maxwait 200 ms
@@ -173,7 +199,7 @@ Feature: Federation and decentralized coordination
     Then some responses are tardy at the counter
 
   @obligation:rule-success.PhysicalLinkTagsAtArrival @obligation:rule-failure.LinkKeepsTheTag.1
-  Scenario Template: rule PhysicalLinkTagsAtArrival — LF DistributedCountPhysical: the receiver tags the value with its physical clock at arrival (<coordination>)
+  Scenario Template: rule PhysicalLinkTagsAtArrival, LinkKeepsTheTag — LF DistributedCountPhysical: the receiver tags the value with its physical clock at arrival (<coordination>)
     Given the federation DistributedCountPhysical ported from LF, with <coordination> coordination
     And every link message takes 10 ms on the in-memory transport
     When the federation runs in memory in real time with timeout 100 ms
@@ -218,7 +244,7 @@ Feature: Federation and decentralized coordination
     Then federated port "main.d.got" has the values 1, 2, 3 and so on, without gaps
 
   @obligation:rule-failure.PhysicalLinkTagsAtArrival.1 @obligation:rule-failure.PhysicalLinkNeverBlocks.1
-  Scenario Template: rule PhysicalLinkTagsAtArrival — LF DistributedLoopedPhysicalAction: a logical link keeps the sender's physical-action tags; every value comes, in order (<coordination>)
+  Scenario Template: rule PhysicalLinkTagsAtArrival, PhysicalLinkNeverBlocks — LF DistributedLoopedPhysicalAction: a logical link keeps the sender's physical-action tags; every value comes, in order (<coordination>)
     Given the federation DistributedLoopedPhysicalAction ported from LF, with <coordination> coordination
     And every link message takes 5 ms on the in-memory transport
     When the federation runs in memory in real time with timeout 100 ms
@@ -269,6 +295,23 @@ Feature: Federation and decentralized coordination
     Then federated port "main.p.gotX" has the values "0: 42"
     And federated port "main.p.gotZ" has the values "0: 42"
     And federated port "main.p.late" has no value
+
+  @obligation:rule-failure.TagStartsAfterMaxwait.2
+  Scenario: rule TagStartsAfterMaxwait — LF DisconnectedInput, decentralized, maxwait forever: federate a waits at 25 ms for its input from b, which has no reaction, and b waits for a; the federation blocks, as reactor-c (every connection has a network input action)
+    Given the federation DisconnectedInput ported from LF, with decentralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms and still runs after 300 ms
+    Then federate 0 sends link messages only at (0 ms, 0)
+    And federate 1 sends link messages only at (0 ms, 0)
+
+  @obligation:rule-success.TagStartsAfterMaxwait
+  Scenario: rule TagStartsAfterMaxwait — LF DisconnectedInput, decentralized, with maxwait 10 ms on federate a: a starts each tag 10 ms late without its input, and the run reaches the timeout with the twin's trace
+    Given the federation DisconnectedInput ported from LF, with decentralized coordination
+    And its receiving federate has maxwait 10 ms
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federated port "main.b.got" has the values "0: 42, 25 ms: 42, 50 ms: 42, 75 ms: 42, 100 ms: 42"
+    And every federate ends at (100 ms, 0)
+    And the federation trace equals the trace of the program without federates
 
   @obligation:rule-failure.TagStartsAfterMaxwait.3
   Scenario: rule TagStartsAfterMaxwait — LF STPParameter: a receiver with maxwait 50 ms and its own timer gets every count on time
@@ -325,3 +368,17 @@ Feature: Federation and decentralized coordination
   Scenario: rule FederateSelected — an unknown federate is an error that lists the federates
     Given the federated pipeline with decentralized coordination
     Then selecting federate "nope" fails with a message containing "src, relay, sink"
+
+  @obligation:invariant.DecentralizedEqualsTwin
+  Scenario Template: invariant DecentralizedEqualsTwin — federation and deadline priority: in the receiving federate a reaction with a deadline at level 1 runs before an independent one at level 0, and first waits for the link it reads (<mode>, 20 ms per link message)
+    Given the federation DeadlinePriorityFederation with decentralized coordination
+    And every link message takes 20 ms on the in-memory transport
+    When the federation runs in memory in <mode> with timeout 300 ms
+    Then federated port "main.r.b.seen" has the values "0: 0, 100 ms: 0, 200 ms: 0, 300 ms: 0"
+    And federated port "main.r.b.got" has the values "0: 1, 100 ms: 2, 200 ms: 3, 300 ms: 4"
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |

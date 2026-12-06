@@ -135,7 +135,9 @@ rule RestForOneFollowsStartOrder {
 
 -- A fault no supervisor in the federate handles (an escalation beyond its top, a rejected
 -- cross-federate connection) stops the whole federation by stop consensus; the run reports it as
--- unhandled.
+-- unhandled. The stop tag is the largest of the request and each federate's begun tag plus one
+-- microstep when the query reached it (016/017 stop rules): a free-running federate may be any
+-- number of periods past the fault in real time, bounded only by physical time.
 rule UnhandledFederateFaultStopsFederation {
     when: fault: FederateFault.created
     requires: not fault.handled_inside

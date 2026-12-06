@@ -1,7 +1,7 @@
 # Federation Implementation
 
 > Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018 and 029, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
-> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md)
+> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md); [reactor-c tag helpers and LF physical min delay](../../raw/distributed/2026-12-06-reactor-c-tag-helpers-and-physical-min-delay.md); [reactor-c failed and lost RTI](../../raw/distributed/2026-12-06-reactor-c-failed-and-lost-rti.md); [lfc federated keepalive](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)
 
 ## Overview
 
@@ -119,8 +119,27 @@ Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
    `FedASTUtils.findMaxSTAA` returns `@absent_after` as it is (default 0). Scenario "maxwait 0
    starts each tag at once; absent_after 60 ms on a link with after 60 ms" in
    `features/016-federation-decentralized/` failed before the fix (every message tardy).
-   reactor-c waits 0 at a stop tag from `lf_request_stop` (microstep > 0); this runtime keeps
-   the deadline there (documented deviation).
+   At a stop tag from a stop request (microstep > 0) the deadline is t.time (real time only), as
+   the reactor-c STAA thread (`wait_time = 0` when `current_tag == stop_tag` and microstep > 0,
+   federate.c `update_ports_from_staa_offsets`); the STA wait to start the tag stays
+   (`lf_wait_until_time` has no stop-tag check). Since 2026-12-06 (before: a deviation that kept
+   the wait). Spec 016 rule `InputAbsentAtRequestedStopTag`; port `FedPorts.SlowStop` (a value
+   sent 50 ms late at (1 us, 1) is lost; kept in fast mode and at the timeout's stop tag). Real-time
+   LF `DistributedStop` and `DecentralizedMicrosteps` may now lose stop-tag inputs, as upstream;
+   their scenarios compare the trace before the stop tag and a subsequence at it.
+   An input with no reaction still blocks the start of a tag: LF makes a network input action per
+   connection (`FedASTUtils.java:318`, `networkMessageActions`) and `lf_wait_until_time` checks
+   them all (`inputs_known_to`). So decentralized LF `DisconnectedInput.lf` with maxwait forever
+   blocks after tag 0 in reactor-c (LF tests it centralized only) and here; checked 2026-12-06 by
+   scenario (recorded link frames: both federates send only at (0, 0) within 300 ms). With
+   `@maxwait(10 ms)` it reaches the timeout with the twin's trace. Steps: `limitedMillis`,
+   `Recording.linkTags`.
+   With deadline priority the next batch can be above the lowest triggered level; `ready` then
+   needs every link read at or below `headLevel` (level of `Priority.head`) known. Scenario
+   "federation and deadline priority" (016, 017; port `FedPorts.DeadlinePriorityFederation`,
+   20 ms per link message): mutating `headLevel` to the lowest triggered level fails the
+   decentralized rows (the deadline reaction ran without its input); centralized passes either
+   way, as its TAG makes the link known before the tag.
 3. **Outputs per level.** A link output is sent as soon as its last writer level
    (`linkFinalLevel`) has run: `Msg` if present, else `Known(e, t.nextMicrostep)` (absent). This is
    what lets a zero-delay cycle between federates make progress inside one tag. The flush bound is
@@ -139,7 +158,13 @@ receiver's NET on a `Msg`.
 
 - `eot()` = fixed point of min(NET(i), tags of messages in transit to i, EOT(upstream) + delay)
   over the static upstream sets.
-- **TAG(g)** when every upstream has LTC + delay ≥ g, or EIMT > g.
+- **TAG** (since 2026-12-06 as reactor-c `tag_advance_grant_if_safe`, in this order): forever
+  when no upstream is connected; the LTC bound (least upstream LTC delayed strictly,
+  `Tag.delayStrict` = `lf_delay_strict`) when it is ≥ NET; `Tag.latestEarlier` of the EIMT
+  (`lf_tag_latest_earlier`) when EIMT > NET. The grant may be past the NET; a grant goes out only
+  above the last TAG and the last PTAG (`notify_tag_advance_grant`), so no TAG(g) follows a
+  PTAG(g). `Tag.nextMicrostep` of the largest microstep is (t + 1 ns, 0), so `known` after TAG
+  (t - 1 ns, max) is (t, 0).
 - **PTAG(g)** when EIMT = g, the federate is on a cycle of links without `after`
   (`Rti.inZeroDelayCycle`, reactor-c `is_in_zero_delay_cycle`), and the EIMT over upstreams
   outside such cycles is above g (reactor-c `eimt_strict`). The federate may start g but must
@@ -149,15 +174,33 @@ receiver's NET on a `Msg`.
   traces (it waited inside the tag), but not upstream's protocol. Hand-fed scenarios in
   `features/017-federation-centralized/` fail before the fix (pipeline relay; "sourced-loop" =
   `FedPorts.SourcedLoop`).
-- TAG grants the NET; reactor-c grants `lf_tag_latest_earlier(EIMT)` (documented deviation).
 - The RTI calls `grants()` right after `Start`: NET does not change at start, so no `Net` frame
   would trigger the first grant.
-- **Physical floor.** A federate with physical sources sends NET ≤ its clock (reactor-c
-  `bounded_NET`). `Coordinator.claimed`/`physFloor` record the floor claimed per enclave;
-  `stampPhysical` tags a new physical event at max(its clock reading, claimed floor), under the
-  coordinator lock; `Scheduler.drained`/`settle` keep events polled from the inbox in the floor
-  until the coordinator has taken the next tag. Before (2026-12-06) the NET could go back: LF
-  `StpViolation.lf` hung (spec 017 rule `PhysicalEventNotBelowClaimedNet`).
+- **Physical floor.** A federate with physical sources sends NET ≤ (clock + d - 1 ns, 0), d = the
+  least delay from a physical source to an output link (reactor-c `bounded_NET` with
+  `min_delay_from_physical_action_to_federate_output`; LF `FederateInstance.minDelayFromPhysicalActionTo`).
+  `Coordinator.physicalToOutput` computes d per enclave (Dijkstra over reactions, ports, local
+  connections and logical actions with their min delay; sources: physical actions, watchdogs,
+  physical-link inputs). No path: no bound, the NET is the next queued event. `outFloor` gives the
+  bound; the centralized NET and the decentralized output horizons (`eot(now, outputs = true)`) use
+  it. LF generates d only for centralized; reactor-c counts physical actions only.
+  `Coordinator.claimed`/`physFloor` record the clock floor claimed per enclave; `stampPhysical`
+  tags a new physical event at max(its clock reading, claimed floor), under the coordinator lock;
+  `Scheduler.drained`/`settle` keep events polled from the inbox in the floor until the coordinator
+  has taken the next tag. Before (2026-12-06) the NET could go back: LF `StpViolation.lf` hung
+  (spec 017 rules `PhysicalEventNotBelowClaimedNet`, `NetBoundedByPhysicalPath`).
+- **Watchdog expiries are physical events.** A real-time watchdog expires on a timer thread.
+  `Scheduler.inboxFloor` counts pending expiries (`wdInbox`, `armed` with a current `gen`) in the
+  floor; `fireWatchdog`/`claimExpired` take the `gen` CAS and queue the expiry under the
+  coordinator lock. A logical action scheduled by the handler goes to `HandlerCtx.queued` and then
+  into the inbox with the expiry, so it is stamped like a physical event (at or above the claimed
+  floor). Before, its tag came from the expiry alone and could fall below a NET already sent
+  (scenario "WatchdogNet": a handler of 8 ms, downstream timer 1 ms).
+- **Cold-JVM start lag.** A federate says hello before it builds its engine (reactor-c: after it
+  initialized). Cold: build about 80 ms, startup reaction about 130 ms after the start time
+  (measured 2026-12-06 with debug prints, `StpViolation` alone, start delay 0). It then failed 10
+  of 10 at 0417b92 (all ten physical events past its 200 ms timeout); with a 500 ms start delay the
+  lag was 25 ms and it passed. In the full suite the JVM is warm. Open: send hello after the build.
 - **Unread links resolve before the tag ends.** `Scheduler.readLevel`: centralized, a link with no
   reader still holds the tag at level `Int.MaxValue`. Else the federate sent LTC past a message
   on its way, the RTI kept it in transit for good, and LF `DisconnectedInput.lf` hung.
@@ -171,8 +214,14 @@ block a tag or a grant. `Coordinator.physIn`/`physOut`/`physOpen`: a physical in
 the sender's end marker (`Known(e, Forever)`, sent after its last message when the federate
 finishes); `noMoreInput` waits for it. Without this, a receiver whose only input was physical
 ended at once (PingPong and CountPhysicalAfterDelay ports failed with no values). reactor-c gets
-it from `keepalive` (lfc turns it on for physical actions, and a physical connection's network
-action is one) and waits forever; ending when the senders finish is a documented deviation.
+it from `keepalive` (lfc `FedGenerator` overrides it to true for every federate) and waits
+forever. Since 2026-12-06 lfs does the same for a federated LF program (023
+`FederatedProgramKeepsAlive`, [raw](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)).
+A DSL federation keeps `RunConfig.keepalive` explicit; without it the engine's starvation
+analysis ends federates when no input can come (reactor-c's centralized FIXME), which keeps
+the twin comparisons bounded. Documented deviation in 016. The exporter (024
+`FederationExportsNoKeepalive`) writes no `keepalive` for a federation, so the 027 round trip
+holds: federated example sources no longer state `keepalive: true`.
 
 ## Tardy messages
 
@@ -221,7 +270,34 @@ and no more forwarding to i (reactor-c drops messages to a `NOT_CONNECTED` feder
 `mark_inputs_known_absent`); centralized relies on the grants. Scenarios in
 `features/018-transports/`: hand-fed RTI, and `FederationSupport.crashAfter`, a transport wrapper
 that closes the source's endpoint after its k-th message; without the rule all four runs hung.
-A lost RTI is not detected (deviation).
+The same crash runs over TCP (`Family.runFederationTcp(wrap = crashAfter(...))`).
+
+### Failed nodes and a lost RTI
+
+Spec 018 rules `FailedFederateResigns` and `FederateStopsWhenRtiFails` (2026-12-06; reactor-c
+`send_failed_signal`, `handle_federate_failed`, `listen_to_rti_net` → `handle_rti_failed_message`,
+RTI `termination`).
+
+- `Frame.Failed(node)` (kind 13). A federate whose run fails sends `Failed(me)` instead of `Done`:
+  `FederateLink.fail()` (ZIO `runFederate`: `NonFatal` catch; Typelevel: `Resource.makeCase`,
+  any exit but `Succeeded`). The RTI: `failedSet`, then the same `disconnect(i)` as `Lost`
+  (physical-link end markers, `resign`). `Rti.failed` lists them.
+- `Rti.abort()`: `Failed(RTI)` to every federate not done, then close (reactor-c `termination` on
+  a signal).
+- Federate side, `Coordinator.receive` on `Lost(RTI)` or `Failed(RTI)` before `sentDone`: stop tag
+  = min(existing, latest begun tag + 1 µstep) (`stopFloor`; before any tag, start + 1 µstep),
+  `stopBound = None`; centralized: `grant = Forever`, every input known to forever; wake all.
+  `FederateLink.rtiFailed()` drops later frames to the RTI. Before `Start`, `onStart` fails with
+  "the RTI failed before the start".
+- Transports: every closing endpoint now makes `Lost(me)` at every peer, the RTI too (the old
+  `me >= 0` guards are gone in `InMemoryTransport.close` and both TCP read loops). A federate's
+  `Lost(RTI)` after its `Done` changes nothing (the normal end).
+- Tests: `Family.runFederationRtiEnds(main, cfg, transport, addresses, after, abort)` ends the RTI
+  `after` it sent the start time. Gotcha: a timer from the call races the TCP connects; the RTI
+  ended before `Start` and the start failed. Wait for `rti.startTime.isDefined` first. Mutation
+  (federate handler off): 7 of 8 rows hang.
+- Not covered by a full run: a federate that sends `Failed` while the others run on (019 stops all
+  federates of one process on an unhandled fault). The RTI side is hand-fed.
 
 ## Start and stop
 
@@ -270,6 +346,20 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   handles both, so local enclaves inside a federate keep working.
 
 ## Gotchas
+
+- **Stop-tag races are upstream's too.** At a stop tag from a stop request a decentralized
+  federate waits 0 (016 `InputAbsentAtRequestedStopTag`). In LF `DecentralizedMicrosteps(MW).lf`
+  Gather then may see only some of its four inputs and exits with an error; the LF comment admits
+  "we can't count on communication completing". The real-time scenario failed 1 of 6 loaded
+  family runs until its step accepted Gather's "missing input" fault at the stop tag only.
+- **Typelevel: a blocking body starved a queued fiber.** `SlowAtRequestedStop` failed 2 of 3
+  full runs on Typelevel only: the receiver decided `Await`, the stop grant woke it, and its fiber
+  ran only after the sender's 50 ms (then 500 ms) `sleep` in a reaction body. Found with an
+  in-memory event log (stderr logging hid it) and a parallel ZIO suite as load (1 in 13 runs).
+  The fiber sat in the local queue of the compute worker that then blocked in `Thread.sleep`.
+  Fix: `runtime-typelevel` `Driver.runOne` runs real-time bodies with `IO.blocking`
+  (`Scheduler.realBodies`), which hands the worker's queue to another thread; 0 of 40 runs fail.
+  Same class as the `IO.sleep` timer gotcha in [Implementation Gotchas](../scala/implementation-gotchas.md).
 
 - **Decentralized, fast mode, zero-delay cycle between federates deadlocks.** Inherent: with
   maxwait forever and zero lookahead, Chandy–Misra null messages make no progress. reactor-c has

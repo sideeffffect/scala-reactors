@@ -30,6 +30,7 @@ Related features: [012 Mutations](012-mutations.md), [013 Supervision](013-super
 | Mutation × federation | Mutations and supervision inside federates give the trace without federates (in memory and TCP, both coordinations) | federated supervised bank |
 | … cross-federate connect | A fault; the federation stops | thief federation |
 | Supervision × federation | A tardy link message is a `Tardy` fault of a supervised receiver; an escalation beyond a federate stops the federation | guarded pipeline, escalating federation |
+| Deadline × federation | A reaction with a deadline runs before an independent one of a lower level in a federate, after the links read up to its level are known; both coordinations (scenarios in 016 and 017) | DeadlinePriorityFederation |
 | All together | ResilientFederation example | ResilientFederation |
 
 ## Restart restores the declared structure
@@ -77,11 +78,16 @@ flowchart LR
 A fault without a supervisor in a federate becomes `unhandled`, a trace entry, and a stop request
 at the next microstep. Stop consensus then ends every federate at one tag;
 `Engine.checkUnhandled` (and `runFederation`) fails with "unsupervised fault at". The stop tag is
-the fault's tag plus one microstep, or up to one source period later: the source federate runs
-free in real time and may begin its next timer tag before the stop query reaches it; it then
-replies with that tag plus one microstep (reactor-c counteroffer). The scenarios check this
-window: escalation at 20 ms ends in [(20 ms, 1), (30 ms, 1)], the thief at startup in
-[(0, 1), (10 ms, 1)]. A stop that is ignored runs to the timeout and fails the check.
+the largest of the requested tag (the fault's tag plus one microstep) and, for each federate, the
+tag it had begun when the stop query reached it plus one microstep (reactor-c counteroffer,
+`handle_stop_request_message`). A federate without a logical upstream (here `src`; `sink` follows it)
+runs free in real time, as far as physical time took it; the requester may lag physical time
+without bound (CPU load, class loading in a cold JVM: a first run saw `esc` send its request
+at 70 ms of physical time, while `src` was at 50 ms). So the scenarios check what the rules fix,
+not a window of one period: every federate ends at one tag (t, 1), t on the 10 ms timer grid,
+at or above the requested time, and no later than the physical time the run took (no
+real-time federate begins a tag before physical time reaches it). A stop that is ignored ends at
+the timeout, (500 ms, 0), and fails the microstep check.
 
 ```mermaid
 sequenceDiagram

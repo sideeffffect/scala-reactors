@@ -3,7 +3,6 @@
 // JVM under CPU load).
 target Scala {
   timeout: 1 sec,
-  keepalive: true,
   coordination: decentralized
 }
 

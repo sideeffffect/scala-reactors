@@ -11,7 +11,7 @@ import reactors.lf.LfParser
 import reactors.typelevel.{Runtime, TcpTransport}
 
 import java.util.Base64
-import scala.concurrent.duration.{FiniteDuration, NANOSECONDS}
+import scala.concurrent.duration.{FiniteDuration, MILLISECONDS, NANOSECONDS}
 
 /** The Typelevel family: cats-effect runtime, cats-parse parser, `lfs-typelevel`. */
 object Typelevel extends Family:
@@ -55,11 +55,37 @@ object Typelevel extends Family:
   def runFederationTcp(
       main: Federation,
       cfg: RunConfig,
-      addresses: Map[Int, Host]
+      addresses: Map[Int, Host],
+      wrap: Transport => Transport
   ): Vector[RunResult] =
     TcpTransport
       .resource(addresses, addresses.keySet)
-      .use(t => Runtime.federationResults(main, cfg, t))
+      .use(t => Runtime.federationResults(main, cfg, wrap(t)))
+      .unsafeRunSync()
+
+  def runFederationRtiEnds(
+      main: Federation,
+      cfg: RunConfig,
+      transport: Transport,
+      addresses: Option[Map[Int, Host]],
+      after: Duration,
+      abort: Boolean
+  ): Vector[RunResult] =
+    def go(t: Transport): IO[Vector[RunResult]] =
+      IO(Assembly.of(main)).flatMap { asm =>
+        IO(Rti(asm, t, Duration.Zero, () => ())).flatMap { rti =>
+          def started: IO[Unit] = IO(rti.startTime).flatMap(
+            _.fold(IO.sleep(FiniteDuration(1, MILLISECONDS)) >> started)(_ => IO.unit)
+          )
+          val end = started >> IO.sleep(FiniteDuration(after.toNanos, NANOSECONDS)) >>
+            IO(if abort then rti.abort() else rti.close())
+          end.background.surround(
+            asm.federates.indices.toVector.parTraverse(i => Runtime.runFederate(asm, i, cfg, t))
+          )
+        }
+      }
+    addresses
+      .fold(go(transport))(a => TcpTransport.resource(a, a.keySet).use(go))
       .unsafeRunSync()
 
   def runFederationSync(main: Federation, cfg: RunConfig): RunResult =

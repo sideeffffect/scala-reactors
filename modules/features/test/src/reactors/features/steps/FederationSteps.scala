@@ -138,6 +138,44 @@ trait FederationSteps extends World:
     Steps.equal(norm(f), norm(twinResult), "federation trace vs the program without federates")
   }
 
+  /** The one final tag of all federates, which must come from a stop request (microstep > 0). */
+  protected def requestedStopTag: Tag =
+    val _ = fedMerged
+    fedResults.map(_.finalTag).distinct match
+      case Vector(s) if s.microstep > 0 => s
+      case other => throw AssertionError(s"no common stop tag from a stop request: $other")
+
+  // reactor-c waits 0 for unknown inputs at a stop tag from a stop request: there an input may be
+  // assumed absent, so the federation runs a subsequence of the twin's reactions.
+  Then(
+    """the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent"""
+  )(() => equalsTwinUpToStopTag(missingInputAtStop = false))
+
+  // LF's Gather exits on a missing input; its port reports a fault. At the stop tag that is the race
+  // the LF test's comment names ("we can't count on communication completing").
+  Then(
+    """the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent and Gather may report a missing input"""
+  )(() => equalsTwinUpToStopTag(missingInputAtStop = true))
+
+  private def equalsTwinUpToStopTag(missingInputAtStop: Boolean): Unit =
+    val stop = requestedStopTag
+    val f = norm(fedMerged).filterNot(e =>
+      missingInputAtStop && e.tag == stop && e.toString.contains("missing input")
+    )
+    val t = norm(twinResult)
+    val before = (e: TraceEntry) => Ordering[Tag].lt(e.tag, stop)
+    Steps.equal(f.filter(before), t.filter(before), "trace before the stop tag vs the twin")
+    Steps.check(t.forall(e => Ordering[Tag].lteq(e.tag, stop)), s"the twin runs past $stop")
+    val (fs, ts) = (f.filter(_.tag == stop), t.filter(_.tag == stop))
+    Steps.check(subsequence(fs, ts), s"at the stop tag $fs is no subsequence of the twin's $ts")
+
+  @annotation.tailrec
+  private def subsequence[A](a: Vector[A], b: Vector[A]): Boolean =
+    if a.isEmpty then true
+    else if b.isEmpty then false
+    else if a.head == b.head then subsequence(a.tail, b.tail)
+    else subsequence(a, b.tail)
+
   Then("""every federate ends at the final tag of the program without federates""") { () =>
     val _ = fedMerged
     Steps.equal(fedResults.map(_.finalTag).distinct, Vector(twinResult.finalTag), "final tags")

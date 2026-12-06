@@ -91,6 +91,18 @@ trait CentralizedSteps extends FederationSteps:
     Steps.equal(rti.get.lost, Set(i), "lost federates")
   }
 
+  When("""federate {int} reports failure""") { (i: Int) =>
+    capture.deliver(i, Frame.Failed(i))
+  }
+
+  Then("""the RTI counts federate {int} as failed""") { (i: Int) =>
+    Steps.equal(rti.get.failed, Set(i), "failed federates")
+  }
+
+  Then("""the RTI counts no federate as failed""") { () =>
+    Steps.equal(rti.get.failed, Set.empty[Int], "failed federates")
+  }
+
   Then("""the RTI counts no federate as lost""") { () =>
     Steps.equal(rti.get.lost, Set.empty[Int], "lost federates")
   }
@@ -122,6 +134,47 @@ trait CentralizedSteps extends FederationSteps:
     Steps.check(
       grantsTo(i).contains(Frame.Grant(at(d), provisional = false)),
       s"grants to $i: ${grantsTo(i)}"
+    )
+  }
+
+  // reactor-c `lf_tag_latest_earlier`: (d - 1 ns, largest microstep).
+  Then("""the RTI grants federate {int} TAG just before {duration}""") { (i: Int, d: Duration) =>
+    Steps.check(
+      grantsTo(i).contains(Frame.Grant(at(d).latestEarlier, provisional = false)),
+      s"grants to $i: ${grantsTo(i)}"
+    )
+  }
+
+  Then("""the RTI grants federate {int} TAG just before {duration} once""") {
+    (i: Int, d: Duration) =>
+      Steps.equal(
+        grantsTo(i).count(_ == Frame.Grant(at(d).latestEarlier, provisional = false)),
+        1,
+        s"grants to $i: ${grantsTo(i)}"
+      )
+  }
+
+  Then("""the RTI grants federate {int} TAG forever""") { (i: Int) =>
+    Steps.check(
+      grantsTo(i).contains(Frame.Grant(Tag.Forever, provisional = false)),
+      s"grants to $i: ${grantsTo(i)}"
+    )
+  }
+
+  Then("""the RTI's last grant to federate {int} is TAG just before {duration}""") {
+    (i: Int, d: Duration) =>
+      Steps.equal(
+        grantsTo(i).lastOption,
+        Some(Frame.Grant(at(d).latestEarlier, provisional = false)),
+        s"grants to $i"
+      )
+  }
+
+  Then("""the RTI's last grant to federate {int} is TAG {duration}""") { (i: Int, d: Duration) =>
+    Steps.equal(
+      grantsTo(i).lastOption,
+      Some(Frame.Grant(at(d), provisional = false)),
+      s"grants to $i"
     )
   }
 
@@ -203,6 +256,64 @@ trait CentralizedSteps extends FederationSteps:
   }
 
   // Stop consensus end to end
+
+  // reactor-c `bounded_NET`.
+  private var recording: Option[Recording] = None
+
+  Given("""every frame sent is recorded with the sender's clock""") { () =>
+    transport = () =>
+      val r = Recording(InMemoryTransport())
+      recording = Some(r)
+      r
+  }
+
+  When(
+    """the federation runs in memory in real time with timeout {duration} and still runs after {duration}"""
+  ) { (d: Duration, wait: Duration) =>
+    fedConfig = Some(RunConfig(timeout = Some(d)))
+    val main = federation()
+    val t = transport()
+    val ended =
+      try
+        limitedMillis(wait.toNanos / 1000000L)(family.runFederation(main, cfg, t))
+        true
+      catch case _: java.util.concurrent.TimeoutException => false
+    Steps.check(!ended, s"the federation ended within $wait")
+  }
+
+  Then("""federate {int} sends link messages only at \({duration}, {int})""") {
+    (i: Int, d: Duration, m: Int) =>
+      val tags = recording.getOrElse(sys.error("no recording")).linkTags(i).distinct
+      Steps.equal(tags, Vector(Tag(d.toNanos, m.toLong)), s"tags of the link messages of $i")
+  }
+
+  private def nets(i: Int): Vector[(Long, Tag)] =
+    val ns = recording.getOrElse(sys.error("no recording")).nets(i)
+    Steps.check(ns.nonEmpty, s"no NET from federate $i")
+    ns
+
+  Then("""federate {int} sends a NET above its clock""") { (i: Int) =>
+    val ns = nets(i)
+    Steps.check(ns.exists((at, t) => t.time > at), s"NETs (clock, tag): $ns")
+  }
+
+  Then("""every NET of federate {int} is below its clock plus {duration}""") {
+    (i: Int, d: Duration) =>
+      val ns = nets(i)
+      val over = ns.filter((at, t) => t.time > at + d.toNanos - 1)
+      Steps.equal(over, Vector.empty, s"NETs (clock, tag) at or above the clock + $d")
+  }
+
+  Then("""federate {int} sends NET {duration} while its clock is below {duration}""") {
+    (i: Int, net: Duration, clock: Duration) =>
+      val start = fedResults.head.startTime
+      val ns = nets(i)
+      Steps.check(
+        ns.exists((at, t) => t == Tag(start + net.toNanos, 0) && at < start + clock.toNanos),
+        s"NETs (clock, tag) relative to the start: ${ns
+            .map((a, t) => (a - start, t.relativeTo(start)))}"
+      )
+  }
 
   Given("""every stop-consensus frame takes {duration} on the in-memory transport""") {
     (d: Duration) =>

@@ -7,6 +7,7 @@ Feature: Centralized coordination, the RTI and stop consensus
   The pipeline (src, relay, sink) and the zero-delay loop (counter, doubler) are those of
   features/016-federation-decentralized. "The RTI fed by hand" runs the RTI alone: the scenario
   sends it frames and reads what it sends back; every federate's clock is 0, so tags are relative.
+  "TAG just before t" is reactor-c `lf_tag_latest_earlier(t)`: (t - 1 ns, the largest microstep).
 
   @obligation:invariant.CentralizedEqualsTwin
   Scenario: invariant CentralizedEqualsTwin — fast mode gives the trace of the program without federates
@@ -127,8 +128,15 @@ Feature: Centralized coordination, the RTI and stop consensus
       | coordination  | mode      |
       | decentralized | fast mode |
       | centralized   | fast mode |
-      | decentralized | real time |
       | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario: invariant FederatesStopAtOneTag — LF DistributedStop: both federates stop at (1 us, 1); at that stop tag the receiver may assume its input absent (decentralized, real time; LF's receiver does not check it)
+    Given the federation DistributedStop ported from LF, with decentralized coordination
+    When the federation runs in memory in real time until it stops
+    Then every federate ends at (1 us, 1)
+    And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42" before the stop tag
+    And the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent
 
   @obligation:invariant.FederatesStopAtOneTag
   Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStop with 30 ms stop frames: no federate reaches the proposed stop tag before the grant (<coordination>, <mode>)
@@ -142,8 +150,15 @@ Feature: Centralized coordination, the RTI and stop consensus
       | coordination  | mode      |
       | decentralized | fast mode |
       | centralized   | fast mode |
-      | decentralized | real time |
       | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario: invariant FederatesStopAtOneTag — LF DistributedStop with 30 ms stop frames: no federate reaches the proposed stop tag before the grant; at the stop tag inputs may be absent (decentralized, real time)
+    Given the federation DistributedStop ported from LF, with decentralized coordination
+    And every stop-consensus frame takes 30 ms on the in-memory transport
+    When the federation runs in memory in real time until it stops
+    Then every federate ends at (1 us, 1)
+    And the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent
 
   @obligation:invariant.FederatesStopAtOneTag
   Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStopZero: a stop requested at (0, 0) ends both federates at (0, 1) (<coordination>, <mode>)
@@ -209,6 +224,28 @@ Feature: Centralized coordination, the RTI and stop consensus
     Then federated port "main.r0.r.count" has the values "200 ms: 10"
     And federated port "main.r1.r.count" has the values "200 ms: 10"
 
+  @obligation:rule-success.PhysicalEventNotBelowClaimedNet
+  Scenario: rule PhysicalEventNotBelowClaimedNet — a watchdog expiry is a physical event: while its handler runs 8 ms, the NET does not pass the expiry, and the message of its reaction is on time at a downstream federate with a 1 ms timer
+    Given the federation WatchdogNet with centralized coordination
+    When the federation runs in memory in real time with timeout 50 ms
+    Then federated port "main.s.seen" has the values "5 ms: 1, 15 ms: 1, 25 ms: 1, 35 ms: 1, 45 ms: 1"
+    And federated port "main.s.late" has no value
+
+  @obligation:rule-success.NetBoundedByPhysicalPath
+  Scenario: rule NetBoundedByPhysicalPath — a physical action with min delay 30 ms that reaches an output bounds the NET by the clock plus 30 ms minus 1 ns (reactor-c bounded_NET)
+    Given the federation PhysicalActionToOutput with centralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federate 0 sends a NET above its clock
+    And every NET of federate 0 is below its clock plus 30 ms
+
+  @obligation:rule-failure.NetBoundedByPhysicalPath.1
+  Scenario: rule NetBoundedByPhysicalPath — a physical action that reaches no output does not bound the NET: it is the next event, the timeout
+    Given the federation PhysicalActionWithoutOutput with centralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federate 0 sends NET 100 ms while its clock is below 50 ms
+
   @obligation:rule-success.RtiFixesStartTime
   Scenario: rule RtiFixesStartTime — the start time is the latest clock, sent to every federate
     Given the RTI of the federated pipeline with centralized coordination, fed by hand
@@ -232,7 +269,7 @@ Feature: Centralized coordination, the RTI and stop consensus
     Then the RTI sends the start time 0 ms to every federate, once
 
   @obligation:rule-success.RtiCountsMessagesInTransit @obligation:rule-failure.RtiGrantsTag.2 @obligation:rule-failure.RtiGrantsProvisionalTag.2
-  Scenario: rule RtiCountsMessagesInTransit — a message in transit is not hidden by an older NET (reactor-c in-transit tags)
+  Scenario: rule RtiCountsMessagesInTransit, RtiGrantsTag, RtiGrantsProvisionalTag — a message in transit is not hidden by an older NET (reactor-c in-transit tags)
     Given the RTI of the federated pipeline with centralized coordination, fed by hand
     When every federate says hello with clock 0 ms
     And federate 0 sends NET 50 ms
@@ -242,7 +279,7 @@ Feature: Centralized coordination, the RTI and stop consensus
     Then the RTI grants federate 2 no tag at or after 15 ms
 
   @obligation:rule-success.LtcClearsMessagesInTransit @obligation:rule-success.RtiGrantsTag
-  Scenario: rule LtcClearsMessagesInTransit — once the relay completes 10 ms, the sink gets TAG 20 ms
+  Scenario: rule LtcClearsMessagesInTransit — once the relay completes 10 ms, the sink gets TAG just before its EIMT 55 ms, past its NET 20 ms
     Given the RTI of the federated pipeline with centralized coordination, fed by hand
     When every federate says hello with clock 0 ms
     And federate 0 sends NET 50 ms
@@ -251,10 +288,10 @@ Feature: Centralized coordination, the RTI and stop consensus
     And federate 2 sends NET 20 ms
     And federate 1 sends LTC 10 ms
     And federate 1 sends NET 100 ms
-    Then the RTI grants federate 2 TAG 20 ms
+    Then the RTI grants federate 2 TAG just before 55 ms
 
   @obligation:rule-failure.RtiGrantsTag.1 @obligation:rule-failure.RtiGrantsProvisionalTag.1
-  Scenario: rule RtiGrantsTag — in decentralized coordination the RTI grants nothing
+  Scenario: rule RtiGrantsTag, RtiGrantsProvisionalTag — in decentralized coordination the RTI grants nothing
     Given the RTI of the federated loop with decentralized coordination, fed by hand
     When every federate says hello with clock 0 ms
     And federate 0 sends NET 10 ms
@@ -269,7 +306,33 @@ Feature: Centralized coordination, the RTI and stop consensus
     And federate 1 sends NET 100 ms
     And federate 2 sends NET 20 ms
     And federate 2 sends NET 20 ms
-    Then the RTI grants federate 2 TAG 20 ms once
+    Then the RTI grants federate 2 TAG just before 55 ms once
+
+  @obligation:rule-success.RtiGrantsTag
+  Scenario: rule RtiGrantsTag — the upstream LTC bound is granted as it is, past the NET (reactor-c lf_delay_strict)
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 1 sends NET 10 ms
+    And federate 0 sends LTC 30 ms
+    Then the RTI's last grant to federate 1 is TAG 30 ms
+
+  @obligation:rule-success.RtiGrantsTag
+  Scenario: rule RtiGrantsTag — with an after delay the LTC bound is strict: LTC 10 ms + 5 ms gives TAG just before 15 ms
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 0 sends NET 100 ms
+    And federate 2 sends NET 12 ms
+    Then the RTI grants federate 2 no tag at or after 12 ms
+    When federate 1 sends LTC 10 ms
+    Then the RTI's last grant to federate 2 is TAG just before 15 ms
+
+  @obligation:rule-success.RtiGrantsTag
+  Scenario: rule RtiGrantsTag — a federate whose upstreams have all resigned gets TAG forever
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate says hello with clock 0 ms
+    And federate 1 sends NET 10 ms
+    And federate 0 resigns
+    Then the RTI grants federate 1 TAG forever
 
   @obligation:rule-success.RtiGrantsProvisionalTag @obligation:rule-failure.RtiGrantsProvisionalTag.5
   Scenario: rule RtiGrantsProvisionalTag — in a zero-delay cycle both federates get PTAG at the start tag, once
@@ -355,3 +418,17 @@ Feature: Centralized coordination, the RTI and stop consensus
     And federate 0 replies to the stop query with 20 ms
     And federate 1 replies to the stop query with 30 ms
     Then the RTI grants stop at 30 ms to federates 0 and 1
+
+  @obligation:invariant.CentralizedEqualsTwin
+  Scenario Template: invariant CentralizedEqualsTwin — federation and deadline priority: in the receiving federate a reaction with a deadline at level 1 runs before an independent one at level 0, and first waits for the link it reads (<mode>, 20 ms per link message)
+    Given the federation DeadlinePriorityFederation with centralized coordination
+    And every link message takes 20 ms on the in-memory transport
+    When the federation runs in memory in <mode> with timeout 300 ms
+    Then federated port "main.r.b.seen" has the values "0: 0, 100 ms: 0, 200 ms: 0, 300 ms: 0"
+    And federated port "main.r.b.got" has the values "0: 1, 100 ms: 2, 200 ms: 3, 300 ms: 4"
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |

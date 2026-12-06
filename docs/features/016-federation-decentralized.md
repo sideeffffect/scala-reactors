@@ -77,6 +77,22 @@ delay is subtracted is stale. So maxwait 0 with absent_after 60 ms starts each t
 still waits up to 60 ms inside it for a link with `after 60 ms` (a scenario: no message is
 tardy with 45 ms per hop; with the old subtraction every message was tardy).
 
+At a stop tag from a stop request (microstep > 0) the wait inside the tag is 0, as the reactor-c
+STAA thread: an input still unknown there is assumed absent at once, also with maxwait forever,
+and a message for that tag that comes later is lost. Starting that tag still waits as usual. The
+stop tag of a timeout (microstep 0) keeps the wait, and so does fast mode.
+
+```mermaid
+sequenceDiagram
+  participant S as sender
+  participant R as receiver (maxwait forever)
+  Note over S,R: stop granted at (1 us, 1)
+  S->>R: 42 at (1 us, 0)
+  R->>R: starts (1 us, 1): inputs known up to (1 us, 0)
+  R->>R: input unknown at (1 us, 1): absent at once; ends
+  S--xR: 42 at (1 us, 1), 50 ms late: lost
+```
+
 ```mermaid
 stateDiagram-v2
   [*] --> Waiting: next event at tag g
@@ -91,6 +107,13 @@ stateDiagram-v2
 | forever (`None`, default) | waits for all inputs | waits for all inputs: deterministic; blocks if a sender dies |
 | `d` | ignored (forever) | waits at most d past the tag's time; later messages are tardy |
 | `0` | ignored (forever) | does not wait; any latency makes messages tardy |
+
+An input with no reaction still counts: LF makes a network input action for every connection
+(`FedASTUtils`), and reactor-c `lf_wait_until_time` checks all of them. In LF
+`DisconnectedInput.lf` (a ↔ b, a has no reaction to its input) a waits at 25 ms for its input from
+b, and b sends only when a sends: with maxwait forever the decentralized federation blocks after
+tag 0, in reactor-c and here (LF tests this program only centralized). With `@maxwait(10 ms)` on
+a, a starts each tag 10 ms late and the run reaches its timeout with the twin's trace.
 
 ## Tardy messages
 
@@ -137,7 +160,13 @@ sequenceDiagram
 Ported LF tests with microsteps across links: `DistributedLoopedAction.lf` (ten values per time
 in superdense time; break 40 ms here instead of 400 ms) and `DecentralizedMicrosteps.lf` (a
 zero-delay cycle through four federates, one microstep per round, stop at (0, 5)). Both give the
-trace of the program without federates, in fast mode and in real time.
+trace of the program without federates, in fast mode and in real time; in real time
+`DecentralizedMicrosteps` may lose the inputs of its stop tag (0, 5), as upstream (LF checks "at
+least 5" rounds), so there the trace before the stop tag is the twin's. If only some of the four
+inputs arrive in time, Gather sees a missing input at (0, 5): LF's Gather then exits with an error
+(`lf_print_error_and_exit`), a race its own comment admits ("we can't count on communication
+completing"; upstream deprecates the test for `DecentralizedMicrostepsMW.lf`, which has the same
+check). The port reports a fault there, and the scenario accepts it only at the stop tag.
 
 ### Handled or passed down
 
@@ -176,7 +205,8 @@ Ported LF tests about tardy messages and maxwait:
 
 ## Physical links
 
-LF `from ~> to after d` between federates is `linkPhysical(from, to, after = Some(d))`. The
+LF `from ~> to after d` between federates is `linkPhysical(from, to, after = Some(d))`; `lfs`
+generates it so (feature 023 rule PhysicalLinkKeepsAfter). The
 receiver tags each value with its own physical clock at arrival, plus `after`; if that tag is not
 later than the current one, the value lands one microstep after the current tag. Such a value is
 never tardy. A physical link adds no coordination: the receiver never waits for it (no maxwait, no
@@ -200,7 +230,8 @@ sequenceDiagram
 ```
 
 A receiver whose only input is physical stays alive while the sender may still send. reactor-c
-gets this from `keepalive`, which lfc turns on for the physical network action. Here the sender
+gets this from `keepalive`, which lfc turns on for every federate. Without `keepalive` (a DSL
+federation only), the sender
 sends an end marker on each physical link after its last message, in the same channel, so no
 message is lost.
 
@@ -230,6 +261,10 @@ needs a value; an unknown name lists the federates.
   physical time passes g.time + maxwait, whatever its inputs.
 - **UnknownInputAssumedAbsent**: inside the tag, an input still unknown at
   t + maxwait + absent_after is assumed absent (no subtraction of `after`).
+- **InputAbsentAtRequestedStopTag**: in real time, at a stop tag from a stop request
+  (microstep > 0), an unknown input is assumed absent at once (reactor-c STAA thread waits 0). A
+  value sent 50 ms late at (1 us, 1) is lost there; in fast mode, and at the timeout's stop tag
+  (1 us, 0), it comes on time.
 - **TardyMessageDeliveredLate**: a message for a passed tag (tag order), or for the current tag
   after its port is resolved, is delivered one microstep after the later of the current tag and
   the port's last known status, with its intended tag; the `tardy` handler runs.
@@ -245,7 +280,13 @@ Invariants:
 
 - **CodecRoundTrip**: the receiver reads the value the sender wrote.
 - **DecentralizedEqualsTwin**: with maxwait forever or in fast mode, the federation gives the
-  trace of the program without federates, and every federate ends at the twin's final tag.
+  trace of the program without federates, and every federate ends at the twin's final tag. In
+  real time, the inputs at a stop tag from a stop request may be absent (the rule above): there
+  the federation runs a subsequence of the twin's reactions. With deadline priority, a reaction
+  with a deadline at level 1 runs before an independent one at level 0, and waits for the link it
+  reads first: before a batch, every link read at or below the level of the highest-priority
+  reaction must be known (`Scheduler.ready`, `headLevel`); with only the lowest triggered level it
+  ran without its input.
 - **TardyNotBeforeIntended**: a tardy message is handled after its intended tag (tag order).
 
 ## Deviations from upstream
@@ -264,23 +305,21 @@ Invariants:
 - **Default maxwait is forever**, as reactor-c since PR #583 (2026-06-06). Older papers say 0.
 - **No clock synchronization.** All nodes share one host clock in the tests. LF has PTP-like
   synchronization with the RTI.
-- **The stop tag keeps the wait.** At a stop tag set by `lf_request_stop` (microstep > 0)
-  reactor-c waits 0 for unknown inputs (STAA thread), so a message for the stop tag may be
-  assumed absent and then dropped ("Received message too late"). LF `DecentralizedMicrosteps.lf`
-  says so in a comment and checks only "at least 5" rounds. This runtime keeps maxwait +
-  absent_after at the stop tag; the stop tag's values are then the same as without federates.
-- **Physical receivers end when the senders do.** reactor-c with `keepalive` waits forever for
-  physical input. Here a receiver ends once every physical-link sender has finished and its queue
-  is empty. A run with a stop or a timeout is the same.
-- **Generator.** `lfs` does not yet emit `after` on `~>` (feature 023 warns that it is ignored).
+- **Federates may starve without `keepalive`.** lfc sets `keepalive = true` for every federate
+  (`FedGenerator`), so a reactor-c federate never starves: without a timeout or a stop it waits
+  for input forever, also for physical input. The generator does the same (023
+  FederatedProgramKeepsAlive), and with `keepalive` this runtime waits forever too. A DSL
+  federation sets `keepalive` itself (`RunConfig`, as for a program without federates). Without
+  it, a federate ends when its queue is empty and no input can come: every upstream federate
+  has finished and every physical-link sender has sent its end marker. This is the starvation
+  analysis that reactor-c's centralized `_lf_next_locked` leaves as a FIXME ("we could allow
+  keepalive to be either true or false and could get the same behavior ... as with unfederated
+  execution"); it lets the scenarios compare a federation without a timeout with its twin. With
+  a timeout or a stop, federates run to the final tag either way, as reactor-c (LF
+  `StopAtShutdown.lf` ends at the timeout, not at the program's last event).
 - **Last known status by queue.** reactor-c bumps a tardy message past the port's
   `last_known_status_tag`. This engine bumps it past queued events of the same port (`pileUp`).
   Links are FIFO and a link's intended tags only grow, so both give the same tag.
-- **Federates without a timeout end on starvation.** reactor-c turns `keepalive` on for every
-  federate (`_lf_next_locked`), so a federate without a timeout or stop waits for input forever.
-  Here a federate ends when its queue is empty and no input can come (every upstream federate has
-  finished). With a timeout or a stop, federates run to the final tag, as reactor-c (LF
-  `StopAtShutdown.lf` ends at the timeout, not at the program's last event).
 - **Intended tag downstream.** A port written by a reaction that ran on a tardy input without a
   handler also reports the intended tag (`intendedTag`). reactor-c sets `intended_tag` only on the
   network input port.

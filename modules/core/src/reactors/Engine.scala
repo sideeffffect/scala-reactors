@@ -277,6 +277,11 @@ object Engine:
       Array.tabulate(n)(ids.contains)
     private var onPhysical: () => Unit = () => ()
 
+    /** Least delay (ns) from a physical source of each enclave to an output leaving it; None: no
+      * path (then the enclave's outputs need no physical bound).
+      */
+    private val physToOut: Array[Option[Long]] = Coordinator.physicalToOutput(asm).toArray
+
     /** Calls `f` when an enclave gains a physical source (a mutation created one). */
     def whenPhysical(f: () => Unit): Unit = synchronized { onPhysical = f }
 
@@ -285,6 +290,8 @@ object Engine:
       val added = synchronized {
         val a = !physicalSources(me)
         physicalSources(me) = true
+        // Created by a mutation: no path analysis for it, so assume no delay.
+        physToOut(me) = Some(0L)
         a
       }
       if added then
@@ -344,6 +351,7 @@ object Engine:
     private var sentNet: Option[Tag] = None
     private var sentLtc: Option[Tag] = None
     private var sentDone = false
+    private var rtiGone = false
     private val armed = mutable.Map.empty[Int, Long]
 
     // Per enclave: the latest physical time claimed as a floor (in a horizon or a NET). A physical
@@ -355,6 +363,15 @@ object Engine:
       val f = runs.get(i).fold(now)(_.inboxFloor(now))
       claimed(i) = math.max(claimed(i), f)
       f
+
+    /** reactor-c `bounded_NET`: the earliest tag at which a physical event of enclave `i` may reach
+      * an output leaving it: clock + least delay - 1 ns; None without such a path.
+      */
+    private def outFloor(i: Int, now: Long): Option[Tag] =
+      physToOut(i).map { d =>
+        val f = physFloor(i, now)
+        Tag(if f > Long.MaxValue - d then Long.MaxValue else f + d - 1, 0)
+      }
 
     /** Adds a physical event of enclave `me` at `at`, or at the floor claimed for it if later. */
     private[reactors] def stampPhysical(me: Int, at: Long)(add: Long => Unit): Unit =
@@ -395,15 +412,20 @@ object Engine:
           TimeUnit.NANOSECONDS
         )
 
-    /** Earliest tag at which each enclave may still send: a fixed point over upstream links. */
-    private def eot(now: Long): Array[Option[Tag]] =
+    /** Earliest tag at which each enclave may still send: a fixed point over upstream links.
+      * `outputs`: on links and enclave connections, where a physical source counts from the least
+      * delay to such an output (`outFloor`); else (local coordination) from its clock.
+      */
+    private def eot(now: Long, outputs: Boolean = false): Array[Option[Tag]] =
       val e = Array.tabulate(n) { i =>
         if done(i) then None
         else
           val floor =
-            Option.when(!cfg.fast && physicalSources(i))(physFloor(i, now))
+            if cfg.fast || !physicalSources(i) then None
+            else if outputs then outFloor(i, now)
+            else Some(Tag(physFloor(i, now), 0))
           val links = linkIn(i).map(x => known(x.id)).filter(_ != Tag.Forever).minOption
-          minT(minT(net(i), floor.map(Tag(_, 0))), links)
+          minT(minT(net(i), floor), links)
       }
       var changed = true
       var rounds = 0
@@ -564,7 +586,7 @@ object Engine:
       // tag above the stop tag before the consensus reaches them.
       val cap = (t: Option[Tag]) => stopBound.fold(t)(b => minT(t, Some(b)))
       if linkOut.exists(_.nonEmpty) then
-        val e = eot(now)
+        val e = eot(now, outputs = true)
         for i <- 0 until n; x <- linkOut(i) do
           val h = cap(e(i)).fold(Tag.Forever)(x.shift)
           if sentKnown.get(x.id).forall(lt(_, h)) then
@@ -574,7 +596,7 @@ object Engine:
       if centralized then
         val floor =
           if cfg.fast then None
-          else locals.filter(physicalSources).map(physFloor(_, now)).minOption.map(Tag(_, 0))
+          else locals.filter(physicalSources).flatMap(outFloor(_, now)).minOption
         val nx = cap(minT(locals.flatMap(net(_)).minOption, floor)).getOrElse(Tag.Forever)
         if !sentNet.contains(nx) then
           sentNet = Some(nx)
@@ -615,6 +637,25 @@ object Engine:
           if known.contains(id) then known(id) = Ordering[Tag].max(known(id), below)
           else if below == Tag.Forever then physOpen -= id
           wake += enclaveOfPort(asm.edges(id).dst)
+        // reactor-c `handle_rti_failed_message`: the RTI sends no more grant (TAG forever), unknown
+        // inputs no longer hold a level, and every enclave stops one microstep after its current
+        // tag. After `Done` the RTI's normal close changes nothing.
+        case Frame.Lost(Transport.Rti) | Frame.Failed(Transport.Rti) =>
+          if !sentDone && !rtiGone then
+            rtiGone = true
+            link.foreach { l =>
+              l.rtiFailed()
+              System.err.println(
+                s"reactors: federate ${l.name}: the RTI has failed; it stops one microstep later"
+              )
+            }
+            val s = stopFloor.map(_.nextMicrostep).maxOption.getOrElse(startTag.nextMicrostep)
+            stop = Some(stop.fold(s)(Ordering[Tag].min(_, s)))
+            stopBound = None
+            if centralized then
+              grant = Some(Tag.Forever)
+              known.keys.toVector.foreach(id => known(id) = Tag.Forever)
+            wake ++= runs.keys
         case Frame.Lost(j) =>
           // reactor-c `mark_inputs_known_absent`: decentralized, no input from `j` comes any more
           // (centralized: the RTI's grants say so). A physical link from `j` ends.
@@ -647,6 +688,62 @@ object Engine:
     /** Owners of physical actions and watchdogs. */
     def physicalOwners(a: Assembly): Vector[Reactor] =
       a.actions.filter(_.physical).map(_.owner) ++ a.watchdogs.map(_.owner)
+
+    /** Per enclave: the least delay (ns) from a physical source of the enclave to a logical output
+      * that leaves it (a link or a connection to another enclave), or None without such a path
+      * (reactor-c `min_delay_from_physical_action_to_federate_output`, LF
+      * `FederateInstance.findOutputsConnectedToPhysicalActions`). Sources: physical actions (their
+      * min delay), watchdog expiries (0) and the logical actions their handlers schedule (min
+      * delay), physical connections into the enclave (`after`). Paths follow triggers, writes,
+      * logical actions (min delay) and connections (`after`) inside the enclave.
+      */
+    def physicalToOutput(a: Assembly): Vector[Option[Long]] =
+      def plus(x: Long, d: Duration): Long =
+        if d == Duration.Forever || x > Long.MaxValue - d.toNanos then Long.MaxValue
+        else x + d.max(Duration.Zero).toNanos
+      val encOfPort = (p: Int) => a.enclaveOf(a.ports(p).owner)
+      // Dijkstra over reactions (r) and ports (p); distances in ns.
+      val rDist = Array.fill(a.reactions.size)(Long.MaxValue)
+      val pDist = Array.fill(a.ports.size)(Long.MaxValue)
+      val todo = mutable.PriorityQueue.empty[(Long, Boolean, Int)](using Ordering.by(-_._1))
+      def reachR(r: Int, d: Long): Unit = if d < rDist(r) then
+        rDist(r) = d
+        todo += ((d, true, r))
+      def reachP(p: Int, d: Long): Unit = if d < pDist(p) then
+        pDist(p) = d
+        todo += ((d, false, p))
+      def reachAction(i: Int, d: Long): Unit =
+        a.actionReaders(i).foreach(reachR(_, plus(d, a.actions(i).minDelay)))
+      a.actions.indices.foreach(i => if a.actions(i).physical then reachAction(i, 0L))
+      a.watchdogs.indices.foreach { i =>
+        a.watchdogReaders(i).foreach(reachR(_, 0L))
+        a.watchdogs(i).effects.foreach {
+          case x: Action[?] =>
+            a.findAction(x).filterNot(a.actions(_).physical).foreach(reachAction(_, 0L))
+          case _ => ()
+        }
+      }
+      a.crossEdges.foreach((_, _, e) =>
+        if e.physical then reachP(e.dst, plus(0L, e.delay.getOrElse(Duration.Zero)))
+      )
+      val out = Array.fill[Option[Long]](a.enclaveCount)(None)
+      while todo.nonEmpty do
+        val (d, isR, i) = todo.dequeue()
+        if isR && d == rDist(i) then
+          val ri = a.reactions(i)
+          ri.writePorts.foreach(reachP(_, d))
+          ri.effectActions.foreach(x => if !a.actions(x).physical then reachAction(x, d))
+        else if !isR && d == pDist(i) then
+          a.portReaders(i).foreach(reachR(_, d))
+          a.outEdges(i).foreach { e =>
+            val leaves = e.link.isDefined || encOfPort(e.src) != encOfPort(e.dst)
+            if leaves then
+              if !e.physical then
+                val k = encOfPort(e.src)
+                out(k) = Some(out(k).fold(d)(math.min(_, d)))
+            else reachP(e.dst, plus(d, e.delay.getOrElse(Duration.Zero)))
+          }
+      out.toVector
 
   /** Mode-entry kinds. */
   private enum Entry:
@@ -986,23 +1083,27 @@ object Engine:
 
     private def drainInbox(now: Long): Unit =
       drainRemote(now, midTag = false)
-      val ps = coord.underLock {
+      val (ps, ws) = coord.underLock {
         val b = mutable.ArrayBuffer.empty[Phys]
         var p = inbox.poll()
         while p != null do
           drained = math.min(drained, p.time)
           b += p
           p = inbox.poll()
-        b
+        val c = mutable.ArrayBuffer.empty[(Watchdog, Long, Option[String])]
+        var w = wdInbox.poll()
+        while w != null do
+          drained = math.min(drained, w._2)
+          c += w
+          w = wdInbox.poll()
+        (b, c)
       }
+      // Expiries first: a handler's logical action is at or after its expiry tag.
+      ws.foreach(w => asm.findWatchdog(w._1).foreach(insertWatchdog(_, w._2, WdFire(-1L, w._3))))
       // The action is gone if a mutation deleted its reactor.
       ps.foreach(p =>
         asm.findAction(p.action).foreach(scheduleAction(_, p.value, Duration.Zero, Some(p.time)))
       )
-      var w = wdInbox.poll()
-      while w != null do
-        asm.findWatchdog(w._1).foreach(insertWatchdog(_, w._2, WdFire(-1L, w._3)))
-        w = wdInbox.poll()
 
     // Watchdogs
 
@@ -1058,15 +1159,23 @@ object Engine:
           try
             locks.computeIfAbsent(w.owner, _ => new Object).synchronized {
               // Gone (a mutation deleted the reactor), stopped, restarted, or the loop claimed it.
-              if !gen(w).compareAndSet(g, g + 1) then false
+              // Under the owner's lock only this thread or the loop (also under it) claims.
+              if gen(w).get != g then false
               else
                 asm.findWatchdog(w) match
                   case None    => false
                   case Some(i) =>
-                    val (err, ops) = handlerError(i, Tag(exp, 0), now)
+                    val (err, ops, queued) = handlerError(i, Tag(exp, 0), now)
                     later = ops
-                    wdInbox.add((w, exp, err))
-                    true
+                    // The claim and the queued expiry (with the handler's logical actions) are
+                    // atomic for the coordinator: the physical floor stays at or below them.
+                    coord.underLock {
+                      gen(w).compareAndSet(g, g + 1) && {
+                        wdInbox.add((w, exp, err))
+                        queued.foreach(inbox.add)
+                        true
+                      }
+                    }
             }
           finally structure.readLock().unlock()
         catch
@@ -1086,13 +1195,26 @@ object Engine:
       armed.forEach { (w, ge) =>
         val (g, exp) = ge
         if Ordering[Tag].lteq(Tag(exp, 0), t) then
-          val _ = armed.remove(w, ge)
           // Under the owner's lock, as the handler thread: if it won, its expiry is queued.
           val fired = locks.computeIfAbsent(w.owner, _ => new Object).synchronized {
-            if !gen(w).compareAndSet(g, g + 1) then None
-            else asm.findWatchdog(w).map(i => i -> handlerError(i, Tag(exp, 0), now))
+            if gen(w).get != g then
+              val _ = armed.remove(w, ge)
+              None
+            else
+              asm.findWatchdog(w).flatMap { i =>
+                val (err, ops, queued) = handlerError(i, Tag(exp, 0), now)
+                // As in `fireWatchdog`: the floor stays at or below the claimed expiry.
+                coord.underLock {
+                  val _ = armed.remove(w, ge)
+                  Option.when(gen(w).compareAndSet(g, g + 1)) {
+                    drained = math.min(drained, exp)
+                    queued.foreach(inbox.add)
+                    (i, err, ops)
+                  }
+                }
+              }
           }
-          fired.foreach { case (i, (err, ops)) =>
+          fired.foreach { (i, err, ops) =>
             ops()
             insertWatchdog(i, exp, WdFire(-1L, err))
             claimed = true
@@ -1104,19 +1226,23 @@ object Engine:
       * reactor's failure (as the error's `toString`; an unsupervised one is thrown) and the
       * handler's other effects, to run by the caller.
       */
-    private def handlerError(i: Int, t: Tag, physNow: Long): (Option[String], () => Unit) =
+    private def handlerError(
+        i: Int,
+        t: Tag,
+        physNow: Long
+    ): (Option[String], () => Unit, Vector[Phys]) =
       val w = asm.watchdogs(i)
       try
         w.handler match
           case Body.Imperative(f, _) =>
             val ctx = HandlerCtx(w, t, physNow)
             f(ctx)
-            (None, ctx.applyAll())
+            (None, ctx.applyAll(), ctx.queued.toVector)
           case Body.Pure(_, _) | Body.Mutate(_, _) =>
             throw ReactorError(s"watchdog $w: pure handlers are not supported")
-          case Body.Empty => (None, () => ())
+          case Body.Empty => (None, () => (), Vector.empty)
       catch
-        case NonFatal(e) if faultable(w.owner) => (Some(e.toString), () => ())
+        case NonFatal(e) if faultable(w.owner) => (Some(e.toString), () => (), Vector.empty)
         case e: ReactorError                   => throw e
         case e: Exception                      =>
           throw ReactorError(s"watchdog $w handler failed at ${t.relativeTo(startTime)}: $e")
@@ -1127,6 +1253,10 @@ object Engine:
       def startTime: Long = Scheduler.this.startTime
       private val states = mutable.LinkedHashMap.empty[Int, Any]
       private val ops = mutable.ArrayBuffer.empty[() => Unit]
+
+      /** Real time: logical actions scheduled, queued with the expiry under the coordinator lock.
+        */
+      val queued = mutable.ArrayBuffer.empty[Phys]
 
       /** Applies the handler's state writes after it returned; returns its other effects. */
       def applyAll(): () => Unit =
@@ -1141,12 +1271,10 @@ object Engine:
       // Logical actions: relative to the expiry tag (fast mode runs the handler in the loop).
       def schedule[T](a: Action[T], v: T, extra: Duration): Unit =
         if !w.effects.contains(a) then no(s"schedule $a, which is not among its effects")
-        ops += { () =>
-          if a.physical then schedulePhysical(a, v, extra)
-          else if cfg.fast then scheduleAction(asm.actionId(a), v, extra, None)
-          else
-            val _ = inbox.add(Phys(a, v, tag.time + extra.max(Duration.Zero).toNanos))
-        }
+        if a.physical then ops += (() => schedulePhysical(a, v, extra))
+        else if cfg.fast then ops += (() => scheduleAction(asm.actionId(a), v, extra, None))
+        // Real time: queued with the expiry, under the coordinator's lock (see `fireWatchdog`).
+        else queued += Phys(a, v, tag.time + extra.max(Duration.Zero).toNanos)
       def stateGet[T](s: State[T]): T =
         if s.owner ne w.owner then no(s"read state $s of another reactor")
         val i = asm.stateId(s)
@@ -1942,7 +2070,7 @@ object Engine:
               if fire then
                 val err =
                   if cfg.fast then
-                    val (e, ops) = handlerError(i, g, now)
+                    val (e, ops, _) = handlerError(i, g, now)
                     ops()
                     e
                   else ev.error
@@ -2168,11 +2296,14 @@ object Engine:
 
     /** Physical time by which link `e` must be known at the current tag, else it is absent
       * (reactor-c STAA thread: t + maxwait + absent_after; LF's generator does not subtract the
-      * link delay, `FedASTUtils.findMaxSTAA`).
+      * link delay, `FedASTUtils.findMaxSTAA`). At a stop tag from a stop request (microstep > 0)
+      * reactor-c waits 0.
       */
     private def linkDeadline(e: ChannelEdge): Long =
       val aa = e.link.fold(Duration.Zero)(_.absentAfter)
-      if cfg.fast || centralized || aa == Duration.Forever then Long.MaxValue
+      if cfg.fast || centralized then Long.MaxValue
+      else if current.microstep > 0 && stopTag.contains(current) then current.time
+      else if aa == Duration.Forever then Long.MaxValue
       else coord.after(coord.after(current.time, maxwait), aa)
 
     /** The level from which link `e` must be resolved in a tag. Centralized: a link with no reader
@@ -2248,6 +2379,10 @@ object Engine:
     private[reactors] def inboxFloor(now: Long): Long =
       var t = math.min(now, drained)
       inbox.forEach(p => t = math.min(t, p.time))
+      // Real-time watchdogs: an expiry that is armed (its timer may lag) or fired but not drained
+      // gets the tag (exp, 0); the floor must not pass it.
+      wdInbox.forEach(w => t = math.min(t, w._2))
+      armed.forEach((w, ge) => if gen(w).get == ge._1 then t = math.min(t, ge._2))
       t
 
     private def inRegion(chain: List[Mode], m: Mode): Boolean = chain.exists(_ eq m)
@@ -2308,6 +2443,9 @@ object Engine:
 
     /** Fast mode: no waiting for physical time. */
     def fast: Boolean = cfg.fast
+
+    /** Reaction bodies take real time: a `sleep` blocks the calling thread. */
+    def realBodies: Boolean = platform.bodyTime == BodyTime.Real
 
     /** Ends the run at `t` after its last tag was processed. */
     def finishRun(t: Tag): RunResult =

@@ -98,6 +98,16 @@ trait FedPortSteps extends FederationSteps:
     )
   }
 
+  Then("""federated port {string} has the values {string} before the stop tag""") {
+    (port: String, exp: String) =>
+      val stop = requestedStopTag
+      Steps.equal(
+        showValues(fedMerged.valuesOf(port).filter((t, _) => Ordering[Tag].lt(t, stop))),
+        showValues(parseValues(exp)),
+        s"values of $port before $stop"
+      )
+  }
+
   Then("""federated port {string} has the values {string}""") { (port: String, exp: String) =>
     Steps.equal(
       showValues(fedMerged.valuesOf(port)),

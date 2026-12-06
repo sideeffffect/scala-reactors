@@ -84,6 +84,12 @@ has the symptom and the fix.
   (about 1 in 10 runs); `evalOn` to a separate thread did not help. Fix: a dedicated
   `ScheduledExecutorService` (`Engine.watchdogTimer` in
   `modules/core/src/reactors/Engine.scala`). Cost: that timer follows the real clock under `TestControl`.
+- **A blocking body also strands queued fibers:** a fiber woken from another thread can land in
+  the local queue of a compute worker that then runs `Thread.sleep` in a reaction body; it runs
+  only after the body (a federate missed a stop grant for 500 ms, Typelevel only, 1 in 13 runs
+  under load). Fix: run real-time bodies with `IO.blocking` (`runtime-typelevel` `Driver.runOne`):
+  the worker hands its queue to a replacement thread. Debug tip: log to an in-memory queue and
+  dump it in a shutdown hook; stderr logging changed the timing and hid the race (0 of 37 runs).
 - `Dispatcher.parallel(await = false)` drops tasks still queued at release and reports
   `IllegalStateException: supervisor already shutdown`. For a wake-up from any thread, keep the
   callback of an `IO.async` and call it directly; no dispatcher needed.
