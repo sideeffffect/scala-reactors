@@ -85,18 +85,56 @@ object ReactionSteps:
       out.set(log.get.takeRight(3))
     }
 
-  final class TwoWriters extends Reactor:
+  /** `n` reactions on one timer write 1, 2, ..., n to `out`. */
+  final class Writers(n: Int) extends Reactor:
     val out = output[Int]
     val t = timer()
-    reaction(t).effects(out)(out.set(1))
-    reaction(t).effects(out)(out.set(2))
+    (1 to n).foreach(i => reaction(t).effects(out)(out.set(i)))
 
-  final class TwoWritersTop extends Reactor:
-    val two = child(TwoWriters())
+  final class WritersTop(n: Int) extends Reactor:
+    val two = child(Writers(n))
     val s = child(Sink())
     connect(two.out, s.in)
     val seen = output[Int]
     reaction(two.out).effects(seen)(seen.set(two.out.get))
+
+  /** LF `DoubleTrigger.lf`: two timers at 0 trigger one reaction, which counts its runs. */
+  final class DoubleTrigger extends Reactor:
+    val t1 = timer()
+    val t2 = timer()
+    val runs = state(0)
+    val out = output[Int]
+    reaction(t1, t2).effects(out).named("both") {
+      runs.update(_ + 1)
+      out.set(runs.get)
+    }
+
+  /** Sums its present inputs; one run per tag. */
+  final class SumBoth extends Reactor:
+    val x = input[Int]
+    val w = input[Int]
+    val out = output[Int]
+    reaction(x, w)
+      .effects(out)
+      .named("sum")(out.set(x.getOption.getOrElse(0) + w.getOption.getOrElse(0)))
+
+  /** LF `DoubleReaction.lf`: two clocks feed both inputs of one reaction at each tag. */
+  final class DoubleReaction extends Reactor:
+    val c1 = child(Counter())
+    val c2 = child(Counter())
+    val d = child(SumBoth())
+    connect(c1.out, d.x)
+    connect(c2.out, d.w)
+
+  /** LF `Microsteps.lf`: `d.x` at (0, 0) and `d.y` at (0, 1), through a zero-delay action. */
+  final class Microsteps extends Reactor:
+    val d = child(SumBoth())
+    val repeat = logicalAction[Unit]()
+    reaction(startup).effects(d.x, repeat) {
+      d.x.set(1)
+      repeat.schedule(())
+    }
+    reaction(repeat).effects(d.w)(d.w.set(10))
 
   final class PureTop extends Reactor:
     val c = child(Counter())
@@ -259,7 +297,31 @@ trait ReactionSteps extends World:
   Given(
     """two reactions of one reactor that write 1 and then 2 to one output, read by a parent"""
   ) { () =>
-    program = Some(() => TwoWritersTop())
+    program = Some(() => WritersTop(2))
+  }
+
+  Given(
+    """three reactions of one reactor that write 1, 2 and then 3 to one output, read by a parent"""
+  ) { () =>
+    program = Some(() => WritersTop(3))
+  }
+
+  Given("""one reaction triggered by two timers that both fire at startup""") { () =>
+    program = Some(() => DoubleTrigger())
+  }
+
+  Given("""two clocks connected to the two inputs of one reaction""") { () =>
+    program = Some(() => DoubleReaction())
+  }
+
+  Given(
+    """one reaction triggered by two inputs, set at startup and one microstep later"""
+  ) { () =>
+    program = Some(() => Microsteps())
+  }
+
+  Then("""the reaction {string} runs once at each of the tags {tagList}""") {
+    (n: String, ts: Vector[Tag]) => Steps.equal(tagsOf(n), ts, s"runs of $n")
   }
 
   Given("""a counter connected to a pure doubler""") { () =>
