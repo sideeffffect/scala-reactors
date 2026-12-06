@@ -142,6 +142,9 @@ rule ScalaSourceIsEmitted {
 -- targets, not Cpp or Rust; raw/lingua-franca/2026-12-06-lfc-keepalive-physical-actions.md): a
 -- program with a physical action and no `keepalive` property runs with keepalive = true, and a
 -- warning says so. Without it the run would starve before any outside event (008, Starvation).
+-- Only physical actions of the program count. A connection between enclaves does not: lfc runs this
+-- check before CEnclavedReactorTransformation adds `_EnclaveConnection` and its physical action
+-- (raw/lingua-franca/2026-12-06-lfc-generator-order-keepalive-enclaves.md).
 rule PhysicalActionImpliesKeepalive {
     when: source: GeneratedSource.created
     requires: source.request.file.keepalive = null

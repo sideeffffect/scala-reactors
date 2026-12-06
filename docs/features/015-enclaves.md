@@ -146,10 +146,21 @@ Ported LF tests (`test/C/src/enclave`): `EnclaveRequestStop`, `PhysicalEnclavedC
 - **`@maxwait` on an enclave** is an extension: in LF `@maxwait` is for federates of a
   decentralized federation. Here an enclave can use the same decentralized rule; the late
   message is the LF `tardy` case, a `Tardy` fault under a supervisor.
-- **Keepalive is explicit.** lfc turns `keepalive` on for every program with an enclave
-  connection, because its library reactor `_EnclaveConnection` has a physical action
-  (`GeneratorUtils.accommodatePhysicalActionsIfPresent`). Here keepalive is explicit, as for
-  physical actions ([007](007-physical-actions.md), [008](008-startup-shutdown-stop.md)). The
-  ports of `PhysicalEnclavedConnection` and `ContainedEnclaveToParent` set it. Without it, the
-  sink of `PhysicalEnclavedConnection` starves after its 1 ms timer and never gets the value.
+- **Starvation with a timeout (open).** reactor-c with enclaves starves an environment only when
+  its next tag is `FOREVER` (`_lf_next_locked`, `LF_ENCLAVES` branch). With a timeout,
+  `get_next_event_tag` gives at most the stop tag, so no enclave starves before the timeout.
+  This project starves an enclave also with a timeout (`EnclaveStarves`). So the ports of
+  `PhysicalEnclavedConnection` and `ContainedEnclaveToParent` (C: no `keepalive`) set
+  `keepalive`. Without it, the sink of `PhysicalEnclavedConnection` starves after its 1 ms timer
+  and never gets the value, and `ContainedEnclaveToParent` shuts down at (975 ms, 1), not at 1 s.
+  Open: follow reactor-c in `Engine`.
+
+Not a deviation: keepalive is explicit, as in lfc. lfc does **not** turn `keepalive` on for an
+enclave connection, although its library reactor `_EnclaveConnection` has a physical action:
+`GeneratorBase` checks for physical actions (`GeneratorUtils.accommodatePhysicalActionsIfPresent`)
+before `CEnclavedReactorTransformation` adds `_EnclaveConnection` to the program
+([raw](../../raw/lingua-franca/2026-12-06-lfc-generator-order-keepalive-enclaves.md)). The C test
+`ConnectionNoDelay.lf` confirms it: an enclave connection, no timeout, no keepalive, and the
+program ends by starvation. The LF→Scala generator ([023](023-lf-scala-generator.md)) follows
+lfc: an enclave connection does not set keepalive.
 - **Supervision does not cross enclaves**: a supervised child may not be or contain an enclave.
