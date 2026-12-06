@@ -1,0 +1,103 @@
+# Scala to LF Exporter
+
+`lfs gen-lf <class>` writes an assembled Scala reactor program as an LF file with `target Scala`.
+The parser, the validator and the Scala generator accept the result again. So a program written
+in the Scala DSL can be read, checked and drawn with the LF tools. LF has no exporter from a host
+language upstream: this is own work. The LF it writes follows the upstream grammar.
+
+| Artefact | Path |
+|---|---|
+| Spec | [`specs/024-lf-exporter.allium`](../../specs/024-lf-exporter.allium) |
+| Scenarios | [`features/024-lf-exporter/`](../../features/024-lf-exporter/) |
+| Code | `modules/lf/src/reactors/tools/LfExporter.scala` (`LfExporter.toLf`, `exportModel`), `SupervisionLf.scala` (`specOf`, `attribute`) |
+| Wiki | [LF Tools](../../wiki/project/lf-tools.md), [Federation Implementation](../../wiki/project/federation-implementation.md) |
+
+## The round trip
+
+```mermaid
+sequenceDiagram
+  participant S as Scala DSL program
+  participant E as LfExporter.toLf
+  participant P as LfParser
+  participant V as Validator / Elaborator
+  participant G as ScalaGenerator
+  S->>E: assembled Reactor or Federation
+  E-->>P: LF text (target Scala)
+  P-->>V: AST
+  V-->>V: no errors, same levels as the Scala program
+  P-->>G: AST
+  G-->>S: Scala source again
+```
+
+```scala
+final class Hello extends Reactor:
+  val out = output[Int]
+  val t = timer(Duration.Zero, 10.ms)
+  val n = state(0)
+  reaction(t).effects(out) {
+    n.update(_ + 1)
+    out.set(n.get)
+  }
+final class Top extends Reactor:
+  val h = child(Hello())
+```
+
+```lf
+target Scala
+reactor Hello {
+  output out: Int
+  timer t(0, 10 ms)
+  state n: Int = 0
+  reaction(t) -> out {=
+    n.update(_ + 1)
+    out.set(n.get)
+  =}
+}
+main reactor Top { h = new Hello() }
+```
+
+Reaction bodies come from the source text that a macro captures. Recorded LF expressions
+(`lfSource`) win over values.
+
+## Rules
+
+- **FederationExportsAsFederatedReactor**: a `Federation` exports as `federated reactor X at host`
+  with `at host;` per federate, `@maxwait(d)`, `@absent_after(d)`, `after d` and `tardy {= =}`.
+- **ReactorExportsAsMainReactor**: a plain reactor exports as `main reactor`; there is no
+  `coordination`.
+- **WatchdogIsExported**: `watchdog(5.ms, a)(...)` exports as `watchdog w(5 ms) -> a {= ... =}`.
+- **EnclaveIsExported**: `enclave(Leaf())` exports as `@enclave`; with a maxwait also
+  `@maxwait(20 ms)`.
+- **DeadlineFaultIsExported**: `.deadlineFault(3.ms)` exports as `@deadline_fault` on the
+  reaction; a plain deadline has no attribute.
+- **SupervisorIsExported**: `supervise(r)` exports as `@supervise(children = "r")` on the fault
+  action. Parameters with default values are left out.
+
+Invariants:
+
+- **CoordinationIsExplicit**: every exported federation writes `coordination`, `decentralized` too.
+- **ExportRoundTrips**: the exported LF parses, validates without errors, and generates back.
+- **ExportKeepsLevels**: for any random network, the exported LF elaborates to the levels of the
+  Scala network (300 cases per family).
+
+```mermaid
+flowchart TB
+  fed["Federation(Centralized, Host(10.0.0.1, 15100))"] --> lf1["target Scala { coordination: centralized }<br/>federated reactor Fed at 10.0.0.1:15100"]
+  fs["federate(Src(), at = Host(10.0.0.2, 15101), maxwait = Some(10.ms))"] --> lf2["@maxwait(10 ms) s = new Src() at 10.0.0.2:15101;"]
+  lk["link(..., Some(5.ms), absentAfter = 2.ms)"] --> lf3["@absent_after(2 ms) s.out -> d.in after 5 ms"]
+  td[".tardy(...)"] --> lf4["tardy {= ... =}"]
+```
+
+## Limits
+
+- Inheritance is flattened: a subclass exports all inherited members, without `extends`.
+- One LF class per Scala class: the first instance defines it.
+- A reference to one bank member cannot be written in LF: it is an error.
+
+## Deviations from upstream
+
+- `coordination` is always written for a federation. This project defaults to decentralized,
+  upstream LF to centralized. An omitted key would change the meaning for `lfc`. With the key, the
+  file means the same under both defaults (alignment found by the federated round trip,
+  2026-12-06).
+- `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions.

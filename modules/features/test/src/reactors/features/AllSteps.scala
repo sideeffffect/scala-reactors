@@ -12,8 +12,12 @@ trait AllSteps
     with EnclaveSteps
     with FederationSteps
     with InterplaySteps
+    with LfDiagramSteps
+    with LfExporterSteps
     with LfFormatterSteps
     with LfParserSteps
+    with LfScalaGeneratorSteps
+    with LfValidatorSteps
     with LifecycleSteps
     with LogicalActionSteps
     with LogicalTimeSteps

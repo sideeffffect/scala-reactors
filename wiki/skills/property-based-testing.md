@@ -38,7 +38,7 @@ Mix: `class S extends CatsEffectSuite with ScalaCheckEffectSuite`, then
 | `features/006-logical-actions`, `features/007-physical-actions` ("for any" scenarios, both families; was `ActionPropertySuite`) | model-based | physical action fed from outside under a virtual clock (`Family.runVirtual`): tag = physical call time + min delay, same instant piles up; logical and physical action `min_spacing` with all four policies = a model of the `lf_schedule_trigger` rules (physical: cases where `replace`/`update` race with an event due at the call instant are skipped; logical: `min_spacing` 0 included); fixed same-tag collision cases from the cross-target experiment ([Action Collision Semantics](../reactors/action-collision-semantics.md)) |
 | `features/021-lf-formatter` (`LfFormatterSteps`; was `ParserPropertySuite`) | round trip | random ASTs (`AstGen.scala`, almost the whole grammar, with a `Shrink[Model]`): `parse(format(m)) == m`, `format` idempotent, each member alone round-trips |
 | `features/020-lf-parser` (`LfParserSteps`; was `ParserFuzzSuite`) | mutation fuzzing | corpus files with 1–4 edits (delete, insert LF token, duplicate, swap, delete line), token soup, random ASCII: parser never throws (incl. `StackOverflowError`), error positions point at real lines, accepted input round-trips |
-| `modules/lf/test/src/reactors/tools/DifferentialPropertySuite.scala` | differential | same network as Scala DSL (`Assembly.of`) and as LF text (`RandomNetworks.toLf` → parser → `Validator` / `Elaborator`): same loops, levels, precedence, edges; `LfExporter` output validates and elaborates to the same levels |
+| `features/022-lf-validator`, `features/024-lf-exporter` (steps `LfValidatorSteps`, `LfExporterSteps`; was `DifferentialPropertySuite`) | differential | same network as Scala DSL (`Assembly.of`) and as LF text (`RandomNetworks.toLf` → parser → `Validator` / `Elaborator`): same loops, levels, precedence, edges; `LfExporter` output validates and elaborates to the same levels |
 
 `modules/core/test/src/reactors/RandomNetworks.scala` holds the generator, the reactors (`RNode`, `RNet`),
 the reference simulator, the graph oracle and the LF printer. `lf.test` depends on `core.test`
@@ -123,13 +123,11 @@ constraint has a comment in `AstGen.scala`. Never add one without such a reason.
 ```sh
 ./mill runtime-typelevel.test.testOnly reactors.NetworkPropertySuite
 ./mill features-typelevel.test + features-zio.test   # "for any" scenarios of the features
-./mill lfs-typelevel.test.testOnly reactors.cli.typelevel.TypelevelDifferentialPropertySuite
 ./mill features-typelevel.test + features-zio.test   # LF parser and formatter properties, as scenarios
 ```
 
-The `lf` suites are abstract; the `lfs-*` modules run them (zio side: `lfs-zio.test`,
-`ZioDifferentialPropertySuite`). The LF parser and formatter properties are scenarios that run on
-both families.
+The LF parser, formatter and differential properties are "for any" scenarios that run on both
+families (`PropertyCheck.run` in a step).
 
 A failure prints `Failing seed: ...`. To replay it, temporarily add
 `override def scalaCheckInitialSeed = "<seed>"` to the suite.

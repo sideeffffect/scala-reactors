@@ -1,0 +1,187 @@
+package reactors.features.steps
+
+import com.chilipiper.allium.model.syntax.*
+import com.chilipiper.allium.scalacheck.PropertyCheck
+import org.scalacheck.Prop
+import reactors.*
+import reactors.RandomNetworks.*
+import reactors.features.Steps
+import reactors.tools.*
+
+import scala.util.Try
+
+object LfValidatorSteps:
+  def levels(a: Assembly): Map[String, Int] =
+    a.reactions.map(r => r.reaction.fqn -> r.level).toMap
+
+  def precedence(a: Assembly): Set[(String, String)] =
+    a.precedence.map((x, y) => a.reactions(x).reaction.fqn -> a.reactions(y).reaction.fqn).toSet
+
+  def edges(a: Assembly): Set[(String, String, Option[Duration])] =
+    a.edges.map(e => (a.ports(e.src).fqn, a.ports(e.dst).fqn, e.delay)).toSet
+
+  def names(s: String): Vector[String] = s.split(",").map(_.trim).filter(_.nonEmpty).toVector
+
+/** Steps of `features/022-lf-validator`. */
+trait LfValidatorSteps extends LfToolsWorld:
+  import LfValidatorSteps.*
+
+  private var diagnostics = Vector.empty[Diagnostic]
+
+  private def errorMessages: Vector[String] = diagnostics.filter(_.isError).map(_.message)
+
+  private def reactorNamed(fqn: String): Reactor =
+    assembled.reactors
+      .find(_.fqn == fqn)
+      .getOrElse(throw AssertionError(s"no reactor $fqn in ${assembled.reactors.map(_.fqn)}"))
+
+  private def supervisorNamed(n: String): Supervisor =
+    assembled.supervisors
+      .find(_.name == n)
+      .getOrElse(throw AssertionError(s"no supervisor $n in ${assembled.supervisors}"))
+
+  private def reactionNamed(fqn: String): ReactionInfo =
+    assembled.reactions
+      .find(_.reaction.fqn == fqn)
+      .getOrElse(throw AssertionError(s"no reaction $fqn in ${levels(assembled).keys}"))
+
+  Given(
+    """^a supervisor action with the attribute @supervise\((.*)\) over the child "([^"]*)" of class W in a reactor with the initial mode M$"""
+  ) { (attr: String, child: String) =>
+    lfText = Some(
+      s"""target Scala
+         |reactor W { }
+         |main reactor { $child = new W()  initial mode M { }  @supervise($attr) logical action s: Vector<Fault> }
+         |""".stripMargin
+    )
+  }
+
+  When("""the LF validator checks the program""") { () =>
+    diagnostics = Validator.validate(lfProgram(lfSource))
+  }
+
+  Then("""the validator reports no errors""") { () =>
+    Steps.equal(errorMessages, Vector.empty, "errors")
+  }
+
+  Then("""the validator reports an error that mentions {string}""") { (frag: String) =>
+    Steps.check(
+      errorMessages.exists(_.contains(frag)),
+      s"no error with '$frag' in:\n${errorMessages.mkString("\n")}"
+    )
+  }
+
+  Then("""the validator reports no error that mentions {string}""") { (frag: String) =>
+    Steps.check(
+      !errorMessages.exists(_.contains(frag)),
+      s"an error with '$frag' in:\n${errorMessages.mkString("\n")}"
+    )
+  }
+
+  Then("""every LF time unit is valid in a timer, an after delay and a deadline""") { () =>
+    Duration.units.keys.toVector.sorted.foreach { u =>
+      val text =
+        s"""target Scala
+           |reactor P { input in: int  output out: int  timer t(1 $u, 2 $u)
+           |  reaction(t) -> out {= out.set(1) =} deadline(3 $u) {= () =} }
+           |reactor Q { input in: int  reaction(in) {= () =} }
+           |main reactor { p = new P()  q = new Q()  p.out -> q.in after 4 $u }
+           |""".stripMargin
+      Steps.equal(lfErrors(text), Vector.empty, s"errors with unit $u")
+    }
+  }
+
+  Then("""reaction {string} has a lower level than reaction {string}""") { (a: String, b: String) =>
+    val ls = levels(assembled)
+    Steps.check(ls(a) < ls(b), s"levels: $ls")
+  }
+
+  Then("""the supervisor {string} supervises {string}""") { (n: String, cs: String) =>
+    Steps.equal(supervisorNamed(n).children.map(_.fqn), names(cs), s"children of $n")
+  }
+
+  Then("""the supervisor {string} watches {string}""") { (n: String, ws: String) =>
+    Steps.equal(supervisorNamed(n).strategy.watched.map(_.fqn), names(ws), s"watched by $n")
+  }
+
+  Then(
+    """the supervisor {string} has scope rest_for_one, restart delay {duration}, at most {int} restarts within {duration}"""
+  ) { (n: String, delay: Duration, max: Int, within: Duration) =>
+    val st = supervisorNamed(n).strategy
+    Steps.equal(st.scope, RestartScope.RestForOne, "scope")
+    Steps.equal((st.restartDelay, st.maxRestarts, st.within), (delay, max, within), "intensity")
+  }
+
+  Then(
+    """the supervisor {string} resumes after a crash and switches mode after an expired watchdog"""
+  ) { (n: String) =>
+    val st = supervisorNamed(n).strategy
+    Steps.equal(st.decide(Fault.Crashed("x", "y", "z")), Directive.Resume, "crash")
+    Steps.check(
+      st.decide(Fault.WatchdogExpired("x", "y")).isInstanceOf[Directive.Switch],
+      "an expired watchdog does not switch mode"
+    )
+  }
+
+  Then("""the elaborated program has one action {string}""") { (n: String) =>
+    Steps.equal(assembled.actions.map(_.name).filter(_ == n), Vector(n), s"actions named $n")
+  }
+
+  Then("""the elaborated reactors with a maxwait are {string}""") { (s: String) =>
+    val exp = names(s).map { kv =>
+      val Array(k, v) = kv.split(" = ")
+      k -> Steps.duration(v)
+    }.toMap
+    val got = assembled.reactors.flatMap(r => r.maxwait.map(r.fqn -> _)).toMap
+    Steps.equal(got, exp, "maxwait")
+  }
+
+  Then("""reactor {string} is an enclave""") { (fqn: String) =>
+    Steps.check(reactorNamed(fqn).isEnclave, s"$fqn is not an enclave")
+  }
+
+  Then("""there is no elaborated reactor {string}""") { (fqn: String) =>
+    Steps.check(!assembled.reactors.exists(_.fqn == fqn), s"$fqn exists")
+  }
+
+  Then(
+    """the elaborated program has {int} enclaves and {int} connection(s) between enclaves"""
+  ) { (n: Int, cross: Int) =>
+    Steps.equal(assembled.enclaveCount, n, "enclaves")
+    Steps.equal(assembled.crossEdges.size, cross, "connections between enclaves")
+  }
+
+  Then("""reaction {string} turns a missed deadline into a fault""") { (fqn: String) =>
+    Steps.check(reactionNamed(fqn).reaction.deadlineIsFault, s"$fqn: deadline is not a fault")
+  }
+
+  Then("""reaction {string} does not turn a missed deadline into a fault""") { (fqn: String) =>
+    Steps.check(!reactionNamed(fqn).reaction.deadlineIsFault, s"$fqn: deadline is a fault")
+  }
+
+  Then(
+    """for any random network, the validator reports a causality loop exactly when the Scala DSL assembly does"""
+  ) { () =>
+    val prop = Prop.forAll(genNet(loops = true)) { spec =>
+      val scalaLoop =
+        Try(Assembly.of(RNet(spec))).failed.toOption.exists(_.getMessage.contains("causality loop"))
+      val errs = lfErrors(toLf(spec))
+      errs.exists(_.contains("causality loop")) == scalaLoop &&
+      errs.forall(_.contains("causality loop"))
+    }
+    PropertyCheck.run("LoopVerdictAgreesWithDsl", prop, minSuccessfulTests = 300).orThrow
+  }
+
+  Then(
+    """for any random network, the elaborated LF and the Scala DSL have the same levels, precedence and connections"""
+  ) { () =>
+    val prop = Prop.forAll(genNet()) { spec =>
+      val s = Assembly.of(RNet(spec))
+      Elaborator.assemble(lfProgram(toLf(spec))) match
+        case Left(ds) => Prop.falsified :| ds.mkString("\n")
+        case Right(l) =>
+          Prop(levels(l) == levels(s) && precedence(l) == precedence(s) && edges(l) == edges(s)) :|
+            toLf(spec)
+    }
+    PropertyCheck.run("ElaborationAgreesWithDsl", prop, minSuccessfulTests = 300).orThrow
+  }

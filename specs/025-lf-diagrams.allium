@@ -1,0 +1,90 @@
+-- allium: 3
+-- Diagrams of an elaborated LF program (`lfs diagram`): Graphviz `dot` and Mermaid `flowchart`.
+-- Reactors are clusters with their ports, timers, actions and reactions; connections and the
+-- trigger and effect edges of reactions are arrows; optional precedence edges.
+-- Upstream: the LF tools draw diagrams with KLighD (VS Code extension, Epoch); they have no
+-- Graphviz or Mermaid export. The drawn elements follow the LF diagram conventions of the
+-- handbook (reactors as boxes, reactions with their triggers and effects, `after` on
+-- connections) and the precedence graph of the thesis (wiki/reactors/precedence-graph.md).
+-- Implementation: modules/lf/src/reactors/tools/Diagram.scala `Diagram.dot`, `Diagram.mermaid`.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- An elaborated and assembled program (see 022-lf-validator).
+external entity AssembledProgram {
+    reactor_names: Set<String>
+    precedence_edge_count: Integer
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+entity Diagram {
+    program: AssembledProgram
+    format: graphviz | mermaid
+    precedence_option: Boolean
+    -- The first word of the text: `digraph` or `flowchart`.
+    header: String
+    -- Names of the reactors drawn as clusters or subgraphs.
+    drawn_reactors: Set<String>
+    drawn_precedence_edges: Integer
+}
+
+-- A connection drawn in a diagram.
+entity DrawnConnection {
+    diagram: Diagram
+    delay: Duration?
+    -- `after <delay>` for a delayed connection; empty otherwise.
+    label: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Graphviz source starts with `digraph`.
+rule GraphvizDiagramIsDigraph {
+    when: diagram: Diagram.created
+    requires: diagram.format = graphviz
+    ensures: diagram.header = "digraph"
+}
+
+-- Mermaid source starts with `flowchart`.
+rule MermaidDiagramIsFlowchart {
+    when: diagram: Diagram.created
+    requires: diagram.format = mermaid
+    ensures: diagram.header = "flowchart"
+}
+
+-- With the precedence option, every precedence edge of the assembly is drawn.
+rule PrecedenceEdgesAreDrawn {
+    when: diagram: Diagram.created
+    requires: diagram.precedence_option
+    ensures: diagram.drawn_precedence_edges = diagram.program.precedence_edge_count
+}
+
+-- A delayed connection carries its `after` delay as a label.
+rule ConnectionDelayIsLabelled {
+    when: connection: DrawnConnection.created
+    requires: connection.delay != null
+    ensures: connection.label = "after"
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Every reactor instance (each bank member too) appears in the diagram.
+invariant EveryInstanceIsDrawn {
+    for d in Diagrams:
+        d.drawn_reactors = d.program.reactor_names
+}
+
+-- Without the precedence option, no precedence edge is drawn.
+invariant NoPrecedenceEdgesByDefault {
+    for d in Diagrams:
+        not d.precedence_option implies d.drawn_precedence_edges = 0
+}
