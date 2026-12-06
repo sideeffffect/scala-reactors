@@ -289,6 +289,8 @@ alternating pairs, `-f 1`, 5 × 2 s warm-up, 10 × 2 s measurement; mean ms/op (
 The new path was faster than the old one in each of the 3 pairs and each shape. `IO.blocking`
 cost +21 % (chain) to +53 % (fanW4) per reaction over plain `IO`; own threads +6 % and +14 %
 (fan: no cost). Pool creation per run is in the numbers.
+Final code (`a2a88f7`, idle-timeout pool), one run `-f 1`, load 4–9: Real/Virtual chain
+123/130, fan 90/85, fanW4 345/316 ms.
 
 `BodyBench` (one run, `-f 2`, µs per 100 000 bodies): `computeDelay` 1785 ± 409,
 `computeBlocking` 2645 ± 71, `ownThreadDelay` 1469 ± 30. Back-to-back `IO.blocking` costs only
