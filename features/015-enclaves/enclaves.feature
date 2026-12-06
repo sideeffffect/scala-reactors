@@ -5,12 +5,12 @@ Feature: Enclaves
   Spec: specs/015-enclaves.allium. Document: docs/features/015-enclaves.md.
 
   @obligation:rule-success.EnclaveStartsTag @obligation:rule-success.MessageCrosses
-  @obligation:invariant.OneTracePerProgram @obligation:invariant.NoLateMessageWithoutMaxwait
+  @obligation:invariant.OneTracePerProgram
   Scenario: invariant OneTracePerProgram — enclaves give the tags and values of the program without enclaves
     Then the sink sees 11 values, and the same tags and values with the source an enclave, the sink an enclave, or both
 
   @obligation:rule-success.MessageCrosses @obligation:rule-failure.EnclaveStarves.3
-  Scenario: rule MessageCrosses — delayed and microstep connections between enclaves
+  Scenario: rule MessageCrosses, EnclaveStarves — delayed and microstep connections between enclaves
     # The sink enclave has no events of its own; it does not starve while its upstream can send.
     Then across enclaves, a connection after 50 ms delivers at 50 ms and 150 ms
     And across enclaves, a connection after 0 delivers one microstep later, at 0 ms microstep 1 and 100 ms microstep 1
@@ -46,7 +46,8 @@ Feature: Enclaves
     Then the receiver gets every message at its own tag: 0 ms, 50 ms, 100 ms and 150 ms
     And no message is late
 
-  Scenario: fast mode ignores maxwait
+  @obligation:rule-success.EnclaveStartsTag
+  Scenario: rule EnclaveStartsTag — fast mode ignores maxwait: a receiver starts a tag only when its upstream allows
     Given a sender enclave that blocks 80 ms at 50 ms and a supervised receiver enclave with "maxwait 5 ms"
     When the program runs in fast mode with timeout 160 ms
     Then no message is late
@@ -69,7 +70,7 @@ Feature: Enclaves
 
   @obligation:rule-success.PhysicalMessageCrosses @obligation:invariant.PhysicalConnectionIsNoUpstream
   @obligation:rule-failure.EnclaveStarves.2
-  Scenario: rule PhysicalMessageCrosses — a physical connection between enclaves does not stall the receiver (LF PhysicalEnclavedConnection)
+  Scenario: rule PhysicalMessageCrosses, EnclaveStarves — a physical connection between enclaves does not stall the receiver (LF PhysicalEnclavedConnection)
     # No keepalive, as in C: with a timeout the sink does not starve after its 1 ms timer.
     Given the LF test program "PhysicalEnclavedConnection"
     When the program runs with the options of its LF target
@@ -112,13 +113,6 @@ Feature: Enclaves
       | port                | values    |
       | main.e{1,2}.stopped | 0 @ 1 s   |
 
-  Scenario: without enclaves the same program starves before the timeout (008 Starvation)
-    Given the LF test program "ShutdownStarvation1 + timeout 1 s + no enclaves"
-    When the program runs with the options of its LF target
-    Then the ports carry these values at these tags:
-      | port                | values     |
-      | main.e{1,2}.stopped | 0 @ 0 ms/1 |
-
   @obligation:rule-failure.EnclaveStarves.1
   Scenario: rule EnclaveStarves — with keepalive an enclave without events does not starve (ShutdownStarvation2 with keepalive)
     # The first enclave requests stop at 1 s; the second waits until then.
@@ -131,7 +125,7 @@ Feature: Enclaves
       | main.e2.stopped     | 0 @ 1 s/1 |
 
   @obligation:rule-success.MessageCrosses @obligation:rule-failure.EnclaveStarves.2
-  Scenario: rule MessageCrosses — an enclave inside a container sends to its parent with a delay (LF ContainedEnclaveToParent)
+  Scenario: rule MessageCrosses, EnclaveStarves — an enclave inside a container sends to its parent with a delay (LF ContainedEnclaveToParent)
     # No keepalive, as in C: the run ends at the timeout, not by starvation at (975 ms, 1).
     Given the LF test program "ContainedEnclaveToParent"
     When the program runs with the options of its LF target
@@ -140,3 +134,10 @@ Feature: Enclaves
       | main.r.got     | 0 @ 50 ms; 100 @ 150 ms; 200 @ 250 ms; 300 @ 350 ms; 400 @ 450 ms; 500 @ 550 ms; 600 @ 650 ms; 700 @ 750 ms; 800 @ 850 ms; 900 @ 950 ms |
       | main.r.ordered | true @ 50 ms; true @ 75 ms; true @ 150 ms; true @ 175 ms; true @ 250 ms; true @ 275 ms; true @ 350 ms; true @ 375 ms; true @ 450 ms; true @ 475 ms; true @ 550 ms; true @ 575 ms; true @ 650 ms; true @ 675 ms; true @ 750 ms; true @ 775 ms; true @ 850 ms; true @ 875 ms; true @ 950 ms; true @ 975 ms |
       | main.r.counts  | 10 10 @ 1 s |
+
+  @obligation:rule-success.MessageCrosses
+  Scenario: rule MessageCrosses — a message after the receiver's last tag is dropped, without a Tardy fault for a supervised sink
+    # The sender sends tag 50 ms at physical >= 250 ms; the receiver stops at 120 ms.
+    Given a sender enclave that blocks 200 ms at 50 ms and a receiver enclave with maxwait 20 ms whose sink is supervised
+    When the program runs in real time with timeout 120 ms
+    Then the message of 50 ms was sent after 250 ms and is dropped without a fault

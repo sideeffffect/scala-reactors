@@ -12,7 +12,7 @@ Feature: Parameters
       | 42 |
 
   @obligation:rule-failure.DefaultApplies.1 @obligation:rule-success.ArgumentOverridesDefault @obligation:rule-entity-creation.ArgumentOverridesDefault.1
-  Scenario: rule ArgumentOverridesDefault — an argument replaces the default
+  Scenario: rule ArgumentOverridesDefault, DefaultApplies — an argument replaces the default
     When the LF program "parameters/ParameterizedState" runs
     Then the example port "main.b.out" carries the values:
       | 7 |
@@ -65,7 +65,7 @@ Feature: Parameters
       | 1 |
 
   @obligation:rule-success.CommandLineOverride @obligation:rule-entity-creation.CommandLineOverride.1 @obligation:rule-failure.CommandLineValueRejected.1
-  Scenario: rule CommandLineOverride — `--period 500 msec --expected 11 --value 2.71828` (upstream CCliTest)
+  Scenario: rule CommandLineOverride, CommandLineValueRejected — `--period 500 msec --expected 11 --value 2.71828` (upstream CCliTest)
     When the LF program "parameters/CommandLineParam" runs with the arguments "--period 500 msec --expected 11 --value 2.71828"
     Then the example port "main.p.total" carries the values:
       | 11 |
@@ -95,7 +95,7 @@ Feature: Parameters
     And the output of the generated main has a line that contains "Elapsed logical time: 5 s"
 
   @obligation:rule-failure.CommandLineOverride.1 @obligation:rule-failure.CommandLineWidthRejected.1
-  Scenario: rule CommandLineOverride — a parameter of a contained reactor is not a command-line option
+  Scenario: rule CommandLineOverride, CommandLineWidthRejected — a parameter of a contained reactor is not a command-line option
     When the LF program "parameters/WidthParameter" runs with the arguments "--n 4"
     Then the arguments are rejected with an error that mentions "unknown option --n"
 
@@ -106,7 +106,7 @@ Feature: Parameters
     Then the arguments are rejected with an error that mentions "unknown option --weights"
 
   @obligation:rule-success.CommandLineWidthRejected @obligation:rule-entity-creation.CommandLineWidthRejected.1 @obligation:rule-failure.CommandLineOverride.3
-  Scenario: rule CommandLineWidthRejected — a parameter that sets a width cannot change on the command line
+  Scenario: rule CommandLineWidthRejected, CommandLineOverride — a parameter that sets a width cannot change on the command line
     When the LF program "parameters/WidthParameter" runs with the arguments "--width 4"
     Then the arguments are rejected with an error that mentions "multiport and bank widths are not supported"
 
@@ -222,7 +222,7 @@ Feature: Parameters
     Then the validator reports no errors
 
   @obligation:rule-failure.ReservedMainParameterName.2 @obligation:rule-failure.ParameterNeedsDefault.1 @obligation:rule-failure.DefaultNotFromParameter.1
-  Scenario: rule ParameterNeedsDefault — parameters with literal defaults and free names are valid
+  Scenario: rule ParameterNeedsDefault, ReservedMainParameterName, DefaultNotFromParameter — parameters with literal defaults and free names are valid
     Given the LF program for the tools:
       """
       target Scala

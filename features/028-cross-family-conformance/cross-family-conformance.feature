@@ -6,7 +6,7 @@ Feature: Cross-family conformance
   Spec: specs/028-cross-family-conformance.allium. Document: docs/features/028-cross-family-conformance.md.
 
   @obligation:rule-success.RunMatchesReference @obligation:rule-entity-creation.RunMatchesReference.1 @obligation:rule-failure.TimingDependentProgramRuns.1
-  Scenario: rule RunMatchesReference — each deterministic conformance program gives the reference trace
+  Scenario: rule RunMatchesReference, TimingDependentProgramRuns — each deterministic conformance program gives the reference trace
     Then each deterministic conformance program, run in fast mode with 1 worker, gives its reference trace and final tag
 
   @obligation:rule-success.RunMatchesReference
@@ -19,7 +19,7 @@ Feature: Cross-family conformance
     And each interplay program, run in fast mode with 1 and with 4 workers, gives its reference trace and final tag
 
   @obligation:rule-success.TimingDependentProgramRuns @obligation:rule-entity-creation.TimingDependentProgramRuns.1 @obligation:rule-failure.RunMatchesReference.1
-  Scenario: rule TimingDependentProgramRuns — conformance programs with enclaves run without error and have no reference trace
+  Scenario: rule TimingDependentProgramRuns, RunMatchesReference — conformance programs with enclaves run without error and have no reference trace
     Then the timing-dependent conformance programs are the 13 with enclaves
     And each timing-dependent conformance program runs in fast mode without error and has no reference trace
 

@@ -101,6 +101,7 @@ Feature: Mutations
     Given the mutation program "a reactor that connects a ticker to a new worker at startup and disconnects it at 20 ms"
     Then every mutation has a lower level than each reaction of its reactor and of the reactors inside it
 
+  @obligation:invariant.MutationsBeforeContainedReactions
   Scenario: invariant MutationsBeforeContainedReactions — a mutation triggered by a contained reactor's output is a causality loop
     Given a mutation triggered by an output of a contained reactor
     When the program runs in fast mode with timeout 10 ms
@@ -110,17 +111,44 @@ Feature: Mutations
   Scenario: invariant WorkersDoNotChangeTrace — for any sequence of structural changes, parallel workers give the trace of one worker
     Then for any sequence of creates, connects, disconnects and deletes, a run with 2, 4 or 8 workers gives the trace of one worker
 
-  Scenario: the sieve of Eratosthenes grows a filter per prime, with the same trace on 4 workers
+  @obligation:invariant.WorkersDoNotChangeTrace
+  Scenario: invariant WorkersDoNotChangeTrace — the sieve of Eratosthenes grows a filter per prime, with the same trace on 4 workers
     Given the mutation program "the sieve of Eratosthenes that adds a filter per prime"
     When the program runs in fast mode with timeout 60 ms
     Then the found primes are "2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61"
     And a fast run with timeout 60 ms and 4 workers gives the same trace
 
-  @obligation:rule-success.RequestSpawnsResponder @obligation:rule-failure.RequestSpawnsResponder.1
-  @obligation:rule-success.RequestWaits @obligation:rule-failure.RequestWaits.1
-  @obligation:rule-success.ResponderReleasesSlot @obligation:rule-failure.ResponderReleasesSlot.1
+  @obligation:rule-success.RequestSpawnsResponder @obligation:rule-failure.RequestWaits.1
+  Scenario: rule RequestSpawnsResponder, RequestWaits — a request to a bank with a free slot starts a responder at once
+    # 0 ms: 3 -> slot 0 (answers at 3 ms). 1 ms: 0 -> slot 1, answers at once.
+    Given a dynamic bank of capacity 2 that receives the requests "3, 0", one per ms
+    When the program runs in fast mode with timeout 30 ms
+    Then the dynamic bank answers
+      | time | microstep | responses |
+      | 1 ms | 0         | 0         |
+      | 3 ms | 0         | 6         |
+
+  @obligation:rule-failure.ResponderReleasesSlot.1
+  Scenario: rule ResponderReleasesSlot — an answer with no waiting request starts no responder
+    Given a dynamic bank of capacity 2 that receives the requests "3, 0", one per ms
+    When the program runs in fast mode with timeout 30 ms
+    Then the dynamic bank starts 2 responders
+
+  @obligation:rule-success.RequestWaits @obligation:rule-failure.RequestSpawnsResponder.1
+  @obligation:rule-success.ResponderReleasesSlot
+  Scenario: rule RequestWaits, RequestSpawnsResponder, ResponderReleasesSlot — a request to a full bank waits and starts one microstep after a slot is free
+    # 0 ms: 2 -> the one slot (answers at 2 ms). 1 ms: 0 waits. 2 ms: the slot answers 4; 0 starts
+    # at (2 ms, 1) and answers at once.
+    Given a dynamic bank of capacity 1 that receives the requests "2, 0", one per ms
+    When the program runs in fast mode with timeout 30 ms
+    Then the dynamic bank answers
+      | time | microstep | responses |
+      | 2 ms | 0         | 4         |
+      | 2 ms | 1         | 0         |
+    And the dynamic bank starts 2 responders
+
   @obligation:invariant.AtMostCapacity
-  Scenario: rule RequestSpawnsResponder — a dynamic bank spawns per request within its capacity, in FIFO order
+  Scenario: invariant AtMostCapacity — a dynamic bank serves requests within its capacity, in FIFO order
     # 0 ms: 3 -> slot 0 (answers at 3 ms). 1 ms: 0 -> slot 1, answers at once; slot 1 is free at
     # (1 ms, 1). 2 ms: 2 -> slot 1 (answers at 4 ms). 3 ms: 1 waits; slot 0 answers 6 and is freed;
     # 1 starts there at (3 ms, 1) and answers at 4 ms. 4 ms: 0 waits; slots 0 and 1 answer 2 and 4;

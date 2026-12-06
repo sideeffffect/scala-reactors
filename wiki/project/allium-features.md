@@ -1,6 +1,6 @@
 # Allium Features: Spec, Document, Scenarios
 
-> Sources: Project owner, 2026-12-06; scala-allium 0.1.0 README and docs/testing-strategy.md (github.com/Chili-Piper/scala-allium); Allium language reference 3 (juxt/allium); first-hand setup, 2026-12-06; features 026–032, 2026-12-06; review fixes for 010–015, 2026-12-06
+> Sources: Project owner, 2026-12-06; scala-allium 0.1.0 README and docs/testing-strategy.md (github.com/Chili-Piper/scala-allium); Allium language reference 3 (juxt/allium); first-hand setup, 2026-12-06; features 026–032, 2026-12-06; review fixes for 010–015, 2026-12-06; obligation tag lint, 2026-12-06
 > Raw: none (owner decision and first-hand setup)
 
 ## Overview
@@ -96,7 +96,28 @@ flowchart LR
   family), `World` (scenario state, shared `When` steps, `{duration}` parameter type),
   `steps/*Steps.scala` (one trait per feature), `AllSteps` (mixes them),
   `FeatureRunner` (one munit test per feature directory, runs Cucumber's `Main`),
-  `CoverageGateSuite` (1:1:1 names, coverage gate, `allium check` lint).
+  `CoverageGateSuite` (1:1:1 names, coverage gate, `allium check` lint),
+  `ObligationTagLint` + `ObligationTagLintSuite` (the tag lint below, with tests on fixture
+  texts).
+
+### Obligation tag lint (2026-12-06)
+
+The coverage gate counts `@obligation` tags; it cannot see whether the steps of a scenario prove
+them. The review found scenarios with 7–8 tags and failure obligations of one rule on the success
+scenario of another. `ObligationTagLint` (`modules/features/test/src/reactors/features/ObligationTagLint.scala`,
+run by `ObligationTagLintSuite` in `features.test`) checks every `features/**/*.feature` with
+Cucumber's own Gherkin parser:
+
+| Check | Rule |
+|---|---|
+| tag count | at most `ObligationTagLint.MaxTags` (3) `@obligation` tags per scenario; for an outline, per `Examples:` block (outline tags + block tags); `Feature:`/`Rule:` tags count |
+| failure tag | `@obligation:rule-failure.<Rule>.<n>` only on a scenario whose title head (the words before the first ` — `) names `<Rule>`, or on an `Examples:` block whose name does |
+| no tag | every scenario (every `Examples:` block) has at least one `@obligation` tag |
+
+It reports every offender as `path:line: title: message`. `ObligationTagLint.allowList`
+(`path:line`) silences known offenders; a stale entry fails the suite. Title convention for a
+scenario that proves the failure of another rule: name both in the head,
+`rule StopChildren, RestartChildren — stop ends a child for good`.
 - `features-typelevel` / `features-zio`: the `Family` object and `class Glue extends AllSteps`.
   Cucumber makes one glue instance per scenario, so trait `var`s are per scenario.
 - The gate downloads the pinned `allium` CLI (3.7.2, `Release.latest` of scala-allium 0.1.0) to
@@ -152,6 +173,33 @@ rule PhysicalActionImpliesKeepalive). See [Actions and Timers](../reactors/actio
 4. After merging: compile (trait member clashes between step traits: rename), run both family
    runners (cross-feature ambiguous step texts: keep one shared step in `World`), then the gate.
 
+### Skill: split a stacked scenario (2026-12-06)
+
+1. Read the spec rule of each tag (`specs/NNN-*.allium`): `rule-failure.R.n` is the `n`-th
+   `requires` of `R` being false. Find the step that shows `R` did not fire (an exit code, an
+   absent value, a value at another tag, no warning).
+2. If the scenario's steps prove it, keep the tag and name `R` in the title head. If not, write a
+   new scenario (often the same `Given`/`When`) whose `Then` asserts exactly that, with a title
+   `rule R — <the precondition that fails> ...`.
+3. A tag that the steps do not prove moves to a scenario that does (024: the
+   `FederationExportsAsFederatedReactor` failure was on a federation export; it belongs on the
+   plain reactor export). A duplicate invariant tag already proven elsewhere can go.
+4. A scenario that proves an obligation of another spec moves to that feature directory: the
+   gate scopes markers by directory (`GherkinCoverage.specOf`), so a foreign tag is an unknown
+   marker (013 → 015 dropped message, 015 → 008 starvation without enclaves).
+5. Run one feature on one family: `./mill features-typelevel.test.testOnly
+   reactors.features.typelevel.TypelevelFeaturesSuite -- '*013*'` (munit glob on the directory
+   name; several globs allowed).
+6. Keep the branch green while burning down: start the allow-list with every offender (generated
+   from the suite's failure output) and delete a feature's entries when it is fixed.
+
+Split counts (2026-12-06): 33 new scenarios (001: 3, 003: 1, 006: 3, 007: 2, 008: 4, 012: 3,
+013: 6, 014: 2, 020–023: 6, 026: 1, 027: 1, 032: 1), 2 moved, about 110 scenarios retitled
+(heads that name every rule whose failure they prove) or newly tagged (60 had no tag). No spec rule changed: every failure obligation had an observable
+outcome. New steps: `BankOf` (parametrized dynamic bank, `the dynamic bank starts N responders`),
+a controller whose supervisor resumes on a watchdog expiry, `loading reports no warning that
+mentions ...`.
+
 ## Gotchas
 
 - A Gherkin doc string has no final newline; a step that writes it as a file should add one
@@ -186,7 +234,8 @@ rule PhysicalActionImpliesKeepalive). See [Actions and Timers](../reactors/actio
   `ValName`): use `timerNamed`, `inputNamed`, `actionNamed`.
 - Obligation ids embed `requires` indexes (`rule-failure.TimerFires.2`): reordering `requires`
   renumbers them; the gate then reports unknown markers.
-- A scenario may carry several `@obligation:` tags when one run proves several obligations.
+- A scenario may carry up to 3 `@obligation:` tags when one run proves each of them (the tag
+  lint above). A title head names every rule whose failure tag it carries.
 - `Scenario Outline` with an `Examples` table works (cucumber-scala and the gate); a tag on the
   outline covers its obligations when it has rows.
 - A regex step (`"""^the logical action delivers (.+)$"""`) matches any suffix: a second step

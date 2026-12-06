@@ -6,11 +6,12 @@ Feature: Deadlines
   Spec: specs/009-deadlines.allium. Document: docs/features/009-deadlines.md.
 
   @obligation:rule-success.DeadlineHandlerRuns @obligation:rule-failure.ReactionBodyRuns.1
-  Scenario: rule DeadlineHandlerRuns — the handler runs when the reaction starts too late (real clock)
+  Scenario: rule DeadlineHandlerRuns, ReactionBodyRuns — the handler runs when the reaction starts too late (real clock)
     Given a reaction to a timer at 0 ms with a deadline of 1 ns and a handler
     When the program runs in real time with timeout 100 ms
     Then the reaction with the deadline writes "late"
 
+  @obligation:rule-success.DeadlineHandlerRuns
   Scenario: rule DeadlineHandlerRuns — a slow reaction before it makes the reaction late (real clock)
     Given a reaction to a timer at 0 ms with a deadline of 10 ms and a handler
     And before it, a reaction to the same timer blocks for 20 ms of real time
@@ -23,17 +24,24 @@ Feature: Deadlines
     When the program runs under a virtual clock in real time with timeout 100 ms
     Then the reaction with the deadline writes "<writes>"
 
-    Examples:
+    @obligation:rule-success.ReactionBodyRuns @obligation:rule-failure.DeadlineHandlerRuns.2
+    Examples: rule ReactionBodyRuns — a lag up to the deadline
       | lag   | writes  |
       | 9 ms  | on time |
       | 10 ms | on time |
+
+    @obligation:rule-success.DeadlineHandlerRuns
+    Examples: a lag over the deadline
+      | lag   | writes  |
       | 11 ms | late    |
 
+  @obligation:rule-success.DeadlineHandlerRuns
   Scenario: rule DeadlineHandlerRuns — a slow reaction of higher priority in another reactor makes a reaction of a later level late (virtual clock)
     Given a reactor whose reaction to a timer at 0 ms sleeps 20 ms with a deadline of 5 ms and no handler, and another reactor whose second reaction to that timer has a deadline of 10 ms and a handler
     When the program runs under a virtual clock in real time with timeout 100 ms
     Then the reaction with the deadline in the other reactor writes "late"
 
+  @obligation:rule-success.DeadlineHandlerRuns
   Scenario: rule DeadlineHandlerRuns — DeadlineZero.lf: a deadline of 0 is always violated, even without lag
     Given the DeadlineZero program: a generator every 100 ms feeds a reaction with deadline 0
     When the program runs under a virtual clock in real time with timeout 1 sec
@@ -47,18 +55,19 @@ Feature: Deadlines
     Then the reaction with the deadline writes "on time"
 
   @obligation:rule-failure.DeadlineHandlerRuns.2 @obligation:rule-success.ReactionBodyRuns
-  Scenario: rule ReactionBodyRuns — in fast mode logical time runs ahead of physical time: the lag is negative, the deadline is met
+  Scenario: rule ReactionBodyRuns, DeadlineHandlerRuns — in fast mode logical time runs ahead of physical time: the lag is negative, the deadline is met
     Given a reaction to a timer at 10 sec with a deadline of 1 sec and a handler
     When the program runs in fast mode with timeout 20 sec
     Then the reaction with the deadline writes "on time"
 
+  @obligation:rule-success.ReactionBodyRuns
   Scenario: rule ReactionBodyRuns — a reaction within its deadline runs its body (real clock)
     Given a reaction to a timer at 0 ms with a deadline of 1 sec and a handler
     When the program runs in real time with timeout 100 ms
     Then the reaction with the deadline writes "on time"
 
   @obligation:rule-failure.DeadlineHandlerRuns.3
-  Scenario: rule ReactionBodyRuns — a deadline without a handler is only a hint: the body runs when late
+  Scenario: rule ReactionBodyRuns, DeadlineHandlerRuns — a deadline without a handler is only a hint: the body runs when late
     Given a reaction to a timer at 0 ms with a deadline of 10 ms and no handler
     And before it, a reaction to the same timer blocks for 20 ms of real time
     When the program runs in real time with timeout 100 ms
@@ -101,6 +110,7 @@ Feature: Deadlines
     Then the inferred deadline of reaction "a" is 10 ms
     And the inferred deadline of reaction "b" is 10 ms
 
+  @obligation:rule-success.DeadlinePassesUpstream
   Scenario: rule DeadlinePassesUpstream — a reaction without a deadline inherits one
     Given a reaction "a" whose output triggers a reaction "b" with a deadline of 10 ms
     Then the inferred deadline of reaction "a" is 10 ms
@@ -119,7 +129,7 @@ Feature: Deadlines
     Then "b.seen" sees the shared counter 0 at each of the 11 tags
 
   @obligation:rule-success.DeadlinePriority @obligation:rule-failure.LevelBreaksTie.1
-  Scenario: rule DeadlinePriority — DeadlineInherited.lf: the priority passes upstream; a reaction of a later level runs before one of an earlier level
+  Scenario: rule DeadlinePriority, LevelBreaksTie — DeadlineInherited.lf: the priority passes upstream; a reaction of a later level runs before one of an earlier level
     Given the DeadlineInherited program: the deadline reaction is at level 1, after a reaction of its reactor without a deadline
     When the program runs in fast mode with timeout 1 sec
     Then "b.seen" sees the shared counter 0 at each of the 11 tags
@@ -136,13 +146,14 @@ Feature: Deadlines
     When the program runs in fast mode with timeout 300 ms
     Then the bank members see the shared counter "3, 1, 0, 2" at each of the 4 tags
 
+  @obligation:rule-success.DeadlinePriority
   Scenario: rule DeadlinePriority — a reaction with a deadline runs before an independent slow reaction without one, so it is on time (virtual clock)
     Given a reactor whose reaction to a timer at 0 ms sleeps 20 ms, and another reactor whose second reaction to that timer has a deadline of 10 ms and a handler
     When the program runs under a virtual clock in real time with timeout 100 ms
     Then the reaction with the deadline in the other reactor writes "on time"
 
   @obligation:rule-failure.DeadlinePriority.1 @obligation:rule-success.LevelBreaksTie
-  Scenario: rule LevelBreaksTie — without deadlines, independent reactions of one level run in reaction order
+  Scenario: rule LevelBreaksTie, DeadlinePriority — without deadlines, independent reactions of one level run in reaction order
     Given the DeadlinePriority program without the deadline: two independent reactions without deadlines
     When the program runs in fast mode with timeout 1 sec
     Then "b.seen" sees the shared counter 1 at each of the 11 tags

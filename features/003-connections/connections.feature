@@ -46,7 +46,13 @@ Feature: Connections
     Then the run writes 2, 4, 6, 8 to port "main.d.out" at the tags (0 s, 0), (1 s, 0), (2 s, 0), (3 s, 0)
     And the run ends at the tag (3 s, 0)
 
-  @obligation:rule-failure.DirectConnectionDelivers.1 @obligation:rule-success.DelayedConnectionDelivers @obligation:rule-entity-creation.DelayedConnectionDelivers.1
+  @obligation:rule-failure.DirectConnectionDelivers.1
+  Scenario: rule DirectConnectionDelivers — a delayed connection delivers nothing at the sending tag
+    Given a counter connected to a doubler connected to a sink, with a connection after 10 ms
+    When the program runs in fast mode with timeout 3 s
+    Then the first value of port "main.d.out" is 2 at the tag (10 ms, 0)
+
+  @obligation:rule-success.DelayedConnectionDelivers @obligation:rule-entity-creation.DelayedConnectionDelivers.1
   Scenario: rule DelayedConnectionDelivers — after 10 ms shifts the tag by 10 ms
     Given a counter connected to a doubler connected to a sink, with a connection after 10 ms
     When the program runs in fast mode with timeout 3 s

@@ -105,6 +105,13 @@ trait ImportSteps extends LfToolsWorld:
     )
   }
 
+  Then("""loading reports no warning that mentions {string}""") { (frag: String) =>
+    Steps.check(
+      !messages(Severity.Warning).exists(_.contains(frag)),
+      s"a warning with '$frag' in:\n${importDiagnostics.mkString("\n")}"
+    )
+  }
+
   Then("""in the loaded program, {string} is the class {string} of {string}""") {
     (local: String, cls: String, file: String) =>
       val c = loadedProgram.classes.getOrElse(local, throw AssertionError(s"no class $local"))

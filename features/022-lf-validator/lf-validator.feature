@@ -134,6 +134,7 @@ Feature: LF validator and elaborator
     When the LF validator checks the program
     Then the validator reports an error that mentions "A modal reactor can only have one initial mode."
 
+  @obligation:rule-success.InitialModeCountIsChecked
   Scenario: rule InitialModeCountIsChecked — modes without an initial mode are an error
     Given the LF program for the tools:
       """
@@ -211,8 +212,8 @@ Feature: LF validator and elaborator
       | scope = "one_for_all"                     | children is missing |
       | children = "a", max_restarts = "x"        | max_restarts       |
 
-  @obligation:rule-failure.BadSuperviseAttributeIsError.1 @obligation:rule-success.SuperviseBuildsSupervisor @obligation:rule-entity-creation.SuperviseBuildsSupervisor.1 @obligation:rule-success.BankElaborates
-  Scenario: rule SuperviseBuildsSupervisor — a valid @supervise builds the supervisor and its strategy
+  @obligation:rule-failure.BadSuperviseAttributeIsError.1 @obligation:rule-success.SuperviseBuildsSupervisor @obligation:rule-entity-creation.SuperviseBuildsSupervisor.1
+  Scenario: rule SuperviseBuildsSupervisor, BadSuperviseAttributeIsError — a valid @supervise builds the supervisor and its strategy
     Given the LF program for the tools:
       """
       target Scala
@@ -265,7 +266,7 @@ Feature: LF validator and elaborator
     When the LF validator checks the program
     Then the validator reports no errors
 
-  @obligation:rule-failure.MaxwaitNeedsEnclaveOrFederate.2 @obligation:rule-success.InstanceElaborates @obligation:rule-entity-creation.InstanceElaborates.1 @obligation:rule-failure.InstanceElaborates.1
+  @obligation:rule-failure.MaxwaitNeedsEnclaveOrFederate.2
   Scenario: rule MaxwaitNeedsEnclaveOrFederate — @maxwait on an enclave (and on each bank member) is valid
     Given the LF program for the tools:
       """
@@ -275,6 +276,15 @@ Feature: LF validator and elaborator
       """
     When the LF validator checks the program
     Then the validator reports no errors
+
+  @obligation:rule-success.InstanceElaborates @obligation:rule-entity-creation.InstanceElaborates.1 @obligation:rule-failure.InstanceElaborates.1
+  Scenario: rule InstanceElaborates — an enclave instance is one reactor with its maxwait; a bank is not one reactor
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { timer t(0, 10 ms)  reaction(t) {= () =} }
+      main reactor { @enclave @maxwait(20 ms) a = new A()  @enclave @maxwait(5 ms) b = new[2] A() }
+      """
     When the elaborator assembles the program
     Then the elaborated reactors with a maxwait are "main.a = 20 ms, main.b[0] = 5 ms, main.b[1] = 5 ms"
     And reactor "main.a" is an enclave
@@ -292,7 +302,7 @@ Feature: LF validator and elaborator
     When the LF validator checks the program
     Then the validator reports no errors
 
-  @obligation:rule-failure.BankElaborates.1
+  @obligation:rule-success.BankElaborates @obligation:rule-failure.BankElaborates.1
   Scenario: rule BankElaborates — @enclave marks every bank member; a plain instance is one reactor
     Given the LF program for the tools:
       """
@@ -423,7 +433,7 @@ Feature: LF validator and elaborator
     Then the validator reports an error that mentions "Duplicate Reactor 'A'"
 
   @obligation:rule-failure.DuplicateReactorClassIsError.1 @obligation:rule-failure.UnnamedReactorIsError.1
-  Scenario: rule DuplicateReactorClassIsError — distinct class names and an unnamed main reactor are valid
+  Scenario: rule DuplicateReactorClassIsError, UnnamedReactorIsError — distinct class names and an unnamed main reactor are valid
     Given the LF program for the tools:
       """
       target Scala
@@ -563,7 +573,7 @@ Feature: LF validator and elaborator
     Then the validator reports an error that mentions "Parameter cannot be initialized using parameter: b"
 
   @obligation:rule-failure.ParameterNeedsDefault.1 @obligation:rule-failure.ParameterDefaultIsNotParameter.1
-  Scenario: rule ParameterNeedsDefault — parameters with literal defaults are valid
+  Scenario: rule ParameterNeedsDefault, ParameterDefaultIsNotParameter — parameters with literal defaults are valid
     Given the LF program for the tools:
       """
       target Scala
@@ -595,7 +605,7 @@ Feature: LF validator and elaborator
     Then the validator reports an error that mentions "A has no parameter q"
 
   @obligation:rule-failure.UnknownReactorClassIsError.1 @obligation:rule-failure.UnknownArgumentIsError.1 @obligation:rule-failure.MainReactorCannotBeInstantiated.1
-  Scenario: rule UnknownReactorClassIsError — an instance of a known plain class with known arguments is valid
+  Scenario: rule UnknownReactorClassIsError, UnknownArgumentIsError, MainReactorCannotBeInstantiated — an instance of a known plain class with known arguments is valid
     Given the LF program for the tools:
       """
       target Scala
@@ -670,7 +680,7 @@ Feature: LF validator and elaborator
     Then the validator reports an error that mentions "Imported reactor 'A' has cyclic instantiation in it."
 
   @obligation:rule-failure.ImportedCycleIsError.1 @obligation:rule-failure.UnusedImportedClassIsWarning.1
-  Scenario: rule ImportedCycleIsError — an imported class without a cycle, used, is valid
+  Scenario: rule ImportedCycleIsError, UnusedImportedClassIsWarning — an imported class without a cycle, used, is valid
     Given the LF file "Lib.lf" for the tools:
       """
       target Scala
@@ -688,7 +698,7 @@ Feature: LF validator and elaborator
     And the validator reports no warning that mentions "Unused"
 
   @obligation:rule-success.UnusedImportedClassIsWarning @obligation:rule-entity-creation.UnusedImportedClassIsWarning.1 @obligation:rule-failure.UnusedImportIsWarning.1
-  Scenario: rule UnusedImportedClassIsWarning — an imported class that nothing uses is a warning
+  Scenario: rule UnusedImportedClassIsWarning, UnusedImportIsWarning — an imported class that nothing uses is a warning
     Given the LF file "Lib.lf" for the tools:
       """
       target Scala
@@ -764,7 +774,7 @@ Feature: LF validator and elaborator
     Then the validator reports an error that mentions "Referenced parameter is not of time type: period"
 
   @obligation:rule-failure.UnknownTimeParameterIsError.1 @obligation:rule-failure.TimeParameterMustBeTime.1
-  Scenario: rule TimeParameterMustBeTime — a time parameter is a valid time
+  Scenario: rule TimeParameterMustBeTime, UnknownTimeParameterIsError — a time parameter is a valid time
     Given the LF program for the tools:
       """
       target Scala
@@ -978,7 +988,7 @@ Feature: LF validator and elaborator
       | reaction(startup) -> reset(Gone) {= () =} | unknown mode Gone  |
 
   @obligation:rule-failure.UnknownReactionRefIsError.1 @obligation:rule-failure.ReactionRefKindIsChecked.1
-  Scenario: rule ReactionRefKindIsChecked — every allowed kind of trigger, source and effect is valid
+  Scenario: rule ReactionRefKindIsChecked, UnknownReactionRefIsError — every allowed kind of trigger, source and effect is valid
     Given the LF program for the tools:
       """
       target Scala

@@ -4,16 +4,28 @@ Feature: Watchdogs
   Spec: specs/014-watchdogs.allium. Document: docs/features/014-watchdogs.md.
 
   @obligation:rule-success.WatchdogStarts @obligation:rule-success.WatchdogExpires
-  @obligation:rule-entity-creation.WatchdogExpires.1 @obligation:rule-failure.WatchdogExpires.1
-  @obligation:invariant.ExpiryAtLogicalExpiration @obligation:rule-failure.UndeclaredWatchdogUseFailsRun.1
-  Scenario: rule WatchdogExpires — the expiry is at the last start + timeout; earlier starts are replaced
+  @obligation:rule-entity-creation.WatchdogExpires.1
+  Scenario: rule WatchdogStarts, WatchdogExpires — the expiry is at the last start + timeout
     # Starts at 0, 10 and 20 ms; the handler runs before the reaction of the expiry.
     Given a watcher that restarts a 25 ms watchdog every 10 ms for 3 ticks
     When the program runs in fast mode with timeout 200 ms
     Then the watchdog fires only at "45 ms" with 1 handler run before
 
+  @obligation:rule-failure.WatchdogExpires.1
+  Scenario: rule WatchdogExpires — a restart replaces the earlier expiration, which does not fire
+    # Without the restarts at 10 and 20 ms the watchdog would expire at 25 ms.
+    Given a watcher that restarts a 25 ms watchdog every 10 ms for 3 ticks
+    When the program runs in fast mode with timeout 200 ms
+    Then the watchdog fires only at "45 ms" with 1 handler run before
+
+  @obligation:rule-failure.UndeclaredWatchdogUseFailsRun.1
+  Scenario: rule UndeclaredWatchdogUseFailsRun — a reaction that declares its watchdog starts it without an error
+    Given a watcher that restarts a 25 ms watchdog every 10 ms for 3 ticks
+    When the program runs in fast mode with timeout 200 ms
+    Then the watchdog fires only at "45 ms" with 1 handler run before
+
   @obligation:rule-success.WatchdogStops @obligation:rule-failure.WatchdogExpires.1
-  Scenario: rule WatchdogStops — stop disarms; start with extra delays the expiry
+  Scenario: rule WatchdogStops, WatchdogExpires — stop disarms; start with extra delays the expiry
     Given a watchdog "w" started at startup and stopped at 5 ms, and a watchdog "v" started at startup with 7 ms extra, both of 10 ms
     When the watchdog program runs in fast mode until it stops
     Then only watchdog "v" fires, at 17 ms
@@ -43,13 +55,13 @@ Feature: Watchdogs
     Then the watchdog fires at "3 ms"
 
   @obligation:rule-success.UndeclaredWatchdogUseFailsRun @obligation:rule-failure.WatchdogStarts.1
-  Scenario: rule UndeclaredWatchdogUseFailsRun — a reaction cannot start a watchdog it does not declare
+  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStarts — a reaction cannot start a watchdog it does not declare
     Given a reaction that starts a watchdog it does not declare as an effect
     When the watchdog program runs in fast mode until it stops
     Then the run fails with an error that the watchdog "is not among its effects"
 
   @obligation:rule-success.UndeclaredWatchdogUseFailsRun @obligation:rule-failure.WatchdogStops.1
-  Scenario: rule UndeclaredWatchdogUseFailsRun — a reaction cannot stop a watchdog it does not declare
+  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStops — a reaction cannot stop a watchdog it does not declare
     Given a reaction that stops a watchdog it does not declare as an effect
     When the watchdog program runs in fast mode until it stops
     Then the run fails with an error that the watchdog "is not among its effects"
@@ -60,7 +72,8 @@ Feature: Watchdogs
     When the watchdog program runs in fast mode until it stops
     Then assembly fails because the watchdog handler effect "is not an action of"
 
-  Scenario: in real time a watchdog restarted in time never expires
+  @obligation:rule-failure.WatchdogExpires.1
+  Scenario: rule WatchdogExpires — in real time a watchdog restarted in time never expires
     Given a watcher that restarts a 300 ms watchdog every 20 ms for 100 ticks
     When the watchdog program runs in real time with timeout 400 ms
     Then the watchdog never fires
@@ -79,7 +92,8 @@ Feature: Watchdogs
     When the watchdog program runs in real time with timeout 200 ms
     Then the watchdog fires only at "45 ms" with 1 handler run before
 
-  Scenario: in real time the expiry is at the tag of fast mode
+  @obligation:invariant.ExpiryAtLogicalExpiration
+  Scenario: invariant ExpiryAtLogicalExpiration — in real time the expiry is at the tag of fast mode
     Given a watcher that restarts a 25 ms watchdog every 10 ms for 3 ticks
     When the watchdog program runs in real time with timeout 200 ms
     Then the watchdog fires only at "45 ms" with 1 handler run before

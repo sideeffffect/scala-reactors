@@ -22,6 +22,7 @@ Feature: Modes
     When the program runs in fast mode with timeout 10 ms
     Then the modal program is rejected with an error containing "must have exactly one initial mode, has 2"
 
+  @obligation:rule-failure.ModalReactorStarts.1
   Scenario: rule ModalReactorStarts — a modal reactor without an initial mode is rejected
     Given a modal reactor with the modes "one, two"
     When the program runs in fast mode with timeout 10 ms
@@ -80,6 +81,7 @@ Feature: Modes
     Then reaction "one_timer" of the modal reactor runs at the times 0 ms, 10 ms, 20 ms, 30 ms
     And reaction "two_timer" of the modal reactor never runs
 
+  @obligation:rule-success.ModeSwitchesAtEndOfTag
   Scenario: rule ModeSwitchesAtEndOfTag — for any network, the old mode stops at the switch and the new one starts fresh
     Then for any network, a copy in the old mode stops at the switch and a copy in the new mode starts fresh one microstep later
 
@@ -108,6 +110,7 @@ Feature: Modes
       | 750 ms | 1         | two_timer | 1   |
     And no tag has reactions of two modes of the modal reactor
 
+  @obligation:rule-success.ResetEntry
   Scenario: rule ResetEntry — a state that is not marked for reset keeps its value on reset entry
     Given a modal reactor with the modes "one (initial), two"
     And mode "two" has a timer with offset 0 ms and period 100 ms
@@ -136,6 +139,7 @@ Feature: Modes
     And reaction "Two_timer" of the modal reactor runs at the times 1100 ms, 1850 ms, 3100 ms, 3850 ms
     And reaction "Two_action" of the modal reactor runs at the times 1600 ms, 3600 ms
 
+  @obligation:rule-success.HistoryEntry
   Scenario: rule HistoryEntry — for any network, history entry resumes the old mode with its local time frozen
     Then for any network, history entry resumes the old mode shifted by the time it was inactive
 
@@ -182,6 +186,7 @@ Feature: Modes
       | 40 ms | 0         | a_shutdown |
       | 40 ms | 0         | b_shutdown |
 
+  @obligation:rule-success.ResetEntry
   Scenario: rule ResetEntry — a reset entry resets a nested modal reactor to its initial mode
     Given an inner modal reactor in mode "b" of an outer modal reactor that re-enters "b" with a reset transition
     When the program runs in fast mode with timeout 35 ms
@@ -191,6 +196,7 @@ Feature: Modes
       | 12 ms | 1         | y_timer  |
       | 30 ms | 1         | x_timer  |
 
+  @obligation:rule-success.HistoryEntry
   Scenario: rule HistoryEntry — a history entry keeps the mode of a nested modal reactor
     Given an inner modal reactor in mode "b" of an outer modal reactor that re-enters "b" with a history transition
     When the program runs in fast mode with timeout 35 ms
@@ -258,7 +264,7 @@ Feature: Modes
 
   # Ported from LF test/C/src/modal_models/ModalStartupShutdown.lf.
   @obligation:rule-success.ResetEntry @obligation:rule-failure.StartupOnFirstActivation.1
-  Scenario: rule ResetEntry — a mode that re-enters itself with reset reruns its reset reactions, not its startup (ModalStartupShutdown)
+  Scenario: rule ResetEntry, StartupOnFirstActivation — a mode that re-enters itself with reset reruns its reset reactions, not its startup (ModalStartupShutdown)
     Given the LF test program "ModalStartupShutdown"
     When the program runs with the options of its LF target
     Then the mode reactions of "main.m" run at

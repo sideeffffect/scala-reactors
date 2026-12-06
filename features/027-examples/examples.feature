@@ -101,7 +101,7 @@ Feature: The example and conformance programs
     And the example file "Pipeline.lf" imports "Count.lf"
 
   @obligation:rule-failure.ExampleRuns.2 @obligation:rule-success.FederatedExampleRuns @obligation:invariant.FederatedExamplesHaveMain
-  Scenario: rule FederatedExampleRuns — FederatedPipeline: federates at hosts, @maxwait, @absent_after, after
+  Scenario: rule FederatedExampleRuns, ExampleRuns — FederatedPipeline: federates at hosts, @maxwait, @absent_after, after
     Then the generated program of the example "FederatedPipeline" is a federation with the federates:
       | src   | 127.0.0.1:15201 |         |
       | scale | 127.0.0.1:15202 | 10 ms   |
@@ -177,7 +177,10 @@ Feature: The example and conformance programs
   Scenario: rule ConformanceProgramPasses — the library files in conformance/lib are not programs
     Then no file in "conformance/lib" has a main reactor
 
-  @obligation:invariant.EveryLfFileValidates @obligation:invariant.CorporaComplete @obligation:config-default.min_lf_files @obligation:config-default.min_conformance_programs
-  Scenario: invariant EveryLfFileValidates — all LF files validate, and none is lost
+  @obligation:invariant.CorporaComplete @obligation:config-default.min_lf_files @obligation:config-default.min_conformance_programs
+  Scenario: invariant CorporaComplete — no LF file is lost
     Then there are at least 90 example LF files and at least 80 conformance programs
-    And every example LF file validates without error
+
+  @obligation:invariant.EveryLfFileValidates
+  Scenario: invariant EveryLfFileValidates — all LF files validate
+    Then every example LF file validates without error

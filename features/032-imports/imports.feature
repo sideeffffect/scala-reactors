@@ -12,7 +12,7 @@ Feature: Imports
       | 42 |
 
   @obligation:rule-success.ImportResolved @obligation:rule-failure.AliasBindsName.1
-  Scenario: rule ImportResolved — without an alias the class is visible under its own name, from the importing file's directory
+  Scenario: rule ImportResolved, AliasBindsName — without an alias the class is visible under its own name, from the importing file's directory
     Given the LF file "lib/sub/Leaf.lf":
       """
       target Scala
@@ -61,7 +61,7 @@ Feature: Imports
     And in the loaded program, no class is named "A"
 
   @obligation:rule-success.MissingFileRejected @obligation:rule-entity-creation.MissingFileRejected.1 @obligation:rule-failure.ImportResolved.1
-  Scenario: rule MissingFileRejected — a missing file is an error at the import
+  Scenario: rule MissingFileRejected, ImportResolved — a missing file is an error at the import
     Given the LF file "Top.lf":
       """
       target Scala
@@ -84,7 +84,7 @@ Feature: Imports
     Then the loaded program validates without errors
 
   @obligation:rule-success.MissingClassRejected @obligation:rule-entity-creation.MissingClassRejected.1 @obligation:rule-failure.ImportResolved.2
-  Scenario: rule MissingClassRejected — a name that the file does not define is an error at the import
+  Scenario: rule MissingClassRejected, ImportResolved — a name that the file does not define is an error at the import
     Given the LF file "lib/A.lf":
       """
       target Scala
@@ -102,7 +102,7 @@ Feature: Imports
     And the loading error is reported at line 3 of "Top.lf"
 
   @obligation:rule-failure.MissingClassRejected.1 @obligation:rule-failure.MissingFileRejected.1
-  Scenario: rule MissingClassRejected — an existing file with the class loads; the class may come from the file's own import
+  Scenario: rule MissingClassRejected, MissingFileRejected — an existing file with the class loads; the class may come from the file's own import
     Given the LF file "lib/Leaf.lf":
       """
       target Scala
@@ -221,7 +221,24 @@ Feature: Imports
     Then validation reports an error that mentions "imported class A conflicts with the reactor class A"
     And validation reports an error that mentions "two imports under the name C"
 
-  @obligation:rule-failure.ImportNameConflictRejected.1 @obligation:rule-failure.PackageImportUnsupported.1
+  @obligation:rule-failure.PackageImportUnsupported.1
+  Scenario: rule PackageImportUnsupported — an import from a file gives no package-import warning
+    Given the LF file "lib/A.lf":
+      """
+      target Scala
+      reactor A { }
+      """
+    And the LF file "Top.lf":
+      """
+      target Scala
+      import A from "lib/A.lf"
+      main reactor { a = new A() }
+      """
+    When the LF file "Top.lf" is loaded and validated
+    Then the loaded program validates without errors
+    And loading reports no warning that mentions "package import"
+
+  @obligation:rule-failure.ImportNameConflictRejected.1
   Scenario: rule ImportNameConflictRejected — distinct names do not conflict
     Given the LF file "lib/A.lf":
       """

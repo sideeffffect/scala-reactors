@@ -5,20 +5,48 @@ Feature: Startup, shutdown and the end of a run
   Spec: specs/008-startup-shutdown-stop.allium. Document: docs/features/008-startup-shutdown-stop.md.
 
   @obligation:rule-success.StartupAtStartTag @obligation:rule-success.ShutdownAtFinalTag
+  Scenario: rule StartupAtStartTag, ShutdownAtFinalTag — startup at (0, 0), shutdown at the final tag
+    Given a program with a startup reaction and a shutdown reaction
+    And the program has a timer with offset 0 ms and period 10 ms
+    When the program runs in fast mode with timeout 30 ms
+    Then the startup reaction runs once, at the tag (0 ms, 0)
+    And the shutdown reaction runs once, at the tag (30 ms, 0)
+
   @obligation:rule-success.TimeoutSetsFinalTag @obligation:derived.Program.has_timeout
-  @obligation:rule-failure.Starvation.1 @obligation:rule-failure.KeepaliveWaits.1
+  Scenario: rule TimeoutSetsFinalTag — the final tag is (timeout, 0)
+    Given a program with a startup reaction and a shutdown reaction
+    And the program has a timer with offset 0 ms and period 10 ms
+    When the program runs in fast mode with timeout 30 ms
+    Then the timer reaction runs at the times 0 ms, 10 ms, 20 ms, 30 ms
+    And the run ends at the tag (30 ms, 0)
+
+  @obligation:rule-failure.Starvation.1
+  Scenario: rule Starvation — a pending timer event keeps the queue non-empty, so the run does not starve
+    Given a program with a startup reaction and a shutdown reaction
+    And the program has a timer with offset 0 ms and period 10 ms
+    When the program runs in fast mode with timeout 30 ms
+    Then the timer reaction runs at the times 0 ms, 10 ms, 20 ms, 30 ms
+    And the run ends at the tag (30 ms, 0)
+
+  @obligation:rule-failure.KeepaliveWaits.1
+  Scenario: rule KeepaliveWaits — with keepalive and a pending timer event the run does not wait for the outside
+    Given a program with a startup reaction and a shutdown reaction
+    And the program has a timer with offset 0 ms and period 10 ms
+    When the program runs under a virtual clock in real time with keepalive and timeout 30 ms
+    Then the timer reaction runs at the times 0 ms, 10 ms, 20 ms, 30 ms
+    And the run ends at the tag (30 ms, 0)
+
   @obligation:rule-success.TraceRecorded @obligation:rule-entity-creation.TraceRecorded.1
-  Scenario: rule TimeoutSetsFinalTag — the final tag is (timeout, 0); startup at (0, 0), shutdown at the final tag
+  Scenario: rule TraceRecorded — the trace has each reaction run with its tag
     Given a program with a startup reaction and a shutdown reaction
     And the program has a timer with offset 0 ms and period 10 ms
     When the program runs in fast mode with timeout 30 ms
     Then the startup reaction runs once, at the tag (0 ms, 0)
     And the timer reaction runs at the times 0 ms, 10 ms, 20 ms, 30 ms
     And the shutdown reaction runs once, at the tag (30 ms, 0)
-    And the run ends at the tag (30 ms, 0)
 
   @obligation:rule-success.StopRequested @obligation:rule-failure.TimeoutSetsFinalTag.1
-  Scenario: rule StopRequested — a stop request ends the run at the next microstep, with shutdown there
+  Scenario: rule StopRequested, TimeoutSetsFinalTag — without a timeout a stop request ends the run at the next microstep, with shutdown there
     Given a program with a startup reaction and a shutdown reaction
     And the program has a timer with offset 0 ms and period 1 sec
     And the timer reaction requests stop at its first event at or after 1 sec
@@ -38,13 +66,14 @@ Feature: Startup, shutdown and the end of a run
     And the run ends at the tag (30 ms, 0)
 
   @obligation:rule-success.Starvation @obligation:rule-failure.KeepaliveWaits.2
-  Scenario: rule Starvation — with an empty event queue the run ends one microstep after the last tag
+  Scenario: rule Starvation, KeepaliveWaits — without keepalive an empty event queue the run ends one microstep after the last tag
     Given a program with a startup reaction and a shutdown reaction
     And the program has a one-shot timer at 5 ms
     When the program runs in fast mode without timeout
     Then the shutdown reaction runs once, at the tag (5 ms, 1)
     And the run ends at the tag (5 ms, 1)
 
+  @obligation:rule-success.Starvation
   Scenario: rule Starvation — with a timeout, the run starves after the last event before it
     Given a program with a startup reaction and a shutdown reaction
     And the program has a timer with offset 0 ms and period 10 ms
@@ -53,8 +82,16 @@ Feature: Startup, shutdown and the end of a run
     And the shutdown reaction runs once, at the tag (20 ms, 1)
     And the run ends at the tag (20 ms, 1)
 
+  @obligation:rule-success.Starvation
+  Scenario: rule Starvation — two reactors without events starve before the timeout (LF ShutdownStarvation1 without enclaves; 015 EnclaveStarves waits)
+    Given the LF test program "ShutdownStarvation1 + timeout 1 s + no enclaves"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port                | values     |
+      | main.e{1,2}.stopped | 0 @ 0 ms/1 |
+
   @obligation:rule-success.KeepaliveWaits @obligation:rule-failure.Starvation.2
-  Scenario: rule KeepaliveWaits — with keepalive an empty event queue waits until the timeout
+  Scenario: rule KeepaliveWaits, Starvation — with keepalive an empty event queue waits until the timeout
     Given a program with a startup reaction and a shutdown reaction
     And the program has a one-shot timer at 5 ms
     When the program runs under a virtual clock in real time with keepalive and timeout 50 ms
@@ -63,14 +100,14 @@ Feature: Startup, shutdown and the end of a run
     And the virtual clock shows 50 ms at the end of the run
 
   @obligation:rule-success.RealTimeWaits @obligation:rule-failure.FastModeDoesNotWait.1
-  Scenario: rule RealTimeWaits — in real time the run waits for the physical clock (virtual clock)
+  Scenario: rule RealTimeWaits, FastModeDoesNotWait — in real time the run waits for the physical clock (virtual clock)
     Given the pipeline program: a counter every second, a doubler and a sink
     When the program runs under a virtual clock in real time with timeout 2 sec
     Then the doubler outputs 3 values
     And the virtual clock shows 2 sec at the end of the run
 
   @obligation:rule-success.FastModeDoesNotWait @obligation:rule-failure.RealTimeWaits.1
-  Scenario: rule FastModeDoesNotWait — fast mode gives the same values without waiting
+  Scenario: rule FastModeDoesNotWait, RealTimeWaits — fast mode gives the same values without waiting
     Given the pipeline program: a counter every second, a doubler and a sink
     When the program runs under a virtual clock in fast mode with timeout 2 sec
     Then the doubler outputs 3 values
@@ -90,6 +127,7 @@ Feature: Startup, shutdown and the end of a run
     When the program runs with timeout 30 ms, once in real time and once in fast mode
     Then the run in real time gives the trace and the final tag of the run in fast mode
 
+  @obligation:invariant.RealTimeMatchesFastMode
   Scenario: invariant RealTimeMatchesFastMode — for any network and scheduler seed, under a virtual clock
     Then for any network and scheduler seed, real time under a virtual clock gives the trace of fast mode
 
