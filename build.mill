@@ -1,11 +1,14 @@
 //| mill-version: 1.4.0
 //| mill-jvm-version: 21
+//| mvnDeps:
+//| - com.lihaoyi::mill-contrib-jmh:$MILL_VERSION
 package build
 
 import mill.*
 import mill.api.{BuildCtx, ModuleRef}
 import mill.scalalib.*
 import mill.scalalib.scalafmt.ScalafmtModule
+import mill.contrib.jmh.JmhModule
 
 object Versions:
   val scala = "3.10.1"
@@ -192,3 +195,11 @@ object crosscheck extends Common:
     def forkEnv = Task {
       super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
     }
+
+/** JMH benchmarks of both runtimes (`./mill bench.runJmh`); compares the families, like
+  * `crosscheck`. See `wiki/project/runtime-implementation.md`.
+  */
+object bench extends Common with JmhModule:
+  def jmhCoreVersion = "1.37"
+  def moduleDeps = Seq(`runtime-typelevel`, `runtime-zio`)
+  def scalacOptions = super.scalacOptions() ++ Seq("-experimental")

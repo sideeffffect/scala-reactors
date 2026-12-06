@@ -848,3 +848,10 @@
 - Deterministic Supervision said an unhandled fault in a federate stops the federation; that is the default policy only. With `OnUnhandledFault.FailFederate` only that federate fails (019 `UnhandledFaultFailsOnlyItsFederate`). Added.
 - Feature Interplay, Federation Implementation, LF Tools and Feature Review were updated upstream and agree.
 - Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] learn | Typelevel benchmark; own worker threads per real-time enclave
+- Benchmark: JMH module `bench` (`./mill bench.runJmh`; `ReactionBench`, `BodyBench`). `IO.blocking` per body cost +21–53 % per reaction over plain `IO`; replaced by own worker threads per real-time enclave (`Runtime.onOwnThreads`, as reactor-c workers): +6–14 % over plain `IO`, faster than `IO.blocking` in every shape. 016 SlowAtRequestedStop 0/40 under 64 burners (5/40 with neither fix). Numbers in Runtime Implementation (Benchmarks).
+- Gotcha: `evalOn` a pool shut down in `Resource` release lost a fiber and hung 019; the pool now ends idle threads after 1 s instead (Implementation Gotchas).
+- Open question: `workers > 1` is slower than 1 for trivial bodies on both runtimes (ZIO 16.8 µs per reaction).
+## [2026-12-06] lint | benchmark merge
+- Script: `python3 scripts/wiki-lint.py` clean. Heuristic: Feature Review merge conflict resolved (StpViolation fixed, own threads noted).

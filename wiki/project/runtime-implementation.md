@@ -1,6 +1,6 @@
 # Runtime Implementation
 
-> Sources: First-hand implementation and tests, 2026-12-02 and 2026-12-06
+> Sources: First-hand implementation, tests and benchmarks, 2026-12-02 and 2026-12-06
 > Raw: none (first-hand experience)
 
 ## Overview
@@ -37,7 +37,11 @@ are ported and deleted.
 - **Typelevel driver** (`modules/runtime-typelevel/src/reactors/typelevel/Runtime.scala`): one
   fiber per enclave, `IO.race(IO.sleep, awaitSignal)` for the physical wait,
   `IO.parTraverseN(workers)` per level, `Platform` through a `Dispatcher` (work submitted after
-  release is dropped). API: `Runtime.run: IO[RunResult]`, `Runtime.start: Resource[IO, Running]`,
+  release is dropped). In real time (`BodyTime.Real`) each enclave's loop runs on its own
+  `workers` threads (`Runtime.onOwnThreads`, `evalOn` a pool whose threads end after 1 s idle;
+  never shut down, see [Implementation Gotchas](../scala/implementation-gotchas.md)), as reactor-c runs reactions
+  on its worker threads: a body may block without holding compute workers. Since 2026-12-06; it
+  replaced `IO.blocking` per body (see Benchmarks). API: `Runtime.run: IO[RunResult]`, `Runtime.start: Resource[IO, Running]`,
   `Running.schedule: IO[Unit]`, `Running.feed(fs2.Stream)`.
 - **zio-blocks driver** (`modules/runtime-zio/src/reactors/zio/Runtime.scala`): one
   `Async.async` direct-style `while` loop per enclave, started with
@@ -255,6 +259,49 @@ are ported and deleted.
 - `enclave(r, maxwait)`: decentralized coordination in real time. The enclave may start tag t once
   physical time passes t + maxwait; a later message for t is `Fault.Tardy`. Fast mode ignores it.
 
+## Benchmarks (2026-12-06)
+
+JMH via Mill's contrib plugin (`mill-contrib-jmh`, JMH 1.37): module `bench`
+(`modules/bench/src/reactors/bench/`). Run `./mill bench.runJmh` (all) or
+`./mill bench.runJmh -f 1 'ReactionBench.typelevel'` (JMH options and a regex go straight after
+the task; a `--` makes JMH find no benchmark).
+
+- `ReactionBench`: fast mode, `trace = false`, 10 000 tags of a 1 ns timer, so 110 000 trivial
+  reactions per op. `chain`: source + 10 levels of 1 reaction. `fan`: source + 1 level of 10.
+  `fanW4`: `fan` with `workers = 4`. `typelevelReal` = `BodyTime.Real`; `typelevelVirtual` =
+  `BodyTime.Virtual`, which runs bodies as plain `IO` (the pre-`818d291` path when no body sleeps).
+- `BodyBench`: 100 000 trivial bodies in sequence as `IO.delay` (compute pool), `IO.blocking`, or
+  `IO.delay` on an own thread (`evalOn`).
+
+Machine: i7-11800H (8 cores, 16 threads), 125 GB, Linux 6.8, Temurin 21.0.13, cats-effect 3.7.1,
+zio-blocks 0.0.57. Shared with another agent's builds (load average 4–14): one run of identical
+code varied up to 50 %, so compare only alternating runs.
+
+**`IO.blocking` per body vs own threads per enclave** (`818d291` vs its replacement). Three
+alternating pairs, `-f 1`, 5 × 2 s warm-up, 10 × 2 s measurement; mean ms/op (µs/reaction):
+
+| shape | old `IO.blocking` | new own threads | `Virtual` (plain `IO`, 6 runs) |
+| --- | --- | --- | --- |
+| chain | 177 (1.61) | 155 (1.41) | 146 (1.33) |
+| fan | 117 (1.06) | 91 (0.83) | 114 (1.03) |
+| fanW4 | 599 (5.45) | 449 (4.08) | 392 (3.56) |
+
+The new path was faster than the old one in each of the 3 pairs and each shape. `IO.blocking`
+cost +21 % (chain) to +53 % (fanW4) per reaction over plain `IO`; own threads +6 % and +14 %
+(fan: no cost). Pool creation per run is in the numbers.
+Final code (`a2a88f7`, idle-timeout pool), one run `-f 1`, load 4–9: Real/Virtual chain
+123/130, fan 90/85, fanW4 345/316 ms.
+
+`BodyBench` (one run, `-f 2`, µs per 100 000 bodies): `computeDelay` 1785 ± 409,
+`computeBlocking` 2645 ± 71, `ownThreadDelay` 1469 ± 30. Back-to-back `IO.blocking` costs only
+~9 ns: a fiber that is already on a blocker thread skips the hand-off. The hand-off is paid when
+the fiber comes back to a compute worker between bodies (the driver's `parTraverseN` fibers start
+there), which is why `fanW4` paid most.
+
+**ZIO family for reference** (first full run, `-f 2`, load 5–10): chain 66 ms (0.60 µs/reaction),
+fan 39 ms (0.36 µs), fanW4 1843 ms (16.8 µs). zio-blocks is 2–3 × faster with one worker and
+4 × slower with 4 workers (`Async.start` per group on the common pool for each level).
+
 ## Determinism notes
 
 - Reaction order inside a level does not change results: effects commit in a fixed order.
@@ -270,7 +317,8 @@ are ported and deleted.
 
 ## Open questions
 
-- No benchmarks yet. Effects are boxed (`Any` values in maps); performance unknown.
+- Effects are boxed (`Any` values in maps). First numbers in Benchmarks; no profile yet.
+- `workers > 1` is slower than `workers = 1` on both runtimes for trivial bodies (see Benchmarks).
 - Federation exists since 2026-12-06 ([Federation Implementation](federation-implementation.md)).
   Mutations exist since 2026-12-06 ([Mutations](../reactors/mutations.md)) and compose with
   enclaves, watchdogs, supervision and federates ([Feature Interplay](feature-interplay.md));

@@ -20,7 +20,7 @@ The repository has two parts:
    example programs). Typelevel family: `runtime-typelevel`, `lfparser-typelevel`,
    `lfs-typelevel`, `examples-typelevel`. ZIO family (zio-blocks only): `runtime-zio`,
    `lfparser-zio`, `lfs-zio`, `examples-zio`. A module depends on one family or none; only
-   `crosscheck` (tests that both families agree) uses both.
+   `crosscheck` (tests that both families agree) and `bench` (JMH, compares them) use both.
    Sources in `modules/<module>/src/`, tests in `modules/<module>/test/src/`.
    Shared behaviour goes in shared modules; tests for it are abstract suites that each family
    extends.

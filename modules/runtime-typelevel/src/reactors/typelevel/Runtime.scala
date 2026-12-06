@@ -6,7 +6,9 @@ import cats.syntax.all.*
 import reactors.*
 import reactors.Engine.{Buffer, Next, Scheduler}
 
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.{LinkedBlockingQueue, ThreadFactory, ThreadPoolExecutor, TimeUnit}
+import java.util.concurrent.atomic.AtomicLong
+import scala.concurrent.ExecutionContext
 import scala.concurrent.duration.FiniteDuration
 
 /** A program that is running. */
@@ -64,7 +66,9 @@ object Runtime:
   private def launch(prog: Engine.Program): Resource[IO, Running] =
     Resource
       .make(IO.unit)(_ => IO(prog.release()))
-      .flatMap(_ => prog.schedulers.parTraverse(Driver(_).loop).map(prog.merge).background)
+      .flatMap(_ =>
+        prog.schedulers.parTraverse(s => onOwnThreads(s)(Driver(s).loop)).map(prog.merge).background
+      )
       .map { fiber =>
         new Running:
           def schedule[T](a: Action[T], v: T, extra: Duration): IO[Unit] =
@@ -151,6 +155,31 @@ object Runtime:
 
   private val now: IO[Long] = IO.realTime.map(_.toNanos)
 
+  /** Runs an enclave's loop on its own `workers` threads when bodies take real time, as reactor-c
+    * runs reactions on its worker threads. A body may block (`sleep`, I/O); on a compute worker it
+    * would hold the fibers queued there (a federate missed a stop grant for its peer's 500 ms
+    * `sleep`). Unlike `IO.blocking` per body, this costs no thread hand-off per reaction.
+    * `BodyTime.Virtual` (`TestControl`) stays on the compute pool.
+    */
+  private def onOwnThreads[A](s: Scheduler)(io: IO[A]): IO[A] =
+    if !s.realBodies then io
+    else IO(ownThreads(s.workers)).flatMap(e => io.evalOn(ExecutionContext.fromExecutor(e)))
+
+  /** `n` threads that end after 1 s idle. No `shutdown`: a fiber may still resume on the pool after
+    * the loop (a run that fails, then cancels), and a shut-down pool would drop it.
+    */
+  private def ownThreads(n: Int): ThreadPoolExecutor =
+    val e = ThreadPoolExecutor(n, n, 1, TimeUnit.SECONDS, LinkedBlockingQueue(), enclaveThreads)
+    e.allowCoreThreadTimeOut(true)
+    e
+
+  private val enclaveThreads: ThreadFactory = r =>
+    val t = Thread(r, s"reactor-enclave-${threadIds.incrementAndGet()}")
+    t.setDaemon(true)
+    t
+
+  private val threadIds = AtomicLong()
+
   /** Background work through the run's `Dispatcher`. After the run it is released; work submitted
     * then (a late callback of a foreign thread) is dropped.
     */
@@ -197,16 +226,12 @@ object Runtime:
       }
 
     /** Runs one reaction, then waits the virtual time its body slept (`BodyTime.Virtual`). A body
-      * in real time may block (`sleep`, I/O): `IO.blocking` hands the worker's queued fibers to
-      * another thread. Without it a fiber queued on that worker waited for the body (a federate
-      * missed a stop grant for the 500 ms of its peer's `sleep`).
+      * in real time runs on the enclave's own threads ([[onOwnThreads]]), so it may block.
       */
     private def runOne(rid: Int): IO[(Int, Buffer)] =
-      now
-        .flatMap(t => if s.realBodies then IO.blocking(s.runOne(rid, t)) else IO(s.runOne(rid, t)))
-        .flatTap { (_, b) =>
-          IO.sleep(FiniteDuration(b.slept, TimeUnit.NANOSECONDS)).whenA(b.slept > 0)
-        }
+      now.flatMap(t => IO(s.runOne(rid, t))).flatTap { (_, b) =>
+        IO.sleep(FiniteDuration(b.slept, TimeUnit.NANOSECONDS)).whenA(b.slept > 0)
+      }
 
     private def runLevels: IO[Unit] = ready *> IO(s.nextBatch()).flatMap { batch =>
       if batch.isEmpty then IO.unit

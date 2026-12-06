@@ -87,9 +87,23 @@ has the symptom and the fix.
 - **A blocking body also strands queued fibers:** a fiber woken from another thread can land in
   the local queue of a compute worker that then runs `Thread.sleep` in a reaction body; it runs
   only after the body (a federate missed a stop grant for 500 ms, Typelevel only, 1 in 13 runs
-  under load). Fix: run real-time bodies with `IO.blocking` (`runtime-typelevel` `Driver.runOne`):
-  the worker hands its queue to a replacement thread. Debug tip: log to an in-memory queue and
+  under load). Cause: `WorkerThread.schedule` wakes a parked worker only if `notifyShouldWakeup`
+  (not enough searching workers); busy workers steal only when their own queue is empty. First
+  fix `IO.blocking` per body (`818d291`, the worker hands its queue to a replacement thread) cost
+  +21–53 % per trivial reaction. Fix since 2026-12-06: each enclave runs on its own `workers`
+  threads in real time (`Runtime.onOwnThreads`), so bodies never block a compute worker; 0 of 40
+  runs fail under 64 busy loops, 5 of 40 without it. See
+  [Runtime Implementation](../project/runtime-implementation.md) Benchmarks. Debug tip: log to an in-memory queue and
   dump it in a shutdown hook; stderr logging changed the timing and hid the race (0 of 37 runs).
+- **Do not shut down a pool that a fiber ran on with `evalOn`.** First version of
+  `Runtime.onOwnThreads`: `Resource.make(newFixedThreadPool)(_.shutdown()).use(io.evalOn(_))`.
+  019 "connect across enclaves fails" hung every time (the whole Typelevel suite hung for 30 min):
+  a rejected mutation fails one enclave, `parTraverse` cancels the other; most likely a fiber resumed on
+  a pool that was shut down, the `RejectedExecutionException` lost it, and `unsafeRunSync` waited
+  forever (not seen directly: the jstack showed no pool threads and the main thread in
+  `unsafeRunSync`; the fix below cured it). Fix: no
+  `shutdown`; a `ThreadPoolExecutor` with `allowCoreThreadTimeOut(true)` (threads end after 1 s
+  idle).
 - `Dispatcher.parallel(await = false)` drops tasks still queued at release and reports
   `IllegalStateException: supervisor already shutdown`. For a wake-up from any thread, keep the
   callback of an `IO.async` and call it directly; no dispatcher needed.
