@@ -108,7 +108,7 @@ main reactor {
   queue (starvation). The handbook's Termination page says starvation needs "no physical
   actions". That is done by lfc, not by the runtime: `GeneratorUtils.
   accommodatePhysicalActionsIfPresent` sets `keepalive` when the property is not set (warning
-  "Setting keepalive to true because of the physical action a."), for C, Python and TS only
+  "Setting keepalive to true because of the physical action a."), for every target except C++ and Rust (C, CCpp, Python, TS, uC)
   (`Target.setsKeepAliveOptionAutomatically`); reactor-c's `_lf_next_locked` reads only the queue
   and `keepalive` ([lfc keepalive source](../../raw/lingua-franca/2026-12-06-lfc-keepalive-physical-actions.md)). Decision (2026-12-06): the Scala DSL is
   explicit (as reactor-cpp/rs); the LF to Scala generator (`ScalaGenerator.mainObject`) follows

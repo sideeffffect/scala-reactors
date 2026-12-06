@@ -722,3 +722,9 @@
 
 ## [2026-12-06] lint | 029-032 merge
 - Script: `python3 scripts/wiki-lint.py`.
+## [2026-12-06] lint | review-fix merges (69ae56b..10d7cb0)
+- Checked 44 upstream commits (features 001–028 review fixes). All backticked names added to wiki articles exist in `modules/`, `specs/`, `features/`, `docs/` or `raw/`.
+- Keepalive is now decided upstream (generator follows lfc, DSL stays explicit); my 88f1d2e "owner decision" note was already replaced. Correction: Actions and Timers and Allium Features said lfc sets keepalive "for C, Python and TS only"; `Target.setsKeepAliveOptionAutomatically` is `this != Rust && this != CPP`, so also CCpp and uC (targets checked in Target.java at 804bb6f).
+- Duplicate raw sources for the same lfc code: `2026-12-06-lfc-keepalive-accommodation.md` (804bb6f) and `2026-12-06-lfc-keepalive-physical-actions.md` (f98cfbe). Both kept (raw is immutable); same content.
+- pathcheck flag `core/threaded/reactor_threaded.c` (lf-advanced-features) is a reactor-c path, not a repo path: false positive.
+- Script: `python3 scripts/wiki-lint.py` clean; millcheck and `> Raw:` checks clean.

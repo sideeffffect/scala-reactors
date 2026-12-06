@@ -135,7 +135,7 @@ Found while specifying (each with a scenario):
 
 Decided (2026-12-06): keepalive with physical actions. The handbook's "does not starve" is an
 lfc rule, not a runtime rule: lfc sets `keepalive` (with a warning) when the property is not set
-and the program has a physical action, for C, Python and TS ([lfc keepalive source](../../raw/lingua-franca/2026-12-06-lfc-keepalive-physical-actions.md)). The runtime DSL stays
+and the program has a physical action, for every target except C++ and Rust: C, CCpp, Python, TS, uC ([lfc keepalive source](../../raw/lingua-franca/2026-12-06-lfc-keepalive-physical-actions.md)). The runtime DSL stays
 explicit, as reactor-cpp and reactor-rs. The LF to Scala generator follows lfc (feature 023,
 rule PhysicalActionImpliesKeepalive). See [Actions and Timers](../reactors/actions-and-timers.md).
 
