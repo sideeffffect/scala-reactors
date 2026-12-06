@@ -80,7 +80,7 @@ timing fault that is detected at a known logical time.
   if any federate leaves, the entire federation must shut down" (Jerad & Lee 2025). lingua-franca
   #1191 (2022, open): losing one federate freezes the federation; proposed policies
   StopRequest / WaitForRecovery / HotSpare; "detection might be as hard, if not harder, than
-  recovering". reactor-cpp #74: the RTI is a single point of failure.
+  recovering". reactor-cpp epic #74 (2024, now closed): the RTI is "a single point of failure in centralized coordination".
 - Lee & Li (2026): "node failure is a timing property". A majority quorum gives inconsistencies
   a node cannot detect; their fix schedules a reset at a future logical time with maxwait and
   tardy handlers, so failure becomes a detectable timing violation.
@@ -90,7 +90,7 @@ timing fault that is detected at a known logical time.
 | Actor feature | Reactor substitute | Keeps static analysis? |
 |---|---|---|
 | Spawn per request | Banks and multiports sized at assembly; a pool of preallocated reactors | Yes |
-| `become` / behaviour change | Modes (reset or history); modes were deliberately not built on mutations: modes are "always statically present", mutations "do not account for any previous state" | Yes; modes even relax checks (writers in exclusive modes) |
+| `become` / behaviour change | Modes (reset or history); modes were deliberately not built on mutations: modes are "always statically present", while creating and destroying reactors by mutations "does not account for any previous state" | Yes; modes even relax checks (writers in exclusive modes) |
 | Dynamic children | Mutations (reactor-ts only) | No: re-analysis at the mutation tag |
 | Remote actor | Federate with explicit `after`/`@maxwait`; transient federates (LF 0.13, centralized and decentralized) that join at a computed effective start tag | Yes: topology static, presence dynamic |
 | Supervisor detects crash | Deadlines (lazy), watchdogs (run even if no input arrives; handler then triggers a recovery reaction, e.g. mode switch Primary → Backup → Panic), tardy handlers, STP violations | Yes |
