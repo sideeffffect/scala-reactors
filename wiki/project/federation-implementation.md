@@ -164,6 +164,12 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
 - **zio-blocks: start each federate.** `Async.collectAll(feds)` over un-started `Async` values hung:
   an un-started `Async` resumes only while it is awaited, and `collectAll` awaited federate 0,
   which needs the others. `.start` each `runFederate` (see [zio-blocks](../scala/zio-blocks.md)).
+- **A federate ends at the final tag.** A federate without timers (a relay) got `Known(Forever)`
+  when its upstream finished and ended at its own last tag + 1 microstep, so its shutdown ran
+  earlier than in the program without federates. The contract compared only the merged final tag
+  and missed it; a cross-family TCP test found it. Now a federate with a final tag (timeout or stop
+  consensus) always steps to it, and the contract checks every federate's final tag. Without a
+  timeout, a federate still ends at its own last tag (as reactor-c with all upstreams resigned).
 - **Top-level names in package `reactors` clash with test classes.** A new `object Node` in core
   and a test `class Node` in `StructureSuite` compiled (different modules) but failed at run time
   with `NoSuchMethodError: reactors.Node.<init>(int, int)`; the CE suite then hung. The RTI id is

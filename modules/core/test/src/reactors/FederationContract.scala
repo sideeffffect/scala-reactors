@@ -131,10 +131,12 @@ abstract class FederationContract extends FunSuite:
   )
 
   private def sameAsTwin(fed: => Federation, twin: => Reactor, cfg: RunConfig): Unit =
-    val f = merged(federationSync(fed, cfg, InMemoryTransport()))
+    val rs = federationSync(fed, cfg, InMemoryTransport())
+    val f = merged(rs)
     val t = runSync(twin, cfg)
     assertEquals(norm(f), norm(t))
-    assertEquals(f.finalTag, t.finalTag)
+    // Every federate ends where the program without federates ends.
+    assertEquals(rs.map(_.finalTag).distinct, Vector(t.finalTag), rs.map(_.finalTag).toString)
 
   for c <- Coordination.values do
     test(s"federation ($c, fast): same trace as the program without federates"):

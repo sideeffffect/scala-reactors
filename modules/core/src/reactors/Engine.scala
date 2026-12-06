@@ -1285,11 +1285,10 @@ object Engine:
           Next.Step(t, last = fin.contains(t))
         case (Some(_), None) => Next.Finish(current.nextMicrostep)
         case (_, Some(fin))
-            if cfg.keepalive || (queue.nonEmpty && !armedOnly) || pending || !coord.noMoreInput(
-              me,
-              Some(fin),
-              now
-            ) =>
+            // A federate ends at the final tag (timeout or stop) even with nothing left to do, so
+            // every federate runs shutdown where the program without federates does.
+            if cfg.keepalive || (queue.nonEmpty && !armedOnly) || pending ||
+              !coord.noMoreInput(me, Some(fin), now) || coord.link.isDefined =>
           Next.Step(fin, last = true)
         case _ if cfg.keepalive || pending || !coord.noMoreInput(me, None, now) => Next.Await
         case _ => Next.Finish(current.nextMicrostep)

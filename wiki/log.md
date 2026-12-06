@@ -473,3 +473,9 @@
 
 ## [2026-12-06] lint | federation article
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: new article linked from index and three See Also sections; PR #4 alignment stated in one place.
+
+## [2026-12-06] learn | Federates end at the final tag
+- Bug found by the cross-family TCP test: a relay federate ended at its last tag + 1 microstep, not at the timeout. Fixed in `Scheduler.next`; contract now checks each federate's final tag. Recorded in project/federation-implementation.md (Gotchas).
+
+## [2026-12-06] lint | federation gotcha
+- Script: `python3 scripts/wiki-lint.py`: clean.
