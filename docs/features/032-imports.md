@@ -8,7 +8,7 @@ own imports resolve from that file, and its file-level preambles are visible to 
 |---|---|
 | Spec | [`specs/032-imports.allium`](../../specs/032-imports.allium) |
 | Scenarios | [`features/032-imports/`](../../features/032-imports/) |
-| Code | `modules/lf/src/reactors/tools/LfProgram.scala` (`load`, `classes`, `importedClasses`, `classesOf`), `Validator.scala` (name conflicts, package imports), `ScalaGenerator.scala` (`header`, `preambleNames`: class imports with aliases, names of imported preambles), `Lfs.scala` (`genTreeOf`, `segment`: keyword package segments), `Elaborator.scala` (`instantiate`: recursive instantiation); programs `modules/examples-common/lf/imports/` |
+| Code | `modules/lf/src/reactors/tools/LfProgram.scala` (`load`, `classes`, `importedClasses`, `classesOf`), `Validator.scala` (name conflicts, package imports, `checkInstantiationCycles`), `ScalaGenerator.scala` (`header`, `preambleNames`: class imports with aliases, names of imported preambles), `Lfs.scala` (`genTreeOf`, `segment`: keyword package segments); programs `modules/examples-common/lf/imports/` |
 | Wiki | [LF Tools](../../wiki/project/lf-tools.md), [Lingua Franca](../../wiki/reactors/lingua-franca.md) |
 
 Parsing of imports is feature 020 (`ImportsAreParsed`); `gen-scala --tree` with imports is
@@ -41,8 +41,10 @@ flowchart LR
   ``examples.imports.`import` ``.
 - **ImportCycleAllowed**: `lib/CycleA.lf` and `lib/CycleB.lf` import each other. Loading, class
   lookup (it used to overflow the stack) and generation end.
-- **InstantiationCycleRejected**: classes of two files that instantiate each other are an error
-  (`instantiation too deep ...: recursive reactor?`).
+- **InstantiationCycleRejected**: classes of two files that instantiate each other are an error.
+  The validator follows imports into other files (`checkInstantiationCycles`, upstream messages):
+  `Imported reactor 'A' has cyclic instantiation in it.` at the import, and
+  `Instantiation is part of a cycle: A, B.` at an instantiation inside the cycle.
 - **ImportNameConflictRejected**: an imported name that is a local class name, or two imports under
   one name, is an error.
 - **PackageImportUnsupported**: `import A from <pkg/A.lf>` is a warning (see the deviations).

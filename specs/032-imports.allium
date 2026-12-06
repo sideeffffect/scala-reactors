@@ -12,7 +12,7 @@
 -- Implementation: LfProgram.load (resolution, missing file, missing class), LfProgram.classes /
 -- importedClasses (aliases, cycle guard), Validator.validate (name conflicts), ScalaGenerator.header
 -- (imports of classes with aliases; packages of imported files with file-level preambles),
--- Elaborator.instantiate (recursive instantiation).
+-- Validator.checkInstantiationCycles (instantiation cycles across files).
 
 ------------------------------------------------------------
 -- External Entities
@@ -100,12 +100,14 @@ rule ImportCycleAllowed {
     ensures: loads_without_error(a)
 }
 
--- A class that instantiates itself, also through classes of other files, is an error (upstream:
--- "Imported reactor 'X' has cyclic instantiation in it", "Instantiation is part of a cycle").
+-- A class that instantiates itself, also through classes of other files, is an error (upstream
+-- messages: "Imported reactor 'X' has cyclic instantiation in it." at the import of a class whose
+-- instances reach a cycle; "Instantiation is part of a cycle: A, B." at an instantiation in the
+-- cycle). The check follows imports into other files.
 rule InstantiationCycleRejected {
     when: InstantiationChecked(cls)
     requires: instantiates_itself(cls)
-    ensures: Diagnostic.created(severity: error, subject: "recursive")
+    ensures: Diagnostic.created(severity: error, subject: "cyclic instantiation")
 }
 
 -- An imported name may not be the name of a local class or of another import.

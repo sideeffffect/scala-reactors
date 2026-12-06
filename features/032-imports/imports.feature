@@ -193,7 +193,7 @@ Feature: Imports
       main reactor { a = new A() }
       """
     When the LF file "Top.lf" is loaded and validated
-    Then validation reports an error that mentions "recursive"
+    Then validation reports an error that mentions "Imported reactor 'A' has cyclic instantiation in it."
 
   @obligation:rule-failure.InstantiationCycleRejected.1
   Scenario: rule InstantiationCycleRejected — files that import each other without a cycle of instances are valid
