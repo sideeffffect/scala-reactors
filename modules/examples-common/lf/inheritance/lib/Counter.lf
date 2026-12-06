@@ -1,0 +1,13 @@
+// Feature 030: a base class in another file (no main reactor).
+target Scala
+
+reactor Counter(step: Int = 1) {
+  output out: Int
+  state n: Int = 0
+  timer t(0, 1 ms)
+
+  reaction(t) -> out {=
+    n.set(n.get + step)
+    out.set(n.get)
+  =}
+}

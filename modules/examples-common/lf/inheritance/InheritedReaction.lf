@@ -1,0 +1,31 @@
+// Feature 030: the base class's reaction runs before the subclass's at the same tag, and the
+// subclass reads what it wrote (upstream test/Rust/src/InheritedReaction.lf).
+target Scala {
+  fast: true
+}
+
+reactor A {
+  input a: Int
+  output out: Int
+
+  reaction(a) -> out {= out.set(a.get) =}
+}
+
+reactor B extends A {
+  input b: Int
+
+  reaction(a, b) -> out {=
+    if !out.isPresent || out.get != 3 then
+      throw AssertionError("the inherited reaction did not set out to 3 before B")
+    out.set(a.get + b.get)
+  =}
+}
+
+main reactor InheritedReaction {
+  b = new B()
+
+  reaction(startup) -> b.b, b.a {=
+    b.b.set(2)
+    b.a.set(3)
+  =}
+}

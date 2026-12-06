@@ -1,0 +1,18 @@
+// Feature 030: a subclass of an imported class inherits its parameters, state, timer and reaction
+// and runs after the base's reaction (upstream test/C/src/federated/InheritanceFederatedImport.lf, without federation).
+target Scala {
+  fast: true,
+  timeout: 2 ms
+}
+
+import Counter from "lib/Counter.lf"
+
+reactor Doubler extends Counter {
+  output twice: Int
+
+  reaction(t) -> twice {= twice.set(n.get * 2) =}
+}
+
+main reactor ImportedBase {
+  d = new Doubler(step = 5)
+}

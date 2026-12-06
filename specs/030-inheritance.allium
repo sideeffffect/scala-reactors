@@ -1,0 +1,142 @@
+-- allium: 3
+-- Inheritance: `reactor A extends B, C` gives A every member of B and C (parameters, ports,
+-- state, timers, actions, instances, connections, reactions, methods, preambles). The bases come
+-- first, deepest first, each class once; the subclass's own members follow.
+-- Sources: LF handbook "Superclasses" (raw/lingua-franca/); upstream ASTUtils.superClasses
+-- ("deepest-first order ... [D, B, C, A]. Duplicates are removed ... cycle ... return null"),
+-- ASTUtils.collectElements (base members first), LFValidator.checkReactor ("Problem with
+-- superclasses: Either they form a cycle or are not defined", "Cannot extend X due to the
+-- following conflicts"); oracle tests InheritanceAction, CompositionInheritance,
+-- InheritedInstance, InheritedParameter, InheritedWidth, RepeatedInheritance,
+-- SubclassesAndStartup, PreambleInherited (C), InheritedReaction (Rust).
+-- Implementation: Elaborator.linearize (structure, validation); ScalaGenerator: each class is a
+-- trait `X.Body` that mixes in the traits of its bases, so Scala's trait linearization initialises
+-- the bases first and a repeated base once (`reactor` and `allParams`); Validator.checkReactor
+-- (duplicate names over the whole chain).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A reactor class with its direct base classes, in declaration order.
+external entity ReactorClass {
+    name: String
+    bases: List<ReactorClass>
+    defined: Boolean
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- The classes whose members an instance of `cls` has, in order: deepest base first, then the
+-- bases in declaration order, each once; `cls` last.
+entity Chain {
+    cls: ReactorClass
+    classes: List<ReactorClass>
+}
+
+-- An instance of a class at run time.
+entity Instance {
+    cls: ReactorClass
+    chain: Chain
+}
+
+-- An error or warning about inheritance.
+entity Diagnostic {
+    cls: ReactorClass
+    severity: error | warning
+    subject: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- The chain of a class: the chains of its bases, in declaration order, without repeats, then the
+-- class (upstream ASTUtils.superClasses). For A extends B, C and B, C extend D: D, B, C, A.
+rule ChainLinearized {
+    when: ClassResolved(cls)
+    requires: not cyclic(cls)
+    requires: all_bases_defined(cls)
+    ensures: Chain.created(cls: cls, classes: linearize(cls))
+}
+
+-- A class that extends itself, directly or through other classes, or a class that is not
+-- defined, is an error (upstream: "Problem with superclasses: Either they form a cycle or are not
+-- defined"). This project names the cause: "cyclic inheritance through X", "unknown base class X".
+rule InheritanceRejected {
+    when: ClassResolved(cls)
+    requires: cyclic(cls) or not all_bases_defined(cls)
+    ensures: Diagnostic.created(cls: cls, severity: error, subject: "inheritance")
+}
+
+-- An instance has every member of every class of its chain: parameters (with their defaults),
+-- ports with widths given by inherited parameters, state, timers, actions, contained instances
+-- and connections, methods and reactor-level preambles.
+rule MembersInherited {
+    when: Instantiated(cls)
+    requires: not cyclic(cls)
+    ensures: Instance.created(cls: cls, chain: chain_of(cls))
+}
+
+-- Reactions of an instance are ordered by its chain: the reactions of the deepest base first,
+-- each class's reactions in source order, the subclass's last. At one tag a later reaction sees
+-- what an earlier one wrote (upstream test/Rust/src/InheritedReaction.lf, SubclassesAndStartup).
+rule BaseReactionsFirst {
+    when: ReactionsOrdered(instance)
+    ensures: reaction_order(instance) = chain_reactions(instance.chain)
+}
+
+-- A class reached twice through the chain (a diamond) contributes its members once
+-- (RepeatedInheritance: D's input exists once in A).
+rule RepeatedBaseOnce {
+    when: ReactionsOrdered(instance)
+    ensures: members_of(instance) = distinct_members(instance.chain)
+}
+
+-- A deadline of an inherited reaction holds in the subclass: if the lag is larger than the
+-- deadline when the reaction starts, its handler runs instead of its body; otherwise the body runs.
+-- (Upstream DeadlineInherited.lf tests the inherited deadline *priority* of the GEDF scheduler;
+-- see 029 "Not covered".)
+rule InheritedDeadlineHolds {
+    when: InheritedReactionStarts(instance, reaction, lag)
+    requires: lag > reaction.deadline
+    ensures: HandlerRan(instance, reaction)
+}
+
+-- Two members of one name in a chain are an error: a subclass cannot redeclare a port, state,
+-- timer, action or instance of a base (upstream: "Cannot extend X due to the following
+-- conflicts"; it checks ports, actions and timers; a C compiler rejects repeated state). A
+-- repeated base in a diamond is not a conflict.
+rule NameConflictRejected {
+    when: ClassResolved(cls)
+    requires: duplicate_member_name(chain_of(cls))
+    ensures: Diagnostic.created(cls: cls, severity: error, subject: "duplicate name")
+}
+
+-- Deviation: a parameter redeclared in a subclass is one parameter; it keeps its position and
+-- takes the subclass's type and default. Upstream collects both declarations (the C code
+-- generator then emits a struct with two fields of one name).
+rule RedeclaredParameterOverrides {
+    when: Instantiated(cls)
+    requires: redeclared_parameter(cls)
+    ensures: parameter_default(cls) = subclass_default(cls)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- A chain ends with its class and holds each class once.
+invariant ChainEndsWithClassOnce {
+    for c in Chains:
+        last(c.classes) = c.cls and distinct(c.classes)
+}
+
+-- The LF programs of the oracle that use inheritance run on both runtime families without a
+-- fault and with the trace of their reference (feature 028).
+invariant OracleProgramsRun {
+    for i in Instances:
+        runs_without_fault(i)
+}

@@ -15,11 +15,13 @@ trait AllSteps
     with EnclaveSteps
     with ExampleSteps
     with FederationSteps
+    with InheritanceSteps
     with InterplaySteps
     with LfDiagramSteps
     with LfExporterSteps
     with LfFormatterSteps
     with LfParserSteps
+    with LfProgramSteps
     with LfScalaGeneratorSteps
     with LfValidatorSteps
     with LifecycleSteps
