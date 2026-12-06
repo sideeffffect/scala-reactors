@@ -44,7 +44,9 @@ sealed abstract class Port[T](
 
   /** Value at the current tag. Fails if absent. */
   def get(using ctx: ReactionContext): T =
-    ctx.read(this).getOrElse(throw ReactorError(s"port $fqn is absent at ${ctx.tag}"))
+    ctx
+      .read(this)
+      .getOrElse(throw ReactorError(s"port $fqn is absent at ${ctx.tag.relativeTo(ctx.startTime)}"))
   def isPresent(using ctx: ReactionContext): Boolean = ctx.read(this).isDefined
 
   /** Makes the port present with value `v` at the current tag. */
@@ -143,7 +145,11 @@ final class Action[T] private[reactors] (
     with EffectRef:
   def getOption(using ctx: ReactionContext): Option[T] = ctx.readAction(this)
   def get(using ctx: ReactionContext): T =
-    ctx.readAction(this).getOrElse(throw ReactorError(s"action $fqn is absent at ${ctx.tag}"))
+    ctx
+      .readAction(this)
+      .getOrElse(
+        throw ReactorError(s"action $fqn is absent at ${ctx.tag.relativeTo(ctx.startTime)}")
+      )
   def isPresent(using ctx: ReactionContext): Boolean = ctx.readAction(this).isDefined
 
   /** Schedules the action at `min_delay + extra` after the current tag. */
@@ -191,6 +197,21 @@ final class Watchdog private[reactors] (
 
   /** Pure form of [[stop]]. */
   def stopped: Effects = Effects(Vector(Effect.WatchdogStop(this)))
+  override def toString: String = fqn
+
+/** A supervisor of some children of `owner` (Erlang/OTP style, but deterministic). Faults of the
+  * children (and their descendants) are logical events: `faults` is a logical action, present one
+  * microstep after the fault's tag with all faults of that tag in a fixed order. The strategy's
+  * directive (restart, stop, ...) applies at defined tags. See [[Strategy]].
+  */
+final class Supervisor private[reactors] (
+    val name: String,
+    val owner: Reactor,
+    val mode: Option[Mode],
+    val children: Vector[Reactor],
+    val strategy: Strategy,
+    val faults: Action[Vector[Fault]]
+) extends Element:
   override def toString: String = fqn
 
 extension (a: Action[Unit])
@@ -246,10 +267,14 @@ enum Body:
   /** Declared without a body (LF reaction declaration). Does nothing. */
   case Empty
 
+  /** Body of a mutation: a pure function from a view to a [[reactors.Mutation]]. */
+  case Mutate(run: View => reactors.Mutation[Any], code: String)
+
   def source: String = this match
     case Imperative(_, s) => s
     case Pure(_, s)       => s
     case Empty            => ""
+    case Mutate(_, s)     => s
 
 final case class Deadline(delay: Duration, handler: Option[Body])
 
@@ -264,6 +289,7 @@ final class Reaction private[reactors] (
     val body: Body
 ):
   private var dl: Option[Deadline] = None
+  private var dlFault = false
   def deadline: Option[Deadline] = dl
   private var td: Option[Body] = None
 
@@ -282,6 +308,17 @@ final class Reaction private[reactors] (
   private[reactors] def setTardy(b: Body): Reaction =
     owner.checkOpen()
     td = Some(b)
+    this
+
+  /** True if a deadline violation is reported to the supervisor (see [[deadlineFault]]). */
+  def deadlineIsFault: Boolean = dlFault
+
+  /** LF `deadline(d)` whose violation is a [[Fault.DeadlineMissed]] for the supervisor of this
+    * reactor: the body does not run and the reaction has no effects.
+    */
+  def deadlineFault(d: Duration): Reaction =
+    setDeadline(Deadline(d, None))
+    dlFault = true
     this
 
   /** LF `deadline(d) {= handler =}`. */
@@ -307,6 +344,13 @@ final class Reaction private[reactors] (
     owner.checkOpen()
     dl = Some(d)
     this
+
+  /** True for a mutation: it may change the structure and runs before the other reactions of its
+    * reactor and before all reactions of the reactors it contains.
+    */
+  def isMutation: Boolean = body match
+    case Body.Mutate(_, _) => true
+    case _                 => false
 
   def fqn: String = s"${owner.fqn}.${label.getOrElse(s"reaction_${index + 1}")}"
   override def toString: String = fqn
@@ -336,6 +380,28 @@ final class ReactionBuilder private[reactors] (
 
   /** Reaction declaration without a body. */
   def declared: Reaction = register(Body.Empty)
+
+  def register(body: Body): Reaction =
+    owner.addReaction(label, triggers, sources, effectRefs, body)
+
+/** Builder returned by `mutation(triggers*)`. */
+final class MutationBuilder private[reactors] (
+    owner: Reactor,
+    triggers: Vector[TriggerRef],
+    sources: Vector[SourceRef],
+    effectRefs: Vector[EffectRef],
+    label: Option[String]
+):
+  def uses(s: SourceRef*): MutationBuilder =
+    MutationBuilder(owner, triggers, sources ++ s, effectRefs, label)
+  def effects(e: EffectRef*): MutationBuilder =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ e, label)
+  def named(n: String): MutationBuilder =
+    MutationBuilder(owner, triggers, sources, effectRefs, Some(n))
+
+  /** The body: a pure function from a read-only view to a [[Mutation]]. */
+  inline def apply(inline f: View => Mutation[Any]): Reaction =
+    register(Body.Mutate(f, SourceText.of(f)))
 
   def register(body: Body): Reaction =
     owner.addReaction(label, triggers, sources, effectRefs, body)
@@ -372,6 +438,7 @@ enum Decl:
   case TimerDecl(timer: Timer)
   case ActionDecl(action: Action[?])
   case WatchdogDecl(watchdog: Watchdog)
+  case SupervisorDecl(supervisor: Supervisor)
   case StateDecl(state: State[?])
 
   /** `defaultSource`: LF source of the class default (or of the value, if unknown). */
@@ -400,6 +467,7 @@ abstract class Reactor:
   private var bankIdx: Option[Int] = None
   private var enclaveFlag = false
   private var federateRef: Option[FederateSpec] = None
+  private var maxwaitOpt: Option[Duration] = None
   private var currentMode: Option[Mode] = None
   private var sealedFlag = false
   private val declBuf = ArrayBuffer.empty[Decl]
@@ -428,6 +496,12 @@ abstract class Reactor:
   private[reactors] def markFederate(spec: FederateSpec): Unit =
     enclaveFlag = true
     federateRef = Some(spec)
+
+  /** LF `@maxwait`: an enclave may start a tag `t` once physical time passes `t + maxwait`, even if
+    * an upstream enclave has not finished `t` (decentralized coordination, real time only).
+    * Messages that arrive for a tag it has passed are tardy.
+    */
+  def maxwait: Option[Duration] = maxwaitOpt
   def fqn: String = parentRef.fold(instName)(p => s"${p.fqn}.$instName")
   def decls: Vector[Decl] = declBuf.toVector
   override def toString: String = fqn
@@ -440,6 +514,7 @@ abstract class Reactor:
     if sealedFlag then throw ReactorError(s"$fqn is already assembled; it cannot change")
 
   private[reactors] def seal(): Unit = sealedFlag = true
+  private[reactors] def isSealed: Boolean = sealedFlag
 
   private def add[A](d: Decl, a: A): A =
     checkOpen()
@@ -534,6 +609,35 @@ abstract class Reactor:
     val w = Watchdog(name, this, currentMode, timeout, effects, handler)
     add(Decl.WatchdogDecl(w), w)
 
+  // Supervision
+
+  /** Supervises `children` (direct children of this reactor) with the default strategy. */
+  protected def supervise(children: Reactor*)(using n: ValName): Supervisor =
+    superviseNamed(n.value, children.toVector, Strategy())
+
+  /** Supervises `children` (direct children of this reactor) with `strategy`. */
+  protected def supervise(strategy: Strategy, children: Reactor*)(using n: ValName): Supervisor =
+    superviseNamed(n.value, children.toVector, strategy)
+
+  protected def superviseNamed(
+      name: String,
+      children: Vector[Reactor],
+      strategy: Strategy
+  ): Supervisor =
+    checkOpen()
+    val faults = Action[Vector[Fault]](
+      name,
+      this,
+      currentMode,
+      physical = false,
+      Duration.Zero,
+      None,
+      Policy.Defer,
+      "Vector[Fault]"
+    )
+    val s = Supervisor(name, this, currentMode, children, strategy, faults)
+    add(Decl.SupervisorDecl(s), s)
+
   // State and parameters
 
   /** State variable. `init` is evaluated once per run. */
@@ -581,17 +685,57 @@ abstract class Reactor:
   /** LF `@enclave c = new R()`: the child runs in its own enclave. */
   protected def enclave[R <: Reactor](r: R)(using n: ValName): R = enclaveNamed(n.value, r)
 
-  protected def enclaveNamed[R <: Reactor](name: String, r: R): R =
+  /** LF `@enclave @maxwait(d) c = new R()`. */
+  protected def enclave[R <: Reactor](r: R, maxwait: Duration)(using n: ValName): R =
+    enclaveNamed(n.value, r, Some(maxwait))
+
+  protected def enclaveNamed[R <: Reactor](
+      name: String,
+      r: R,
+      maxwait: Option[Duration] = None
+  ): R =
     r.enclaveFlag = true
+    r.maxwaitOpt = maxwait
     childNamed(name, r)
 
   /** LF `@enclave b = new[n] R()`: every member is an enclave. */
-  protected def enclaveBankNamed[R <: Reactor](name: String, width: Int)(make: Int => R): Bank[R] =
+  protected def enclaveBankNamed[R <: Reactor](
+      name: String,
+      width: Int,
+      maxwait: Option[Duration] = None
+  )(make: Int => R): Bank[R] =
     bankNamed(name, width) { i =>
       val r = make(i)
       r.enclaveFlag = true
+      r.maxwaitOpt = maxwait
       r
     }
+
+  // Structural changes made by mutations at run time (the reactor is sealed by then).
+
+  private[reactors] def adoptDynamic(r: Reactor, name: String, m: Option[Mode]): Unit =
+    r.adopt(this, name, m, None)
+    declBuf += Decl.ChildDecl(name, m, Vector(r), bank = false)
+
+  private[reactors] def removeChild(r: Reactor): Unit =
+    val i = declBuf.indexWhere {
+      case Decl.ChildDecl(_, _, Vector(c), false) => c eq r
+      case _                                      => false
+    }
+    if i >= 0 then
+      val _ = declBuf.remove(i)
+      r.parentRef = None
+
+  private[reactors] def addConnectionDynamic(c: Connection): Unit =
+    declBuf += Decl.ConnectionDecl(c)
+
+  private[reactors] def removeConnections(p: Connection => Boolean): Vector[Connection] =
+    val gone = declBuf.collect { case Decl.ConnectionDecl(c) if p(c) => c }.toVector
+    declBuf.filterInPlace {
+      case Decl.ConnectionDecl(c) => !gone.exists(_ eq c)
+      case _                      => true
+    }
+    gone
 
   private def adopt(p: Reactor, n: String, m: Option[Mode], idx: Option[Int]): Unit =
     if parentRef.isDefined then throw ReactorError(s"$fqn already has a parent")
@@ -659,6 +803,10 @@ abstract class Reactor:
 
   protected def reaction(triggers: TriggerRef*): ReactionBuilder =
     ReactionBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None)
+
+  /** LF `mutation(triggers)`: a reaction that may create, delete, connect and disconnect. */
+  protected def mutation(triggers: TriggerRef*): MutationBuilder =
+    MutationBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None)
 
   private[reactors] def addReaction(
       label: Option[String],

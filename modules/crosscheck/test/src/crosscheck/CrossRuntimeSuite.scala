@@ -51,3 +51,10 @@ class CrossRuntimeSuite extends munit.FunSuite:
       val (make, cfg) = Examples.example(n)
       check(n, make, cfg, sameTrace = true)
   }
+
+  reactors.SupervisionPrograms.deterministic.foreach { (n, make) =>
+    test(s"supervision on both runtimes: $n"):
+      val cfg = RunConfig(timeout = Some(75.ms))
+      check(n, make, cfg, sameTrace = true)
+      check(n, make, cfg.copy(workers = 4), sameTrace = true)
+  }

@@ -53,11 +53,11 @@ final class Assembly private (
     val timers: Vector[Timer],
     val actions: Vector[Action[?]],
     val watchdogs: Vector[Watchdog],
+    val supervisors: Vector[Supervisor],
     val states: Vector[State[?]],
     val modes: Vector[Mode],
     val edges: Vector[ChannelEdge],
     val reactions: Vector[ReactionInfo],
-    val precedence: Vector[(Int, Int)],
     val warnings: Vector[String],
     portIds: Map[Port[?], Int],
     timerIds: Map[Timer, Int],
@@ -65,7 +65,9 @@ final class Assembly private (
     watchdogIds: Map[Watchdog, Int],
     stateIds: Map[State[?], Int],
     reactorIds: Map[Reactor, Int],
-    enclaveIds: Vector[Int]
+    enclaveIds: Vector[Int],
+    private[reactors] val dag: Dag[AnyRef],
+    private[reactors] val contrib: Map[Reactor, Assembly.Contribution]
 ):
   def portId(p: Port[?]): Int = portIds(p)
   def timerId(t: Timer): Int = timerIds(t)
@@ -74,6 +76,11 @@ final class Assembly private (
   def stateId(s: State[?]): Int = stateIds(s)
   def reactorId(r: Reactor): Int = reactorIds(r)
   def hasPort(p: Port[?]): Boolean = portIds.contains(p)
+  private[reactors] def findPort(p: Port[?]): Option[Int] = portIds.get(p)
+  private[reactors] def findTimer(t: Timer): Option[Int] = timerIds.get(t)
+  private[reactors] def findAction(a: Action[?]): Option[Int] = actionIds.get(a)
+  private[reactors] def findState(s: State[?]): Option[Int] = stateIds.get(s)
+  private[reactors] def hasReactor(r: Reactor): Boolean = reactorIds.contains(r)
 
   /** Enclave of a reactor: 0 is the main enclave, then enclave roots in instance order. */
   def enclaveOf(r: Reactor): Int = enclaveIds(reactorIds(r))
@@ -85,6 +92,18 @@ final class Assembly private (
     val d = enclaveOf(ports(e.dst).owner)
     Option.when(s != d)((s, d, e))
   }
+
+  /** Precedence edges between reaction ids (the DAG with ports contracted away). */
+  lazy val precedence: Vector[(Int, Int)] =
+    val ids = reactions.map(ri => (ri.reaction: AnyRef) -> ri.rid).toMap
+    Assembly
+      .contract(_ => true, dag.edges.toVector)
+      .toVector
+      .flatMap((a, bs) => bs.toVector.map(b => ids(a) -> ids(b)))
+      .sorted
+
+  /** True if the program has a mutation. */
+  val hasMutations: Boolean = reactions.exists(_.reaction.isMutation)
 
   /** Number of levels. */
   val levels: Int = reactions.map(_.level + 1).maxOption.getOrElse(0)
@@ -189,6 +208,42 @@ final class Assembly private (
     edges.foreach(e => b(e.src) += e)
     b.map(_.result())
 
+  /** Supervisor id of each supervised child, by reactor id. */
+  val supervisedBy: Map[Int, Int] =
+    supervisors.zipWithIndex.flatMap((s, i) => s.children.map(c => reactorId(c) -> i)).toMap
+
+  /** Nearest supervisor that covers each reactor: (supervisor id, reactor id of its supervised
+    * child that contains the reactor).
+    */
+  val cover: Vector[Option[(Int, Int)]] = reactors.map { r =>
+    // Within the reactor's enclave: an enclave root ends the walk.
+    Iterator
+      .iterate(Option(r))(x => x.filterNot(y => y.isEnclave && (y ne main)).flatMap(_.parent))
+      .takeWhile(_.isDefined)
+      .flatten
+      .map(reactorId)
+      .collectFirst { case id if supervisedBy.contains(id) => (supervisedBy(id), id) }
+  }
+
+  /** Reactor ids of the subtree of each reactor, itself included. */
+  val subtree: Vector[Set[Int]] =
+    val b = Array.fill(reactors.size)(Set.empty[Int])
+    reactors.foreach { r =>
+      val id = reactorId(r)
+      Iterator
+        .iterate(Option(r))(_.flatMap(_.parent))
+        .takeWhile(_.isDefined)
+        .flatten
+        .foreach(a => b(reactorId(a)) += id)
+    }
+    b.toVector
+
+  /** Supervisor id watching each watchdog id. */
+  val watchedBy: Map[Int, Int] =
+    supervisors.zipWithIndex
+      .flatMap((s, i) => s.strategy.watched.map(w => watchdogId(w) -> i))
+      .toMap
+
   val portChains: Vector[List[Mode]] = ports.map(p => Assembly.reactorChain(p.owner))
   val timerChains: Vector[List[Mode]] = timers.map(Assembly.elementChain)
   val actionChains: Vector[List[Mode]] = actions.map(Assembly.elementChain)
@@ -202,8 +257,122 @@ object Assembly:
 
   def elementChain(e: Element): List[Mode] = e.mode.toList ++ reactorChain(e.owner)
 
+  /** Nodes (reactions weigh 1, ports 0) and edges that one reactor adds to the precedence DAG. */
+  final case class Contribution(nodes: Map[AnyRef, Int], edges: Set[(AnyRef, AnyRef)])
+
+  /** Last mutation (by priority) of the nearest ancestor of `r` that has mutations. */
+  private def nearestMutation(r: Reactor): Option[Reaction] =
+    r.parent.flatMap { p =>
+      p.decls
+        .collect { case Decl.ReactionDecl(x) if x.isMutation => x }
+        .maxByOption(_.index)
+        .orElse(nearestMutation(p))
+    }
+
+  /** Channel pairs of a connection, as assembly pairs them (no checks). */
+  private[reactors] def pairs(c: Connection): Vector[(Port[?], Port[?])] =
+    val l = c.left.flatMap(_.channels)
+    val r = c.right.flatMap(_.channels)
+    if c.iterated then
+      if l.isEmpty then Vector.empty else r.indices.map(i => l(i % l.size) -> r(i)).toVector
+    else l.zip(r)
+
+  /** The part of the precedence DAG that `r` declares: its ports and reactions, edges from the
+    * ports a reaction depends on and to the ports it writes, undelayed connections, priority within
+    * the reactor (mutations first, unless in different modes), and an edge from the nearest
+    * ancestor mutation to each reaction (thesis Algorithm 9, L7).
+    */
+  private[reactors] def contribution(r: Reactor): Contribution =
+    val reactions = r.decls.collect { case Decl.ReactionDecl(x) => x }
+    val ports = r.decls.flatMap {
+      case Decl.PortDecl(p) => p.channels
+      case _                => Vector.empty
+    }
+    val nodes: Map[AnyRef, Int] = ports.map(p => (p: AnyRef) -> 0).toMap ++
+      reactions.map(x => (x: AnyRef) -> 1)
+    val e = Set.newBuilder[(AnyRef, AnyRef)]
+    reactions.foreach { x =>
+      x.triggers.foreach {
+        case ps: PortSet[?] => ps.channels.foreach(p => e += (p -> x))
+        case _              => ()
+      }
+      x.sources.foreach { case ps: PortSet[?] => ps.channels.foreach(p => e += (p -> x)) }
+      x.effects.foreach {
+        case ps: PortSet[?] => ps.channels.foreach(p => e += (x -> p))
+        case _              => ()
+      }
+    }
+    r.decls.foreach {
+      case Decl.ConnectionDecl(c) if c.delay.isEmpty && !c.physical =>
+        pairs(c).foreach((a, b) => e += (a -> b))
+      case _ => ()
+    }
+    val g = reactions.sortBy(x => (if x.isMutation then 0 else 1, x.index))
+    def differentModes(a: Reaction, b: Reaction): Boolean = (a.mode, b.mode) match
+      case (Some(x), Some(y)) => x ne y
+      case _                  => false
+    for
+      i <- g.indices
+      j <- (i + 1) until g.size
+      if !differentModes(g(i), g(j))
+    do e += (g(i) -> g(j))
+    nearestMutation(r).foreach(m => reactions.foreach(x => e += (m -> x)))
+    Contribution(nodes, e.result())
+
+  /** Reaction-to-reaction edges: from each reaction, the reactions reachable through ports only.
+    * `keep` restricts the nodes walked.
+    */
+  private[reactors] def contract(
+      keep: AnyRef => Boolean,
+      edges: Vector[(AnyRef, AnyRef)]
+  ): Map[AnyRef, Set[AnyRef]] =
+    val succ = edges.filter((a, b) => keep(a) && keep(b)).groupMap(_._1)(_._2)
+    def isReaction(n: AnyRef): Boolean = n.isInstanceOf[Reaction]
+    succ.keys
+      .filter(isReaction)
+      .map { r =>
+        val out = Set.newBuilder[AnyRef]
+        val seen = mutable.Set.empty[AnyRef]
+        val stack = mutable.Stack.from(succ(r))
+        while stack.nonEmpty do
+          val n = stack.pop()
+          if seen.add(n) then
+            if isReaction(n) then out += n
+            else succ.getOrElse(n, Vector.empty).foreach(stack.push)
+        r -> out.result()
+      }
+      .toMap
+
+  /** Inferred deadline of each reaction: the minimum of its own and all downstream deadlines. */
+  private def inferDeadlines(dag: Dag[AnyRef]): Map[AnyRef, Option[Duration]] =
+    val memo = mutable.Map.empty[AnyRef, Option[Duration]]
+    def own(n: AnyRef): Option[Duration] = n match
+      case x: Reaction => x.deadline.map(_.delay)
+      case _           => None
+    dag.nodes.foreach { root =>
+      // Iterative post-order: chains of dynamically created reactors can be long.
+      val stack = mutable.Stack((root, false))
+      while stack.nonEmpty do
+        val (n, expanded) = stack.pop()
+        if !memo.contains(n) then
+          val next = dag.succ.getOrElse(n, Set.empty)
+          if expanded then memo(n) = (own(n).toList ++ next.flatMap(memo(_))).minOption
+          else
+            stack.push((n, true))
+            next.foreach(m => if !memo.contains(m) then stack.push((m, false)))
+    }
+    memo.toMap
+
   /** Builds and checks the program rooted at `main`. Throws [[AssemblyError]]. */
-  def of(main: Reactor): Assembly =
+  def of(main: Reactor): Assembly = build(main, None)
+
+  /** Assembles `main` again after mutations changed the declarations of `touched` reactors. Levels
+    * are recomputed only downstream of the change ([[Dag.update]]).
+    */
+  private[reactors] def reassemble(old: Assembly, touched: Set[Reactor]): Assembly =
+    build(old.main, Some(old -> touched))
+
+  private def build(main: Reactor, prev: Option[(Assembly, Set[Reactor])]): Assembly =
     if main.parent.isDefined then throw AssemblyError(Vector(s"$main is not a top-level reactor"))
     val errors = Vector.newBuilder[String]
     val warnings = Vector.newBuilder[String]
@@ -238,8 +407,12 @@ object Assembly:
       p.channels.map(c => c: Port[?])
     }
     val timers = collect { case Decl.TimerDecl(t) => Vector(t) }
-    val actions = collect { case Decl.ActionDecl(a) => Vector(a) }
+    val actions = collect {
+      case Decl.ActionDecl(a)     => Vector(a)
+      case Decl.SupervisorDecl(s) => Vector(s.faults)
+    }
     val watchdogs = collect { case Decl.WatchdogDecl(w) => Vector(w) }
+    val supervisors = collect { case Decl.SupervisorDecl(s) => Vector(s) }
     val states = collect { case Decl.StateDecl(s) => Vector(s) }
     val modes = collect { case Decl.ModeDecl(m) => Vector(m) }
     val connections = collect { case Decl.ConnectionDecl(c) => Vector(c) }
@@ -318,6 +491,36 @@ object Assembly:
         case a: Action[?] if a.owner eq w.owner => ()
         case e => errors += s"watchdog $w: effect $e is not an action of ${w.owner}"
       }
+    }
+
+    // Supervisors: direct children, each supervised once, in the owner's enclave.
+    def inside(r: Reactor, top: Reactor): Boolean =
+      (r eq top) || r.parent.exists(inside(_, top))
+    val supervisedOnce = mutable.Map.empty[Reactor, Supervisor]
+    supervisors.foreach { s =>
+      if s.children.isEmpty then errors += s"supervisor $s has no children"
+      s.children.foreach { c =>
+        if !c.parent.exists(_ eq s.owner) then
+          errors += s"supervisor $s: $c is not a child of ${s.owner}"
+        else if enclaveIds(reactorIds(c)) != enclaveIds(reactorIds(s.owner)) then
+          errors += s"supervisor $s: $c is an enclave; supervise inside the enclave"
+        else if rs.exists(x => x.isEnclave && (x ne c) && inside(x, c)) then
+          errors += s"supervisor $s: $c contains an enclave; supervise inside the enclave"
+        supervisedOnce.get(c) match
+          case Some(o) => errors += s"$c has two supervisors: $o and $s"
+          case None    => supervisedOnce(c) = s
+      }
+      s.strategy.watched.foreach { w =>
+        if !s.children.exists(inside(w.owner, _)) then
+          errors += s"supervisor $s watches $w, which is not in a supervised child"
+      }
+      val directives = s.strategy.default +: s.strategy.rules.map(_._2)
+      directives.foreach {
+        case Directive.Switch(t) if t.mode.owner ne s.owner =>
+          errors += s"supervisor $s switches to ${t.mode}, which is not a mode of ${s.owner}"
+        case _ => ()
+      }
+      if s.strategy.maxRestarts < 0 then errors += s"supervisor $s: maxRestarts is negative"
     }
 
     final case class Pre(
@@ -484,77 +687,62 @@ object Assembly:
           }; add `after`"
     }
 
+    // Mutations rebuild the program at run time; enclaves and watchdogs keep per-element state on
+    // other threads, which a rebuild cannot remap yet.
+    if pres.exists(_.reaction.isMutation) then
+      if roots.nonEmpty then errors += "mutations are not supported in programs with enclaves"
+      if watchdogs.nonEmpty then errors += "mutations are not supported in programs with watchdogs"
+
     val errs = errors.result()
     if errs.nonEmpty then throw AssemblyError(errs)
 
-    // Precedence graph.
-    val n = pres.size
-    val succ = Array.fill(n)(mutable.LinkedHashSet.empty[Int])
-    def differentModes(a: Pre, b: Pre): Boolean =
-      (a.reaction.mode, b.reaction.mode) match
-        case (Some(x), Some(y)) => x ne y
-        case _                  => false
-    pres.groupBy(_.reaction.owner).values.foreach { group =>
-      val g = group.sortBy(_.reaction.index)
-      for
-        i <- g.indices
-        j <- (i + 1) until g.size
-        if !differentModes(g(i), g(j))
-      do succ(g(i).order) += g(j).order
-    }
-    val directOut: Vector[Vector[Int]] =
-      val b = Vector.fill(ports.size)(Vector.newBuilder[Int])
-      edges.filterNot(_.isDelayed).foreach(e => b(e.src) += e.dst)
-      b.map(_.result())
-    def reach(p: Int): Set[Int] =
-      val seen = mutable.Set(p)
-      val stack = mutable.Stack(p)
-      while stack.nonEmpty do directOut(stack.pop()).foreach(q => if seen.add(q) then stack.push(q))
-      seen.toSet
-    val readersOf: Vector[Vector[Int]] =
-      val b = Vector.fill(ports.size)(Vector.newBuilder[Int])
-      pres.foreach(p => p.depPorts.foreach(q => b(q) += p.order))
-      b.map(_.result().distinct)
-    pres.foreach { p =>
-      p.writePorts.foreach { w =>
-        // Reading a port it writes itself is no dependency; reaching itself through a
-        // connection is a causality loop.
-        reach(w).foreach(q =>
-          readersOf(q).foreach(r => if r != p.order || q != w then succ(p.order) += r)
+    // Precedence graph: reactions (weight 1) and ports (weight 0) in one DAG. Each reactor
+    // contributes its own nodes and edges, so a mutation only recomputes the touched reactors.
+    val contrib: Map[Reactor, Contribution] = rs.map { r =>
+      r -> prev
+        .filterNot((_, touched) => touched.contains(r))
+        .flatMap(_._1.contrib.get(r))
+        .getOrElse(contribution(r))
+    }.toMap
+    val dagResult = prev match
+      case None =>
+        Dag.build(
+          contrib.valuesIterator.flatMap(_.nodes).toMap,
+          contrib.valuesIterator.flatMap(_.edges).toVector
         )
-      }
-    }
-
-    // Kahn's algorithm: level = longest path from a root.
-    val indeg = Array.fill(n)(0)
-    succ.foreach(_.foreach(j => indeg(j) += 1))
-    val level = Array.fill(n)(0)
-    val queue = mutable.Queue.from((0 until n).filter(indeg(_) == 0))
-    val topo = Vector.newBuilder[Int]
-    while queue.nonEmpty do
-      val i = queue.dequeue()
-      topo += i
-      succ(i).foreach { j =>
-        level(j) = math.max(level(j), level(i) + 1)
-        indeg(j) -= 1
-        if indeg(j) == 0 then queue.enqueue(j)
-      }
-    val order = topo.result()
-    if order.size < n then
-      val left = (0 until n).filter(indeg(_) > 0).toSet
-      throw AssemblyError(
-        Vector(s"causality loop: ${findCycle(left, succ).map(pres(_).reaction).mkString(" -> ")}")
-      )
+      case Some((old, _)) =>
+        val gone = old.reactors.filterNot(reactorIds.contains)
+        val changed = rs.filter(r => !old.contrib.get(r).exists(_ eq contrib(r)))
+        val delta = DagDelta[AnyRef](
+          removeNodes = gone.flatMap(old.contrib(_).nodes.keys).toSet,
+          addNodes = changed.filterNot(old.contrib.contains).flatMap(contrib(_).nodes).toMap,
+          removeEdges = changed.flatMap { r =>
+            old.contrib.get(r).fold(Set.empty)(_.edges -- contrib(r).edges)
+          }.toSet,
+          addEdges = changed.flatMap { r =>
+            contrib(r).edges -- old.contrib.get(r).fold(Set.empty)(_.edges)
+          }.toSet
+        )
+        old.dag.update(delta)
+    val dag = dagResult match
+      case Right(d)   => d
+      case Left(left) =>
+        val leftR = pres.filter(p => left.contains(p.reaction))
+        val order = leftR.map(p => (p.reaction: AnyRef) -> p.order).toMap
+        val succR = contract(left.contains, contrib.valuesIterator.flatMap(_.edges).toVector)
+        val cyc = findCycle(
+          leftR.map(_.order).toSet,
+          i => succR.getOrElse(pres(i).reaction, Set.empty).flatMap(order.get)
+        )
+        throw AssemblyError(
+          Vector(s"causality loop: ${cyc.map(pres(_).reaction).mkString(" -> ")}")
+        )
 
     // Deadline inference: minimum over downstream reactions.
-    val inferred = Array.fill[Option[Duration]](n)(None)
-    order.reverseIterator.foreach { i =>
-      val own = pres(i).reaction.deadline.map(_.delay)
-      val down = succ(i).flatMap(inferred(_))
-      inferred(i) = (own.toList ++ down).minOption
-    }
+    val inferredBy = inferDeadlines(dag)
 
-    val sorted = (0 until n).sortBy(i => (level(i), i)).toVector
+    val n = pres.size
+    val sorted = (0 until n).sortBy(i => (dag.level(pres(i).reaction), i)).toVector
     val rid = Array.fill(n)(0)
     sorted.zipWithIndex.foreach((orig, k) => rid(orig) = k)
     val infos = sorted.map { i =>
@@ -562,7 +750,7 @@ object Assembly:
       ReactionInfo(
         rid(i),
         p.reaction,
-        level(i),
+        dag.level(p.reaction),
         p.chain,
         p.trigPorts,
         p.readPorts,
@@ -572,12 +760,11 @@ object Assembly:
         p.effActions,
         p.builtins,
         p.effModes,
-        inferred(i),
+        inferredBy(p.reaction),
         p.trigWatchdogs,
         p.effWatchdogs
       )
     }
-    val prec = (0 until n).flatMap(i => succ(i).map(j => rid(i) -> rid(j))).toVector.sorted
 
     Assembly(
       main,
@@ -586,11 +773,11 @@ object Assembly:
       timers,
       actions,
       watchdogs,
+      supervisors,
       states,
       modes,
       edges,
       infos,
-      prec,
       warnings.result(),
       portIds,
       timerIds,
@@ -598,11 +785,13 @@ object Assembly:
       watchdogIds,
       stateIds,
       reactorIds,
-      enclaveIds
+      enclaveIds,
+      dag,
+      contrib
     )
 
   /** Every node left after Kahn has a left predecessor, so walking backwards finds a cycle. */
-  private def findCycle(nodes: Set[Int], succ: Array[mutable.LinkedHashSet[Int]]): Vector[Int] =
+  private def findCycle(nodes: Set[Int], succ: Int => Set[Int]): Vector[Int] =
     def pred(j: Int): Int = nodes.filter(i => succ(i).contains(j)).min
     val seen = mutable.LinkedHashMap.empty[Int, Int]
     var cur = nodes.min

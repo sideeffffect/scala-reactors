@@ -1,6 +1,6 @@
 # Runtime Implementation
 
-> Sources: First-hand implementation and tests, 2026-12-02
+> Sources: First-hand implementation and tests, 2026-12-02 and 2026-12-06
 > Raw: none (first-hand experience)
 
 ## Overview
@@ -87,7 +87,9 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   `e.out -> e.in`, reaction `(in) -> out`) is a causality loop. Before 2026-12-02 the code skipped
   all self edges and accepted it; the property tests found this. Only reading a port the reaction
   writes itself is exempt.
-- Levels: Kahn's algorithm; on a cycle `findCycle` reports the loop path.
+- Levels: Kahn's algorithm on a DAG of reactions (weight 1) and ports (weight 0), recomputed
+  incrementally after mutations; on a cycle `findCycle` reports the loop path
+  ([Mutations](../reactors/mutations.md)).
   Delayed and physical connections break edges. Deadlines are inferred backwards
   ([Precedence Graph](../reactors/precedence-graph.md)).
 
@@ -201,6 +203,17 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
 - Tests: `modules/runtime-typelevel/test/src/reactors/EnclaveSuite.scala` (same tags as without enclaves, delays,
   cycle with delay, rejected zero-delay cycle, port access, real-time stop, 100 parallel repeats).
 
+## Supervision and maxwait (2026-12-06)
+
+- Faults (exception, `deadlineFault` miss, watched watchdog expiry, tardy message) are logical
+  events delivered to a supervisor's `faults` action one microstep later; restart/stop plans apply
+  at defined tags. Details: [Deterministic Supervision](deterministic-supervision.md).
+- State writes of every reaction are buffered (`Buffer.states`) and applied when the body
+  returns, under the owner's lock; physical schedules and real-time watchdog start/stop go to
+  `Buffer.after`. A failed supervised reaction so leaves no effect.
+- `enclave(r, maxwait)`: decentralized coordination in real time. The enclave may start tag t once
+  physical time passes t + maxwait; a later message for t is `Fault.Tardy`. Fast mode ignores it.
+
 ## Determinism notes
 
 - Reaction order inside a level does not change results: effects commit in a fixed order.
@@ -217,7 +230,9 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
 ## Open questions
 
 - No benchmarks yet. Effects are boxed (`Any` values in maps); performance unknown.
-- No federation, no mutations.
+- No federation. Mutations exist since 2026-12-06 ([Mutations](../reactors/mutations.md)), but
+  not together with enclaves or watchdogs. Supervision exists only inside one process (no enclave
+  in a supervised child).
 - Resolved 2026-12-02: `min_spacing` plus a collision piles up to the next microstep. This is
   Lohstroh's thesis, Algorithm 2; reactor-c and reactor-uc merge the events and lose a value;
   C++, Rust and TS overwrite. See [Action Collision Semantics](../reactors/action-collision-semantics.md).
@@ -233,6 +248,7 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
 
 - [LF Tools](lf-tools.md)
 - [Federation Implementation](federation-implementation.md): federates, links, RTI on top of enclaves
+- [Deterministic Supervision](deterministic-supervision.md)
 - [Property-Based Testing](../skills/property-based-testing.md)
 - [Reactor Model](../reactors/reactor-model.md)
 - [reactor-cpp Runtime](../scheduling/reactor-cpp-runtime.md)

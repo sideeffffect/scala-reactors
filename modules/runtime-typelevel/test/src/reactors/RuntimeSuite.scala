@@ -68,13 +68,13 @@ class RuntimeSuite extends CatsEffectSuite:
     }
 
   test("causality loop is rejected with the cycle"):
-    final class Loop extends Reactor:
+    final class Cyc extends Reactor:
       val in = input[Int]
       val out = output[Int]
       reaction(in).effects(out)(out.set(in.get))
     final class Top extends Reactor:
-      val a = child(Loop())
-      val b = child(Loop())
+      val a = child(Cyc())
+      val b = child(Cyc())
       connect(a.out, b.in)
       connect(b.out, a.in)
     val e = intercept[AssemblyError](Assembly.of(Top()))
@@ -93,14 +93,14 @@ class RuntimeSuite extends CatsEffectSuite:
     assert(e.getMessage.contains("causality loop: main.e.reaction_1"), e.getMessage)
 
   test("a logical delay breaks the loop"):
-    final class Loop extends Reactor:
+    final class Ping extends Reactor:
       val in = input[Int]
       val out = output[Int]
       reaction(startup).effects(out)(out.set(0))
       reaction(in).effects(out)(if in.get < 3 then out.set(in.get + 1))
     final class Top extends Reactor:
-      val a = child(Loop())
-      val b = child(Loop())
+      val a = child(Ping())
+      val b = child(Ping())
       connect(a.out, b.in, Duration.Zero)
       connect(b.out, a.in)
     Runtime.run(Top(), fast).map { r =>
