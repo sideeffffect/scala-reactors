@@ -44,6 +44,23 @@ are the HIGH and MEDIUM ones. Each is a claim from code reading; it was not run.
 - **Determinism tests are medium strength.** The engine commits each level sorted by reaction id, so worker-count tests cannot fail on data races; both families share one `Engine`. Fix: a test-only bad scheduler that must make the properties fail (mutation testing of the oracle), random body delays, random transport latency.
 - **Concepts with no feature:** a determinism observer (trace equivalence) feature; inheritance semantics; import resolution failures; parameters and overrides; `lf_async`/`lf_await`; verification (Uclid, Lean swap lemma); tracing and scheduler target properties. Unrecorded in `specs/plan/out-of-scope.json`.
 
+## Resolution of the 020–028 findings (2026-12-06)
+
+All verified as real, all fixed (branch `fix/lf-validator-generator-review-findings`):
+
+- Row 8 and the 022 bullet: the validator follows `LFValidator.java` with its messages (missing
+  target is an error, names in modes, watchdog/parameter/method names, main ports, parameter
+  defaults, reserved names, imports, instantiation cycles, kinds, widths, one writer per port
+  per mode, unreset mode state as an error, serializers); every check has a rule and a scenario.
+- Row 9: physical links keep `after`; `@absent_after` on `~>` and `proto`/`ros2` are errors;
+  STP/STAA handlers are tardy handlers and their value is the `absent_after` fallback
+  (`findMaxSTAA`); generated programs run in 023 scenarios. `ExportRoundTrips` validates and reads
+  every export back to its model; `ExampleExportRoundTrip` compares the whole model.
+- 020: parsers need `reactors+` and the terminal `widthof(`; `SameResultAsReference` checks each
+  family against the other family's column; `@lf-corpus` skips visibly.
+- 025: Mermaid undelayed labels, `ReactionLevelIsLabelled`, random-network properties.
+- 028: the doc describes `@cross`; a missing reference fails (`MissingReferenceFails`).
+
 ## Verified correct
 
 Tag order, `after 0` = next microstep, declaration order, levels as longest path, min_spacing
