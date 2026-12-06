@@ -1336,27 +1336,65 @@ object Engine:
     /** Worker count for running a batch in parallel. */
     def workers: Int = cfg.workers
 
-    /** The triggered reactions of the lowest triggered level, removed from the triggered set; empty
-      * when no reaction is triggered. They do not depend on each other.
+    /** The next triggered reactions in priority order, all of one level (without deadlines: the
+      * whole lowest triggered level), removed from the triggered set; empty when no reaction is
+      * triggered. They do not depend on each other. See [[Priority]].
       */
     def nextBatch(): Vector[Int] =
       val i = triggered.nextSetBit(0)
       if i < 0 then Vector.empty
       else
-        val end = levelEnd(asm.reactions(i).level)
-        val batch = Iterator
-          .iterate(i)(j => triggered.nextSetBit(j + 1))
-          .takeWhile(j => j >= 0 && j < end)
-          .toVector
+        val batch = Priority.batch(i)
         batch.foreach(triggered.clear)
         batch
 
-    /** Applies the outputs of one batch, in reaction order. Mutations first change the structure (a
-      * rejected mutation of a supervised reactor fails like a crash), then all effects commit with
-      * the ids of this level's program, then the new program replaces it.
+    /** Deadline priority (reactor-c `lf_combine_deadline_and_level`, single-threaded scheduler and
+      * GEDF_NP): triggered reactions run by (inferred deadline, level, reaction order); no deadline
+      * counts as infinite. Inference gives an upstream reaction a deadline no longer than its
+      * downstream ones, so the order keeps precedence. A batch is the run of that order with the
+      * level of its head, so its reactions are independent. With mutations, priority orders only
+      * the reactions of one level (no upstream semantics for both).
+      */
+    private object Priority:
+      private def keys(a: Assembly): Array[Long] =
+        a.reactions.map(_.inferredDeadline.fold(Long.MaxValue)(_.toNanos)).toArray
+      private var key = keys(asm)
+      private var any = key.exists(_ != Long.MaxValue)
+      private var crossLevel = any && !asm.hasMutations
+
+      def reset(a: Assembly): Unit =
+        key = keys(a)
+        any = key.exists(_ != Long.MaxValue)
+        crossLevel = any && !a.hasMutations
+
+      def order(rid: Int): (Long, Int) = (if any then key(rid) else 0L, rid)
+
+      private def from(i: Int, end: Int): Vector[Int] =
+        Iterator
+          .iterate(i)(j => triggered.nextSetBit(j + 1))
+          .takeWhile(j => j >= 0 && j < end)
+          .toVector
+
+      /** The next batch; `i` is the lowest triggered reaction. */
+      def batch(i: Int): Vector[Int] =
+        if !crossLevel then from(i, levelEnd(asm.reactions(i).level)).sortBy(order)
+        else
+          val all = from(i, Int.MaxValue).sortBy(order)
+          val level = asm.reactions(all.head).level
+          all.takeWhile(asm.reactions(_).level == level)
+
+      /** The head of the next batch, -1 if none. */
+      def head: Int =
+        val i = triggered.nextSetBit(0)
+        if i < 0 || !crossLevel then i else from(i, Int.MaxValue).minBy(order)
+
+    /** Applies the outputs of one batch, in batch order (deadline priority, then reaction order).
+      * Mutations first change the structure (a rejected mutation of a supervised reactor fails like
+      * a crash), then all effects commit with the ids of this level's program, then the new program
+      * replaces it.
       */
     def commit(bufs: Vector[(Int, Buffer)], physNow: Long): Unit =
-      val sorted0 = bufs.sortBy(_._1)
+      val sorted0 = bufs.sortBy((rid, _) => Priority.order(rid))
       if asm.hasMutations then sorted0.foreach((rid, _) => ran.set(rid))
       val muts = sorted0.filter((_, b) => b.fault.isEmpty && b.changes.nonEmpty)
       val (sorted, applied) =
@@ -1765,6 +1803,7 @@ object Engine:
       restarts = n.supervisors.map(s => oldSup.getOrElse(s, Nil)).toArray
       asm = n
       levelEnd = levelEnds(n)
+      Priority.reset(n)
       ownerId = ownerIds(n)
       linksIn = linksInOf(n)
       linksOut = linksOutOf(n)
@@ -2061,13 +2100,16 @@ object Engine:
         coord.after(coord.after(current.time, maxwait), rest)
 
     /** Inside tag `current`, before the next batch: true if every link read at or below that
-      * batch's level is known at this tag or assumed absent. Sends link outputs that are final.
-      * Else the driver waits for a wake (a message or the deadline).
+      * batch's level is known at this tag or assumed absent. Sends link outputs that are final
+      * (below the lowest triggered level: with deadline priority the batch can be higher). Else the
+      * driver waits for a wake (a message or the deadline).
       */
     def ready(now: Long): Boolean =
       !federated || {
         val next = triggered.nextSetBit(0)
         val level = if next < 0 then Int.MaxValue else asm.reactions(next).level
+        val head = Priority.head
+        val headLevel = if head < 0 then Int.MaxValue else asm.reactions(head).level
         // An unresolved link may still trigger writers from its read level on.
         val open = linksIn
           .filterNot(e => resolvedAt.get(e.id).contains(current))
@@ -2082,7 +2124,7 @@ object Engine:
         linksIn.foreach { e =>
           if !resolvedAt
               .get(e.id)
-              .contains(current) && asm.linkReadLevel.get(e.id).exists(_ <= level)
+              .contains(current) && asm.linkReadLevel.get(e.id).exists(_ <= headLevel)
           then
             val dl = linkDeadline(e)
             if Ordering[Tag].lt(current, knownNow(e.id)) || now >= dl then
@@ -2090,11 +2132,12 @@ object Engine:
             else wait = math.min(wait, dl)
         }
         val more = triggered.nextSetBit(0)
-        if more >= 0 && (next < 0 || more < next) then ready(now) // a message triggered lower
+        if more >= 0 && (next < 0 || more < next || Priority.head != head) then
+          ready(now) // a message triggered lower or with a higher priority
         else if wait == Long.MaxValue && linksIn.forall(e =>
             resolvedAt
               .get(e.id)
-              .contains(current) || !asm.linkReadLevel.get(e.id).exists(_ <= level)
+              .contains(current) || !asm.linkReadLevel.get(e.id).exists(_ <= headLevel)
           )
         then true
         else

@@ -108,8 +108,8 @@ are ported and deleted.
 ## Scheduler (`modules/core/src/reactors/Engine.scala`)
 
 - `RunConfig(fast, timeout, keepalive, workers, trace)`. `fast = true` skips waits for physical
-  time. `workers > 1` runs the reactions of one level in parallel (Typelevel driver: `IO.parTraverseN`), then
-  commits their effects in reaction-id order, so traces do not depend on thread timing.
+  time. `workers > 1` runs the reactions of one batch (one level) in parallel (Typelevel driver: `IO.parTraverseN`), then
+  commits their effects in batch order (deadline priority, then reaction id), so traces do not depend on thread timing.
 - Event queue: `TreeMap[Tag, LinkedHashMap[Key, Any]]`; keys are startup, timer, action,
   delayed edge, mode entry. One key per tag gives the LF rule "one value per action per tag".
 - Actions follow the reactor-c rules for `min_delay`, `min_spacing` and the policies
@@ -132,6 +132,11 @@ are ported and deleted.
   instead of the body on a violation. A deadline of 0 is always violated (reactor-c).
   `Scheduler.deadlineOf` reads `updatedDeadlines` (set by `updateDeadline`) before
   `Reaction.deadline`. `Ctx.checkDeadline` runs the handler inside the body.
+- Deadline priority (2026-12-06, `Scheduler.Priority`): `nextBatch` sorts the triggered
+  reactions by (inferred deadline, rid), no deadline last, and returns the run with the head's
+  level; `commit` uses the same order. Without deadlines nothing changes (one whole level per
+  batch, rid order). With mutations it orders only inside a level. `ready` (federates) flushes
+  links below the lowest triggered level and waits for links read up to the head's level.
 - Body time (2026-12-06): `Platform.bodyTime` is `BodyTime.Real` (body code takes real time,
   `sleep` blocks) or `BodyTime.Virtual` (body code takes no time; `sleep(d)` adds to
   `Buffer.slept`; the driver sleeps that long after the reaction: `IO.sleep` under
