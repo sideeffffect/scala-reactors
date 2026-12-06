@@ -1,0 +1,80 @@
+target Scala {
+  timeout: 200 ms,
+  fast: true
+}
+
+// Supervision (own LF extension, see the wiki: Deterministic Supervision). The primary crashes on
+// a bad reading (restart) and hangs from hang_at (watchdog expiry: switch to the backup).
+reactor Sensor {
+  output reading: Int
+  timer t(0, 10 ms)
+  state n: Int = 0
+
+  reaction(t) -> reading {=
+    n.update(_ + 1)
+    reading.set(if n.get == 5 then -1 else n.get)
+  =}
+}
+
+reactor Primary(hang_at: time = 120 ms) {
+  input sensor: Int
+  output command: Int
+  watchdog alive(25 ms) {=  =}
+
+  reaction(sensor) -> command, alive {=
+    if elapsed < hang_at then
+      if sensor.get < 0 then throw IllegalArgumentException(s"bad reading ${sensor.get}")
+      alive.start()
+      command.set(sensor.get * 2)
+  =}
+}
+
+reactor Backup {
+  input sensor: Int
+  output command: Int
+
+  reaction(sensor) -> command {= command.set(sensor.get) =}
+}
+
+reactor Actuator {
+  input cmd: Int
+  output applied: Int
+
+  reaction(cmd) -> applied {= applied.set(cmd.get) =}
+}
+
+reactor Log {
+  input msg: String
+  output line: String
+
+  reaction(msg) -> line {= line.set(msg.get) =}
+}
+
+main reactor PrimaryBackup {
+  s = new Sensor()
+  p = new Primary()
+  b = new Backup()
+  act = new Actuator()
+  log = new Log()
+
+  @supervise(
+    children = "p",
+    max_restarts = 2,
+    within = 1 sec,
+    watch = "p.alive",
+    on_watchdog_expired = "reset(Degraded)"
+  )
+  logical action sup: Vector<Fault>
+  s.reading -> p.sensor
+  s.reading -> b.sensor
+
+  reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
+
+  initial mode Normal {
+    reaction(p.command) -> act.cmd {= act.cmd.set(p.command.get) =}
+  }
+
+  mode Degraded {
+    reaction(b.command) -> act.cmd {= act.cmd.set(b.command.get) =}
+  }
+}

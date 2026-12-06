@@ -50,17 +50,28 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
   def addWatchdog(name: String, timeout: Duration, effects: Vector[EffectRef], code: String): Unit =
     watchdogs(name) = watchdogWith(name, timeout, effects, Body.Imperative(_ => (), code))
 
+  def addSupervisor(name: String, children: Vector[Reactor], strategy: Strategy): Unit =
+    actions(name) = superviseNamed(name, children, strategy).faults
+
   def addState(name: String, tpe: String, init: String, reset: Boolean): Unit =
     val _ = stateNamed[Any](name, () => (), reset, tpe, init)
 
   def addMode(name: String, initial: Boolean): Unit = modes(name) = modeNamed(name, initial)
 
-  def addChild(name: String, r: DynReactor, enclave: Boolean): Unit =
-    children(name) = Left(if enclave then enclaveNamed(name, r) else childNamed(name, r))
+  def addChild(
+      name: String,
+      r: DynReactor,
+      enclave: Boolean,
+      maxwait: Option[Duration] = None
+  ): Unit =
+    children(name) = Left(if enclave then enclaveNamed(name, r, maxwait) else childNamed(name, r))
 
-  def addBank(name: String, width: Int, enclave: Boolean)(make: Int => DynReactor): Unit =
+  def addBank(name: String, width: Int, enclave: Boolean, maxwait: Option[Duration] = None)(
+      make: Int => DynReactor
+  ): Unit =
     children(name) = Right(
-      if enclave then enclaveBankNamed(name, width)(make) else bankNamed(name, width)(make)
+      if enclave then enclaveBankNamed(name, width, maxwait)(make)
+      else bankNamed(name, width)(make)
     )
 
   def addConnection(
@@ -79,14 +90,17 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
       e: Vector[EffectRef],
       deadline: Option[Duration],
       code: String,
-      mutation: Boolean = false
+      mutation: Boolean = false,
+      deadlineFault: Boolean = false
   ): Unit =
     val body =
       if mutation then Body.Mutate(_ => Mutation.unit, code)
       else if code.isEmpty then Body.Empty
       else Body.Imperative(_ => (), code)
     val r = addReaction(label, t, s, e, body)
-    deadline.foreach(d => r.setDeadline(Deadline(d, None)))
+    deadline.foreach(d =>
+      if deadlineFault then r.deadlineFault(d) else r.setDeadline(Deadline(d, None))
+    )
 
   def within(m: Option[Mode])(body: => Unit): Unit = m match
     case Some(x) => inMode(x)(body)
@@ -230,7 +244,7 @@ final class Elaborator(prog: LfProgram):
             t.period.map(time(_, env, k.file, t.pos)).filterNot(_.isZero)
           )
         }
-      case (k, mn, a: ast.Action) =>
+      case (k, mn, a: ast.Action) if !a.attributes.exists(_.name == SupervisionLf.name) =>
         val policy = a.policy.map(_.stripPrefix("\"").stripSuffix("\"")) match
           case None | Some("defer") => Policy.Defer
           case Some("drop")         => Policy.Drop
@@ -267,6 +281,15 @@ final class Elaborator(prog: LfProgram):
         }
         r.within(modeOf(mn)) {
           r.addWatchdog(w.name, time(w.timeout, env, k.file, w.pos), effs, w.code.raw)
+        }
+      case _ => ()
+    }
+    // Supervisors after children and watchdogs.
+    members.foreach {
+      case (k, mn, a: ast.Action) =>
+        a.attributes.find(_.name == SupervisionLf.name).foreach { at =>
+          supervisor(r, k, a, at)
+            .foreach(st => r.within(modeOf(mn))(r.addSupervisor(a.name, st._1, st._2)))
         }
       case _ => ()
     }
@@ -319,11 +342,17 @@ final class Elaborator(prog: LfProgram):
       case Some(cls) =>
         val args = i.args.map(a => a.param -> initValue(a.init, env)).toMap
         val enclave = i.attributes.exists(_.name == "enclave")
+        val maxwait = Elaborator.maxwaitOf(i).flatMap {
+          case Right(d) => Some(d)
+          case Left(e)  =>
+            err(e, k.file, i.pos)
+            None
+        }
         i.width match
-          case None    => r.addChild(i.name, instantiate(cls, args, None), enclave)
+          case None    => r.addChild(i.name, instantiate(cls, args, None), enclave, maxwait)
           case Some(w) =>
             val n = width(w, r, env, k.file, i.pos)
-            r.addBank(i.name, n, enclave)(j => instantiate(cls, args, Some(j)))
+            r.addBank(i.name, n, enclave, maxwait)(j => instantiate(cls, args, Some(j)))
 
   /** Resolves a port reference. */
   def portSet(r: DynReactor, ref: ast.VarRef, file: String): Option[PortSet[?]] =
@@ -392,9 +421,84 @@ final class Elaborator(prog: LfProgram):
             None
     }
     val dl = x.deadline.map(d => time(d.delay, env, f, x.pos))
-    r.addReaction(x.name, triggers, sources, effects, dl, x.code.fold("")(_.raw), x.mutation)
+    val dlFault = x.attributes.exists(_.name == SupervisionLf.deadlineFault)
+    if dlFault && x.deadline.exists(_.code.isDefined) then
+      err("@deadline_fault: the deadline must not have a handler", f, x.pos)
+    r.addReaction(
+      x.name,
+      triggers,
+      sources,
+      effects,
+      dl,
+      x.code.fold("")(_.raw),
+      x.mutation,
+      dlFault
+    )
+
+  /** Children and strategy of an `@supervise` action. */
+  private def supervisor(
+      r: DynReactor,
+      k: ClassRef,
+      a: ast.Action,
+      at: ast.Attribute
+  ): Option[(Vector[Reactor], Strategy)] =
+    val f = k.file
+    def members(n: String): Vector[Reactor] = r.children.get(n) match
+      case Some(Left(c))  => Vector(c)
+      case Some(Right(b)) => b.members
+      case None           =>
+        err(s"supervisor ${a.name}: unknown child $n", f, a.pos)
+        Vector.empty
+    SupervisionLf.parse(at) match
+      case Left(es) =>
+        es.foreach(err(_, f, a.pos))
+        None
+      case Right(spec) =>
+        if a.origin.contains(ast.ActionOrigin.Physical) then
+          err(s"supervisor ${a.name} must be a logical action", f, a.pos)
+        val children = spec.children.flatMap(members)
+        val watched = spec.watch.flatMap { (c, w) =>
+          members(c).flatMap { m =>
+            val wd = m match
+              case d: DynReactor => d.watchdogs.get(w)
+              case _             => None
+            if wd.isEmpty then err(s"supervisor ${a.name}: $c has no watchdog $w", f, a.pos)
+            wd
+          }
+        }
+        def dir(d: SupervisionLf.Dir): Directive =
+          SupervisionLf.toDirective(d, r.modes.get) match
+            case Right(x) => x
+            case Left(e)  =>
+              err(s"supervisor ${a.name}: $e", f, a.pos)
+              Directive.Restart
+        def dur(t: ast.Time): Duration = SupervisionLf.duration(t).getOrElse(Duration.Zero)
+        val base = Strategy()
+        val st = Strategy(
+          spec.scope,
+          dir(spec.default),
+          spec.rules.map((kd, d) => kd -> dir(d)),
+          spec.restartAfter.fold(base.restartDelay)(dur),
+          spec.maxRestarts.getOrElse(base.maxRestarts),
+          spec.within.fold(base.within)(dur),
+          watched
+        )
+        Some(children -> st)
 
 object Elaborator:
+
+  /** `@maxwait(d)` of an instance: only on an `@enclave` (no federation here). */
+  def maxwaitOf(i: ast.Instantiation): Option[Either[String, Duration]] =
+    i.attributes.find(_.name == "maxwait").map { a =>
+      val enclave = i.attributes.exists(_.name == "enclave")
+      a.params match
+        case List(ast.AttrParam(_, Some(t: ast.Time))) if enclave =>
+          SupervisionLf.duration(t).toRight(s"@maxwait: invalid time $t")
+        case List(ast.AttrParam(_, Some(ast.Literal.Int(z)))) if enclave && z == 0 =>
+          Right(Duration.Zero)
+        case _ if !enclave => Left("@maxwait needs @enclave (federation is not supported)")
+        case _             => Left("@maxwait needs one time, e.g. @maxwait(10 ms)")
+    }
 
   /** Elaborates the main reactor (or the named class) and assembles it. */
   def assemble(prog: LfProgram, cls: Option[String] = None): Either[Vector[Diagnostic], Assembly] =

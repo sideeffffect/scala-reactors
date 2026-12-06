@@ -94,6 +94,7 @@ object Validator:
       insts.map(i => i.name -> classes.get(i.reactorClass)).toMap
 
     insts.foreach { i =>
+      Elaborator.maxwaitOf(i).foreach(_.left.foreach(err(_, i.pos)))
       classes.get(i.reactorClass) match
         case None    => err(s"unknown reactor class ${i.reactorClass}", i.pos)
         case Some(k) =>
@@ -145,6 +146,14 @@ object Validator:
         t.offset.foreach(checkTime(_, t.pos, s"timer ${t.name}"))
         t.period.foreach(checkTime(_, t.pos, s"timer ${t.name}"))
       case a: ast.Action =>
+        a.attributes.find(_.name == SupervisionLf.name).foreach { at =>
+          SupervisionLf.parse(at) match
+            case Left(es)    => es.foreach(err(_, a.pos))
+            case Right(spec) =>
+              (spec.children ++ spec.watch.map(_._1)).distinct.foreach { n =>
+                if !instClass.contains(n) then err(s"supervisor ${a.name}: unknown child $n", a.pos)
+              }
+        }
         a.minDelay.foreach(checkTime(_, a.pos, s"action ${a.name}"))
         a.minSpacing.foreach(checkTime(_, a.pos, s"action ${a.name}"))
         a.policy.map(_.stripPrefix("\"").stripSuffix("\"")).foreach { p =>
