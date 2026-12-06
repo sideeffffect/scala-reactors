@@ -97,21 +97,36 @@ object Engine:
     i.getEpochSecond * 1_000_000_000L + i.getNano
 
   /** The schedulers of one run (one per enclave; in a federate, one per enclave of that federate)
-    * and their coordinator.
+    * and their coordinator. Built first, then [[start]]ed at the start time: a federate learns it
+    * from the RTI only after the build (reactor-c initializes its reactors, connects to the RTI,
+    * then `_lf_initialize_start_tag`).
     */
   final class Program private[reactors] (
       val asm: Assembly,
       val cfg: RunConfig,
-      val startTime: Long,
       platform: Platform,
       link: Option[FederateLink] = None
   ):
-    private val coord = Coordinator(asm, cfg, startTime, link)
+    private val coord = Coordinator(asm, cfg, link)
     val schedulers: Vector[Scheduler] = (0 until asm.enclaveCount).toVector
       .filter(i => link.forall(l => asm.federateOfEnclave(i) == l.me))
-      .map(i => Scheduler(asm, cfg, startTime, platform, i, coord))
+      .map(i => Scheduler(asm, cfg, platform, i, coord))
     coord.attach(schedulers.map(s => s.enclave -> s).toMap)
-    link.foreach(_.attach(coord))
+    private var started: Option[Long] = None
+
+    def startTime: Long = started.getOrElse(throw ReactorError("the program has not started"))
+
+    /** Fixes the start time: startup and first timer events, then (federate) frames from the
+      * network and the heartbeat. Drivers run the schedulers after it.
+      */
+    private[reactors] def start(t: Long): Unit =
+      started = Some(t)
+      coord.start(t)
+      schedulers.foreach(_.start(t))
+      link.foreach(_.attach(coord))
+      coord.whenPhysical(() => startHeartbeat())
+      startHeartbeat()
+
     private var heartbeat: Option[java.util.concurrent.ScheduledFuture[?]] = None
     private var released = false
     private def startHeartbeat(): Unit = synchronized {
@@ -125,8 +140,6 @@ object Engine:
           )
         )
     }
-    coord.whenPhysical(() => startHeartbeat())
-    startHeartbeat()
 
     /** Stops background work of this program (the heartbeat). Drivers call it when the run ends. */
     def release(): Unit = synchronized {
@@ -159,17 +172,15 @@ object Engine:
   def program(asm: Assembly, cfg: RunConfig, startTime: Long, platform: Platform): Program =
     if asm.federation.isDefined then
       throw ReactorError(s"${asm.main} is a federation: run it with runFederation or runFederate")
-    Program(asm, cfg, startTime, platform)
+    val p = Program(asm, cfg, platform)
+    p.start(startTime)
+    p
 
-  /** The program of one federate, after `link` has learned the start time. */
-  def federate(
-      asm: Assembly,
-      cfg: RunConfig,
-      startTime: Long,
-      platform: Platform,
-      link: FederateLink
-  ): Program =
-    Program(asm, cfg, startTime, platform, Some(link))
+  /** The program of one federate, not started: build it, say hello through `link`, then
+    * [[Program.start]] it at the start time from the RTI.
+    */
+  def federate(asm: Assembly, cfg: RunConfig, platform: Platform, link: FederateLink): Program =
+    Program(asm, cfg, platform, Some(link))
 
   /** How often a federate with physical sources republishes its horizons (LF: NET messages as
     * physical time advances).
@@ -226,7 +237,6 @@ object Engine:
   private[reactors] final class Coordinator(
       asm: Assembly,
       cfg: RunConfig,
-      startTime: Long,
       val link: Option[FederateLink]
   ):
     private val n = asm.enclaveCount
@@ -314,7 +324,7 @@ object Engine:
       }
 
     // Every enclave starts at the start tag (startup) until it publishes its own next tag.
-    private val net = Array.fill[Option[Tag]](n)(Some(Tag(startTime, 0)))
+    private val net = Array.fill[Option[Tag]](n)(None)
     private val ltc = Array.fill[Option[Tag]](n)(None)
     // Enclaves of other federates (and the federation itself) are never run here.
     private val done = Array.tabulate(n)(i => !isLocal(i))
@@ -323,8 +333,15 @@ object Engine:
     private var runs: Map[Int, Scheduler] = Map.empty
 
     // Federate state.
-    private val startTag = Tag(startTime, 0)
-    private val known = mutable.Map.from(linkIn.flatten.map(e => e.id -> e.shift(startTag)))
+    private var startTag = Tag(0, 0)
+    private val known = mutable.Map.empty[Int, Tag]
+
+    /** The start time is fixed (see [[Program.start]]). */
+    def start(t: Long): Unit = synchronized {
+      startTag = Tag(t, 0)
+      net.indices.foreach(i => net(i) = Some(startTag))
+      linkIn.flatten.foreach(e => known(e.id) = e.shift(startTag))
+    }
     private val sentKnown = mutable.Map.empty[Int, Tag]
 
     /** Receiver tag of the last message sent on each outgoing link. */
@@ -798,7 +815,6 @@ object Engine:
   final class Scheduler private[reactors] (
       asm0: Assembly,
       cfg: RunConfig,
-      val startTime: Long,
       platform: Platform,
       me: Int,
       coord: Coordinator
@@ -812,7 +828,9 @@ object Engine:
 
     /** Messages from other enclaves. */
     private[reactors] val remote = ConcurrentLinkedQueue[Remote]()
-    private val startTag = Tag(startTime, 0)
+    private var startTime0 = 0L
+    def startTime: Long = startTime0
+    private def startTag = Tag(startTime, 0)
     // A federate always keeps alive (lfc `FedGenerator` overrides `keepalive` to true): it ends at
     // the timeout, a stop consensus or a lost RTI, never because its queue is empty.
     private val keepalive = cfg.keepalive || coord.link.isDefined
@@ -918,23 +936,29 @@ object Engine:
     private def faultable(r: Reactor): Boolean = federated || supervised(r)
 
     private def stopTag: Option[Tag] = coord.stopTag
-    private val timeoutTag = cfg.timeout.map(d => Tag(startTime + d.toNanos, 0))
+    private var timeoutTag: Option[Tag] = None
     private def levelEnds(a: Assembly): Array[Int] =
       val ends = Array.fill(a.levels)(0)
       a.reactions.foreach(ri => ends(ri.level) = ri.rid + 1)
       ends
     private var levelEnd: Array[Int] = levelEnds(asm)
 
-    // Initial modes and timers.
+    // Initial modes.
     asm.modes.filter(_.initial).foreach(m => activeMode(m.owner) = m)
     markEverActive()
-    insert(startTag, Key.Startup, ())
-    asm.timers.indices.foreach { i =>
-      val t = Tag(startTime + asm.timers(i).offset.toNanos, 0)
-      // reactor-c `_lf_initialize_timer`: no first event after the stop tag.
-      if active(asm.timerChains(i)) && mine(asm.timers(i).owner) && !afterStop(t) then
-        insert(t, Key.TimerK(i), ())
-    }
+
+    /** reactor-c `_lf_initialize_start_tag`: the start tag, startup and the first timer events. */
+    private[reactors] def start(t0: Long): Unit =
+      startTime0 = t0
+      current = startTag
+      timeoutTag = cfg.timeout.map(d => Tag(startTime + d.toNanos, 0))
+      insert(startTag, Key.Startup, ())
+      asm.timers.indices.foreach { i =>
+        val t = Tag(startTime + asm.timers(i).offset.toNanos, 0)
+        // reactor-c `_lf_initialize_timer`: no first event after the stop tag.
+        if active(asm.timerChains(i)) && mine(asm.timers(i).owner) && !afterStop(t) then
+          insert(t, Key.TimerK(i), ())
+      }
 
     private def active(chain: List[Mode]): Boolean =
       chain.forall(m => activeMode.get(m.owner).exists(_ eq m))

@@ -101,8 +101,9 @@ entity FederateRun {
 -- Rules
 ------------------------------------------------------------
 
--- Start: each federate sends its clock; at the last hello the RTI answers max(clocks) + start
--- delay to every federate, once.
+-- Start: each federate sends its clock once its program is built (reactor-c initializes its
+-- reactors, then connects to the RTI; the start tag and the first events are set after the start
+-- time comes); at the last hello the RTI answers max(clocks) + start delay to every federate, once.
 rule RtiFixesStartTime {
     when: HelloReceived(rti, clock)
     requires: rti.hellos + 1 = rti.federation.federate_count

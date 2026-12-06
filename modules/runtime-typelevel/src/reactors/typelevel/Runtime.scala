@@ -104,21 +104,24 @@ object Runtime:
       }
     }
 
-  /** Runs federate `index` of `asm` in this process. It joins `transport`, waits for the start time
-    * from the RTI, then runs until the federation stops.
+  /** Runs federate `index` of `asm` in this process. It joins `transport`, builds its program, says
+    * hello to the RTI, waits for the start time, then runs until the federation stops.
     */
   def runFederate(asm: Assembly, index: Int, cfg: RunConfig, transport: Transport): IO[RunResult] =
     Dispatcher.parallel[IO](await = false).use { dispatcher =>
       Resource
-        .makeCase(now.flatMap(t => IO(FederateLink(asm, index, transport, t)))) {
+        .makeCase(IO(FederateLink(asm, index, transport))) {
           case (l, Resource.ExitCase.Succeeded) => IO(l.close())
           case (l, _)                           => IO(l.fail())
         }
         .use { link =>
-          IO.async_[Long](cb => link.onStart(cb)).flatMap { startTime =>
-            val prog = Engine.federate(asm, cfg, startTime, platform(dispatcher), link)
-            launch(prog).use(_.join)
-          }
+          for
+            prog <- IO(Engine.federate(asm, cfg, platform(dispatcher), link))
+            _ <- now.flatMap(t => IO(link.hello(t)))
+            startTime <- IO.async_[Long](cb => link.onStart(cb))
+            _ <- IO(prog.start(startTime))
+            r <- launch(prog).use(_.join)
+          yield r
         }
     }
 

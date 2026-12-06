@@ -28,8 +28,13 @@ object Zio extends Family:
   def runVirtual(main: Reactor, cfg: RunConfig, seed: Long, outside: Vector[Outside]): VirtualRun =
     VirtualClock.run(main, cfg, seed, outside)
 
-  def runFederation(main: Federation, cfg: RunConfig, transport: Transport): Vector[RunResult] =
-    Runtime.federationResults(main, cfg, transport).block
+  def runFederation(
+      main: Federation,
+      cfg: RunConfig,
+      transport: Transport,
+      startDelay: Duration
+  ): Vector[RunResult] =
+    Runtime.federationResults(main, cfg, transport, startDelay).block
 
   def runFederationTcp(
       main: Federation,

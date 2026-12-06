@@ -196,11 +196,20 @@ receiver's NET on a `Msg`.
   into the inbox with the expiry, so it is stamped like a physical event (at or above the claimed
   floor). Before, its tag came from the expiry alone and could fall below a NET already sent
   (scenario "WatchdogNet": a handler of 8 ms, downstream timer 1 ms).
-- **Cold-JVM start lag.** A federate says hello before it builds its engine (reactor-c: after it
-  initialized). Cold: build about 80 ms, startup reaction about 130 ms after the start time
-  (measured 2026-12-06 with debug prints, `StpViolation` alone, start delay 0). It then failed 10
-  of 10 at 0417b92 (all ten physical events past its 200 ms timeout); with a 500 ms start delay the
-  lag was 25 ms and it passed. In the full suite the JVM is warm. Open: send hello after the build.
+- **Cold-JVM start lag** (fixed 2026-12-06). A federate said hello before it built its engine, so
+  the build (about 80 ms cold) ate into the first tags: `StpViolation` alone on a cold JVM failed
+  4 of 5. Now two phases, as reactor-c (`_lf_initialize_trigger_objects`, connect, then
+  `_lf_initialize_start_tag`): `Engine.federate(asm, cfg, platform, link)` builds an unstarted
+  `Program`; the driver calls `link.hello(now)`, waits for `Start`, then `Program.start(t)`
+  (`Coordinator.start`: NET and link knowledge at the start tag; `Scheduler.start`: start tag,
+  timeout tag, startup and timer events; then `link.attach`, heartbeat). `FederateLink` no longer
+  takes a clock. Measured cold (debug prints): build 40-50 ms before the hello; `Start` arrived
+  10-37 ms after the start time; startup reaction 40-90 ms after it (load 35), 33-254 ms under 16
+  burners. Ordering cannot remove JIT/RTI warm-up: the scenario now has start delay 100 ms
+  (reactor-c `DELAY_START` at the port's 1/10 scale; `Family.runFederation(..., startDelay)`) and
+  timeout 1 s (the ten 10 ms sleeps of the thread overshoot under load; 200 ms gave 9 of 10).
+  Proof: 10 of 10 cold runs per family, 20 loops under 16 burners per family (first iteration
+  cold), all pass.
 - **Unread links resolve before the tag ends.** `Scheduler.readLevel`: centralized, a link with no
   reader still holds the tag at level `Int.MaxValue`. Else the federate sent LTC past a message
   on its way, the RTI kept it in transit for good, and LF `DisconnectedInput.lf` hung.
@@ -311,7 +320,7 @@ RTI `termination`).
 
 ## Start and stop
 
-- **Start.** Each federate sends `Hello(clock)`; the RTI answers `Start(max(clocks) + startDelay)`.
+- **Start.** Each federate builds its program, then sends `Hello(clock)`; the RTI answers `Start(max(clocks) + startDelay)`.
   `startDelay` defaults to zero in tests (LF uses about 1 s). No clock synchronization: all nodes
   in one JVM or on one host share the clock (open question below).
 - **Stop consensus** (both coordinations): `StopRequest(t)` → RTI `StopQuery(t)` to all → each

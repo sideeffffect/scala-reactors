@@ -49,8 +49,13 @@ object Typelevel extends Family:
     val s = Base64.getEncoder.encodeToString(seed.toString.getBytes)
     TestControl.executeEmbed(prog, seed = Some(s)).unsafeRunSync()
 
-  def runFederation(main: Federation, cfg: RunConfig, transport: Transport): Vector[RunResult] =
-    Runtime.federationResults(main, cfg, transport).unsafeRunSync()
+  def runFederation(
+      main: Federation,
+      cfg: RunConfig,
+      transport: Transport,
+      startDelay: Duration
+  ): Vector[RunResult] =
+    Runtime.federationResults(main, cfg, transport, startDelay).unsafeRunSync()
 
   def runFederationTcp(
       main: Federation,

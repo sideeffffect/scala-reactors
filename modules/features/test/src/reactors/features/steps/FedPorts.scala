@@ -590,7 +590,7 @@ object FedPorts:
 
   // StpViolation.lf: two federates, each a Wrapper around R, whose physical action fires from a
   // thread every 100 ms, 10 times; R's output goes to the other federate, whose Wrapper forwards
-  // it into its R; timeout 2 s (here 10 ms and 200 ms). Centralized.
+  // it into its R; timeout 2 s (here 10 ms and 1 s, see the scenario). Centralized.
   final class R extends Reactor:
     val out = output[Int]
     val in = input[Int]

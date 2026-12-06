@@ -78,11 +78,11 @@ trait FederationSteps extends World:
 
   protected def twinResult: RunResult = family.runSync(twin(), cfg)
 
-  protected def runFed(c: RunConfig): Unit =
+  protected def runFed(c: RunConfig, startDelay: Duration = Duration.Zero): Unit =
     fedConfig = Some(c)
     val main = federation()
     val t = transport()
-    try fedResults = limited(20)(family.runFederation(main, c, t))
+    try fedResults = limited(20)(family.runFederation(main, c, t, startDelay))
     catch case e: Exception => fedError = Some(e)
 
   Given("""the federated pipeline with {word} coordination""") { (c: String) =>
@@ -131,6 +131,12 @@ trait FederationSteps extends World:
 
   When("""the federation runs in memory in real time with timeout {duration}""") { (d: Duration) =>
     runFed(RunConfig(timeout = Some(d)))
+  }
+
+  When(
+    """the federation runs in memory in real time with timeout {duration} and start delay {duration}"""
+  ) { (d: Duration, delay: Duration) =>
+    runFed(RunConfig(timeout = Some(d)), delay)
   }
 
   Then("""the federation trace equals the trace of the program without federates""") { () =>

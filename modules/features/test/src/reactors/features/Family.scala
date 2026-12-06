@@ -39,8 +39,15 @@ trait Family:
       outside: Vector[Outside] = Vector.empty
   ): VirtualRun
 
-  /** Runs every federate of `main` over `transport`; one result per federate. */
-  def runFederation(main: Federation, cfg: RunConfig, transport: Transport): Vector[RunResult]
+  /** Runs every federate of `main` over `transport`; one result per federate. The RTI fixes the
+    * start time `startDelay` after the last hello (reactor-c `DELAY_START`).
+    */
+  def runFederation(
+      main: Federation,
+      cfg: RunConfig,
+      transport: Transport,
+      startDelay: Duration = Duration.Zero
+  ): Vector[RunResult]
 
   /** Runs every federate of `main` over TCP on `addresses` (seen through `wrap`); one result per
     * federate.

@@ -2,14 +2,11 @@ package reactors
 
 import scala.collection.mutable
 
-/** The network side of one federate in this process: joins the transport, says hello to the RTI,
-  * learns the start time and hands later frames to the engine's coordinator. Frames that come
-  * before the program exists wait here.
-  *
-  * @param clock
-  *   physical time in ns since the epoch, sent to the RTI for the start time.
+/** The network side of one federate in this process: joins the transport, says hello to the RTI
+  * (after the program is built), learns the start time and hands later frames to the engine's
+  * coordinator. Frames that come before the program has started wait here.
   */
-final class FederateLink(val asm: Assembly, val me: Int, transport: Transport, clock: Long):
+final class FederateLink(val asm: Assembly, val me: Int, transport: Transport):
   if me < 0 || me >= asm.federates.size then throw ReactorError(s"no federate $me in ${asm.main}")
   val federation: Federation = asm.federation.get
   val spec: FederateSpec = asm.federates(me).federateSpec.get
@@ -24,7 +21,11 @@ final class FederateLink(val asm: Assembly, val me: Int, transport: Transport, c
 
   // Joined under the lock: a frame that comes at once waits for the constructor.
   private val endpoint: Endpoint = synchronized(transport.join(me, receive))
-  endpoint.send(Transport.Rti, Frame.Hello(me, clock))
+
+  /** Sends the clock reading `clock` (ns since the epoch) to the RTI for the start time. A driver
+    * calls it once the program is built, so that a cold build does not eat into the first tags.
+    */
+  def hello(clock: Long): Unit = endpoint.send(Transport.Rti, Frame.Hello(me, clock))
 
   /** Calls `cb` with the start time once the RTI has sent it (at once if it has), or with an error
     * if the RTI fails before (reactor-c: "RTI has failed" while it waits for the start time).
