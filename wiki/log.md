@@ -728,3 +728,8 @@
 - Duplicate raw sources for the same lfc code: `2026-12-06-lfc-keepalive-accommodation.md` (804bb6f) and `2026-12-06-lfc-keepalive-physical-actions.md` (f98cfbe). Both kept (raw is immutable); same content.
 - pathcheck flag `core/threaded/reactor_threaded.c` (lf-advanced-features) is a reactor-c path, not a repo path: false positive.
 - Script: `python3 scripts/wiki-lint.py` clean; millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] lint | features 029–032 merge (8fbf171..0264afa)
+- Checked the wiki text added with features 029–032: every named symbol exists in `modules/`, `specs/` or `features/`; `lf/inheritance/`, `lf/parameters/`, `lf/imports/Import.lf` are under `modules/examples-common/` (pathcheck flags are short forms); upstream `CMainFunctionGenerator.findWidthParams` confirmed at lingua-franca f98cfbe.
+- Stale: index row of Allium Features said "28 features" and "keepalive open question" (now 32 features, keepalive decided); Runtime Implementation listed runtime scenarios of 001–019 and 027–028 (029 runs on both families too). Fixed.
+- Script: `python3 scripts/wiki-lint.py` clean; millcheck and `> Raw:` checks clean.

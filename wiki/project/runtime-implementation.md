@@ -12,7 +12,7 @@ Module `core` (package `reactors`, no dependencies) holds the DSL, assembly and 
 **engine**; two runtime modules drive the engine (see Engine and drivers below):
 `runtime-typelevel` (`reactors.typelevel.Runtime`, cats-effect + fs2) and `runtime-zio`
 (`reactors.zio.Runtime`, zio-blocks; on `main` since commit `03355f9`).
-Tests: since 2026-12-06 Gherkin scenarios of features 001–019 and 027–028 on both families
+Tests: since 2026-12-06 Gherkin scenarios of features 001–019 and 027–029 on both families
 ([Allium Features](allium-features.md), [Property-Based Testing](../skills/property-based-testing.md));
 the munit suites (`RuntimeSuite`, `StructureSuite`, `NetworkPropertySuite`, `TimePropertySuite`, …)
 are ported and deleted.
