@@ -19,9 +19,9 @@ object SupervisionPrograms:
 
   /** Three workers under one supervisor; `log` outputs the faults. */
   final class Team(strategy: Strategy, failA: Set[Duration], failB: Set[Duration]) extends Reactor:
-    val a = child(Worker(failA))
-    val b = child(Worker(failB))
-    val c = child(Worker(Set.empty))
+    val a = child(new Worker(failA))
+    val b = child(new Worker(failB))
+    val c = child(new Worker(Set.empty))
     val sup = supervise(strategy, a, b, c)
     val log = output[Vector[Fault]]
     reaction(sup.faults).effects(log)(log.set(sup.faults.get))

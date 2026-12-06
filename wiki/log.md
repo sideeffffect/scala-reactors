@@ -777,3 +777,8 @@
 - Reactor Model said starvation is "not implemented for federations" without saying whose rule it is. The source is the LF handbook (Termination page); this project's federates do end when the queue is empty and no input can arrive (`Engine.Coordinator.noMoreInput`, `Engine.scala` `Scheduler.next`). Clarified, linked to Federation Implementation.
 - Open caveat from the last tick resolved: tag lint for 016–019 is on the allow-list until their branch merges (Feature Review 2026-12 says so; 11 entries in `ObligationTagLint.allowList`).
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] learn | Deflake Real-Time Scenarios
+- Updated: Deterministic Supervision (Tardy scenario now single-message, double-latched; lag oracle via physicalNow)
+- Flakes fixed with latches or derived margins in 003, 007, 013, 014, 015 and 023; 016/019 flake under load (open, owned by the federation branch).
+## [2026-12-06] lint | 1 issue found (index row for skills/deflake-real-time-scenarios.md, added on merge), 0 open

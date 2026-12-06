@@ -106,6 +106,7 @@ Repeatable procedures.
 
 | Article | Summary | Updated |
 |---------|---------|---------|
+| [Skill: Deflake Real-Time Scenarios](skills/deflake-real-time-scenarios.md) | Loop one scenario under CPU load (temporary Cucumber loop suite, `yes` burners, cold first run counts), find the physical race, replace margins with latches/logical order, derive kept margins; 10 cases from 003–023; open 016/019 flakes | 2026-12-06 |
 | [Skill: Ingest a YouTube Talk](skills/ingest-youtube-talk.md) | yt-dlp json3 procedure and scripts to get a clean timestamped transcript; gotchas | 2026-12-02 |
 | [Skill: Property-Based Testing](skills/property-based-testing.md) | Model-based, metamorphic, differential and fuzz tests (ScalaCheck): random multi-reaction networks vs reference simulator, actions and min_spacing model, banks, modes, scheduler seeds, shrinking, AST round trip; 3 bugs found, test-model errors, gotchas | 2026-12-06 |
 | [Skill: Share a Scala Reproducer](skills/share-scala-repro.md) | scala-cli repro plus Scastie snippet via the REST API (`/api/save` JSON shape, checking the run, 30 s limit, sys.exit trap, Scala-CLI timeout) | 2026-12-02 |
