@@ -26,6 +26,10 @@ has the symptom and the fix.
 - Dedent of captured or LF body text: when the first line starts on its own line, its
   indentation counts too. Before 2026-12-02 `Code.dedent` ignored it and flattened code nested
   under `for ... do` / `if ... then`; often a compile error, sometimes silently wrong.
+- `pos.sourceCode` starts at the first token, so a body like `if a then\n    b` lost the column
+  of its first line and dedent flattened the nested lines (2026-12-06). Fix in
+  `SourceText.sourceImpl`: prefix `"\n" + " " * startColumn` when the code does not start with
+  `{`. Found by the LF round trip of the Primary/Backup example.
 - An `inline` method that captures source must stay `inline` in every forwarder, or the text is
   that of the forwarder's parameter.
 
@@ -108,3 +112,4 @@ has the symptom and the fix.
 - [cats-parse Gotchas](cats-parse-gotchas.md)
 - [Scala Project Setup](project-setup.md)
 - [ZIO Blocks](zio-blocks.md)
+- [Deterministic Supervision](../project/deterministic-supervision.md)
