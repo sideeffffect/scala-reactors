@@ -878,3 +878,5 @@
 - Open: Typelevel virtual-time (`TestControl`) path still forks a fiber per reaction (tests only).
 ## [2026-12-06] lint | worker overhead merge
 - Script: `python3 scripts/wiki-lint.py` clean; new raw file linked from Runtime Implementation.
+
+## [2026-12-06] lint | index date of ZIO Blocks bumped (updated by the worker overhead fix)
