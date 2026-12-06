@@ -1,7 +1,7 @@
 # LF Advanced Features
 
 > Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/lingua-franca grammar, tests and TS generator, commit f98cfbe, 2026-11-25; lf-lang/reactor-c core/threaded/watchdog.c, 2026-11-13; lf-lang/reactor-c core/modal_models/modes.c, commit cce628a, 2026-12-06; lf-lang/reactor-ts src/core/reactor.ts, 2026-10-14; lf-lang/reactor-c core (deadlines, timers, next tag), GitHub main, 2026-12-06
-> Raw: [lfc: modes, broadcast, enclave connections and tests](../../raw/lingua-franca/2026-12-06-lfc-modes-broadcast-enclave-sources.md); [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md); [reactor-c timers, deadlines, next tag](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md)
+> Raw: [lfc: modes, broadcast, enclave connections and tests](../../raw/lingua-franca/2026-12-06-lfc-modes-broadcast-enclave-sources.md); [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md); [reactor-c timers, deadlines, next tag](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md); [reactor-c deadline priority](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md)
 
 ## Overview
 
@@ -77,8 +77,11 @@ reaction(x) -> d {=
 - This project (feature 009): the lazy check with the zero case (fixed 2026-12-06; before, a
   deadline of 0 never fired without lag), `checkDeadline(invokeHandler)`, `updateDeadline(d)`,
   `sleep(d)`, `physicalNow` (`modules/core/src/reactors/Context.scala`; `Engine.scala`
-  `Ctx.checkDeadline`, `Scheduler.deadlineOf`). No deadline priority: the three priority tests
-  are not ported (deviation in the 009 doc).
+  `Ctx.checkDeadline`, `Scheduler.deadlineOf`). Deadline priority since 2026-12-06
+  (`Scheduler.Priority`): triggered reactions run by (inferred deadline, level, reaction order);
+  `DeadlinePriority.lf`, `DeadlineInherited.lf`, `DeadlineWithAfterDelay.lf` and
+  `DeadlineWithBanks.lf` are ported (shared counter in the probe, as the C global). A slow
+  reaction without a deadline no longer makes an independent reaction with one late.
 - Tests in the compiler cover deadlines with banks, after delays, zero deadline, and inheritance
   (`DeadlineWithBanks.lf`, `DeadlineZero.lf`, `DeadlineInherited.lf`, ...).
 

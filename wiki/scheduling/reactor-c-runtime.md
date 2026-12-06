@@ -30,7 +30,8 @@ runtime graph analysis.
   `is_present_fields[]` (all presence flags to reset at each tag), startup, shutdown and
   timer triggers, the worker count, one `mutex`, the condition variable `event_q_changed`,
   and the `scheduler`.
-- Reaction priority `index` is a `uint64`: the upper 48 bits hold the inherited deadline
+- Reaction priority `index` is a `uint64` (the single-threaded runtime and GEDF_NP pop the
+  smallest first; [raw](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md)): the upper 48 bits hold the inherited deadline
   (ns), the lower 16 bits hold the level: `lf_combine_deadline_and_level(d, l) = (d << 16) | l`.
   `LF_LEVEL(index) = index & 0xffff`. Therefore at most 65536 levels and deadlines up to
   about 2.8e5 s (thesis, Section 4.2).

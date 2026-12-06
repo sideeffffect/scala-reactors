@@ -1,7 +1,7 @@
 # Precedence Graph
 
-> Sources: lf-lang/lingua-franca ReactionInstanceGraph.java and DelayedConnectionTransformation.java, commit f98cfbe, 2026-11-25; Lingua Franca handbook (Causality Loops, Reactions, Deadlines, C target), snapshot 2026-11-13
-> Raw: [lfc ReactionInstanceGraph](../../raw/lingua-franca/lfc-reaction-instance-graph.md); [Causality loops](../../raw/lingua-franca/lf-handbook-causality-loops.md); [Reactions](../../raw/lingua-franca/lf-handbook-reactions.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [C target details](../../raw/lingua-franca/lf-handbook-target-language-details.md)
+> Sources: lf-lang/lingua-franca ReactionInstanceGraph.java and DelayedConnectionTransformation.java, commit f98cfbe, 2026-11-25; Lingua Franca handbook (Causality Loops, Reactions, Deadlines, C target), snapshot 2026-11-13; lf-lang/reactor-c commit cce628a and LF tests, 2026-12-05
+> Raw: [lfc ReactionInstanceGraph](../../raw/lingua-franca/lfc-reaction-instance-graph.md); [Causality loops](../../raw/lingua-franca/lf-handbook-causality-loops.md); [Reactions](../../raw/lingua-franca/lf-handbook-reactions.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [C target details](../../raw/lingua-franca/lf-handbook-target-language-details.md); [reactor-c deadline priority](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md)
 
 ## Overview
 
@@ -74,7 +74,12 @@ See [LF Schedulers](../scheduling/lf-schedulers.md).
 - A reaction with a deadline passes it upstream: every reaction it depends on (without logical
   delay) gets the minimum of its own and the downstream deadline.
 - `assignInferredDeadlines` walks from leaf nodes upstream without destroying the graph.
-- GEDF_NP uses the inferred deadline to prioritize reactions within a level.
+- The single-threaded reactor-c scheduler and GEDF_NP use the inferred deadline as priority,
+  before the level (`(deadline << 16) | level`), so also across levels. Inference makes this
+  safe: an upstream reaction has a deadline no longer than, and a level lower than, its
+  downstream reactions. A logical delay stops inheritance (`DeadlineWithAfterDelay.lf`: the
+  source has no inferred deadline). Scala: `Assembly.scala` `inferDeadlines`, used by
+  `Engine.scala` `Scheduler.Priority` ([LF Schedulers](../scheduling/lf-schedulers.md)).
   See [LF Advanced Features](lf-advanced-features.md) for deadline semantics.
 
 ## Notes for a Scala 3 embedded DSL

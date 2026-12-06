@@ -57,8 +57,10 @@ flowchart TD
 - **LevelsAssigned**: the level of a reaction is the longest path to it from a root (Kahn's
   algorithm).
 - **LevelsRespectPrecedence**: every edge goes from a lower to a higher level.
-- **ReactionsSortedByLevel**: reaction ids follow the levels. The runtime runs one level after
-  the other, and commits the writes of a level in reaction order.
+- **ReactionsSortedByLevel**: reaction ids follow the levels. Without deadlines the runtime runs
+  one level after the other, and commits the writes of a level in reaction order. With deadlines,
+  deadline priority can run an independent reaction of a later level first
+  ([009-deadlines](009-deadlines.md#deadline-priority)).
 
 ## Causality loops
 

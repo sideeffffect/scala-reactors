@@ -7,7 +7,7 @@
 -- Lohstroh et al. CyPhy 2019 §3.3.
 -- Implementation: modules/core/src/reactors/Assembly.scala `Assembly.of`, `precedence`,
 -- `ReactionInfo.level`; Dag.scala (Kahn levels, incremental update); Engine.scala `nextBatch`,
--- `commit` (one level at a time, commit in reaction order).
+-- `commit` (one level at a time, commit in reaction order; with deadlines see 009-deadlines).
 
 ------------------------------------------------------------
 -- External Entities
@@ -117,7 +117,8 @@ invariant LevelsRespectPrecedence {
         e.before.level < e.after.level
 }
 
--- Reaction ids follow the levels: the runtime runs one level after the other.
+-- Reaction ids follow the levels: without deadlines the runtime runs one level after the other
+-- (with deadlines, deadline priority can run a later level first: 009-deadlines).
 invariant ReactionsSortedByLevel {
     for a in ScheduledReactions:
         for b in ScheduledReactions:

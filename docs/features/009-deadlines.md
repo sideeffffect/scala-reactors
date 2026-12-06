@@ -3,15 +3,17 @@
 A deadline bounds the **lag** of physical time behind the tag when a reaction starts. If the
 reaction starts too late, its **deadline handler** runs instead of its body. Deadlines are the
 bridge from logical time back to physical time: they detect that the runtime does not keep up.
-A deadline also passes upstream to the reactions the reaction depends on (**inferred deadline**).
+A deadline also passes upstream to the reactions the reaction depends on (**inferred deadline**),
+and the inferred deadline gives a reaction **priority** over independent reactions of the same tag.
 
 | Artefact | Path |
 |---|---|
 | Spec | [`specs/009-deadlines.allium`](../../specs/009-deadlines.allium) |
 | Scenarios | [`features/009-deadlines/`](../../features/009-deadlines/) |
 | Steps | `modules/features/test/src/reactors/features/steps/DeadlineSteps.scala` |
-| Code | `modules/core/src/reactors/Model.scala` (`Reaction.deadline`, `deadlineHint`, `deadlineFault`), `Engine.scala` (`Scheduler.runOne`, `Ctx.checkDeadline`, `Ctx.updateDeadline`), `Context.scala` (`checkDeadline`, `updateDeadline`, `sleep`, `physicalNow`), `Assembly.scala` (`inferDeadlines`, `ReactionInfo.inferredDeadline`), `lfs-common` `Lfs.scala` (shows inferred deadlines) |
-| Wiki | [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (deadlines), [Precedence Graph](../../wiki/reactors/precedence-graph.md) (deadline inference) |
+| Code | `modules/core/src/reactors/Model.scala` (`Reaction.deadline`, `deadlineHint`, `deadlineFault`), `Engine.scala` (`Scheduler.runOne`, `Scheduler.Priority`, `nextBatch`, `commit`, `Ctx.checkDeadline`, `Ctx.updateDeadline`), `Context.scala` (`checkDeadline`, `updateDeadline`, `sleep`, `physicalNow`), `Assembly.scala` (`inferDeadlines`, `ReactionInfo.inferredDeadline`), `lfs-common` `Lfs.scala` (shows inferred deadlines) |
+| Wiki | [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (deadlines), [Precedence Graph](../../wiki/reactors/precedence-graph.md) (deadline inference), [LF Schedulers](../../wiki/scheduling/lf-schedulers.md) (deadline priority) |
+| Upstream | [reactor-c and lfc deadline priority](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md) (LF tests `DeadlinePriority.lf`, `DeadlineInherited.lf`, `DeadlineWithAfterDelay.lf`, `DeadlineWithBanks.lf`) |
 
 ## Declaring a deadline
 
@@ -110,6 +112,60 @@ flowchart LR
 
 `lfs` shows the inferred deadline of each reaction.
 
+## Deadline priority
+
+Of the reactions triggered at one tag, the reaction with the **shortest inferred deadline** starts
+first. A reaction without a deadline counts as infinite. Equal deadlines: the lower level first,
+then the reaction order. This is reactor-c's reaction index `(inferred deadline << 16) | level`
+(`lf_combine_deadline_and_level`), used by the single-threaded scheduler and by GEDF_NP. LF test
+`DeadlinePriority.lf`:
+
+```mermaid
+flowchart LR
+  subgraph tag["one tag (timer t every 100 ms)"]
+    b["b.r<br/>deadline 100 sec<br/>level 0"] -->|"1st"| a["a.r<br/>no deadline<br/>level 0"]
+  end
+  cnt[("shared counter")]
+  b -. "sees 0, then -1" .-> cnt
+  a -. "+1 = 0" .-> cnt
+```
+
+Priority goes **across levels**. In `DeadlineInherited.lf` the deadline reaction of `b` is at
+level 1, after a reaction of `b` without a deadline; that reaction inherits the deadline, so both
+run before `a.r` at level 0:
+
+```mermaid
+sequenceDiagram
+  participant E as engine (one worker)
+  Note over E: triggered: a.r (∞, level 0), b.first (100 s, level 0), b.r (100 s, level 1)
+  E->>E: batch b.first (100 s, level 0)
+  E->>E: batch b.r (100 s, level 1): sees counter 0
+  E->>E: batch a.r (∞, level 0): counter + 1
+```
+
+- **Precedence is kept.** Inference gives a reaction a deadline no longer than the reactions
+  downstream of it, and its level is lower. So a reaction never runs before one it depends on, and
+  priority changes only the order of **independent** reactions. Every reaction sees the same inputs
+  and writes the same values; a property checks this on random networks with random deadline
+  hints (150 cases per family).
+- **How it shows.** Priority changes the order in which bodies run, so it shows through side
+  effects outside the model: a variable shared by two reactors (the C global `global_cnt` of the
+  LF tests) or physical time. A slow reaction without a deadline no longer makes an independent
+  reaction with a deadline late: the reaction with the deadline runs first. The trace lists the
+  commits in the order of execution; it is deterministic, since the priority is fixed at assembly.
+- **Batches.** The engine takes the triggered reactions in priority order and runs, as one batch,
+  the run of that order that has the level of its head. A batch holds only reactions of one level,
+  so they are independent and `workers > 1` may run them in parallel (as GEDF_NP runs only heads of
+  the current level). With one worker the bodies run in priority order. Without deadlines a batch is
+  the whole lowest triggered level, as before.
+- **Logical delays stop inheritance**, but not priority: in `DeadlineWithAfterDelay.lf` the source
+  of `a.out -> b.in after 100 ms` has no inferred deadline, so at each tag from 100 ms the sink
+  (deadline 100 sec) runs before the source's next reaction.
+- **Banks.** In `DeadlineWithBanks.lf` each bank member sends to its own sink (deadlines 14, 12,
+  11 and 13 ms) and inherits that deadline, so the members run in the order 2, 1, 3, 0.
+- `updateDeadline` does not change the priority (reactor-c changes `reaction->deadline`, not the
+  index).
+
 ## Rules and invariants
 
 - **DeadlineHandlerRuns**: a deadline, a lag larger than it (or a deadline of 0), and a
@@ -119,6 +175,11 @@ flowchart LR
 - **DeadlineCheckedInBody**: `checkDeadline` with a violated deadline runs the handler.
 - **DeadlineUpdated**: `updateDeadline` changes the deadline of the reaction.
 - **DeadlinePassesUpstream**: inference along dependencies without a logical delay.
+- **DeadlinePriority**: of two reactions triggered at one tag, the shorter inferred deadline starts
+  first (no deadline: infinite).
+- **LevelBreaksTie**: equal inferred deadlines (or none): the lower level, then reaction order.
+- **PriorityKeepsPrecedence** (invariant): an upstream reaction has an inferred deadline no longer
+  than the downstream one and a lower level, so priority only reorders independent reactions.
 - **InferredNotLonger** (invariant): an inferred deadline is never longer than the reaction's own.
 - **NeverLateWithoutLag** (invariant): with zero lag no handler of a positive deadline runs.
 
@@ -128,11 +189,12 @@ clock, so the boundary (9, 10, 11 ms against 10 ms) is exact.
 
 ## Deviations from upstream
 
-- **No deadline priority.** reactor-c sorts the reaction queue by deadline, then level
-  (`lf_combine_deadline_and_level`), in the single-threaded scheduler and in GEDF_NP. LF tests
-  `DeadlinePriority.lf`, `DeadlineInherited.lf` and `DeadlineWithAfterDelay.lf` check that a
-  reaction with a (possibly inherited) deadline runs before an independent reaction without
-  one; they observe the order through a global C variable shared by two reactors. Here every
-  reaction of a level runs in reaction order, or in parallel with `workers > 1`. The inferred
-  deadline is computed and shown, not used for scheduling. This changes only physical timing,
-  never tags or values. These three tests are not ported.
+- **Ties.** Equal inferred deadline and level: reactor-c leaves the order to its binary heap; here
+  the reaction order decides, so the order is fixed.
+- **Mutations.** In a program with mutations (012-mutations), priority orders only the reactions of
+  one level; levels still run one after the other. No upstream runtime has both (reactor-c has no
+  mutations; reactor-ts has mutations but no deadline priority), and a mutation reassembles the
+  program between levels.
+- **Other runtimes.** reactor-cpp, reactor-rs, reactor-ts and reactor-uc have no deadline priority
+  (level or topological order only). This project follows reactor-c, the reference target, whose
+  tests check it.

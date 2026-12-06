@@ -30,14 +30,17 @@ final class DeadlineProbe(
     case (_, k)         => sys.error(s"unknown deadline kind $k")
   }
 
-/** Reactor `a` has a reaction to the timer that sleeps `d` (level 0). Reactor `b` has a no-op
-  * reaction to the timer (level 0) and then one with a deadline (level 1) that writes "on time" or,
-  * in its handler, "late" to `b.out`.
+/** Reactor `a` has a reaction to the timer that sleeps `d` (level 0), with deadline hint
+  * `slowHint`. Reactor `b` has a no-op reaction to the timer (level 0) and then one with a deadline
+  * (level 1) that writes "on time" or, in its handler, "late" to `b.out`. Deadline priority runs
+  * `b` first unless the hint is shorter than `deadline`.
   */
-final class SameLevelProbe(d: Duration, deadline: Duration) extends Reactor:
+final class SameLevelProbe(d: Duration, deadline: Duration, slowHint: Option[Duration] = None)
+    extends Reactor:
   final class A extends Reactor:
     val t: Timer = timerNamed("t", Duration.Zero, None)
-    reaction(t).named("slow")(sleep(d))
+    private val slow = reaction(t).named("slow")(sleep(d))
+    slowHint.foreach(h => slow.deadlineHint(h))
   final class B extends Reactor:
     val t: Timer = timerNamed("t", Duration.Zero, None)
     val out: Output[String] = outputNamed[String]("out", "String")
@@ -142,6 +145,102 @@ final class InferenceProbe(a: Option[Duration], b: Option[Duration], delay: Opti
     case Some(d) => connect(src.out, dst.in, d)
     case None    => connect(src.out, dst.in)
 
+/** LF tests DeadlinePriority.lf (`inherited = false`) and DeadlineInherited.lf (`inherited`): `a`
+  * (declared first) increments a counter shared by both reactors, as the C global `global_cnt`, at
+  * each tag of `timer t(0, 100 ms)`. The reaction of `b`, with `deadline(100 sec)` unless
+  * `deadline` is false, writes the counter it sees to `b.seen` and decrements it. With `inherited`,
+  * `b` first has a reaction without a deadline (it inherits the deadline, level 0; the deadline
+  * reaction is at level 1). `b` sees 0 only if it runs before `a`.
+  */
+final class DeadlinePriorityProbe(inherited: Boolean, deadline: Boolean = true) extends Reactor:
+  private var globalCnt = 0
+  final class NoDeadline extends Reactor:
+    val t: Timer = timerNamed("t", Duration.Zero, Some(100.ms))
+    reaction(t).named("r")(globalCnt += 1)
+  final class WithDeadline extends Reactor:
+    val t: Timer = timerNamed("t", Duration.Zero, Some(100.ms))
+    val seen: Output[Int] = outputNamed[Int]("seen", "Int")
+    if inherited then reaction(t).named("first")(())
+    private val r = reaction(t).effects(seen).named("r") {
+      seen.set(globalCnt)
+      globalCnt -= 1
+    }
+    if deadline then r.deadline(100.sec)(())
+  val a: NoDeadline = childNamed("a", NoDeadline())
+  val b: WithDeadline = childNamed("b", WithDeadline())
+
+/** LF test DeadlineWithAfterDelay.lf: `a` sends 1 every 100 ms `after 100 ms` to `b` and increments
+  * the shared counter; `b` (`deadline(100 sec)`) decrements it and writes it to `b.seen`. The delay
+  * stops inference: `a` has no inferred deadline, so at each tag from 100 ms `b` runs first and
+  * sees 0.
+  */
+final class DeadlineAfterDelayProbe extends Reactor:
+  private var globalCnt = 0
+  final class Source extends Reactor:
+    val out: Output[Int] = outputNamed[Int]("out", "Int")
+    val t: Timer = timerNamed("t", Duration.Zero, Some(100.ms))
+    reaction(t).effects(out).named("r") {
+      out.set(1)
+      globalCnt += 1
+    }
+  final class SinkWithDeadline extends Reactor:
+    val in: Input[Int] = inputNamed[Int]("in", "Int")
+    val seen: Output[Int] = outputNamed[Int]("seen", "Int")
+    reaction(in)
+      .effects(seen)
+      .named("r") {
+        globalCnt -= 1
+        seen.set(globalCnt)
+      }
+      .deadline(100.sec)(())
+  val a: Source = childNamed("a", Source())
+  val b: SinkWithDeadline = childNamed("b", SinkWithDeadline())
+  connect(a.out, b.in, 100.ms)
+
+/** LF test DeadlineWithBanks.lf: a bank `rp` of 4 reactors, each with `timer t(0, 100 ms)` and a
+  * reaction that sends to its own sink: `rp.out -> s1.in, s2.in, s3.in, s4.in`, with sink deadlines
+  * 14, 12, 11 and 13 ms. Each member writes the shared counter it sees to `rp[i].seen` and
+  * increments it; member 0 resets it. The members inherit the deadlines of their sinks, so they run
+  * in the order 2, 1, 3, 0 and see 3, 1, 0, 2.
+  */
+final class DeadlineBanksProbe extends Reactor:
+  private var globalCnt = 0
+  final class Member(idx: Int) extends Reactor:
+    val t: Timer = timerNamed("t", Duration.Zero, Some(100.ms))
+    val out: Output[Int] = outputNamed[Int]("out", "Int")
+    val seen: Output[Int] = outputNamed[Int]("seen", "Int")
+    reaction(t).effects(out, seen).named("r") {
+      seen.set(globalCnt)
+      out.set(idx)
+      globalCnt += 1
+      if idx == 0 then globalCnt = 0
+    }
+  final class Sink(dead: Duration) extends Reactor:
+    val in: Input[Int] = inputNamed[Int]("in", "Int")
+    reaction(in).named("r")(()).deadline(dead)(())
+  val rp: Bank[Member] = bankNamed("rp", 4)(Member(_))
+  val sinks: Vector[Sink] =
+    Vector(14, 12, 11, 13).zipWithIndex.map((d, i) => childNamed(s"s${i + 1}", Sink(d.ms)))
+  connectAll(Vector(rp.ports(_.out)), sinks.map(_.in), iterated = false, None, physical = false)
+
+/** Equal deadlines: `a` (declared first) has a reaction to the timer without a deadline (level 0)
+  * and then one with a deadline of 10 ms (level 1) that writes the shared counter it sees to
+  * `a.seen`; `b` has one reaction with a deadline of 10 ms (level 0) that increments it. All three
+  * have the inferred deadline 10 ms, so the level decides: `a`'s second reaction sees 1.
+  */
+final class EqualDeadlineProbe extends Reactor:
+  private var globalCnt = 0
+  final class A extends Reactor:
+    val t: Timer = timerNamed("t", Duration.Zero, None)
+    val seen: Output[Int] = outputNamed[Int]("seen", "Int")
+    reaction(t).named("first")(())
+    reaction(t).effects(seen).named("r")(seen.set(globalCnt)).deadline(10.ms)(())
+  final class B extends Reactor:
+    val t: Timer = timerNamed("t", Duration.Zero, None)
+    reaction(t).named("r")(globalCnt += 1).deadline(10.ms)(())
+  val a: A = childNamed("a", A())
+  val b: B = childNamed("b", B())
+
 /** Steps of `features/009-deadlines`. */
 trait DeadlineSteps extends VirtualClockSteps:
 
@@ -196,6 +295,68 @@ trait DeadlineSteps extends VirtualClockSteps:
     """a reactor whose reaction to a timer at 0 ms sleeps {duration}, and another reactor whose second reaction to that timer has a deadline of {duration} and a handler"""
   ) { (d: Duration, dl: Duration) =>
     program = Some(() => SameLevelProbe(d, dl))
+  }
+
+  Given(
+    """a reactor whose reaction to a timer at 0 ms sleeps {duration} with a deadline of {duration} and no handler, and another reactor whose second reaction to that timer has a deadline of {duration} and a handler"""
+  ) { (d: Duration, hint: Duration, dl: Duration) =>
+    program = Some(() => SameLevelProbe(d, dl, Some(hint)))
+  }
+
+  Given(
+    """the DeadlinePriority program: a reaction with a deadline and an independent one without"""
+  ) { () =>
+    program = Some(() => DeadlinePriorityProbe(inherited = false))
+  }
+
+  Given(
+    """the DeadlinePriority program without the deadline: two independent reactions without deadlines"""
+  ) { () =>
+    program = Some(() => DeadlinePriorityProbe(inherited = false, deadline = false))
+  }
+
+  Given(
+    """the DeadlineInherited program: the deadline reaction is at level 1, after a reaction of its reactor without a deadline"""
+  ) { () =>
+    program = Some(() => DeadlinePriorityProbe(inherited = true))
+  }
+
+  Given(
+    """the DeadlineWithAfterDelay program: a source sends after 100 ms to a reaction with a deadline"""
+  ) { () =>
+    program = Some(() => DeadlineAfterDelayProbe())
+  }
+
+  Given(
+    """the DeadlineWithBanks program: a bank of 4 reactors sends to sinks with deadlines 14, 12, 11 and 13 ms"""
+  ) { () =>
+    program = Some(() => DeadlineBanksProbe())
+  }
+
+  Given(
+    """a reactor declared first whose reaction with a deadline of 10 ms is at level 1, and another whose reaction with a deadline of 10 ms is at level 0"""
+  ) { () =>
+    program = Some(() => EqualDeadlineProbe())
+  }
+
+  Then("""{string} sees the shared counter {int} at each of the {int} tags""") {
+    (port: String, n: Int, k: Int) =>
+      Steps.equal(
+        run.valuesOf(s"main.$port").map(_._2),
+        Vector.fill(k)(n),
+        s"counter seen by $port"
+      )
+  }
+
+  Then("""{string} sees the shared counter {int} once""") { (port: String, n: Int) =>
+    Steps.equal(run.valuesOf(s"main.$port").map(_._2), Vector(n), s"counter seen by $port")
+  }
+
+  Then("""the bank members see the shared counter {string} at each of the {int} tags""") {
+    (seen: String, k: Int) =>
+      val want = seen.split(", ").toVector.map(_.toInt)
+      val got = (0 until 4).map(i => run.valuesOf(s"main.rp[$i].seen").map(_._2)).toVector
+      Steps.equal(got, want.map(Vector.fill(k)(_)), "counter seen by rp[0..3]")
   }
 
   Given("""the DeadlineZero program: a generator every 100 ms feeds a reaction with deadline 0""") {
@@ -284,6 +445,38 @@ trait DeadlineSteps extends VirtualClockSteps:
       Prop(rt.trace == plain.trace) :| s"trace with deadline $d ms, seed $seed: $spec"
     }
     PropertyCheck.run("NeverLateWithoutLag", prop, minSuccessfulTests = 150).orThrow
+  }
+
+  Then(
+    """for any network with deadline hints on random reactions, in fast mode, every reaction writes the same values at each tag as without hints, and no reaction has a higher priority than a reaction it depends on"""
+  ) { () =>
+    val cfg = RunConfig(fast = true, timeout = Some(40.ms))
+    val prop = Prop.forAll(genNet(maxNodes = 6), Gen.long) { (spec, seed) =>
+      val rnd = scala.util.Random(seed)
+      val hints = (for
+        j <- spec.nodes.indices
+        r <- spec.nodes(j).reactions.indices
+        if rnd.nextInt(3) == 0
+      yield (j, r) -> (1 + rnd.nextInt(5)).ms).toMap
+      def byTag(r: RunResult) =
+        r.trace.groupBy(_.tag).view.mapValues(_.map(e => e.reaction -> e.writes).toSet).toMap
+      val plain = family.runSync(RNet(spec), cfg)
+      val prio = family.runSync(RNet(spec, hints = hints), cfg)
+      val asm = Assembly.of(RNet(spec, hints = hints))
+      val rid = asm.reactions.map(ri => (ri.reaction: AnyRef) -> ri.rid).toMap
+      def key(i: Int) =
+        val ri = asm.reactions(i)
+        (ri.inferredDeadline.fold(Long.MaxValue)(_.toNanos), ri.level)
+      val edges = asm.dag.succ.toVector.flatMap((a, bs) => bs.map(a -> _))
+      val inverted = Assembly.contract(_ => true, edges).toVector.flatMap { (u, ds) =>
+        ds.toVector.map(d => (rid(u), rid(d))).filterNot { (u, d) =>
+          key(u)._1 <= key(d)._1 && key(u)._2 < key(d)._2
+        }
+      }
+      Prop(inverted.isEmpty) :| s"priority against precedence $inverted: $spec, hints $hints" &&
+      Prop(byTag(prio) == byTag(plain)) :| s"values changed by hints $hints: $spec"
+    }
+    PropertyCheck.run("PriorityKeepsPrecedence", prop, minSuccessfulTests = 150).orThrow
   }
 
   Then(

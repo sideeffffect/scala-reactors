@@ -13,14 +13,18 @@
 -- `inferDeadlines`, `ReactionInfo.inferredDeadline`.
 -- `deadlineFault` (a violation becomes a fault for a supervisor) belongs to 013-supervision.
 --
--- Deviation: upstream uses the inferred deadline to order the reactions of one tag: reactor-c's
--- single-threaded scheduler and GEDF_NP sort the reaction queue by deadline, then level
--- (`lf_combine_deadline_and_level`); LF tests DeadlinePriority.lf, DeadlineInherited.lf and
--- DeadlineWithAfterDelay.lf check that a reaction with a deadline runs before an independent one
--- without. Here the inferred deadline is computed and shown (`lfs`), but every reaction of a
--- level runs in reaction order, or in parallel; there is no deadline priority. This changes only
--- physical timing, never tags or values (the three tests observe the order through a global
--- variable shared by two reactors, which this runtime does not order).
+-- Deadline priority: reactor-c `lf_combine_deadline_and_level` (reaction index = inferred deadline
+-- << 16 | level), the single-threaded scheduler (`_lf_do_step` pops the reaction queue by index) and
+-- GEDF_NP (raw/runtimes/2026-12-06-reactor-c-deadline-priority.md); LF tests DeadlinePriority.lf,
+-- DeadlineInherited.lf, DeadlineWithAfterDelay.lf, DeadlineWithBanks.lf. reactor-cpp, reactor-rs,
+-- reactor-ts and reactor-uc order by level only. Implementation: Engine.scala `Scheduler.Priority`,
+-- `nextBatch`, `commit`.
+--
+-- Deviations: (1) equal deadline and level: reactor-c leaves the order to its heap; here reaction
+-- order decides. (2) In a program with mutations (012), priority orders only the reactions of one
+-- level: there is no upstream semantics for both. A batch is the run of the priority order with the
+-- level of its head, so several workers run only independent reactions (as GEDF_NP runs only heads
+-- of the current level).
 
 ------------------------------------------------------------
 -- Entities and Variants
@@ -35,6 +39,9 @@ entity Reaction {
     -- The minimum of its own deadline and the deadlines of the reactions that depend on it
     -- without a logical delay.
     inferred_deadline: Duration?
+    -- Level and reaction order (004-precedence-and-levels).
+    level: Integer
+    order: Integer
 }
 
 -- Reaction `downstream` depends on reaction `upstream` (a precedence edge, see
@@ -108,9 +115,39 @@ rule DeadlinePassesUpstream {
                 min_deadline(d.upstream.deadline, d.downstream.inferred_deadline)
 }
 
+-- Deadline priority: of two reactions triggered at one tag, the one with the shorter inferred
+-- deadline starts first; no deadline counts as infinite. With one worker the bodies run in this
+-- order; side effects outside the model (a shared counter, physical time) show it.
+rule DeadlinePriority {
+    when: ReactionsTriggered(first, second, tag_time)
+    requires: first.inferred_deadline != null
+    requires: second.inferred_deadline = null or first.inferred_deadline < second.inferred_deadline
+    ensures: StartsBefore(first: first, second: second)
+}
+
+-- Equal inferred deadlines (or none): the lower level starts first, then the reaction order. Without
+-- deadlines this is the plain level order of 004-precedence-and-levels.
+rule LevelBreaksTie {
+    when: ReactionsTriggered(first, second, tag_time)
+    requires: first.inferred_deadline = second.inferred_deadline
+    requires:
+        first.level < second.level or (first.level = second.level and first.order < second.order)
+    ensures: StartsBefore(first: first, second: second)
+}
+
 ------------------------------------------------------------
 -- Invariants
 ------------------------------------------------------------
+
+-- Priority never runs a reaction before one it depends on: inference gives the upstream reaction a
+-- deadline no longer than the downstream one, and its level is lower. So priority changes only the
+-- order of independent reactions: every reaction writes the same values at each tag.
+invariant PriorityKeepsPrecedence {
+    for d in Dependencies:
+        not d.delayed and d.downstream.inferred_deadline != null
+            implies d.upstream.inferred_deadline <= d.downstream.inferred_deadline
+                and d.upstream.level < d.downstream.level
+}
 
 -- An inferred deadline is never longer than the reaction's own deadline.
 invariant InferredNotLonger {

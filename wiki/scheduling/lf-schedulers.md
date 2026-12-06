@@ -1,7 +1,7 @@
 # LF Schedulers
 
-> Sources: Lohstroh, 2020-12-21; Menard et al., 2023-10-26; Lin et al., 2024-06-10; lf-lang/reactor-c (2026-11-13); lf-lang/reactor-cpp (2026-01-23); lf-lang/reactor-uc (2026-11-30)
-> Raw: [Lohstroh thesis runtime excerpts](../../raw/runtimes/2020-12-21-lohstroh-thesis-runtime-excerpts.md); [Menard et al. TACO](../../raw/runtimes/2023-10-26-menard-taco-high-performance-deterministic-concurrency.md); [PretVM](../../raw/runtimes/2024-06-10-lin-pretvm.md); [reactor-c source](../../raw/runtimes/reactor-c-source-excerpts.md); [reactor-cpp source](../../raw/runtimes/reactor-cpp-source-excerpts.md); [reactor-uc source](../../raw/runtimes/reactor-uc-source-excerpts.md)
+> Sources: Lohstroh, 2020-12-21; Menard et al., 2023-10-26; Lin et al., 2024-06-10; lf-lang/reactor-c (2026-11-13); lf-lang/reactor-cpp (2026-01-23); lf-lang/reactor-uc (2026-11-30); lf-lang/reactor-c commit cce628a and LF tests, 2026-12-05
+> Raw: [Lohstroh thesis runtime excerpts](../../raw/runtimes/2020-12-21-lohstroh-thesis-runtime-excerpts.md); [Menard et al. TACO](../../raw/runtimes/2023-10-26-menard-taco-high-performance-deterministic-concurrency.md); [PretVM](../../raw/runtimes/2024-06-10-lin-pretvm.md); [reactor-c source](../../raw/runtimes/reactor-c-source-excerpts.md); [reactor-cpp source](../../raw/runtimes/reactor-cpp-source-excerpts.md); [reactor-uc source](../../raw/runtimes/reactor-uc-source-excerpts.md); [reactor-c deadline priority](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md)
 
 ## Overview
 
@@ -48,7 +48,23 @@ barrier. The alternatives are chain IDs (finer dependency test), quasi-static sc
 - Inherited deadlines (thesis Algorithm 18): every upstream reaction inherits the minimum
   deadline of its downstream reactions; reactions with no deadline get infinity.
 - reactor-c packs priority as `(deadline << 16) | level` in a `uint64` (48 bits deadline in
-  ns, 16 bits level).
+  ns, 16 bits level; `lf_combine_deadline_and_level` saturates a larger deadline). No deadline
+  is `TimeValue.MAX_VALUE` in lfc, so it sorts last.
+- Who uses it: the **single-threaded** runtime (`_lf_do_step` pops `env->reaction_q`, a binary
+  heap with `in_reverse_order`, so the smallest index first) and **GEDF_NP**. NP and adaptive
+  ignore it. reactor-cpp, reactor-rs, reactor-ts and reactor-uc have no deadline priority; only
+  the C (and Python, on reactor-c) test suites check it: `DeadlinePriority.lf`,
+  `DeadlineInherited.lf`, `DeadlineWithAfterDelay.lf`, `DeadlineWithBanks.lf` (single-threaded,
+  order seen through a C global counter).
+- The deadline dominates the level, so the order goes **across levels**: a reaction with a
+  deadline at level 1 runs before an independent one without at level 0. It stays correct
+  because inference gives every upstream reaction a deadline no longer than its downstream ones,
+  and a lower level: an upstream reaction always has the smaller index.
+- This project (feature 009, 2026-12-06) implements it: `Engine.scala` `Scheduler.Priority`
+  sorts the triggered reactions by (inferred deadline, rid); a batch is the run of that order with
+  the level of its head (so `workers > 1` stay safe, as GEDF_NP runs only heads of the current
+  level); commit follows the batch order. With mutations only inside a level. Federates: links
+  are flushed below the lowest triggered level, and resolved up to the head's level.
 
 ## reactor-c NP scheduler (default)
 
@@ -166,7 +182,9 @@ PretVM's per-reactor time is one realization for the static subset.
 - Per-worker effect buffers merged at the barrier fit a pure design (see reactor-rs fork/merge
   in [reactor-rs Runtime](reactor-rs-runtime.md)).
 - Deadlines: store them per reaction; an EDF variant can order within a level only (safe) or
-  across levels like GEDF_NP (more complex).
+  across levels like GEDF_NP. Ordering within a level only is not enough for
+  `DeadlineInherited.lf` and `DeadlineWithAfterDelay.lf`: the deadline reaction is at a higher
+  level than the reaction it must beat. This project orders across levels (see above).
 - The barrier per tag is the main structural cost; chain IDs or per-reactor time are later
   optimizations.
 
