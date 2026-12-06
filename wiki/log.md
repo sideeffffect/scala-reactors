@@ -861,3 +861,8 @@
 - Deflake Real-Time Scenarios (my f549a30 note) said Typelevel real-time bodies run with `IO.blocking` and 017 `StpViolation` was open; both changed the same day (`Runtime.onOwnThreads`; hello after the build). Updated.
 - Runtime Implementation, Federation Implementation, Implementation Gotchas and Feature Review were updated upstream and agree.
 - Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] query | Why scala-reactors' choices on the theory gaps
+- Added "Why these choices" to Reactor Theory: Gaps: five ordered rules (determinism, no silent loss, formal source, reactor-c, lfc-valid programs unchanged) and the weak points (`update`, coordination default, fast-mode enclave stop tag, heartbeat).
+## [2026-12-06] lint | theory gaps rationale
+- Script clean; heuristic: no contradiction with docs/features deviations.

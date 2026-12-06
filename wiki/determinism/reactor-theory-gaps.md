@@ -101,6 +101,36 @@ the other runtimes were not checked for this (`docs/features/002`).
 
 Full arguments: each feature's "Deviations from upstream" section in `docs/features/`.
 
+## Why these choices (and where they are not the best)
+
+One ordered rule set explains every choice:
+
+1. **Determinism first.** Equal inputs give an equal observation for any worker count, on both
+   families, in fast and real time.
+2. **No silent loss.** A value scheduled with `defer` reaches a reaction.
+3. **A formal source wins over code.** Where the thesis defines a rule, follow it.
+4. **Otherwise follow reactor-c**, the reference target, so that LF programs port unchanged.
+5. **A deviation must not change an lfc-valid program's behaviour**, only accept more programs or
+   close a hole. The LF→Scala generator restores lfc defaults (keepalive, `coordination` key).
+
+| Choice | Rules | Cost / weak point |
+|---|---|---|
+| Pile-up (Alg. 2) | 2, 3; equal to reactor-c when no collision | A tag depends on queue state (cmnrd, #1464); the queue can grow |
+| Comment, not code, for order across modes | 1 holds (exclusive modes never share a tag); 5: accepts more, fewer levels | lfc rejects some programs this accepts (one-way portability) |
+| Data edge between bank members in modes | 1: lfc's dropped edge allows a race | None found |
+| Past physical tag → next microstep | 1: tags must not go back | Tags in fast mode carry little meaning |
+| Fast mode: `maxwait` forever, logical watchdog | 1: a finite value would depend on host speed; fast mode becomes exact simulation | Tardiness needs real time or latches to test |
+| Deadline ties by reaction order | 1: heap order is arbitrary | None |
+| Observer: per tag, reactions run + writes | Matches Lean Theorem 2; sees a wrong reaction with no visible write; allows legal parallel order | Ignores physical timing |
+| Pure mutations at one point | 1: reactor-ts sandbox order is racy with workers | Less expressive than a sandbox |
+| Faults at next microstep, logical restart window | 1: OTP's wall-clock window is not deterministic | Extension, no upstream |
+| Explicit keepalive in the DSL | Clear termination; 5 via generator | DSL users must set it |
+
+Not the best (yet): `update` copies reactor-c and breaks `min_spacing` (fall back to `defer`
+would satisfy rule 2 and the invariant); decentralized default `coordination` surprises LF users
+(mitigated by always writing the key); the enclave stop tag in fast mode stays timing-dependent
+as in reactor-c (breaks rule 1); the 5 ms horizon heartbeat has no derived bound.
+
 ## Still open
 
 1. `update` and `min_spacing`: should `update` fall back to `defer`? No upstream decision.
