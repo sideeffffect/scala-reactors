@@ -34,7 +34,8 @@ flowchart LR
 
 - **DeclarationOrderEdge**: in one reactor, each reaction precedes every later one, except
   between two reactions in different modes of the reactor: they are mutually exclusive
-  ([Modes](010-modes.md); lfc `addNodesAndEdges` does the same).
+  ([Modes](010-modes.md); lfc orders them, see the deviations). A reaction in a mode precedes a
+  later reaction outside modes, as in lfc: both can run at one tag and share the reactor's state.
 - **DataDependencyEdge**: a reaction precedes every reaction that has, as a trigger **or as a
   source**, a port that it writes, directly or through connections without a logical delay. The
   path may pass up and down through the ports of composites at any depth. Exception, as in lfc
@@ -164,6 +165,19 @@ failing case shrinks to a valid, smaller network.
   to every later reaction of the reactor, except between different modes. The transitive closure
   is the same, so the order and the levels are the same. With modes, the full set keeps the order
   of two reactions of one mode when a reaction of another mode is between them.
+- **No declaration order across modes.** The lfc comment in `addNodesAndEdges` says: add the
+  order edge only if the previous reaction is outside modes or both are in one mode. The code
+  adds it always: its test compares the mode of the reaction with itself. So lfc chains all
+  reactions of a reactor, across modes too. lfc 0.13.0 gives the levels 1, 2, 3, 4 to reactions
+  outside, in mode A, in mode B and outside again
+  ([raw](../../raw/lingua-franca/2026-12-06-lfc-declaration-order-across-modes.md)). This project
+  follows the comment for two different modes: no edge. They never run at one tag, so no run
+  changes. Effects: both get one level, and a loop that only the order across modes closes
+  assembles here; lfc rejects it as a causality loop (scenario "no declaration order across
+  modes"). This project does not follow the other half of the comment (no edge from a reaction in
+  a mode to a later reaction outside modes): both run at one tag and can touch the same state, so
+  without the edge they could run in parallel at one level. That is not deterministic; lfc's code
+  keeps the edge too.
 - **Ports are graph nodes.** The Scala graph has ports as zero-weight nodes; a connection is one
   edge. The levels equal those of the reaction-only graph of lfc. `Assembly.precedence` gives the
   reaction-only edges.

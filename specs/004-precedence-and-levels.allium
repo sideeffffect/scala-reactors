@@ -65,8 +65,17 @@ entity Run {
 -- lfc adds only the edge from the previous reaction (`addNodesAndEdges`); its transitive closure is
 -- the same order and gives the same levels. This project adds every pair, so that a reaction in
 -- another mode in between (010-modes) does not break the order of the others.
--- Two reactions in different modes of their reactor are mutually exclusive (010-modes): lfc adds no
--- order edge between them ("modes are always mutually exclusive"), and neither does this project.
+-- Deviation: two reactions in different modes of their reactor are mutually exclusive (010-modes),
+-- so this project adds no order edge between them, as the lfc comment says ("Only add the reaction
+-- order edge if previous reaction is outside of a mode or both are in the same mode"). lfc's code
+-- adds the edge from the previous reaction always: its test compares the mode of the reaction with
+-- itself (`runtime.getReaction()` is `reaction`). lfc 0.13.0 gives levels 1, 2, 3, 4 to reactions
+-- outside, in mode A, in mode B, outside, and rejects a loop that only the order across modes closes
+-- (raw/lingua-franca/2026-12-06-lfc-declaration-order-across-modes.md). The two never run at one
+-- tag, so dropping the edge changes no run; it only shares a level and accepts more programs.
+-- Not a deviation: a reaction in a mode precedes a later reaction outside modes, as lfc's code
+-- (not its comment). Both can run at one tag and share the reactor's state; without the edge they
+-- could be at one level and run in parallel, which is not deterministic.
 rule DeclarationOrderEdge {
     when: ReactionsCompared(a, b)
     requires: a.reaction.owner = b.reaction.owner

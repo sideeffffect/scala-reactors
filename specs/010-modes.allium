@@ -239,6 +239,7 @@ invariant InactiveModesAreSuspended {
 
 -- Reactions in different modes of one reactor never run at the same tag, so declaration order
 -- gives them no precedence. A loop through them is no causality loop (ModalCycleBreaker.lf).
+-- Deviation: lfc's code chains them anyway (004-precedence-and-levels, DeclarationOrderEdge).
 invariant NoOrderAcrossModes {
     for a in ModeReactions:
         for b in ModeReactions:
