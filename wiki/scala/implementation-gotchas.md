@@ -90,11 +90,19 @@ has the symptom and the fix.
   under load). Cause: `WorkerThread.schedule` wakes a parked worker only if `notifyShouldWakeup`
   (not enough searching workers); busy workers steal only when their own queue is empty. First
   fix `IO.blocking` per body (`818d291`, the worker hands its queue to a replacement thread) cost
-  +21–53 % per trivial reaction. Fix since 2026-12-06: each enclave runs on its own `workers`
-  threads in real time (`Runtime.onOwnThreads`), so bodies never block a compute worker; 0 of 40
+  +21–53 % per trivial reaction. Fix since 2026-12-06: each enclave runs on its own thread in
+  real time (`Runtime.onOwnThreads`; parallel reactions on `LevelPool` helper threads, also own),
+  so bodies never block a compute worker; 0 of 40
   runs fail under 64 busy loops, 5 of 40 without it. See
   [Runtime Implementation](../project/runtime-implementation.md) Benchmarks. Debug tip: log to an in-memory queue and
   dump it in a shutdown hook; stderr logging changed the timing and hid the race (0 of 37 runs).
+- **A fiber or task per reaction costs more than a trivial body** (2026-12-06). `IO.parTraverseN`
+  on an own `ThreadPoolExecutor` parked pool threads ~4 times per level of 10 (JFR
+  `jdk.ThreadPark` with threshold 0: 453 584 parks in 4 s for `fanW4`, 1 372 for `fan`; nearly all
+  in `ThreadPoolExecutor.getTask` → `LinkedBlockingQueue.poll`, 93 k on the queue's lock).
+  zio-blocks `Async.start(body)` is `new Thread` per call (JFR `jdk.ThreadStart`: 120 010 for
+  `fanW4` vs 60 for `fan`). Fix: `LevelPool` (caller runs, shared index, wake helpers only for
+  enough work). See [Runtime Implementation](../project/runtime-implementation.md) Parallel levels.
 - **Do not shut down a pool that a fiber ran on with `evalOn`.** First version of
   `Runtime.onOwnThreads`: `Resource.make(newFixedThreadPool)(_.shutdown()).use(io.evalOn(_))`.
   019 "connect across enclaves fails" hung every time (the whole Typelevel suite hung for 30 min):

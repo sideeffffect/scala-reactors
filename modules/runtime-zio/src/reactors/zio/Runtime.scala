@@ -214,16 +214,16 @@ object Runtime:
         s.resetSignal()
     }
 
-    /** Sequential, or in at most `workers` groups on their own workers. */
+    /** `workers > 1`: the level's helper threads ([[LevelPool]]). */
+    private val pool = Option.when(s.workers > 1)(LevelPool(s.workers))
+
+    /** On this thread, with helpers of [[pool]] when the level has enough work. Not `Async.start`
+      * per group: it starts a new thread each time (3 per level of 10 with 4 workers).
+      */
     private def runBatch(batch: Vector[Int]): Async[Vector[(Int, Buffer)]] =
-      if s.workers <= 1 || batch.size <= 1 then
-        Async.attempt(batch.map(rid => s.runOne(rid, now())))
-      else
-        val size = (batch.size + s.workers - 1) / s.workers
-        val groups = batch.grouped(size).toVector
-        Async
-          .collectAll(groups.map(g => Async.start(g.map(rid => s.runOne(rid, now())))))
-          .map(_.flatten.toVector)
+      Async.attempt(pool match
+        case Some(p) => p.run(batch, rid => s.runOne(rid, now()))
+        case None    => batch.map(rid => s.runOne(rid, now())))
 
     /** Waits until physical time reaches `t`. True if woken early by an external event. */
     private def waitUntil(t: Long): Async[Boolean] =

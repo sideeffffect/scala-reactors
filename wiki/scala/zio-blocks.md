@@ -49,7 +49,10 @@ needed.
   `Async.Running[A]` (from `.start`), or your own.
 - `Async.async { ... }` with `.await` inside: a `while` loop with awaits is stack-safe; use it for
   long loops instead of recursive `flatMap` over pending values.
-- `Async.start(body)` runs `body` on its own daemon thread; `fa.start` drives `fa` on
+- `Async.start(body)` runs `body` on its own **new** daemon thread (`AsyncRunner.startEval`:
+  `new Thread` per call, named `zio-blocks-async-eval`), so never per level or per reaction: it
+  cost this project 16.8 µs per trivial reaction (see
+  [Runtime Implementation](../project/runtime-implementation.md) Parallel levels); `fa.start` drives `fa` on
   `ForkJoinPool.commonPool()` tasks. To run a loop off the caller's thread:
   `Async.start(()).flatMap(_ => loop).start`.
 - `.block` parks the caller; use only at the edge (main, tests).
