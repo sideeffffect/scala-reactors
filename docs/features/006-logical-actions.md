@@ -47,14 +47,17 @@ flowchart TD
   p1 --> sp
   sp -- no --> chosen["chosen tag = proposed"]
   sp -- yes --> pol{policy}
-  pol -- defer --> d["(L.time + min_spacing, 0)"]
+  pol -- defer --> d["max((L.time + min_spacing, 0), L + (0, 1))"]
   pol -- drop --> x["discard the new event"]
   pol -- "replace, L queued" --> r["L gets the new payload"]
   pol -- "replace, L gone" --> d
   pol -- update --> u["remove L if queued;<br/>keep the proposed tag"]
   d --> chosen
   u --> chosen
-  chosen --> pile["pile-up: first free microstep<br/>for this action"]
+  chosen --> cur{"at or before<br/>the current tag?"}
+  cur -- yes --> next["next microstep of the current tag"]
+  cur -- no --> pile
+  next --> pile["pile-up: first free microstep<br/>for this action"]
   pile --> fin{"after the final tag?"}
   fin -- yes --> x2["discard"]
   fin -- no --> q["ActionEvent queued; L = this event"]
@@ -63,6 +66,10 @@ flowchart TD
 - A **delay of 0** never gives the current tag: the event is one microstep later. A reaction can
   so trigger itself again at the same time, strictly later in superdense time.
 - A **negative** extra delay counts as 0.
+- An event is **never at or before the current tag**. Only a deferred event with min_spacing 0
+  can get there: L ran at an earlier microstep of the current time, so L + (0, 1) has passed.
+  It moves to the next microstep of the current tag (as reactor-c, which increments the
+  microstep of a tag equal to the current tag).
 - **Pile-up**: if the action already has an event at the chosen tag, the new event takes the next
   free microstep. Two events of one action never merge.
 - An event **after the final tag** (timeout or stop) is discarded.
@@ -89,7 +96,7 @@ gantt
 
 | Policy | When the call is too close to the last event L | Events lost? |
 |---|---|---|
-| `defer` (default) | moves to (L.time + min_spacing, 0), then pile-up | never |
+| `defer` (default) | moves to max((L.time + min_spacing, 0), L + (0, 1)), then pile-up | never |
 | `drop` | the new event is discarded | the new one |
 | `replace` | L still queued: L gets the new payload. L gone: as `defer` | the old payload |
 | `update` | L still queued: L is removed; the new event keeps its own tag | the old one |
@@ -125,7 +132,11 @@ The scenarios check all cases of the cross-runtime experiment of the wiki
   first event, when the proposed time is before L.time + min_spacing (or equal to L.time with
   min_spacing 0).
 - **DeferMovesEvent**, **DropDiscardsEvent**, **ReplaceOverwritesQueued**,
-  **ReplaceDefersWhenGone**, **UpdateRemovesPrevious**: the policies above.
+  **ReplaceDefersWhenGone**, **UpdateRemovesPrevious**: the policies above. A deferred event
+  goes to max((L.time + min_spacing, 0), L + (0, 1)) (thesis Algorithm 2 line 26): with
+  min_spacing 0, one microstep after L.
+- **TagAfterCurrent** / **TagMovedAfterCurrent**: a chosen tag at or before the current tag
+  moves to the next microstep of the current tag.
 - **EventQueued**: pile-up; an event after the final tag is discarded.
 - **ActionPresent**: at the tag of the event, the action is present and its reactions read the
   payload.
@@ -148,5 +159,13 @@ algorithm, 200 cases per family):
   definition; the handbook says `defer` does not discard events; reactor-c itself piles up
   without min_spacing. reactor-cpp, reactor-rs and reactor-ts overwrite instead (last writer
   wins) in every case; that is a different language decision.
+- **Deferred tag with min_spacing 0.** The project follows the thesis (Algorithm 2 line 26):
+  the event goes to max((L.time + min_spacing, 0), L + (0, 1)), so with min_spacing 0 it is one
+  microstep after L. reactor-c defers to (L.time, 0). If L ran at an earlier microstep of the
+  current time, that tag has passed: reactor-c increments the microstep only for a tag equal
+  to the current tag, so the event lands before the current tag and `get_next_event_tag` stops
+  the program ("earlier than the current tag",
+  [raw excerpt](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md)). Here
+  such a tag moves to the next microstep of the current tag (TagMovedAfterCurrent).
 - **`update`** is not in the thesis. It follows reactor-c (remove L if still queued) and then
   piles up (case F keeps both events, 0 ms apart). So min_spacing does not hold under `update`.

@@ -80,7 +80,9 @@ rule PhysicalWithoutSpacing {
 
 -- With min_spacing the rules of 006-logical-actions apply (SpacingRespected, SpacingViolated,
 -- DeferMovesEvent, DropDiscardsEvent, ReplaceOverwritesQueued, ReplaceDefersWhenGone,
--- UpdateRemovesPrevious) with microstep 0. For a physical action the last event L may already
+-- UpdateRemovesPrevious) with microstep 0, then TagAfterCurrent / TagMovedAfterCurrent: as in
+-- PhysicalTagNotInPast, a tag at or before the current tag moves to the next microstep of the
+-- current tag, then EventQueued piles up. For a physical action the last event L may already
 -- have run when the call comes, so replace and update depend on that race.
 rule PhysicalWithSpacing {
     when: PhysicalTagProposed(action, time, payload)

@@ -13,6 +13,13 @@
 -- (earliest, 0) without a collision check and lose one value. Decision 2026-12-02,
 -- wiki/reactors/action-collision-semantics.md. `update` is not in the thesis; it follows
 -- reactor-c (remove the previous event if still queued) and then piles up.
+--
+-- Deviation from reactor-c (aligned with the thesis): a deferred event goes to
+-- max((L.time + min_spacing, 0), L + (0, 1)) (thesis Algorithm 2 line 26). reactor-c uses
+-- (L.time + min_spacing, 0); with min_spacing 0 and L at an earlier microstep of the current time
+-- that tag has passed and reactor-c stops ("earlier than the current tag"). A tag at or before the
+-- current tag moves to its next microstep (TagMovedAfterCurrent)
+-- (raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md).
 
 ------------------------------------------------------------
 -- External Entities
@@ -101,13 +108,20 @@ rule SpacingViolated {
     ensures: SpacingViolation(action: action, time: time, microstep: microstep, payload: payload)
 }
 
--- defer (the default): the event moves to max((last_time + min_spacing, 0), L + (0, 1)). It is
--- never lost.
+-- defer (the default): the event moves to max((L.time + min_spacing, 0), L + (0, 1)) (thesis
+-- Algorithm 2 line 26). With min_spacing > 0 that is (L.time + min_spacing, 0); with min_spacing 0
+-- it is one microstep after L. It is never lost. TagAfterCurrent / TagMovedAfterCurrent then keep
+-- it after the current tag.
 rule DeferMovesEvent {
     when: SpacingViolation(action, time, microstep, payload)
     requires: action.policy = defer
-    ensures: ActionTagChosen(action: action, time: action.last_time + action.min_spacing,
-        microstep: 0, payload: payload)
+    ensures:
+        if action.min_spacing = 0.seconds:
+            ActionTagChosen(action: action, time: action.last_time,
+                microstep: action.last_microstep + 1, payload: payload)
+        else:
+            ActionTagChosen(action: action, time: action.last_time + action.min_spacing,
+                microstep: 0, payload: payload)
 }
 
 -- drop: the new event is discarded; L stays the last event.
@@ -127,13 +141,18 @@ rule ReplaceOverwritesQueued {
             e.payload = payload
 }
 
--- replace, L already processed: as defer.
+-- replace, L already processed: as defer, max((L.time + min_spacing, 0), L + (0, 1)).
 rule ReplaceDefersWhenGone {
     when: SpacingViolation(action, time, microstep, payload)
     requires: action.policy = replace
     requires: not action.last_queued
-    ensures: ActionTagChosen(action: action, time: action.last_time + action.min_spacing,
-        microstep: 0, payload: payload)
+    ensures:
+        if action.min_spacing = 0.seconds:
+            ActionTagChosen(action: action, time: action.last_time,
+                microstep: action.last_microstep + 1, payload: payload)
+        else:
+            ActionTagChosen(action: action, time: action.last_time + action.min_spacing,
+                microstep: 0, payload: payload)
 }
 
 -- update (reactor-c, LastTimeUpdate.lf): L is removed if still queued; the new event keeps its
@@ -147,11 +166,35 @@ rule UpdateRemovesPrevious {
     ensures: ActionTagChosen(action: action, time: time, microstep: microstep, payload: payload)
 }
 
--- The chosen tag becomes an event. If the action already has an event at that tag, the event
+-- A chosen tag after the current tag stands.
+rule TagAfterCurrent {
+    when: ActionTagChosen(action, time, microstep, payload)
+    let program = action.program
+    requires:
+        time > program.current_time
+            or (time = program.current_time and microstep > program.current_microstep)
+    ensures: ActionTagSettled(action: action, time: time, microstep: microstep, payload: payload)
+}
+
+-- An event is never at or before the current tag: such a tag moves to the next microstep of the
+-- current tag. Only a deferred event with min_spacing 0 whose L ran at an earlier microstep of
+-- the current time gets here (proposed tags are always later). The engine and reactor-c
+-- (`lf_schedule_trigger`: "if intended tag = current tag, increment the microstep") do the same.
+rule TagMovedAfterCurrent {
+    when: ActionTagChosen(action, time, microstep, payload)
+    let program = action.program
+    requires:
+        time < program.current_time
+            or (time = program.current_time and microstep <= program.current_microstep)
+    ensures: ActionTagSettled(action: action, time: program.current_time,
+        microstep: program.current_microstep + 1, payload: payload)
+}
+
+-- The settled tag becomes an event. If the action already has an event at that tag, the event
 -- piles up: it takes the next free microstep (thesis Algorithm 2 line 14; reactor-c without
 -- min_spacing). An event after the final tag of the run is discarded.
 rule EventQueued {
-    when: ActionTagChosen(action, time, microstep, payload)
+    when: ActionTagSettled(action, time, microstep, payload)
     let m = first_free_microstep(action, time, microstep)
     let program = action.program
     requires:

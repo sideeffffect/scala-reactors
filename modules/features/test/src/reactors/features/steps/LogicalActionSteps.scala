@@ -50,6 +50,26 @@ final class ZeroDelayLoop(n: Int) extends Reactor:
     if count.get < n then a.schedule(count.get)
   }
 
+/** `logical action a(0, 0, "defer")` and `logical action b`. Startup schedules `a`; the reaction to
+  * `a` writes the payload to `out` and, at its first event, schedules `b`; the reaction to `b`
+  * schedules `b` again until it ran `hops` times, then `a` with payload 1. All delays are 0.
+  */
+final class DeferBehindProbe(hops: Int) extends Reactor:
+  val a: Action[Int] =
+    actionNamed[Int]("a", false, Duration.Zero, Some(Duration.Zero), Policy.Defer, "Int")
+  val b: Action[Int] = actionNamed[Int]("b", false, Duration.Zero, None, Policy.Defer, "Int")
+  val n: State[Int] = stateNamed[Int]("n", () => 0, false, "Int", "0")
+  val out: Output[Int] = outputNamed[Int]("out", "Int")
+  reaction(startup).effects(a)(a.schedule(0))
+  reaction(a).effects(b, out) {
+    out.set(a.get)
+    if a.get == 0 then b.schedule(0)
+  }
+  reaction(b).effects(a, b) {
+    n.update(_ + 1)
+    if n.get < hops then b.schedule(0) else a.schedule(1)
+  }
+
 /** A logical action with a `String` payload; the reaction to it writes what it reads. */
 final class PayloadProbe(payload: String, extra: Duration) extends Reactor:
   val a: Action[String] =
@@ -88,8 +108,18 @@ object LogicalActionSteps:
       es <- Gen.listOfN(n, Gen.choose(0L, 50L))
     yield Calls(s, p, es.toVector)
 
-  /** The expected events: Lohstroh's thesis, Algorithm 2, plus `update`. Without min_spacing and
-    * after every policy, a collision piles up (next free microstep).
+  /** Calls that once made the model disagree with the engine (a deferred event with min_spacing 0
+    * went to (L.time, 0) instead of L + (0, 1)). The property checks them first.
+    */
+  val edgeCalls: Vector[Calls] = Vector(
+    Calls(Some(0L), Policy.Defer, Vector(0L, 0L)),
+    Calls(Some(0L), Policy.Defer, Vector(0L, 0L, 0L)),
+    Calls(Some(0L), Policy.Replace, Vector(0L, 0L))
+  )
+
+  /** The expected events: Lohstroh's thesis, Algorithm 2, plus `update`. A deferred event moves to
+    * max(L + (s, 0), L + (0, 1)); a tag at or before the current tag moves to its next microstep;
+    * without min_spacing and after every policy, a collision piles up (next free microstep).
     */
   def model(c: Calls): Vector[(Tag, Int)] =
     val current = Tag(0, 0)
@@ -99,18 +129,20 @@ object LogicalActionSteps:
       var t: Option[Tag] = Some(current.delay(e.ms))
       for l <- last; s <- c.spacing do
         val earliest = l.time + s * 1000000L
+        val deferred = Ordering[Tag].max(Tag(earliest, 0), l.nextMicrostep)
         if earliest > t.get.time || (earliest == t.get.time && s == 0) then
           c.policy match
-            case Policy.Defer   => t = Some(Tag(earliest, 0))
+            case Policy.Defer   => t = Some(deferred)
             case Policy.Drop    => t = None
             case Policy.Replace =>
               if queue.contains(l) then
                 queue(l) = i
                 t = None
-              else t = Some(Tag(earliest, 0))
+              else t = Some(deferred)
             case Policy.Update => queue.remove(l)
       t.foreach { t0 =>
-        val t1 = Iterator.iterate(t0)(_.nextMicrostep).find(!queue.contains(_)).get
+        val settled = if Ordering[Tag].lteq(t0, current) then current.nextMicrostep else t0
+        val t1 = Iterator.iterate(settled)(_.nextMicrostep).find(!queue.contains(_)).get
         last = Some(t1)
         queue(t1) = i
       }
@@ -185,6 +217,12 @@ trait LogicalActionSteps extends World:
     program = Some(() => PayloadProbe(v, d))
   }
 
+  Given(
+    """a logical action with min spacing 0 ms and policy defer that another action schedules again after {int} microsteps"""
+  ) { (hops: Int) =>
+    program = Some(() => DeferBehindProbe(hops))
+  }
+
   Then("""^the logical action delivers (.+)$""") { (s: String) =>
     Steps.equal(run.valuesOf("main.out"), events(s), "payload@tag of the logical action")
   }
@@ -201,7 +239,7 @@ trait LogicalActionSteps extends World:
   Then("""for any min spacing, policy and extra delays, the events follow the thesis algorithm""") {
     () =>
       val fast = RunConfig(fast = true, timeout = Some(1.sec))
-      val prop = Prop.forAll(genCalls) { c =>
+      def check(c: Calls): Prop =
         val probe = LogicalProbe(
           Duration.Zero,
           c.spacing.map(_.ms),
@@ -224,6 +262,9 @@ trait LogicalActionSteps extends World:
         Prop(got == model(c)) :| s"model: $c got $got" &&
         Prop(tags.distinct == tags) :| "OneEventPerTag" && Prop(kept) :| "NoEventLost" &&
         Prop(spaced) :| "SpacingHolds"
-      }
-      PropertyCheck.run("LogicalActionSchedule", prop, minSuccessfulTests = 200).orThrow
+      val edges = Prop.all(edgeCalls.map(check)*)
+      PropertyCheck.run("LogicalActionEdges", edges, minSuccessfulTests = 1).orThrow
+      PropertyCheck
+        .run("LogicalActionSchedule", Prop.forAll(genCalls)(check), minSuccessfulTests = 200)
+        .orThrow
   }

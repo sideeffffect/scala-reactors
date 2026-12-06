@@ -814,6 +814,8 @@ object Engine:
         case Some(ms) =>
           lastTag(aid).foreach { last =>
             val earliest = last.time + ms.toNanos
+            // Thesis Algorithm 2 line 26: max(L + (s, 0), L + (0, 1)).
+            val deferred = Ordering[Tag].max(Tag(earliest, 0), last.nextMicrostep)
             if earliest > t.time || (earliest == t.time && ms.isZero) then
               a.policy match
                 case Policy.Drop    => drop = true
@@ -821,9 +823,9 @@ object Engine:
                   if has(last, key) then
                     insert(last, key, value)
                     drop = true
-                  else t = Tag(earliest, 0)
+                  else t = deferred
                 case Policy.Update => remove(last, key)
-                case Policy.Defer  => t = Tag(earliest, 0)
+                case Policy.Defer  => t = deferred
           }
       if !drop then
         if Ordering[Tag].lteq(t, current) then t = current.nextMicrostep
