@@ -870,3 +870,11 @@
 ## [2026-12-06] lint | Reactor Theory Gaps rationale (33b5855..86e1519)
 - Checked the new "Why these choices" section: `heartbeatPeriod` is 5 ms (`Engine.scala`), the generator's default coordination is decentralized (023 `CoordinationDefaultsToDecentralized`). The keepalive row omitted that every federate keeps alive since b7f6aea; added.
 - Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] ingest | reactor-c NP scheduler and reactor-cpp scheduler worker dispatch → raw/runtimes/2026-12-06-reactor-c-cpp-worker-dispatch.md
+## [2026-12-06] learn | workers > 1 overhead
+- Root cause (JFR): zio `Async.start` = a new OS thread per call (120 010 thread starts for fanW4); Typelevel `parTraverseN` on its own pool (453 584 parks in 4 s, mostly `LinkedBlockingQueue.poll`).
+- Fix `LevelPool` (core, both runtimes): the driver runs reactions itself; helpers take reactions from one atomic counter and are woken only for ≥ 20 µs of measured work per thread (project addition; upstream does not estimate cost). Paired JMH: Typelevel fanW4 358 → 67 ms, zio fanW4 1671 → 48 ms; heavyW4 kept (2.5–2.7× over 1 worker). Runtime Implementation (Parallel levels, Benchmarks; open question closed), Implementation Gotchas, ZIO Blocks.
+- Open: Typelevel virtual-time (`TestControl`) path still forks a fiber per reaction (tests only).
+## [2026-12-06] lint | worker overhead merge
+- Script: `python3 scripts/wiki-lint.py` clean; new raw file linked from Runtime Implementation.
