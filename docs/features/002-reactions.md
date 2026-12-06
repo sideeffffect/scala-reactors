@@ -1,0 +1,153 @@
+# Reactions
+
+A reactor is a component with ports, state and an ordered list of reactions. A reaction runs at a
+tag when at least one of its **triggers** is present. It can read its triggers, its **sources**
+(`uses`) and its **effects**, and it writes only its effects. Reactions of one reactor never run
+at the same time: at one tag they run in declaration order. So the state of a reactor has no data
+races, and the result of a program does not depend on threads.
+
+| Artefact | Path |
+|---|---|
+| Spec | [`specs/002-reactions.allium`](../../specs/002-reactions.allium) |
+| Scenarios | [`features/002-reactions/`](../../features/002-reactions/) |
+| Code | `modules/core/src/reactors/Model.scala` (`Reactor`, `Reaction`, `ReactionBuilder`, `State`, `Body`, `Decl`), `Context.scala` (`ReactionContext`, `View`, `Effects`), `Engine.scala` (`Ctx.read`/`write`/`stateSet`, `commit`), `Meta.scala` (`SourceText`, `Code.strip`, `Code.dedent`) |
+| Wiki | [Reactor Model](../../wiki/reactors/reactor-model.md), [Runtime Implementation](../../wiki/project/runtime-implementation.md), [Scala 3 Features for a Reactor DSL](../../wiki/scala/scala3-features-for-reactor-dsl.md) |
+
+## Reactors and their hierarchy
+
+The main reactor is `main`. A child gets the name of the field that holds it, so names are
+`main`, `main.c`, `main.c.out`. A reaction without a label is `reaction_N`, where N is its
+position in its reactor.
+
+```scala
+final class Counter extends Reactor:
+  val out = output[Int]
+  val t = timer(Duration.Zero, 1.sec)
+  val count = state(0)
+  reaction(t).effects(out) {
+    count.update(_ + 1)
+    out.set(count.get)
+  }
+
+final class Top extends Reactor:
+  val c = child(Counter())   // main.c, its reaction is main.c.reaction_1
+```
+
+```lf
+reactor Counter {
+  output out: int
+  timer t(0, 1 s)
+  state count: int = 0
+  reaction(t) -> out {= self->count++; lf_set(out, self->count); =}
+}
+main reactor { c = new Counter() }
+```
+
+```mermaid
+classDiagram
+  class Reactor {
+    name
+    parent
+    ports
+    state
+    reactions (ordered)
+  }
+  class Reaction {
+    index
+    label
+    triggers
+    sources
+    effects
+    body
+  }
+  Reactor "1" o-- "*" Reactor : children
+  Reactor "1" *-- "*" Reaction
+  Reactor "1" *-- "*" StateVariable
+```
+
+## What a reaction may do
+
+```mermaid
+flowchart LR
+  subgraph declared["declared by the reaction"]
+    T["triggers<br/>(start the reaction)"]
+    S["sources / uses<br/>(read only)"]
+    E["effects<br/>(write)"]
+  end
+  T -->|read| R((reaction))
+  S -->|read| R
+  E -->|read back| R
+  R -->|write| E
+  R -->|read, write| ST["state of its own reactor"]
+  R -.->|any other port or state| X["ReactorError:<br/>the run fails"]
+```
+
+- **ReactionTriggered**: a reaction runs at a tag where one of its triggers is present. A
+  present source does not start it.
+- **ReactionReadsPort**: a reaction reads its triggers, its sources and its effects (an effect
+  reads back the value it wrote). Reading another port fails the run: `reads main.in, which it
+  does not declare`.
+- **ReactionWritesPort**: writing an effect makes the port present with the value. Writing
+  another port fails the run: `writes main.out, which is not among its effects`.
+- **ReactionWritesState**: a reaction reads and writes only the state of its own reactor.
+- **StateStartsWithInitialValue**: state starts at its initial value and keeps its value from tag
+  to tag.
+- **FailingReactionFailsRun**: an exception in a body fails the run, unless a supervisor handles
+  the fault (see [Supervision](013-supervision.md)).
+- **ReactionDeclared**: a reaction gets the next index of its reactor. Its body source is kept,
+  without outer braces and common indentation, for the LF exporter and the diagrams.
+
+## Order at one tag
+
+```mermaid
+sequenceDiagram
+  participant Q as reaction queue (tag g)
+  participant R1 as main.reaction_1
+  participant R2 as main.reaction_2
+  participant R3 as main.reaction_3
+  Q->>R1: run
+  R1-->>Q: done (writes committed)
+  Q->>R2: run
+  R2-->>Q: done
+  Q->>R3: run
+  R3-->>Q: done
+  Note over R1,R3: declaration order; no overlap (one reactor)
+```
+
+- **ReactionsOfOneReactorRunInDeclarationOrder**: at one tag, the reactions of one reactor run
+  one after the other, in declaration order.
+- **LastWriteWins**: when several reactions write one port at one tag, readers see the last write
+  in reaction order. Example: two timer reactions write 1, then 2; the reader sees 2.
+
+## Pure and imperative reactions
+
+An imperative body reads and writes through the reaction context. A pure body is a function from
+a read-only snapshot (`View`) to a list of effects.
+
+```scala
+reaction(in).effects(out)(out.set(in.get * 2))           // imperative
+reaction(in).effects(out).pure { v =>                     // pure
+  v(in).fold(Effects.none)(x => (out := x * 2) ++ (n := v(n) + 1))
+}
+```
+
+- **PureReactionsEqualImperativeOnes**: a pure reaction gives the same writes and the same state
+  as an imperative reaction with the same behaviour.
+
+## Deviations from upstream
+
+- **Undeclared access is a run-time error.** In LF the code generator scopes the body: an
+  undeclared port is not in scope, so the program does not compile. An embedded Scala DSL cannot
+  scope a closure this way, so the engine checks every read and write and fails the run. The
+  assembly still uses the declarations for the precedence graph, as in LF.
+- **A failing reaction fails the run.** C has no exceptions (a crash ends the process); this
+  project turns an exception into a `ReactorError` of the run, or into a fault for a supervisor
+  (this project only: LF has no supervision).
+- **Pure reactions** do not exist in LF. They are a Scala addition; the invariant above makes them
+  equal to imperative ones.
+- **Body source and metadata** (names, types, initial value sources) are captured with Scala 3
+  macros (`SourceText`, `TypeName`, `ValName`). LF has them in its source text; this project needs
+  them to export Scala to LF.
+- **Absent inputs** read as `None` (`getOption`) or fail on `get`. In C, inputs are persistent
+  (an absent input keeps the last value). The reactor model only defines present values, so this
+  is a target choice, not a semantic change.

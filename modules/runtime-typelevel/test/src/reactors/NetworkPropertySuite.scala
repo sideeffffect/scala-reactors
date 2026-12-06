@@ -7,7 +7,7 @@ import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import munit.{CatsEffectSuite, ScalaCheckEffectSuite}
 import org.scalacheck.effect.PropF
-import org.scalacheck.{Gen, Prop, Shrink}
+import org.scalacheck.Gen
 import reactors.RandomNetworks.{*, given}
 
 import java.util.Base64
@@ -30,20 +30,6 @@ class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
 
   private def assertNodes(got: Map[Int, String], exp: Map[Int, String], spec: NetSpec): Unit =
     exp.keys.toVector.sorted.foreach(j => assertEquals(got(j), exp(j), s"n$j in $spec"))
-
-  test("runtime executions equal the reference simulator"):
-    PropF.forAllF(genNet()) { spec =>
-      Runtime.run(RNet(spec), fast).map { r =>
-        assertNodes(fired(r.trace, "main", spec), expected(spec, timeout.toNanos), spec)
-      }
-    }
-
-  test("parallel workers give the same trace as one worker"):
-    PropF.forAllF(genNet(), fixed(Gen.oneOf(2, 4, 8))) { (spec, w) =>
-      val workers = w.value
-      (Runtime.run(RNet(spec), fast), Runtime.run(RNet(spec), fast.copy(workers = workers)))
-        .parMapN((seq, par) => assertEquals(par.trace, seq.trace, spec.toString))
-    }
 
   /** Scheduler settings; no `Shrink`, so a failure keeps them as generated. */
   private final case class Sched(workers: Int, seed: String)
@@ -176,56 +162,3 @@ class NetworkPropertySuite extends CatsEffectSuite with ScalaCheckEffectSuite:
         assert(!rt.trace.exists(_.writes.exists(_._2 == RNode.Late)), spec.toString)
         assertEquals(rt.trace, plain.trace, spec.toString)
     }
-
-  property("levels respect every precedence edge, reactions are sorted by level"):
-    Prop.forAll(genNet()) { spec =>
-      val asm = Assembly.of(RNet(spec))
-      val lv = asm.reactions.map(_.level)
-      asm.precedence.foreach((a, b) => assert(lv(a) < lv(b), s"$a -> $b\n$spec"))
-      assertEquals(lv, lv.sorted)
-      assertEquals(asm.reactions.map(_.rid), asm.reactions.indices.toVector)
-    }
-
-  property("assembly agrees with the graph oracle: loops, levels, precedence edges"):
-    Prop.forAll(genNet(loops = true)) { spec =>
-      val got = scala.util.Try(Assembly.of(RNet(spec)))
-      expectedLevels(spec) match
-        case None =>
-          val msg = got.failed.map(_.getMessage).getOrElse("no error")
-          assert(msg.contains("causality loop"), s"$msg\n$spec")
-        case Some(lv) =>
-          val asm = got.fold(e => fail(s"${e.getMessage}\n$spec"), identity)
-          val id = asm.reactions.map(r => r.reaction.owner.name.drop(1).toInt -> r.reaction.index)
-          assertEquals(asm.reactions.map(_.level), id.map(lv), spec.toString)
-          assertEquals(asm.precedence.map((a, b) => id(a) -> id(b)).toSet, precedence(spec))
-    }
-
-  property("the shrinker keeps every generator invariant and makes the spec smaller"):
-    def size(s: NetSpec) = s.nodes.size + s.edges.size + s.nodes.map(_.reactions.size).sum
-    val gen = Gen.prob(0.5).flatMap(loops => genNet(loops = loops).map(loops -> _))
-    Prop.forAllNoShrink(gen) { (loops, spec) =>
-      assert(valid(spec, loops), spec.toString)
-      Shrink.shrink(spec).take(40).foreach { s =>
-        assert(valid(s, loops), s"$s\nfrom $spec")
-        assert(s != spec && size(s) <= size(spec), s"$s\nfrom $spec")
-        if !loops then Assembly.of(RNet(s)): Unit
-      }
-    }
-
-  property("a cycle of undelayed connections is a causality loop"):
-    Prop.forAllNoShrink(Gen.choose(1, 6)) { n =>
-      val ring = (0 until n).map(i => Edge(i, (i + 1) % n, None)).toVector
-      val spec = NetSpec(Vector.tabulate(n)(_ => ringNode), ring)
-      val e = intercept[AssemblyError](Assembly.of(RNet(spec)))
-      assert(e.getMessage.contains("causality loop"), e.getMessage)
-    }
-
-  property("the same cycle with one delayed edge assembles"):
-    Prop.forAllNoShrink(Gen.choose(1, 6), Gen.choose(0L, 5L)) { (n, d) =>
-      val ring = (0 until n).map(i => Edge(i, (i + 1) % n, Option.when(i == n - 1)(d))).toVector
-      val spec = NetSpec(Vector.tabulate(n)(_ => ringNode), ring)
-      assertEquals(Assembly.of(RNet(spec)).reactions.size, n)
-    }
-
-  private def ringNode =
-    NodeSpec(None, None, Vector(RSpec(Vector(0), timer = false, false, pure = false, false)))

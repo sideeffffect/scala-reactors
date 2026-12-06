@@ -1,0 +1,88 @@
+Feature: Precedence and levels
+  The precedence graph orders the reactions of one tag. Levels (Kahn) let independent reactions run
+  in parallel. A cycle without a logical delay is a causality loop and is rejected. The result does
+  not depend on the number of workers.
+  Spec: specs/004-precedence-and-levels.allium. Document: docs/features/004-precedence-and-levels.md.
+
+  @obligation:rule-success.DeclarationOrderEdge @obligation:rule-entity-creation.DeclarationOrderEdge.1
+  Scenario: rule DeclarationOrderEdge — each reaction of a reactor precedes every later one
+    Given a reactor with three reactions on startup
+    Then the precedence edges are "main.reaction_1 -> main.reaction_2, main.reaction_1 -> main.reaction_3, main.reaction_2 -> main.reaction_3"
+    And the levels are "main.reaction_1: 0, main.reaction_2: 1, main.reaction_3: 2"
+
+  @obligation:rule-failure.DeclarationOrderEdge.1
+  Scenario: rule DeclarationOrderEdge — reactions of different reactors without a connection are not ordered
+    Given two unconnected reactors with one reaction on startup each
+    Then the program has no precedence edges
+    And the levels are "main.a.reaction_1: 0, main.b.reaction_1: 0"
+
+  @obligation:rule-failure.DeclarationOrderEdge.2
+  Scenario: rule DeclarationOrderEdge — a later reaction never precedes an earlier one
+    Given a reactor with three reactions on startup
+    Then there is no precedence edge from "main.reaction_3" to "main.reaction_1"
+    And there is no precedence edge from "main.reaction_2" to "main.reaction_1"
+
+  @obligation:rule-success.DataDependencyEdge @obligation:rule-entity-creation.DataDependencyEdge.1 @obligation:rule-success.LevelsAssigned
+  Scenario: rule DataDependencyEdge — a connection orders the writer before the reader
+    Given a counter connected to a doubler connected to a sink, with a direct connection
+    Then the precedence edges are "main.c.reaction_1 -> main.d.reaction_1, main.d.reaction_1 -> main.s.reaction_1"
+    And the levels are "main.c.reaction_1: 0, main.d.reaction_1: 1, main.s.reaction_1: 2"
+
+  @obligation:rule-success.DataDependencyEdge
+  Scenario: rule DataDependencyEdge — a source (uses) orders the writer before the reader too
+    Given a writer connected to a reader that only uses the value
+    Then the precedence edges are "main.w.reaction_1 -> main.r.reaction_1"
+
+  @obligation:rule-failure.DataDependencyEdge.1
+  Scenario: rule DataDependencyEdge — a connection with a logical delay makes no edge
+    Given a counter connected to a doubler connected to a sink, with a connection after 0 ms
+    Then the precedence edges are "main.d.reaction_1 -> main.s.reaction_1"
+    And the levels are "main.c.reaction_1: 0, main.d.reaction_1: 0, main.s.reaction_1: 1"
+
+  @obligation:rule-success.LevelsAssigned
+  Scenario: rule LevelsAssigned — for any network, levels and edges equal those of a graph oracle
+    Then for any random network, possibly with loops, assembly agrees with the graph oracle on loops, levels and precedence edges
+
+  @obligation:rule-success.CausalityLoopRejected
+  Scenario: rule CausalityLoopRejected — two reactors that feed each other without delay are a causality loop
+    Given two echo reactors connected in a ring without delay
+    Then assembly rejects the program with an error that contains "causality loop"
+    And assembly rejects the program with an error that contains "main.a.reaction_1"
+
+  @obligation:rule-success.CausalityLoopRejected
+  Scenario: rule CausalityLoopRejected — a reaction that feeds its own trigger is a causality loop
+    Given an echo reactor whose output is connected to its own input
+    Then assembly rejects the program with an error that contains "causality loop: main.e.reaction_1"
+
+  @obligation:rule-success.CausalityLoopRejected
+  Scenario: rule CausalityLoopRejected — for any ring size, a ring of undelayed connections is a causality loop
+    Then for any ring of 1 to 6 reactors without a delay, assembly reports a causality loop
+
+  @obligation:rule-failure.CausalityLoopRejected.1
+  Scenario: rule CausalityLoopRejected — a logical delay breaks the loop
+    Given two ping reactors in a ring, one connection after 0 ms
+    When the program runs in fast mode with timeout 3 s
+    Then the run writes 0, 2 to port "main.b.out" at the tags (0 ms, 0), (0 ms, 1)
+    And for any ring of 1 to 6 reactors with one delayed connection, the program assembles
+
+  @obligation:invariant.LevelsRespectPrecedence @obligation:invariant.ReactionsSortedByLevel
+  Scenario: invariant LevelsRespectPrecedence — for any network, every edge goes to a higher level and ids follow levels
+    Then for any random network, levels respect every precedence edge and reactions are sorted by level
+
+  @obligation:invariant.WorkersDoNotChangeTheTrace
+  Scenario: invariant WorkersDoNotChangeTheTrace — a bank of 8 workers gives one trace with 1, 4 and 8 workers
+    Given a fan of 8 workers behind a 1 ms timer
+    When the program runs in fast mode with timeout 20 ms
+    Then runs with 4 and with 8 workers give the same trace
+    And the fan writes 21 sums
+
+  @obligation:invariant.WorkersDoNotChangeTheTrace
+  Scenario: invariant WorkersDoNotChangeTheTrace — for any network, parallel workers give the trace of one worker
+    Then for any random network and 2, 4 or 8 workers, the trace equals the trace of one worker
+
+  @obligation:invariant.RuntimeEqualsReferenceSimulator
+  Scenario: invariant RuntimeEqualsReferenceSimulator — for any network, the runtime equals the reference simulator
+    Then for any random network, every node fires as in the reference simulator
+
+  Scenario: the random network shrinker keeps the generator invariants and makes networks smaller
+    Then for any random network, each shrink is valid and smaller

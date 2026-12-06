@@ -1,0 +1,198 @@
+-- allium: 3
+-- Reactors and reactions: the hierarchy of reactors, reactions with declared triggers, sources
+-- and effects, private state, the order of reactions in one reactor, and what a reaction may do.
+-- Sources: LF handbook "Reactions", "Inputs and Outputs", "Parameters and State Variables",
+-- "Composing Reactors" (raw/lingua-franca/lf-handbook-reactions.md, ...); Lohstroh 2020 thesis
+-- ch. 2 (reactions, the nine principles); Lohstroh et al. CyPhy 2019 §3.
+-- Implementation: modules/core/src/reactors/Model.scala `Reactor`, `Reaction`, `ReactionBuilder`,
+-- `State`, `Body`; Context.scala `ReactionContext`, `View`, `Effects`; Engine.scala `Ctx`
+-- (access checks), `commit`; Meta.scala `SourceText`, `Code`.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A superdense tag (see 001-logical-time).
+external entity Tag {
+    time: Integer
+    microstep: Integer
+}
+
+-- A port of a reactor (see 003-connections). Timers, actions and `startup`/`shutdown` are triggers
+-- too (005, 006, 007, 008); this spec uses ports for the rules that need a value.
+external entity Port {
+    owner: Reactor
+    name: String
+    type_name: String
+    present: Boolean
+    value: String?
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- A reactor instance. The main reactor has no parent; a child gets the name of its field.
+entity Reactor {
+    name: String
+    parent: Reactor?
+    is_supervised: Boolean
+
+    reactions: Reaction with owner = this
+    states: StateVariable with owner = this
+
+    -- The fully qualified name: `main`, `main.c`, `main.c.d`.
+    fqn: qualified_name(parent, name)
+}
+
+-- A reaction. `index` is its position in the declarations of its reactor, from 1.
+entity Reaction {
+    owner: Reactor
+    index: Integer
+    label: String?
+    triggers: Set<Port>
+    sources: Set<Port>
+    effects: Set<Port>
+    kind: imperative | pure
+    -- What the body computes from its inputs and state (equal for equal behaviour).
+    behaviour: String
+    -- The body as written, without outer braces and common indentation.
+    body_source: String
+
+    -- `reaction_N` unless the reaction has a label.
+    name: label ?? default_reaction_name(index)
+    readable: triggers + sources + effects
+}
+
+-- A state variable: private to its reactor; it keeps its value from tag to tag.
+entity StateVariable {
+    owner: Reactor
+    name: String
+    type_name: String
+    initial_source: String
+    value: String
+}
+
+-- One run of a reaction at a tag. `position` is its place in the order of the tag.
+entity ReactionExecution {
+    reaction: Reaction
+    tag: Tag
+    position: Integer
+    inputs: String
+    state_before: String
+    writes: String
+    state_after: String
+}
+
+-- One write of a port by a reaction at a tag. `seen_downstream` is the value that readers of the
+-- port see at that tag.
+entity PortWrite {
+    port: Port
+    tag: Tag
+    position: Integer
+    value: String
+    seen_downstream: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- A declared reaction gets the next index of its reactor; its body source is kept for tools.
+rule ReactionDeclared {
+    when: ReactionDeclaredIn(owner, label, triggers, sources, effects, kind, behaviour, written_body)
+    ensures: Reaction.created(
+        owner: owner,
+        index: owner.reactions.count + 1,
+        label: label,
+        triggers: triggers,
+        sources: sources,
+        effects: effects,
+        kind: kind,
+        behaviour: behaviour,
+        body_source: strip_braces_and_indentation(written_body)
+    )
+}
+
+-- A state variable starts with its initial value at the start of the program.
+rule StateStartsWithInitialValue {
+    when: ProgramStarts(state)
+    ensures: state.value = evaluate(state.initial_source)
+}
+
+-- At a tag, a reaction runs if at least one of its triggers is present. A source never triggers.
+rule ReactionTriggered {
+    when: TagProcessed(reaction, tag)
+    requires: reaction.triggers.any(p => p.present)
+    ensures: ReactionExecution.created(
+        reaction: reaction,
+        tag: tag,
+        position: execution_position(reaction, tag),
+        inputs: present_values(reaction.readable),
+        state_before: state_of(reaction.owner),
+        writes: run_body(reaction),
+        state_after: state_of(reaction.owner)
+    )
+}
+
+-- A reaction reads only declared ports: its triggers, sources and effects. An undeclared read is
+-- an error that fails the run (LF rejects it at compile time; see the document).
+rule ReactionReadsPort {
+    when: ReactionReads(execution, port)
+    requires: port in execution.reaction.readable
+    ensures: ReadAnswered(execution: execution, port: port, value: port.value)
+}
+
+-- A reaction writes only its declared effects. The port is then present at the tag.
+rule ReactionWritesPort {
+    when: ReactionWrites(execution, port, value)
+    requires: port in execution.reaction.effects
+    ensures: port.present = true
+    ensures: port.value = value
+}
+
+-- A reaction reads and writes only the state of its own reactor.
+rule ReactionWritesState {
+    when: ReactionSetsState(execution, state, value)
+    requires: state.owner = execution.reaction.owner
+    ensures: state.value = value
+}
+
+-- An exception in a reaction body fails the run, unless a supervisor handles the fault
+-- (013-supervision; this project only: LF has no supervision).
+rule FailingReactionFailsRun {
+    when: ReactionThrows(execution, error)
+    requires: not execution.reaction.owner.is_supervised
+    ensures: RunFails(execution: execution, error: error)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Reactions of one reactor never overlap. At one tag they run in declaration order.
+invariant ReactionsOfOneReactorRunInDeclarationOrder {
+    for a in ReactionExecutions:
+        for b in ReactionExecutions:
+            a.reaction.owner = b.reaction.owner and a.tag = b.tag
+                and a.reaction.index < b.reaction.index
+                implies a.position < b.position
+}
+
+-- When several reactions write one port at one tag, readers see the last write in reaction order.
+invariant LastWriteWins {
+    for a in PortWrites:
+        for b in PortWrites:
+            a.port = b.port and a.tag = b.tag and a.position < b.position
+                implies a.seen_downstream = b.value
+}
+
+-- A pure reaction (a function of a snapshot to effects) has the same results as an imperative
+-- reaction with the same behaviour (this project only: LF reactions are imperative).
+invariant PureReactionsEqualImperativeOnes {
+    for a in ReactionExecutions:
+        for b in ReactionExecutions:
+            a.reaction.behaviour = b.reaction.behaviour and a.inputs = b.inputs
+                and a.state_before = b.state_before
+                implies a.writes = b.writes and a.state_after = b.state_after
+}

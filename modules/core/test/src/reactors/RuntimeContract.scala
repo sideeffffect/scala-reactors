@@ -1,9 +1,6 @@
 package reactors
 
 import munit.ScalaCheckSuite
-import org.scalacheck.Gen
-import org.scalacheck.Prop.forAll
-import reactors.RandomNetworks.{*, given}
 
 /** Behaviour every runtime module must have. Each runtime's tests extend it with a blocking
   * `runSync`. Cross-runtime trace equality on the LF conformance programs is in `crosscheck`.
@@ -20,23 +17,6 @@ abstract class RuntimeContract extends ScalaCheckSuite:
 
   override def scalaCheckTestParameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(100).withMaxSize(8)
-
-  private val timeout = 40.ms
-  private val fast = RunConfig(fast = true, timeout = Some(timeout))
-
-  test("contract: random networks equal the reference simulator"):
-    forAll(genNet()) { spec =>
-      val r = runSync(RNet(spec), fast)
-      val (got, exp) = (fired(r.trace, "main", spec), expected(spec, timeout.toNanos))
-      exp.keys.toVector.sorted.foreach(j => assertEquals(got(j), exp(j), s"n$j in $spec"))
-    }
-
-  test("contract: parallel workers give the same trace as one worker"):
-    forAll(genNet(), Gen.oneOf(2, 4, 8)) { (spec, w) =>
-      val seq = runSync(RNet(spec), fast)
-      val par = runSync(RNet(spec), fast.copy(workers = w))
-      assertEquals(par.trace, seq.trace, spec.toString)
-    }
 
   test("contract: real time gives the tags and values of fast mode"):
     val cfg = RunConfig(timeout = Some(30.ms))
@@ -118,12 +98,6 @@ abstract class RuntimeContract extends ScalaCheckSuite:
     // Busy-waiting used 2.8 to 7.9 s of CPU here; waiting on wakes uses well under 0.5 s.
     val cpuMs = appCpu().map((id, t) => t - cpu0.getOrElse(id, 0L)).sum / 1_000_000
     assert(cpuMs < 1000, s"$cpuMs ms of CPU in a 1 s run")
-
-  test("contract: a failing reaction fails the run"):
-    final class Boom extends Reactor:
-      reaction(startup)(throw IllegalStateException("boom"))
-    val e = intercept[ReactorError](runSync(Boom(), fast))
-    assert(e.getMessage.contains("boom"), e.getMessage)
 
   test("contract: physical actions from outside, then stop"):
     final class Phys extends Reactor:

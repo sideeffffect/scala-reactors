@@ -1,0 +1,162 @@
+-- allium: 3
+-- Ports and connections: how a value written to an output reaches the inputs it is connected to,
+-- at the same tag, after a logical delay (`after d`), or at a tag from physical time (`~>`).
+-- Banks and multiports are 011-banks-and-multiports; this spec has the one-port basics of fan-out
+-- and broadcast.
+-- Sources: LF handbook "Inputs and Outputs", "Composing Reactors" (connections, `after`,
+-- physical connections), "Superdense Time" (raw/lingua-franca/lf-handbook-inputs-and-outputs.md,
+-- lf-handbook-composing-reactors.md, lf-handbook-superdense-time.md); Lohstroh 2020 thesis ch. 2
+-- (one source per destination, connections span one level of hierarchy); reactor-c
+-- `_lf_schedule` for physical actions (raw/lingua-franca/reactor-c-schedule-trigger.md).
+-- Implementation: modules/core/src/reactors/Model.scala `Input`, `Output`, `Connection`,
+-- `Reactor.connect`, `connectPhysical`, `broadcast`; Assembly.scala (`ChannelEdge`, direction and
+-- source checks); Engine.scala `setPort`, `flushDelayed`, `pileUp`.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A reactor instance (see 002-reactions).
+external entity Reactor {
+    parent: Reactor?
+}
+
+-- A superdense tag (see 001-logical-time).
+external entity Tag {
+    time: Integer
+    microstep: Integer
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+entity Port {
+    owner: Reactor
+    name: String
+    type_name: String
+    direction: input | output
+    -- Present at the current tag, with a value.
+    present: Boolean
+    value: String?
+    -- Reactors with a reaction that has this port as an effect.
+    writer_reactors: Set<Reactor>
+
+    incoming: Connection with destination = this
+    outgoing: Connection with source = this
+}
+
+-- A connection, declared in `container`. `delay` is in nanoseconds (`after d`); a physical
+-- connection may have one too (`~> ... after d`).
+entity Connection {
+    container: Reactor
+    source: Port
+    destination: Port
+    kind: direct | delayed | physical
+    delay: Integer?
+}
+
+-- A value on a connection: sent at one tag, present at the destination at another (or the same).
+entity Message {
+    connection: Connection
+    value: String
+    sent_at: Tag
+    arrives_at: Tag
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- A connection goes down, across or up one level of hierarchy: its source is an input of the
+-- container or an output of a child; its destination is an output of the container or an input of
+-- a child. A destination has at most one source (a connection, or the reactions of one reactor).
+rule ConnectionAccepted {
+    when: ConnectionDeclared(container, source, destination, kind, delay)
+    requires:
+        (source.owner = container and source.direction = input)
+        or (source.owner.parent = container and source.direction = output)
+    requires:
+        (destination.owner = container and destination.direction = output)
+        or (destination.owner.parent = container and destination.direction = input)
+    requires: destination.incoming.count + destination.writer_reactors.count = 0
+    ensures: Connection.created(
+        container: container,
+        source: source,
+        destination: destination,
+        kind: kind,
+        delay: delay
+    )
+}
+
+-- A direct connection (`->`) delivers the value at the tag it was written: the destination is
+-- present at the same tag, and its readers run at that tag.
+rule DirectConnectionDelivers {
+    when: ValueSent(connection, value, tag)
+    requires: connection.kind = direct
+    ensures: connection.destination.present = true
+    ensures: connection.destination.value = value
+    ensures: Message.created(connection: connection, value: value, sent_at: tag, arrives_at: tag)
+}
+
+-- `after d` delivers the final value of the source at the tag `tag.delay(d)` (001): `after 0` is
+-- one microstep later; `after d` with d > 0 is (t + d, 0).
+rule DelayedConnectionDelivers {
+    when: ValueSent(connection, value, tag)
+    requires: connection.kind = delayed
+    ensures: Message.created(
+        connection: connection,
+        value: value,
+        sent_at: tag,
+        arrives_at: delay_tag(tag, connection.delay)
+    )
+}
+
+-- `~>` delivers at (physical time at sending + delay, 0). When that tag is not after the sending
+-- tag (fast mode runs ahead of the clock), the value comes one microstep later. The tag is not
+-- deterministic.
+rule PhysicalConnectionDelivers {
+    when: ValueSent(connection, value, tag)
+    requires: connection.kind = physical
+    ensures: Message.created(
+        connection: connection,
+        value: value,
+        sent_at: tag,
+        arrives_at: later_of(physical_tag(connection.delay), next_microstep(tag))
+    )
+}
+
+-- A port is present only at the tag of its value. A value that no reaction reads at that tag is
+-- lost.
+rule PortsAreAbsentAtTheNextTag {
+    when: TagCompleted(port)
+    ensures: port.present = false
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+invariant OneSourcePerPort {
+    for a in Connections:
+        for b in Connections:
+            a.destination = b.destination implies a = b
+}
+
+-- Fan-out: one source, many direct connections: all destinations get the same value at the same tag.
+invariant FanOutDeliversOneValueAtOneTag {
+    for a in Messages:
+        for b in Messages:
+            a.connection.source = b.connection.source and a.sent_at = b.sent_at
+                and a.connection.kind = direct and b.connection.kind = direct
+                implies a.value = b.value and a.arrives_at = b.arrives_at
+}
+
+-- A delayed or physical connection never delivers at or before the sending tag.
+invariant DelayedMessagesArriveLater {
+    for m in Messages:
+        m.connection.kind != direct
+            implies m.arrives_at.time > m.sent_at.time
+                or (m.arrives_at.time = m.sent_at.time
+                    and m.arrives_at.microstep > m.sent_at.microstep)
+}

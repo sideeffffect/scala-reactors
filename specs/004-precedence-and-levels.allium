@@ -1,0 +1,128 @@
+-- allium: 3
+-- Precedence and levels: the precedence graph over reactions, levels by Kahn's algorithm, causality
+-- loops, and the determinism that the graph gives (parallel workers, reference simulator).
+-- Sources: lingua-franca `ReactionInstanceGraph` (raw/lingua-franca/lfc-reaction-instance-graph.md);
+-- LF handbook "Causality Loops", "Reactions" (raw/lingua-franca/lf-handbook-causality-loops.md,
+-- lf-handbook-reactions.md); Lohstroh 2020 thesis ch. 2 (APG, levels, determinism theorem);
+-- Lohstroh et al. CyPhy 2019 §3.3.
+-- Implementation: modules/core/src/reactors/Assembly.scala `Assembly.of`, `precedence`,
+-- `ReactionInfo.level`; Dag.scala (Kahn levels, incremental update); Engine.scala `nextBatch`,
+-- `commit` (one level at a time, commit in reaction order).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A reaction (see 002-reactions): `index` is its declaration position in its reactor.
+external entity Reaction {
+    owner: Reactor
+    index: Integer
+}
+
+-- A reactor (see 002-reactions).
+external entity Reactor {
+    name: String
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- A reaction after assembly: its level and its id (the reactions sorted by level).
+entity ScheduledReaction {
+    reaction: Reaction
+    level: Integer
+    rid: Integer
+}
+
+-- r1 -> r2: when both run at one tag, r1 finishes before r2 starts.
+entity PrecedenceEdge {
+    before: ScheduledReaction
+    after: ScheduledReaction
+    cause: declaration_order | data_dependency
+}
+
+-- An assembled or rejected program.
+entity Program {
+    reactions: Set<ScheduledReaction>
+    -- The reactions of a cycle of edges without a logical delay, in order; empty if none.
+    cycle: List<Reaction>
+    assembled: Boolean
+}
+
+-- A run of a program: its trace (reactions with their tags and writes, in order).
+entity Run {
+    program: Program
+    workers: Integer
+    trace: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Reactions of one reactor are ordered by declaration: each one precedes every later one.
+-- lfc adds only the edge from the previous reaction (`addNodesAndEdges`); its transitive closure is
+-- the same order and gives the same levels. This project adds every pair, so that a reaction in
+-- another mode in between (010-modes) does not break the order of the others.
+rule DeclarationOrderEdge {
+    when: ReactionsCompared(a, b)
+    requires: a.reaction.owner = b.reaction.owner
+    requires: a.reaction.index < b.reaction.index
+    ensures: PrecedenceEdge.created(before: a, after: b, cause: declaration_order)
+}
+
+-- A reaction precedes every reaction that has, as a trigger or a source, a port that the first one
+-- writes or that receives the written value through connections without a logical delay.
+rule DataDependencyEdge {
+    when: ReactionsCompared(a, b)
+    requires: undelayed_path(a.reaction, b.reaction)
+    ensures: PrecedenceEdge.created(before: a, after: b, cause: data_dependency)
+}
+
+-- Kahn's algorithm: a reaction without a predecessor has level 0; any other reaction has the
+-- largest level of its predecessors plus one (the longest path from a root).
+rule LevelsAssigned {
+    when: ProgramAssembled(program)
+    for r in program.reactions:
+        ensures: r.level = longest_path_from_root(r)
+}
+
+-- A cycle of precedence edges is a causality loop: the program is rejected before the first tag,
+-- and the error lists the reactions of the cycle. A logical delay (`after`, an action) makes no
+-- edge, so it breaks the loop.
+rule CausalityLoopRejected {
+    when: ProgramAssembled(program)
+    requires: program.cycle.count > 0
+    ensures: program.assembled = false
+    ensures: AssemblyFails(program: program, cycle: program.cycle)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+invariant LevelsRespectPrecedence {
+    for e in PrecedenceEdges:
+        e.before.level < e.after.level
+}
+
+-- Reaction ids follow the levels: the runtime runs one level after the other.
+invariant ReactionsSortedByLevel {
+    for a in ScheduledReactions:
+        for b in ScheduledReactions:
+            a.rid < b.rid implies a.level <= b.level
+}
+
+-- The number of workers changes only speed: every run of a program gives the same trace.
+invariant WorkersDoNotChangeTheTrace {
+    for a in Runs:
+        for b in Runs:
+            a.program = b.program implies a.trace = b.trace
+}
+
+-- Every run equals the run of a reference simulator (a direct implementation of the semantics).
+invariant RuntimeEqualsReferenceSimulator {
+    for r in Runs:
+        r.trace = reference_trace(r.program)
+}
