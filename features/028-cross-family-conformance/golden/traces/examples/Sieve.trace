@@ -1,0 +1,617 @@
+(0, 0) main.numbers.reaction_1 [main.numbers.out=2]
+(0, 0) main.found.reaction_1 [main.found.out=2]
+(0, 0) main.reaction_1
+(0, 1) main.reaction_2
+(1000000, 0) main.numbers.reaction_1 [main.numbers.out=3]
+(1000000, 0) main.f2.reaction_1 [main.f2.out=3]
+(1000000, 0) main.found.reaction_1 [main.found.out=3]
+(1000000, 0) main.reaction_1
+(1000000, 1) main.reaction_2
+(2000000, 0) main.numbers.reaction_1 [main.numbers.out=4]
+(2000000, 0) main.f2.reaction_1
+(3000000, 0) main.numbers.reaction_1 [main.numbers.out=5]
+(3000000, 0) main.f2.reaction_1 [main.f2.out=5]
+(3000000, 0) main.f3.reaction_1 [main.f3.out=5]
+(3000000, 0) main.found.reaction_1 [main.found.out=5]
+(3000000, 0) main.reaction_1
+(3000000, 1) main.reaction_2
+(4000000, 0) main.numbers.reaction_1 [main.numbers.out=6]
+(4000000, 0) main.f2.reaction_1
+(5000000, 0) main.numbers.reaction_1 [main.numbers.out=7]
+(5000000, 0) main.f2.reaction_1 [main.f2.out=7]
+(5000000, 0) main.f3.reaction_1 [main.f3.out=7]
+(5000000, 0) main.f5.reaction_1 [main.f5.out=7]
+(5000000, 0) main.found.reaction_1 [main.found.out=7]
+(5000000, 0) main.reaction_1
+(5000000, 1) main.reaction_2
+(6000000, 0) main.numbers.reaction_1 [main.numbers.out=8]
+(6000000, 0) main.f2.reaction_1
+(7000000, 0) main.numbers.reaction_1 [main.numbers.out=9]
+(7000000, 0) main.f2.reaction_1 [main.f2.out=9]
+(7000000, 0) main.f3.reaction_1
+(8000000, 0) main.numbers.reaction_1 [main.numbers.out=10]
+(8000000, 0) main.f2.reaction_1
+(9000000, 0) main.numbers.reaction_1 [main.numbers.out=11]
+(9000000, 0) main.f2.reaction_1 [main.f2.out=11]
+(9000000, 0) main.f3.reaction_1 [main.f3.out=11]
+(9000000, 0) main.f5.reaction_1 [main.f5.out=11]
+(9000000, 0) main.f7.reaction_1 [main.f7.out=11]
+(9000000, 0) main.found.reaction_1 [main.found.out=11]
+(9000000, 0) main.reaction_1
+(9000000, 1) main.reaction_2
+(10000000, 0) main.numbers.reaction_1 [main.numbers.out=12]
+(10000000, 0) main.f2.reaction_1
+(11000000, 0) main.numbers.reaction_1 [main.numbers.out=13]
+(11000000, 0) main.f2.reaction_1 [main.f2.out=13]
+(11000000, 0) main.f3.reaction_1 [main.f3.out=13]
+(11000000, 0) main.f5.reaction_1 [main.f5.out=13]
+(11000000, 0) main.f7.reaction_1 [main.f7.out=13]
+(11000000, 0) main.f11.reaction_1 [main.f11.out=13]
+(11000000, 0) main.found.reaction_1 [main.found.out=13]
+(11000000, 0) main.reaction_1
+(11000000, 1) main.reaction_2
+(12000000, 0) main.numbers.reaction_1 [main.numbers.out=14]
+(12000000, 0) main.f2.reaction_1
+(13000000, 0) main.numbers.reaction_1 [main.numbers.out=15]
+(13000000, 0) main.f2.reaction_1 [main.f2.out=15]
+(13000000, 0) main.f3.reaction_1
+(14000000, 0) main.numbers.reaction_1 [main.numbers.out=16]
+(14000000, 0) main.f2.reaction_1
+(15000000, 0) main.numbers.reaction_1 [main.numbers.out=17]
+(15000000, 0) main.f2.reaction_1 [main.f2.out=17]
+(15000000, 0) main.f3.reaction_1 [main.f3.out=17]
+(15000000, 0) main.f5.reaction_1 [main.f5.out=17]
+(15000000, 0) main.f7.reaction_1 [main.f7.out=17]
+(15000000, 0) main.f11.reaction_1 [main.f11.out=17]
+(15000000, 0) main.f13.reaction_1 [main.f13.out=17]
+(15000000, 0) main.found.reaction_1 [main.found.out=17]
+(15000000, 0) main.reaction_1
+(15000000, 1) main.reaction_2
+(16000000, 0) main.numbers.reaction_1 [main.numbers.out=18]
+(16000000, 0) main.f2.reaction_1
+(17000000, 0) main.numbers.reaction_1 [main.numbers.out=19]
+(17000000, 0) main.f2.reaction_1 [main.f2.out=19]
+(17000000, 0) main.f3.reaction_1 [main.f3.out=19]
+(17000000, 0) main.f5.reaction_1 [main.f5.out=19]
+(17000000, 0) main.f7.reaction_1 [main.f7.out=19]
+(17000000, 0) main.f11.reaction_1 [main.f11.out=19]
+(17000000, 0) main.f13.reaction_1 [main.f13.out=19]
+(17000000, 0) main.f17.reaction_1 [main.f17.out=19]
+(17000000, 0) main.found.reaction_1 [main.found.out=19]
+(17000000, 0) main.reaction_1
+(17000000, 1) main.reaction_2
+(18000000, 0) main.numbers.reaction_1 [main.numbers.out=20]
+(18000000, 0) main.f2.reaction_1
+(19000000, 0) main.numbers.reaction_1 [main.numbers.out=21]
+(19000000, 0) main.f2.reaction_1 [main.f2.out=21]
+(19000000, 0) main.f3.reaction_1
+(20000000, 0) main.numbers.reaction_1 [main.numbers.out=22]
+(20000000, 0) main.f2.reaction_1
+(21000000, 0) main.numbers.reaction_1 [main.numbers.out=23]
+(21000000, 0) main.f2.reaction_1 [main.f2.out=23]
+(21000000, 0) main.f3.reaction_1 [main.f3.out=23]
+(21000000, 0) main.f5.reaction_1 [main.f5.out=23]
+(21000000, 0) main.f7.reaction_1 [main.f7.out=23]
+(21000000, 0) main.f11.reaction_1 [main.f11.out=23]
+(21000000, 0) main.f13.reaction_1 [main.f13.out=23]
+(21000000, 0) main.f17.reaction_1 [main.f17.out=23]
+(21000000, 0) main.f19.reaction_1 [main.f19.out=23]
+(21000000, 0) main.found.reaction_1 [main.found.out=23]
+(21000000, 0) main.reaction_1
+(21000000, 1) main.reaction_2
+(22000000, 0) main.numbers.reaction_1 [main.numbers.out=24]
+(22000000, 0) main.f2.reaction_1
+(23000000, 0) main.numbers.reaction_1 [main.numbers.out=25]
+(23000000, 0) main.f2.reaction_1 [main.f2.out=25]
+(23000000, 0) main.f3.reaction_1 [main.f3.out=25]
+(23000000, 0) main.f5.reaction_1
+(24000000, 0) main.numbers.reaction_1 [main.numbers.out=26]
+(24000000, 0) main.f2.reaction_1
+(25000000, 0) main.numbers.reaction_1 [main.numbers.out=27]
+(25000000, 0) main.f2.reaction_1 [main.f2.out=27]
+(25000000, 0) main.f3.reaction_1
+(26000000, 0) main.numbers.reaction_1 [main.numbers.out=28]
+(26000000, 0) main.f2.reaction_1
+(27000000, 0) main.numbers.reaction_1 [main.numbers.out=29]
+(27000000, 0) main.f2.reaction_1 [main.f2.out=29]
+(27000000, 0) main.f3.reaction_1 [main.f3.out=29]
+(27000000, 0) main.f5.reaction_1 [main.f5.out=29]
+(27000000, 0) main.f7.reaction_1 [main.f7.out=29]
+(27000000, 0) main.f11.reaction_1 [main.f11.out=29]
+(27000000, 0) main.f13.reaction_1 [main.f13.out=29]
+(27000000, 0) main.f17.reaction_1 [main.f17.out=29]
+(27000000, 0) main.f19.reaction_1 [main.f19.out=29]
+(27000000, 0) main.f23.reaction_1 [main.f23.out=29]
+(27000000, 0) main.found.reaction_1 [main.found.out=29]
+(27000000, 0) main.reaction_1
+(27000000, 1) main.reaction_2
+(28000000, 0) main.numbers.reaction_1 [main.numbers.out=30]
+(28000000, 0) main.f2.reaction_1
+(29000000, 0) main.numbers.reaction_1 [main.numbers.out=31]
+(29000000, 0) main.f2.reaction_1 [main.f2.out=31]
+(29000000, 0) main.f3.reaction_1 [main.f3.out=31]
+(29000000, 0) main.f5.reaction_1 [main.f5.out=31]
+(29000000, 0) main.f7.reaction_1 [main.f7.out=31]
+(29000000, 0) main.f11.reaction_1 [main.f11.out=31]
+(29000000, 0) main.f13.reaction_1 [main.f13.out=31]
+(29000000, 0) main.f17.reaction_1 [main.f17.out=31]
+(29000000, 0) main.f19.reaction_1 [main.f19.out=31]
+(29000000, 0) main.f23.reaction_1 [main.f23.out=31]
+(29000000, 0) main.f29.reaction_1 [main.f29.out=31]
+(29000000, 0) main.found.reaction_1 [main.found.out=31]
+(29000000, 0) main.reaction_1
+(29000000, 1) main.reaction_2
+(30000000, 0) main.numbers.reaction_1 [main.numbers.out=32]
+(30000000, 0) main.f2.reaction_1
+(31000000, 0) main.numbers.reaction_1 [main.numbers.out=33]
+(31000000, 0) main.f2.reaction_1 [main.f2.out=33]
+(31000000, 0) main.f3.reaction_1
+(32000000, 0) main.numbers.reaction_1 [main.numbers.out=34]
+(32000000, 0) main.f2.reaction_1
+(33000000, 0) main.numbers.reaction_1 [main.numbers.out=35]
+(33000000, 0) main.f2.reaction_1 [main.f2.out=35]
+(33000000, 0) main.f3.reaction_1 [main.f3.out=35]
+(33000000, 0) main.f5.reaction_1
+(34000000, 0) main.numbers.reaction_1 [main.numbers.out=36]
+(34000000, 0) main.f2.reaction_1
+(35000000, 0) main.numbers.reaction_1 [main.numbers.out=37]
+(35000000, 0) main.f2.reaction_1 [main.f2.out=37]
+(35000000, 0) main.f3.reaction_1 [main.f3.out=37]
+(35000000, 0) main.f5.reaction_1 [main.f5.out=37]
+(35000000, 0) main.f7.reaction_1 [main.f7.out=37]
+(35000000, 0) main.f11.reaction_1 [main.f11.out=37]
+(35000000, 0) main.f13.reaction_1 [main.f13.out=37]
+(35000000, 0) main.f17.reaction_1 [main.f17.out=37]
+(35000000, 0) main.f19.reaction_1 [main.f19.out=37]
+(35000000, 0) main.f23.reaction_1 [main.f23.out=37]
+(35000000, 0) main.f29.reaction_1 [main.f29.out=37]
+(35000000, 0) main.f31.reaction_1 [main.f31.out=37]
+(35000000, 0) main.found.reaction_1 [main.found.out=37]
+(35000000, 0) main.reaction_1
+(35000000, 1) main.reaction_2
+(36000000, 0) main.numbers.reaction_1 [main.numbers.out=38]
+(36000000, 0) main.f2.reaction_1
+(37000000, 0) main.numbers.reaction_1 [main.numbers.out=39]
+(37000000, 0) main.f2.reaction_1 [main.f2.out=39]
+(37000000, 0) main.f3.reaction_1
+(38000000, 0) main.numbers.reaction_1 [main.numbers.out=40]
+(38000000, 0) main.f2.reaction_1
+(39000000, 0) main.numbers.reaction_1 [main.numbers.out=41]
+(39000000, 0) main.f2.reaction_1 [main.f2.out=41]
+(39000000, 0) main.f3.reaction_1 [main.f3.out=41]
+(39000000, 0) main.f5.reaction_1 [main.f5.out=41]
+(39000000, 0) main.f7.reaction_1 [main.f7.out=41]
+(39000000, 0) main.f11.reaction_1 [main.f11.out=41]
+(39000000, 0) main.f13.reaction_1 [main.f13.out=41]
+(39000000, 0) main.f17.reaction_1 [main.f17.out=41]
+(39000000, 0) main.f19.reaction_1 [main.f19.out=41]
+(39000000, 0) main.f23.reaction_1 [main.f23.out=41]
+(39000000, 0) main.f29.reaction_1 [main.f29.out=41]
+(39000000, 0) main.f31.reaction_1 [main.f31.out=41]
+(39000000, 0) main.f37.reaction_1 [main.f37.out=41]
+(39000000, 0) main.found.reaction_1 [main.found.out=41]
+(39000000, 0) main.reaction_1
+(39000000, 1) main.reaction_2
+(40000000, 0) main.numbers.reaction_1 [main.numbers.out=42]
+(40000000, 0) main.f2.reaction_1
+(41000000, 0) main.numbers.reaction_1 [main.numbers.out=43]
+(41000000, 0) main.f2.reaction_1 [main.f2.out=43]
+(41000000, 0) main.f3.reaction_1 [main.f3.out=43]
+(41000000, 0) main.f5.reaction_1 [main.f5.out=43]
+(41000000, 0) main.f7.reaction_1 [main.f7.out=43]
+(41000000, 0) main.f11.reaction_1 [main.f11.out=43]
+(41000000, 0) main.f13.reaction_1 [main.f13.out=43]
+(41000000, 0) main.f17.reaction_1 [main.f17.out=43]
+(41000000, 0) main.f19.reaction_1 [main.f19.out=43]
+(41000000, 0) main.f23.reaction_1 [main.f23.out=43]
+(41000000, 0) main.f29.reaction_1 [main.f29.out=43]
+(41000000, 0) main.f31.reaction_1 [main.f31.out=43]
+(41000000, 0) main.f37.reaction_1 [main.f37.out=43]
+(41000000, 0) main.f41.reaction_1 [main.f41.out=43]
+(41000000, 0) main.found.reaction_1 [main.found.out=43]
+(41000000, 0) main.reaction_1
+(41000000, 1) main.reaction_2
+(42000000, 0) main.numbers.reaction_1 [main.numbers.out=44]
+(42000000, 0) main.f2.reaction_1
+(43000000, 0) main.numbers.reaction_1 [main.numbers.out=45]
+(43000000, 0) main.f2.reaction_1 [main.f2.out=45]
+(43000000, 0) main.f3.reaction_1
+(44000000, 0) main.numbers.reaction_1 [main.numbers.out=46]
+(44000000, 0) main.f2.reaction_1
+(45000000, 0) main.numbers.reaction_1 [main.numbers.out=47]
+(45000000, 0) main.f2.reaction_1 [main.f2.out=47]
+(45000000, 0) main.f3.reaction_1 [main.f3.out=47]
+(45000000, 0) main.f5.reaction_1 [main.f5.out=47]
+(45000000, 0) main.f7.reaction_1 [main.f7.out=47]
+(45000000, 0) main.f11.reaction_1 [main.f11.out=47]
+(45000000, 0) main.f13.reaction_1 [main.f13.out=47]
+(45000000, 0) main.f17.reaction_1 [main.f17.out=47]
+(45000000, 0) main.f19.reaction_1 [main.f19.out=47]
+(45000000, 0) main.f23.reaction_1 [main.f23.out=47]
+(45000000, 0) main.f29.reaction_1 [main.f29.out=47]
+(45000000, 0) main.f31.reaction_1 [main.f31.out=47]
+(45000000, 0) main.f37.reaction_1 [main.f37.out=47]
+(45000000, 0) main.f41.reaction_1 [main.f41.out=47]
+(45000000, 0) main.f43.reaction_1 [main.f43.out=47]
+(45000000, 0) main.found.reaction_1 [main.found.out=47]
+(45000000, 0) main.reaction_1
+(45000000, 1) main.reaction_2
+(46000000, 0) main.numbers.reaction_1 [main.numbers.out=48]
+(46000000, 0) main.f2.reaction_1
+(47000000, 0) main.numbers.reaction_1 [main.numbers.out=49]
+(47000000, 0) main.f2.reaction_1 [main.f2.out=49]
+(47000000, 0) main.f3.reaction_1 [main.f3.out=49]
+(47000000, 0) main.f5.reaction_1 [main.f5.out=49]
+(47000000, 0) main.f7.reaction_1
+(48000000, 0) main.numbers.reaction_1 [main.numbers.out=50]
+(48000000, 0) main.f2.reaction_1
+(49000000, 0) main.numbers.reaction_1 [main.numbers.out=51]
+(49000000, 0) main.f2.reaction_1 [main.f2.out=51]
+(49000000, 0) main.f3.reaction_1
+(50000000, 0) main.numbers.reaction_1 [main.numbers.out=52]
+(50000000, 0) main.f2.reaction_1
+(51000000, 0) main.numbers.reaction_1 [main.numbers.out=53]
+(51000000, 0) main.f2.reaction_1 [main.f2.out=53]
+(51000000, 0) main.f3.reaction_1 [main.f3.out=53]
+(51000000, 0) main.f5.reaction_1 [main.f5.out=53]
+(51000000, 0) main.f7.reaction_1 [main.f7.out=53]
+(51000000, 0) main.f11.reaction_1 [main.f11.out=53]
+(51000000, 0) main.f13.reaction_1 [main.f13.out=53]
+(51000000, 0) main.f17.reaction_1 [main.f17.out=53]
+(51000000, 0) main.f19.reaction_1 [main.f19.out=53]
+(51000000, 0) main.f23.reaction_1 [main.f23.out=53]
+(51000000, 0) main.f29.reaction_1 [main.f29.out=53]
+(51000000, 0) main.f31.reaction_1 [main.f31.out=53]
+(51000000, 0) main.f37.reaction_1 [main.f37.out=53]
+(51000000, 0) main.f41.reaction_1 [main.f41.out=53]
+(51000000, 0) main.f43.reaction_1 [main.f43.out=53]
+(51000000, 0) main.f47.reaction_1 [main.f47.out=53]
+(51000000, 0) main.found.reaction_1 [main.found.out=53]
+(51000000, 0) main.reaction_1
+(51000000, 1) main.reaction_2
+(52000000, 0) main.numbers.reaction_1 [main.numbers.out=54]
+(52000000, 0) main.f2.reaction_1
+(53000000, 0) main.numbers.reaction_1 [main.numbers.out=55]
+(53000000, 0) main.f2.reaction_1 [main.f2.out=55]
+(53000000, 0) main.f3.reaction_1 [main.f3.out=55]
+(53000000, 0) main.f5.reaction_1
+(54000000, 0) main.numbers.reaction_1 [main.numbers.out=56]
+(54000000, 0) main.f2.reaction_1
+(55000000, 0) main.numbers.reaction_1 [main.numbers.out=57]
+(55000000, 0) main.f2.reaction_1 [main.f2.out=57]
+(55000000, 0) main.f3.reaction_1
+(56000000, 0) main.numbers.reaction_1 [main.numbers.out=58]
+(56000000, 0) main.f2.reaction_1
+(57000000, 0) main.numbers.reaction_1 [main.numbers.out=59]
+(57000000, 0) main.f2.reaction_1 [main.f2.out=59]
+(57000000, 0) main.f3.reaction_1 [main.f3.out=59]
+(57000000, 0) main.f5.reaction_1 [main.f5.out=59]
+(57000000, 0) main.f7.reaction_1 [main.f7.out=59]
+(57000000, 0) main.f11.reaction_1 [main.f11.out=59]
+(57000000, 0) main.f13.reaction_1 [main.f13.out=59]
+(57000000, 0) main.f17.reaction_1 [main.f17.out=59]
+(57000000, 0) main.f19.reaction_1 [main.f19.out=59]
+(57000000, 0) main.f23.reaction_1 [main.f23.out=59]
+(57000000, 0) main.f29.reaction_1 [main.f29.out=59]
+(57000000, 0) main.f31.reaction_1 [main.f31.out=59]
+(57000000, 0) main.f37.reaction_1 [main.f37.out=59]
+(57000000, 0) main.f41.reaction_1 [main.f41.out=59]
+(57000000, 0) main.f43.reaction_1 [main.f43.out=59]
+(57000000, 0) main.f47.reaction_1 [main.f47.out=59]
+(57000000, 0) main.f53.reaction_1 [main.f53.out=59]
+(57000000, 0) main.found.reaction_1 [main.found.out=59]
+(57000000, 0) main.reaction_1
+(57000000, 1) main.reaction_2
+(58000000, 0) main.numbers.reaction_1 [main.numbers.out=60]
+(58000000, 0) main.f2.reaction_1
+(59000000, 0) main.numbers.reaction_1 [main.numbers.out=61]
+(59000000, 0) main.f2.reaction_1 [main.f2.out=61]
+(59000000, 0) main.f3.reaction_1 [main.f3.out=61]
+(59000000, 0) main.f5.reaction_1 [main.f5.out=61]
+(59000000, 0) main.f7.reaction_1 [main.f7.out=61]
+(59000000, 0) main.f11.reaction_1 [main.f11.out=61]
+(59000000, 0) main.f13.reaction_1 [main.f13.out=61]
+(59000000, 0) main.f17.reaction_1 [main.f17.out=61]
+(59000000, 0) main.f19.reaction_1 [main.f19.out=61]
+(59000000, 0) main.f23.reaction_1 [main.f23.out=61]
+(59000000, 0) main.f29.reaction_1 [main.f29.out=61]
+(59000000, 0) main.f31.reaction_1 [main.f31.out=61]
+(59000000, 0) main.f37.reaction_1 [main.f37.out=61]
+(59000000, 0) main.f41.reaction_1 [main.f41.out=61]
+(59000000, 0) main.f43.reaction_1 [main.f43.out=61]
+(59000000, 0) main.f47.reaction_1 [main.f47.out=61]
+(59000000, 0) main.f53.reaction_1 [main.f53.out=61]
+(59000000, 0) main.f59.reaction_1 [main.f59.out=61]
+(59000000, 0) main.found.reaction_1 [main.found.out=61]
+(59000000, 0) main.reaction_1
+(59000000, 1) main.reaction_2
+(60000000, 0) main.numbers.reaction_1 [main.numbers.out=62]
+(60000000, 0) main.f2.reaction_1
+(61000000, 0) main.numbers.reaction_1 [main.numbers.out=63]
+(61000000, 0) main.f2.reaction_1 [main.f2.out=63]
+(61000000, 0) main.f3.reaction_1
+(62000000, 0) main.numbers.reaction_1 [main.numbers.out=64]
+(62000000, 0) main.f2.reaction_1
+(63000000, 0) main.numbers.reaction_1 [main.numbers.out=65]
+(63000000, 0) main.f2.reaction_1 [main.f2.out=65]
+(63000000, 0) main.f3.reaction_1 [main.f3.out=65]
+(63000000, 0) main.f5.reaction_1
+(64000000, 0) main.numbers.reaction_1 [main.numbers.out=66]
+(64000000, 0) main.f2.reaction_1
+(65000000, 0) main.numbers.reaction_1 [main.numbers.out=67]
+(65000000, 0) main.f2.reaction_1 [main.f2.out=67]
+(65000000, 0) main.f3.reaction_1 [main.f3.out=67]
+(65000000, 0) main.f5.reaction_1 [main.f5.out=67]
+(65000000, 0) main.f7.reaction_1 [main.f7.out=67]
+(65000000, 0) main.f11.reaction_1 [main.f11.out=67]
+(65000000, 0) main.f13.reaction_1 [main.f13.out=67]
+(65000000, 0) main.f17.reaction_1 [main.f17.out=67]
+(65000000, 0) main.f19.reaction_1 [main.f19.out=67]
+(65000000, 0) main.f23.reaction_1 [main.f23.out=67]
+(65000000, 0) main.f29.reaction_1 [main.f29.out=67]
+(65000000, 0) main.f31.reaction_1 [main.f31.out=67]
+(65000000, 0) main.f37.reaction_1 [main.f37.out=67]
+(65000000, 0) main.f41.reaction_1 [main.f41.out=67]
+(65000000, 0) main.f43.reaction_1 [main.f43.out=67]
+(65000000, 0) main.f47.reaction_1 [main.f47.out=67]
+(65000000, 0) main.f53.reaction_1 [main.f53.out=67]
+(65000000, 0) main.f59.reaction_1 [main.f59.out=67]
+(65000000, 0) main.f61.reaction_1 [main.f61.out=67]
+(65000000, 0) main.found.reaction_1 [main.found.out=67]
+(65000000, 0) main.reaction_1
+(65000000, 1) main.reaction_2
+(66000000, 0) main.numbers.reaction_1 [main.numbers.out=68]
+(66000000, 0) main.f2.reaction_1
+(67000000, 0) main.numbers.reaction_1 [main.numbers.out=69]
+(67000000, 0) main.f2.reaction_1 [main.f2.out=69]
+(67000000, 0) main.f3.reaction_1
+(68000000, 0) main.numbers.reaction_1 [main.numbers.out=70]
+(68000000, 0) main.f2.reaction_1
+(69000000, 0) main.numbers.reaction_1 [main.numbers.out=71]
+(69000000, 0) main.f2.reaction_1 [main.f2.out=71]
+(69000000, 0) main.f3.reaction_1 [main.f3.out=71]
+(69000000, 0) main.f5.reaction_1 [main.f5.out=71]
+(69000000, 0) main.f7.reaction_1 [main.f7.out=71]
+(69000000, 0) main.f11.reaction_1 [main.f11.out=71]
+(69000000, 0) main.f13.reaction_1 [main.f13.out=71]
+(69000000, 0) main.f17.reaction_1 [main.f17.out=71]
+(69000000, 0) main.f19.reaction_1 [main.f19.out=71]
+(69000000, 0) main.f23.reaction_1 [main.f23.out=71]
+(69000000, 0) main.f29.reaction_1 [main.f29.out=71]
+(69000000, 0) main.f31.reaction_1 [main.f31.out=71]
+(69000000, 0) main.f37.reaction_1 [main.f37.out=71]
+(69000000, 0) main.f41.reaction_1 [main.f41.out=71]
+(69000000, 0) main.f43.reaction_1 [main.f43.out=71]
+(69000000, 0) main.f47.reaction_1 [main.f47.out=71]
+(69000000, 0) main.f53.reaction_1 [main.f53.out=71]
+(69000000, 0) main.f59.reaction_1 [main.f59.out=71]
+(69000000, 0) main.f61.reaction_1 [main.f61.out=71]
+(69000000, 0) main.f67.reaction_1 [main.f67.out=71]
+(69000000, 0) main.found.reaction_1 [main.found.out=71]
+(69000000, 0) main.reaction_1
+(69000000, 1) main.reaction_2
+(70000000, 0) main.numbers.reaction_1 [main.numbers.out=72]
+(70000000, 0) main.f2.reaction_1
+(71000000, 0) main.numbers.reaction_1 [main.numbers.out=73]
+(71000000, 0) main.f2.reaction_1 [main.f2.out=73]
+(71000000, 0) main.f3.reaction_1 [main.f3.out=73]
+(71000000, 0) main.f5.reaction_1 [main.f5.out=73]
+(71000000, 0) main.f7.reaction_1 [main.f7.out=73]
+(71000000, 0) main.f11.reaction_1 [main.f11.out=73]
+(71000000, 0) main.f13.reaction_1 [main.f13.out=73]
+(71000000, 0) main.f17.reaction_1 [main.f17.out=73]
+(71000000, 0) main.f19.reaction_1 [main.f19.out=73]
+(71000000, 0) main.f23.reaction_1 [main.f23.out=73]
+(71000000, 0) main.f29.reaction_1 [main.f29.out=73]
+(71000000, 0) main.f31.reaction_1 [main.f31.out=73]
+(71000000, 0) main.f37.reaction_1 [main.f37.out=73]
+(71000000, 0) main.f41.reaction_1 [main.f41.out=73]
+(71000000, 0) main.f43.reaction_1 [main.f43.out=73]
+(71000000, 0) main.f47.reaction_1 [main.f47.out=73]
+(71000000, 0) main.f53.reaction_1 [main.f53.out=73]
+(71000000, 0) main.f59.reaction_1 [main.f59.out=73]
+(71000000, 0) main.f61.reaction_1 [main.f61.out=73]
+(71000000, 0) main.f67.reaction_1 [main.f67.out=73]
+(71000000, 0) main.f71.reaction_1 [main.f71.out=73]
+(71000000, 0) main.found.reaction_1 [main.found.out=73]
+(71000000, 0) main.reaction_1
+(71000000, 1) main.reaction_2
+(72000000, 0) main.numbers.reaction_1 [main.numbers.out=74]
+(72000000, 0) main.f2.reaction_1
+(73000000, 0) main.numbers.reaction_1 [main.numbers.out=75]
+(73000000, 0) main.f2.reaction_1 [main.f2.out=75]
+(73000000, 0) main.f3.reaction_1
+(74000000, 0) main.numbers.reaction_1 [main.numbers.out=76]
+(74000000, 0) main.f2.reaction_1
+(75000000, 0) main.numbers.reaction_1 [main.numbers.out=77]
+(75000000, 0) main.f2.reaction_1 [main.f2.out=77]
+(75000000, 0) main.f3.reaction_1 [main.f3.out=77]
+(75000000, 0) main.f5.reaction_1 [main.f5.out=77]
+(75000000, 0) main.f7.reaction_1
+(76000000, 0) main.numbers.reaction_1 [main.numbers.out=78]
+(76000000, 0) main.f2.reaction_1
+(77000000, 0) main.numbers.reaction_1 [main.numbers.out=79]
+(77000000, 0) main.f2.reaction_1 [main.f2.out=79]
+(77000000, 0) main.f3.reaction_1 [main.f3.out=79]
+(77000000, 0) main.f5.reaction_1 [main.f5.out=79]
+(77000000, 0) main.f7.reaction_1 [main.f7.out=79]
+(77000000, 0) main.f11.reaction_1 [main.f11.out=79]
+(77000000, 0) main.f13.reaction_1 [main.f13.out=79]
+(77000000, 0) main.f17.reaction_1 [main.f17.out=79]
+(77000000, 0) main.f19.reaction_1 [main.f19.out=79]
+(77000000, 0) main.f23.reaction_1 [main.f23.out=79]
+(77000000, 0) main.f29.reaction_1 [main.f29.out=79]
+(77000000, 0) main.f31.reaction_1 [main.f31.out=79]
+(77000000, 0) main.f37.reaction_1 [main.f37.out=79]
+(77000000, 0) main.f41.reaction_1 [main.f41.out=79]
+(77000000, 0) main.f43.reaction_1 [main.f43.out=79]
+(77000000, 0) main.f47.reaction_1 [main.f47.out=79]
+(77000000, 0) main.f53.reaction_1 [main.f53.out=79]
+(77000000, 0) main.f59.reaction_1 [main.f59.out=79]
+(77000000, 0) main.f61.reaction_1 [main.f61.out=79]
+(77000000, 0) main.f67.reaction_1 [main.f67.out=79]
+(77000000, 0) main.f71.reaction_1 [main.f71.out=79]
+(77000000, 0) main.f73.reaction_1 [main.f73.out=79]
+(77000000, 0) main.found.reaction_1 [main.found.out=79]
+(77000000, 0) main.reaction_1
+(77000000, 1) main.reaction_2
+(78000000, 0) main.numbers.reaction_1 [main.numbers.out=80]
+(78000000, 0) main.f2.reaction_1
+(79000000, 0) main.numbers.reaction_1 [main.numbers.out=81]
+(79000000, 0) main.f2.reaction_1 [main.f2.out=81]
+(79000000, 0) main.f3.reaction_1
+(80000000, 0) main.numbers.reaction_1 [main.numbers.out=82]
+(80000000, 0) main.f2.reaction_1
+(81000000, 0) main.numbers.reaction_1 [main.numbers.out=83]
+(81000000, 0) main.f2.reaction_1 [main.f2.out=83]
+(81000000, 0) main.f3.reaction_1 [main.f3.out=83]
+(81000000, 0) main.f5.reaction_1 [main.f5.out=83]
+(81000000, 0) main.f7.reaction_1 [main.f7.out=83]
+(81000000, 0) main.f11.reaction_1 [main.f11.out=83]
+(81000000, 0) main.f13.reaction_1 [main.f13.out=83]
+(81000000, 0) main.f17.reaction_1 [main.f17.out=83]
+(81000000, 0) main.f19.reaction_1 [main.f19.out=83]
+(81000000, 0) main.f23.reaction_1 [main.f23.out=83]
+(81000000, 0) main.f29.reaction_1 [main.f29.out=83]
+(81000000, 0) main.f31.reaction_1 [main.f31.out=83]
+(81000000, 0) main.f37.reaction_1 [main.f37.out=83]
+(81000000, 0) main.f41.reaction_1 [main.f41.out=83]
+(81000000, 0) main.f43.reaction_1 [main.f43.out=83]
+(81000000, 0) main.f47.reaction_1 [main.f47.out=83]
+(81000000, 0) main.f53.reaction_1 [main.f53.out=83]
+(81000000, 0) main.f59.reaction_1 [main.f59.out=83]
+(81000000, 0) main.f61.reaction_1 [main.f61.out=83]
+(81000000, 0) main.f67.reaction_1 [main.f67.out=83]
+(81000000, 0) main.f71.reaction_1 [main.f71.out=83]
+(81000000, 0) main.f73.reaction_1 [main.f73.out=83]
+(81000000, 0) main.f79.reaction_1 [main.f79.out=83]
+(81000000, 0) main.found.reaction_1 [main.found.out=83]
+(81000000, 0) main.reaction_1
+(81000000, 1) main.reaction_2
+(82000000, 0) main.numbers.reaction_1 [main.numbers.out=84]
+(82000000, 0) main.f2.reaction_1
+(83000000, 0) main.numbers.reaction_1 [main.numbers.out=85]
+(83000000, 0) main.f2.reaction_1 [main.f2.out=85]
+(83000000, 0) main.f3.reaction_1 [main.f3.out=85]
+(83000000, 0) main.f5.reaction_1
+(84000000, 0) main.numbers.reaction_1 [main.numbers.out=86]
+(84000000, 0) main.f2.reaction_1
+(85000000, 0) main.numbers.reaction_1 [main.numbers.out=87]
+(85000000, 0) main.f2.reaction_1 [main.f2.out=87]
+(85000000, 0) main.f3.reaction_1
+(86000000, 0) main.numbers.reaction_1 [main.numbers.out=88]
+(86000000, 0) main.f2.reaction_1
+(87000000, 0) main.numbers.reaction_1 [main.numbers.out=89]
+(87000000, 0) main.f2.reaction_1 [main.f2.out=89]
+(87000000, 0) main.f3.reaction_1 [main.f3.out=89]
+(87000000, 0) main.f5.reaction_1 [main.f5.out=89]
+(87000000, 0) main.f7.reaction_1 [main.f7.out=89]
+(87000000, 0) main.f11.reaction_1 [main.f11.out=89]
+(87000000, 0) main.f13.reaction_1 [main.f13.out=89]
+(87000000, 0) main.f17.reaction_1 [main.f17.out=89]
+(87000000, 0) main.f19.reaction_1 [main.f19.out=89]
+(87000000, 0) main.f23.reaction_1 [main.f23.out=89]
+(87000000, 0) main.f29.reaction_1 [main.f29.out=89]
+(87000000, 0) main.f31.reaction_1 [main.f31.out=89]
+(87000000, 0) main.f37.reaction_1 [main.f37.out=89]
+(87000000, 0) main.f41.reaction_1 [main.f41.out=89]
+(87000000, 0) main.f43.reaction_1 [main.f43.out=89]
+(87000000, 0) main.f47.reaction_1 [main.f47.out=89]
+(87000000, 0) main.f53.reaction_1 [main.f53.out=89]
+(87000000, 0) main.f59.reaction_1 [main.f59.out=89]
+(87000000, 0) main.f61.reaction_1 [main.f61.out=89]
+(87000000, 0) main.f67.reaction_1 [main.f67.out=89]
+(87000000, 0) main.f71.reaction_1 [main.f71.out=89]
+(87000000, 0) main.f73.reaction_1 [main.f73.out=89]
+(87000000, 0) main.f79.reaction_1 [main.f79.out=89]
+(87000000, 0) main.f83.reaction_1 [main.f83.out=89]
+(87000000, 0) main.found.reaction_1 [main.found.out=89]
+(87000000, 0) main.reaction_1
+(87000000, 1) main.reaction_2
+(88000000, 0) main.numbers.reaction_1 [main.numbers.out=90]
+(88000000, 0) main.f2.reaction_1
+(89000000, 0) main.numbers.reaction_1 [main.numbers.out=91]
+(89000000, 0) main.f2.reaction_1 [main.f2.out=91]
+(89000000, 0) main.f3.reaction_1 [main.f3.out=91]
+(89000000, 0) main.f5.reaction_1 [main.f5.out=91]
+(89000000, 0) main.f7.reaction_1
+(90000000, 0) main.numbers.reaction_1 [main.numbers.out=92]
+(90000000, 0) main.f2.reaction_1
+(91000000, 0) main.numbers.reaction_1 [main.numbers.out=93]
+(91000000, 0) main.f2.reaction_1 [main.f2.out=93]
+(91000000, 0) main.f3.reaction_1
+(92000000, 0) main.numbers.reaction_1 [main.numbers.out=94]
+(92000000, 0) main.f2.reaction_1
+(93000000, 0) main.numbers.reaction_1 [main.numbers.out=95]
+(93000000, 0) main.f2.reaction_1 [main.f2.out=95]
+(93000000, 0) main.f3.reaction_1 [main.f3.out=95]
+(93000000, 0) main.f5.reaction_1
+(94000000, 0) main.numbers.reaction_1 [main.numbers.out=96]
+(94000000, 0) main.f2.reaction_1
+(95000000, 0) main.numbers.reaction_1 [main.numbers.out=97]
+(95000000, 0) main.f2.reaction_1 [main.f2.out=97]
+(95000000, 0) main.f3.reaction_1 [main.f3.out=97]
+(95000000, 0) main.f5.reaction_1 [main.f5.out=97]
+(95000000, 0) main.f7.reaction_1 [main.f7.out=97]
+(95000000, 0) main.f11.reaction_1 [main.f11.out=97]
+(95000000, 0) main.f13.reaction_1 [main.f13.out=97]
+(95000000, 0) main.f17.reaction_1 [main.f17.out=97]
+(95000000, 0) main.f19.reaction_1 [main.f19.out=97]
+(95000000, 0) main.f23.reaction_1 [main.f23.out=97]
+(95000000, 0) main.f29.reaction_1 [main.f29.out=97]
+(95000000, 0) main.f31.reaction_1 [main.f31.out=97]
+(95000000, 0) main.f37.reaction_1 [main.f37.out=97]
+(95000000, 0) main.f41.reaction_1 [main.f41.out=97]
+(95000000, 0) main.f43.reaction_1 [main.f43.out=97]
+(95000000, 0) main.f47.reaction_1 [main.f47.out=97]
+(95000000, 0) main.f53.reaction_1 [main.f53.out=97]
+(95000000, 0) main.f59.reaction_1 [main.f59.out=97]
+(95000000, 0) main.f61.reaction_1 [main.f61.out=97]
+(95000000, 0) main.f67.reaction_1 [main.f67.out=97]
+(95000000, 0) main.f71.reaction_1 [main.f71.out=97]
+(95000000, 0) main.f73.reaction_1 [main.f73.out=97]
+(95000000, 0) main.f79.reaction_1 [main.f79.out=97]
+(95000000, 0) main.f83.reaction_1 [main.f83.out=97]
+(95000000, 0) main.f89.reaction_1 [main.f89.out=97]
+(95000000, 0) main.found.reaction_1 [main.found.out=97]
+(95000000, 0) main.reaction_1
+(95000000, 1) main.reaction_2
+(96000000, 0) main.numbers.reaction_1 [main.numbers.out=98]
+(96000000, 0) main.f2.reaction_1
+(97000000, 0) main.numbers.reaction_1 [main.numbers.out=99]
+(97000000, 0) main.f2.reaction_1 [main.f2.out=99]
+(97000000, 0) main.f3.reaction_1
+(98000000, 0) main.numbers.reaction_1 [main.numbers.out=100]
+(98000000, 0) main.f2.reaction_1
+(99000000, 0) main.numbers.reaction_1 [main.numbers.out=101]
+(99000000, 0) main.f2.reaction_1 [main.f2.out=101]
+(99000000, 0) main.f3.reaction_1 [main.f3.out=101]
+(99000000, 0) main.f5.reaction_1 [main.f5.out=101]
+(99000000, 0) main.f7.reaction_1 [main.f7.out=101]
+(99000000, 0) main.f11.reaction_1 [main.f11.out=101]
+(99000000, 0) main.f13.reaction_1 [main.f13.out=101]
+(99000000, 0) main.f17.reaction_1 [main.f17.out=101]
+(99000000, 0) main.f19.reaction_1 [main.f19.out=101]
+(99000000, 0) main.f23.reaction_1 [main.f23.out=101]
+(99000000, 0) main.f29.reaction_1 [main.f29.out=101]
+(99000000, 0) main.f31.reaction_1 [main.f31.out=101]
+(99000000, 0) main.f37.reaction_1 [main.f37.out=101]
+(99000000, 0) main.f41.reaction_1 [main.f41.out=101]
+(99000000, 0) main.f43.reaction_1 [main.f43.out=101]
+(99000000, 0) main.f47.reaction_1 [main.f47.out=101]
+(99000000, 0) main.f53.reaction_1 [main.f53.out=101]
+(99000000, 0) main.f59.reaction_1 [main.f59.out=101]
+(99000000, 0) main.f61.reaction_1 [main.f61.out=101]
+(99000000, 0) main.f67.reaction_1 [main.f67.out=101]
+(99000000, 0) main.f71.reaction_1 [main.f71.out=101]
+(99000000, 0) main.f73.reaction_1 [main.f73.out=101]
+(99000000, 0) main.f79.reaction_1 [main.f79.out=101]
+(99000000, 0) main.f83.reaction_1 [main.f83.out=101]
+(99000000, 0) main.f89.reaction_1 [main.f89.out=101]
+(99000000, 0) main.f97.reaction_1 [main.f97.out=101]
+(99000000, 0) main.found.reaction_1 [main.found.out=101]
+(99000000, 0) main.reaction_1
+(99000000, 1) main.reaction_2
+(100000000, 0) main.numbers.reaction_1 [main.numbers.out=102]
+(100000000, 0) main.f2.reaction_1
+final (100000000, 0)

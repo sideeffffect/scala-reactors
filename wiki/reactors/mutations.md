@@ -173,8 +173,8 @@ Code: `modules/core/src/reactors/DynamicBank.scala` (`DynamicBank`, `Responder`,
   `View => Mutation[?]` lambda, like a `@pure` body.
 - `modules/examples-common/lf/Sieve.lf` (Savina Sieve) and `ActorCreation.lf` (Savina
   fork-join create: one actor per tick that answers at startup and is deleted at the next tick).
-  `ExamplesContract` checks their outputs, `CrossRuntimeSuite` checks the same trace on both
-  runtimes, and the Scala → LF round trip test checks the export.
+  Feature 027 (`features/027-examples/`) checks their outputs and the Scala → LF round trip;
+  feature 028 checks that both runtimes give the reference trace.
 - **Gotcha (round trip):** start a multi-line lambda on the `{=` line (`{= v =>`). The exporter
   takes the code from `SourceText`, which drops the relative indentation of the body when `v =>`
   is on its own line. `Code.normalize` then sees a different text.

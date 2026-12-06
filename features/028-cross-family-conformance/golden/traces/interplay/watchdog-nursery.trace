@@ -1,0 +1,23 @@
+(0, 0) main.nurse
+(0, 0) main.reaction_1
+(0, 0) main.k0.reaction_1
+(5000000, 0) main.k0.reaction_2 [main.k0.out=0]
+(10000000, 0) main.nurse
+(10000000, 0) main.k1.reaction_1
+(20000000, 0) main.nurse
+(20000000, 0) main.k2.reaction_1
+(25000000, 0) main.reaction_2 [main.out=-1]
+(25000000, 0) main.k2.reaction_2 [main.k2.out=2]
+(30000000, 0) main.nurse
+(30000000, 0) main.k3.reaction_1
+(40000000, 0) main.nurse
+(40000000, 0) main.k4.reaction_1
+(45000000, 0) main.k4.reaction_2 [main.k4.out=4]
+(50000000, 0) main.nurse
+(50000000, 0) main.k5.reaction_1
+(60000000, 0) main.nurse
+(60000000, 0) main.k6.reaction_1
+(65000000, 0) main.k6.reaction_2 [main.k6.out=6]
+(70000000, 0) main.nurse
+(70000000, 0) main.k7.reaction_1
+final (70000000, 1)

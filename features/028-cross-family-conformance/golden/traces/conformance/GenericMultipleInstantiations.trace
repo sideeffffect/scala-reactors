@@ -1,0 +1,8 @@
+(0, 0) main.reaction_1 [main.r1.in=1, main.r2.in=2, main.r3.in=test]
+(0, 0) main.r1.reaction_1
+(0, 0) main.r2.reaction_1
+(0, 0) main.r3.reaction_1
+(0, 1) main.r1.reaction_2
+(0, 1) main.r2.reaction_2
+(0, 1) main.r3.reaction_2
+final (0, 1)

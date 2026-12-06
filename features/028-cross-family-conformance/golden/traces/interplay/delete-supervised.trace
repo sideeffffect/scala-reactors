@@ -1,0 +1,27 @@
+(0, 0) main.s0.reaction_1 [main.s0.out=1]
+(10000000, 0) main.hatch
+(10000000, 0) main.s0.reaction_1 [main.s0.out=2]
+(10000000, 0) main.d.reaction_1 [main.d.out=1]
+(15000000, 0) main.hatch
+(20000000, 0) main.hatch
+(20000000, 0) main.s0.reaction_1 [main.s0.out=3]
+(20000000, 0) main.d.reaction_1 [main.d.out=2]
+(25000000, 0) main.hatch
+(30000000, 0) main.hatch
+(30000000, 0) main.s0.reaction_1 [main.s0.out=4]
+(35000000, 0) main.hatch
+(40000000, 0) main.hatch
+(40000000, 0) main.s0.reaction_1 [!=Crashed(main.s0,main.s0.reaction_1,java.lang.IllegalStateException: boom)]
+(40000000, 1) main.reaction_1 [main.log=Vector(Crashed(main.s0,main.s0.reaction_1,java.lang.IllegalStateException: boom))]
+(40000000, 1) main.s0.reaction_1 [main.s0.out=1]
+(45000000, 0) main.hatch
+(50000000, 0) main.hatch
+(50000000, 0) main.s0.reaction_1 [main.s0.out=2]
+(55000000, 0) main.hatch
+(60000000, 0) main.hatch
+(60000000, 0) main.s0.reaction_1 [main.s0.out=3]
+(65000000, 0) main.hatch
+(70000000, 0) main.hatch
+(70000000, 0) main.s0.reaction_1 [main.s0.out=4]
+(75000000, 0) main.hatch
+final (75000000, 0)

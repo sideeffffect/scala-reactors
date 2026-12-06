@@ -1,0 +1,31 @@
+(0, 0) main.reaction_1
+(0, 0) main.a0.reaction_1 [main.a0.out=0]
+(0, 0) main.sink.reaction_1
+(1000000, 0) main.reaction_1
+(1000000, 0) main.a1.reaction_1 [main.a1.out=1]
+(1000000, 0) main.sink.reaction_1
+(2000000, 0) main.reaction_1
+(2000000, 0) main.a2.reaction_1 [main.a2.out=2]
+(2000000, 0) main.sink.reaction_1
+(3000000, 0) main.reaction_1
+(3000000, 0) main.a3.reaction_1 [main.a3.out=3]
+(3000000, 0) main.sink.reaction_1
+(4000000, 0) main.reaction_1
+(4000000, 0) main.a4.reaction_1 [main.a4.out=4]
+(4000000, 0) main.sink.reaction_1
+(5000000, 0) main.reaction_1
+(5000000, 0) main.a5.reaction_1 [main.a5.out=5]
+(5000000, 0) main.sink.reaction_1
+(6000000, 0) main.reaction_1
+(6000000, 0) main.a6.reaction_1 [main.a6.out=6]
+(6000000, 0) main.sink.reaction_1
+(7000000, 0) main.reaction_1
+(7000000, 0) main.a7.reaction_1 [main.a7.out=7]
+(7000000, 0) main.sink.reaction_1
+(8000000, 0) main.reaction_1
+(8000000, 0) main.a8.reaction_1 [main.a8.out=8]
+(8000000, 0) main.sink.reaction_1
+(9000000, 0) main.reaction_1
+(9000000, 0) main.a9.reaction_1 [main.a9.out=9]
+(9000000, 0) main.sink.reaction_1 [main.sink.total=45]
+final (9000000, 1)

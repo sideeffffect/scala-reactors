@@ -1,0 +1,15 @@
+(1000000000, 0) main.s.reaction_1 [main.s.y=0]
+(1000000000, 0) main.s.reaction_2 [main.s.y2=1]
+(1000000000, 0) main.d.reaction_1
+(3000000000, 0) main.s.reaction_1 [main.s.y=1]
+(4000000000, 0) main.s.reaction_2 [main.s.y2=2]
+(4000000000, 0) main.d.reaction_1
+(5000000000, 0) main.s.reaction_1 [main.s.y=2]
+(7000000000, 0) main.s.reaction_1 [main.s.y=2]
+(7000000000, 0) main.s.reaction_2 [main.s.y2=3]
+(7000000000, 0) main.d.reaction_1
+(9000000000, 0) main.s.reaction_1 [main.s.y=3]
+(10000000000, 0) main.s.reaction_2 [main.s.y2=4]
+(10000000000, 0) main.d.reaction_1
+(10000000000, 0) main.d.reaction_2
+final (10000000000, 0)

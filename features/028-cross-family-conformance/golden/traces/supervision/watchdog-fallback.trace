@@ -1,0 +1,24 @@
+(0, 0) main.p.reaction_1 [main.p.out=1]
+(0, 0) main.b.reaction_1 [main.b.out=2]
+(0, 0) main.reaction_2 [main.out=1]
+(10000000, 0) main.p.reaction_1 [main.p.out=1]
+(10000000, 0) main.b.reaction_1 [main.b.out=2]
+(10000000, 0) main.reaction_2 [main.out=1]
+(20000000, 0) main.p.reaction_1 [main.p.out=1]
+(20000000, 0) main.b.reaction_1 [main.b.out=2]
+(20000000, 0) main.reaction_2 [main.out=1]
+(30000000, 0) main.p.reaction_1
+(30000000, 0) main.b.reaction_1 [main.b.out=2]
+(40000000, 0) main.p.reaction_1
+(40000000, 0) main.b.reaction_1 [main.b.out=2]
+(45000000, 1) main.reaction_1 [main.log=Vector(WatchdogExpired(main.p,main.p.wd))]
+(50000000, 0) main.p.reaction_1
+(50000000, 0) main.b.reaction_1 [main.b.out=2]
+(50000000, 0) main.reaction_3 [main.out=2]
+(60000000, 0) main.p.reaction_1
+(60000000, 0) main.b.reaction_1 [main.b.out=2]
+(60000000, 0) main.reaction_3 [main.out=2]
+(70000000, 0) main.p.reaction_1
+(70000000, 0) main.b.reaction_1 [main.b.out=2]
+(70000000, 0) main.reaction_3 [main.out=2]
+final (70000000, 1)

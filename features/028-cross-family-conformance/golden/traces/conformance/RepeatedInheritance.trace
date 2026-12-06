@@ -1,0 +1,20 @@
+(0, 0) main.c.reaction_1 [main.c.out=1]
+(0, 0) main.a.reaction_1 [main.a.out=4]
+(0, 0) main.t.reaction_1
+(1000000000, 0) main.c.reaction_1 [main.c.out=2]
+(1000000000, 0) main.a.reaction_1 [main.a.out=8]
+(1000000000, 0) main.t.reaction_1
+(2000000000, 0) main.c.reaction_1 [main.c.out=3]
+(2000000000, 0) main.a.reaction_1 [main.a.out=12]
+(2000000000, 0) main.t.reaction_1
+(3000000000, 0) main.c.reaction_1 [main.c.out=4]
+(3000000000, 0) main.a.reaction_1 [main.a.out=16]
+(3000000000, 0) main.t.reaction_1
+(4000000000, 0) main.c.reaction_1 [main.c.out=5]
+(4000000000, 0) main.a.reaction_1 [main.a.out=20]
+(4000000000, 0) main.t.reaction_1
+(5000000000, 0) main.c.reaction_1 [main.c.out=6]
+(5000000000, 0) main.a.reaction_1 [main.a.out=24]
+(5000000000, 0) main.t.reaction_1
+(5000000000, 0) main.t.reaction_2
+final (5000000000, 0)

@@ -1,0 +1,14 @@
+(0, 0) main.reaction_1 [main.hellos[0].I=1, main.hellos[1].I=1, main.hellos[2].I=1, main.worlds[0].I=1, main.worlds[1].I=1, main.worlds[2].I=1]
+(0, 0) main.hellos[0].reaction_2
+(0, 0) main.hellos[1].reaction_2
+(0, 0) main.hellos[2].reaction_2
+(0, 0) main.worlds[0].reaction_2
+(0, 0) main.worlds[1].reaction_2
+(0, 0) main.worlds[2].reaction_2
+(0, 1) main.hellos[0].reaction_1
+(0, 1) main.hellos[1].reaction_1
+(0, 1) main.hellos[2].reaction_1
+(0, 1) main.worlds[0].reaction_1
+(0, 1) main.worlds[1].reaction_1
+(0, 1) main.worlds[2].reaction_1
+final (0, 1)

@@ -1,0 +1,4 @@
+(0, 0) main.c1.t.reaction_1 [main.c1.t.out=42]
+(0, 0) main.reaction_1
+(0, 1) main.reaction_2
+final (0, 1)

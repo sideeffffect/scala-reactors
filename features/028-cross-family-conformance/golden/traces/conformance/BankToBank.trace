@@ -1,0 +1,93 @@
+(0, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(0, 0) main.a[1].reaction_1 [main.a[1].out=0]
+(0, 0) main.a[2].reaction_1 [main.a[2].out=0]
+(0, 0) main.a[3].reaction_1 [main.a[3].out=0]
+(0, 0) main.b[0].reaction_1
+(0, 0) main.b[1].reaction_1
+(0, 0) main.b[2].reaction_1
+(0, 0) main.b[3].reaction_1
+(200000000, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(200000000, 0) main.a[1].reaction_1 [main.a[1].out=1]
+(200000000, 0) main.a[2].reaction_1 [main.a[2].out=2]
+(200000000, 0) main.a[3].reaction_1 [main.a[3].out=3]
+(200000000, 0) main.b[0].reaction_1
+(200000000, 0) main.b[1].reaction_1
+(200000000, 0) main.b[2].reaction_1
+(200000000, 0) main.b[3].reaction_1
+(400000000, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(400000000, 0) main.a[1].reaction_1 [main.a[1].out=2]
+(400000000, 0) main.a[2].reaction_1 [main.a[2].out=4]
+(400000000, 0) main.a[3].reaction_1 [main.a[3].out=6]
+(400000000, 0) main.b[0].reaction_1
+(400000000, 0) main.b[1].reaction_1
+(400000000, 0) main.b[2].reaction_1
+(400000000, 0) main.b[3].reaction_1
+(600000000, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(600000000, 0) main.a[1].reaction_1 [main.a[1].out=3]
+(600000000, 0) main.a[2].reaction_1 [main.a[2].out=6]
+(600000000, 0) main.a[3].reaction_1 [main.a[3].out=9]
+(600000000, 0) main.b[0].reaction_1
+(600000000, 0) main.b[1].reaction_1
+(600000000, 0) main.b[2].reaction_1
+(600000000, 0) main.b[3].reaction_1
+(800000000, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(800000000, 0) main.a[1].reaction_1 [main.a[1].out=4]
+(800000000, 0) main.a[2].reaction_1 [main.a[2].out=8]
+(800000000, 0) main.a[3].reaction_1 [main.a[3].out=12]
+(800000000, 0) main.b[0].reaction_1
+(800000000, 0) main.b[1].reaction_1
+(800000000, 0) main.b[2].reaction_1
+(800000000, 0) main.b[3].reaction_1
+(1000000000, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(1000000000, 0) main.a[1].reaction_1 [main.a[1].out=5]
+(1000000000, 0) main.a[2].reaction_1 [main.a[2].out=10]
+(1000000000, 0) main.a[3].reaction_1 [main.a[3].out=15]
+(1000000000, 0) main.b[0].reaction_1
+(1000000000, 0) main.b[1].reaction_1
+(1000000000, 0) main.b[2].reaction_1
+(1000000000, 0) main.b[3].reaction_1
+(1200000000, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(1200000000, 0) main.a[1].reaction_1 [main.a[1].out=6]
+(1200000000, 0) main.a[2].reaction_1 [main.a[2].out=12]
+(1200000000, 0) main.a[3].reaction_1 [main.a[3].out=18]
+(1200000000, 0) main.b[0].reaction_1
+(1200000000, 0) main.b[1].reaction_1
+(1200000000, 0) main.b[2].reaction_1
+(1200000000, 0) main.b[3].reaction_1
+(1400000000, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(1400000000, 0) main.a[1].reaction_1 [main.a[1].out=7]
+(1400000000, 0) main.a[2].reaction_1 [main.a[2].out=14]
+(1400000000, 0) main.a[3].reaction_1 [main.a[3].out=21]
+(1400000000, 0) main.b[0].reaction_1
+(1400000000, 0) main.b[1].reaction_1
+(1400000000, 0) main.b[2].reaction_1
+(1400000000, 0) main.b[3].reaction_1
+(1600000000, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(1600000000, 0) main.a[1].reaction_1 [main.a[1].out=8]
+(1600000000, 0) main.a[2].reaction_1 [main.a[2].out=16]
+(1600000000, 0) main.a[3].reaction_1 [main.a[3].out=24]
+(1600000000, 0) main.b[0].reaction_1
+(1600000000, 0) main.b[1].reaction_1
+(1600000000, 0) main.b[2].reaction_1
+(1600000000, 0) main.b[3].reaction_1
+(1800000000, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(1800000000, 0) main.a[1].reaction_1 [main.a[1].out=9]
+(1800000000, 0) main.a[2].reaction_1 [main.a[2].out=18]
+(1800000000, 0) main.a[3].reaction_1 [main.a[3].out=27]
+(1800000000, 0) main.b[0].reaction_1
+(1800000000, 0) main.b[1].reaction_1
+(1800000000, 0) main.b[2].reaction_1
+(1800000000, 0) main.b[3].reaction_1
+(2000000000, 0) main.a[0].reaction_1 [main.a[0].out=0]
+(2000000000, 0) main.a[1].reaction_1 [main.a[1].out=10]
+(2000000000, 0) main.a[2].reaction_1 [main.a[2].out=20]
+(2000000000, 0) main.a[3].reaction_1 [main.a[3].out=30]
+(2000000000, 0) main.b[0].reaction_1
+(2000000000, 0) main.b[1].reaction_1
+(2000000000, 0) main.b[2].reaction_1
+(2000000000, 0) main.b[3].reaction_1
+(2000000000, 0) main.b[0].reaction_2
+(2000000000, 0) main.b[1].reaction_2
+(2000000000, 0) main.b[2].reaction_2
+(2000000000, 0) main.b[3].reaction_2
+final (2000000000, 0)

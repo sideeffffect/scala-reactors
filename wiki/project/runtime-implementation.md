@@ -54,10 +54,15 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   both runtimes run (`TypelevelContractSuite`, `ZioContractSuite`): random networks vs the
   reference simulator, workers, real time = fast mode, error propagation, physical actions from
   outside, and an enclave stress test (100 runs, 8 in parallel, with timeouts).
-- **Cross-check** (`modules/crosscheck/test/src/crosscheck/CrossRuntimeSuite.scala`): all 86
-  conformance programs and the 5 examples run on both runtimes; in fast mode the traces and final
-  tags are equal, except for programs with `@enclave` or physical actions, whose fast-mode trace
-  depends on thread timing (they must only run without error). Stable over 10 repeated runs.
+- **Cross-check** (feature 028, `docs/features/028-cross-family-conformance.md`; was
+  `crosscheck/CrossRuntimeSuite`, deleted 2026-12-06): each family runs the 86 conformance
+  programs, the 8 examples, and the deterministic supervision and interplay programs in fast mode
+  and compares the trace and final tag with a stored reference
+  (`features/028-cross-family-conformance/golden/traces/`); equal references imply equal
+  runtimes. Programs with `@enclave` or physical actions have no reference (fast-mode trace
+  depends on thread timing; the 13 `Enclave*.lf`); they must only run without error. 2026-12-06:
+  the 73 deterministic conformance programs give the 1-worker reference also with 4 workers, on
+  both runtimes (the old suite compared them only at 1 worker).
 
 ## DSL (`modules/core/src/reactors/Model.scala`)
 

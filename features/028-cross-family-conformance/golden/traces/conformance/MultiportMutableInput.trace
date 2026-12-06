@@ -1,0 +1,5 @@
+(0, 0) main.s.reaction_1 [main.s.out[0]=21, main.s.out[1]=42]
+(0, 0) main.c.reaction_1 [main.c.out[0]=42, main.c.out[1]=84]
+(0, 0) main.p.reaction_1
+(0, 1) main.p.reaction_2
+final (0, 1)

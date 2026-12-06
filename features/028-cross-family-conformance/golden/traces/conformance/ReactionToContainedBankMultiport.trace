@@ -1,0 +1,36 @@
+(0, 0) main.reaction_1 [main.test[0].in[0]=1, main.test[1].in[0]=1, main.test[0].in[1]=2, main.test[1].in[1]=2]
+(0, 0) main.test[0].reaction_1
+(0, 0) main.test[1].reaction_1
+(100000000, 0) main.reaction_1 [main.test[0].in[0]=3, main.test[1].in[0]=3, main.test[0].in[1]=4, main.test[1].in[1]=4]
+(100000000, 0) main.test[0].reaction_1
+(100000000, 0) main.test[1].reaction_1
+(200000000, 0) main.reaction_1 [main.test[0].in[0]=5, main.test[1].in[0]=5, main.test[0].in[1]=6, main.test[1].in[1]=6]
+(200000000, 0) main.test[0].reaction_1
+(200000000, 0) main.test[1].reaction_1
+(300000000, 0) main.reaction_1 [main.test[0].in[0]=7, main.test[1].in[0]=7, main.test[0].in[1]=8, main.test[1].in[1]=8]
+(300000000, 0) main.test[0].reaction_1
+(300000000, 0) main.test[1].reaction_1
+(400000000, 0) main.reaction_1 [main.test[0].in[0]=9, main.test[1].in[0]=9, main.test[0].in[1]=10, main.test[1].in[1]=10]
+(400000000, 0) main.test[0].reaction_1
+(400000000, 0) main.test[1].reaction_1
+(500000000, 0) main.reaction_1 [main.test[0].in[0]=11, main.test[1].in[0]=11, main.test[0].in[1]=12, main.test[1].in[1]=12]
+(500000000, 0) main.test[0].reaction_1
+(500000000, 0) main.test[1].reaction_1
+(600000000, 0) main.reaction_1 [main.test[0].in[0]=13, main.test[1].in[0]=13, main.test[0].in[1]=14, main.test[1].in[1]=14]
+(600000000, 0) main.test[0].reaction_1
+(600000000, 0) main.test[1].reaction_1
+(700000000, 0) main.reaction_1 [main.test[0].in[0]=15, main.test[1].in[0]=15, main.test[0].in[1]=16, main.test[1].in[1]=16]
+(700000000, 0) main.test[0].reaction_1
+(700000000, 0) main.test[1].reaction_1
+(800000000, 0) main.reaction_1 [main.test[0].in[0]=17, main.test[1].in[0]=17, main.test[0].in[1]=18, main.test[1].in[1]=18]
+(800000000, 0) main.test[0].reaction_1
+(800000000, 0) main.test[1].reaction_1
+(900000000, 0) main.reaction_1 [main.test[0].in[0]=19, main.test[1].in[0]=19, main.test[0].in[1]=20, main.test[1].in[1]=20]
+(900000000, 0) main.test[0].reaction_1
+(900000000, 0) main.test[1].reaction_1
+(1000000000, 0) main.reaction_1 [main.test[0].in[0]=21, main.test[1].in[0]=21, main.test[0].in[1]=22, main.test[1].in[1]=22]
+(1000000000, 0) main.test[0].reaction_1
+(1000000000, 0) main.test[1].reaction_1
+(1000000000, 0) main.test[0].reaction_2
+(1000000000, 0) main.test[1].reaction_2
+final (1000000000, 0)

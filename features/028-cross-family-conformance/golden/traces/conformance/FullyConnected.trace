@@ -1,0 +1,13 @@
+(0, 0) main.nodes[0].reaction_1 [main.nodes[0].out=0]
+(0, 0) main.nodes[1].reaction_1 [main.nodes[1].out=1]
+(0, 0) main.nodes[2].reaction_1 [main.nodes[2].out=2]
+(0, 0) main.nodes[3].reaction_1 [main.nodes[3].out=3]
+(0, 0) main.nodes[0].reaction_2
+(0, 0) main.nodes[1].reaction_2
+(0, 0) main.nodes[2].reaction_2
+(0, 0) main.nodes[3].reaction_2
+(0, 1) main.nodes[0].reaction_3
+(0, 1) main.nodes[1].reaction_3
+(0, 1) main.nodes[2].reaction_3
+(0, 1) main.nodes[3].reaction_3
+final (0, 1)

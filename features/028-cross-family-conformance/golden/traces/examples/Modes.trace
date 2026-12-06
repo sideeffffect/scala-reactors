@@ -1,0 +1,17 @@
+(0, 0) main.m.reaction_1 [main.m.out=one]
+(100000000, 0) main.m.reaction_1 [main.m.out=one]
+(200000000, 0) main.m.reaction_1 [main.m.out=one]
+(250000000, 0) main.reaction_1 [main.m.next=()]
+(250000000, 0) main.m.reaction_2
+(250000000, 1) main.m.reaction_3 [main.m.out=two]
+(350000000, 0) main.m.reaction_3 [main.m.out=two]
+(450000000, 0) main.m.reaction_3 [main.m.out=two]
+(500000000, 0) main.reaction_1 [main.m.next=()]
+(500000000, 0) main.m.reaction_4
+(550000000, 0) main.m.reaction_1 [main.m.out=one]
+(650000000, 0) main.m.reaction_1 [main.m.out=one]
+(750000000, 0) main.reaction_1 [main.m.next=()]
+(750000000, 0) main.m.reaction_1 [main.m.out=one]
+(750000000, 0) main.m.reaction_2
+(750000000, 1) main.m.reaction_3 [main.m.out=two]
+final (750000000, 2)

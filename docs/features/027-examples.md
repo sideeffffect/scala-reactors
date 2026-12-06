@@ -104,7 +104,7 @@ sequenceDiagram
 
 ## Conformance programs
 
-87 programs (status 2026-12-06): banks and multiports (all C `multiport/` tests except
+86 programs (status 2026-12-06): banks and multiports (all C `multiport/` tests except
 `BankInitialization`), inheritance, generics, watchdogs and enclaves. A scenario runs each in fast
 mode on the family's runtime; any exception fails it with the program's name. The wiki lists what
 was not ported and why ([LF Tools](../../wiki/project/lf-tools.md)).

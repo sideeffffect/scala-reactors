@@ -105,8 +105,8 @@ reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
   after the instances, so supervisor and children must be in the same body (top level or the
   same mode). Exporter writes the attribute back (default parameters left out).
 - Example: `modules/examples-common/lf/PrimaryBackup.lf` (crash at 40 ms → restart; hang from
-  120 ms → watchdog expiry at 135 ms → backup from 140 ms), test in `ExamplesContract`,
-  round trip and both-runtime traces in `crosscheck`.
+  120 ms → watchdog expiry at 135 ms → backup from 140 ms), test in feature 027
+  (`features/027-examples/`, with the round trip); both-runtime traces in feature 028.
 - Example with all features: `modules/examples-common/lf/ResilientFederation.lf` (a supervised
   dynamic bank in one federate, Primary/Backup in another); see
   [Feature Interplay](feature-interplay.md).

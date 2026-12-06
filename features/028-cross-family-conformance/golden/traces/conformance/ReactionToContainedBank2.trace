@@ -1,0 +1,95 @@
+(0, 0) main.a.reaction_1 [main.a.test[0].in=1, main.a.test[1].in=1]
+(0, 0) main.b.reaction_1 [main.b.test[0].in=1, main.b.test[1].in=1, main.b.test[2].in=1, main.b.test[3].in=1]
+(0, 0) main.a.test[0].reaction_1
+(0, 0) main.a.test[1].reaction_1
+(0, 0) main.b.test[0].reaction_1
+(0, 0) main.b.test[1].reaction_1
+(0, 0) main.b.test[2].reaction_1
+(0, 0) main.b.test[3].reaction_1
+(100000000, 0) main.a.reaction_1 [main.a.test[0].in=2, main.a.test[1].in=2]
+(100000000, 0) main.b.reaction_1 [main.b.test[0].in=2, main.b.test[1].in=2, main.b.test[2].in=2, main.b.test[3].in=2]
+(100000000, 0) main.a.test[0].reaction_1
+(100000000, 0) main.a.test[1].reaction_1
+(100000000, 0) main.b.test[0].reaction_1
+(100000000, 0) main.b.test[1].reaction_1
+(100000000, 0) main.b.test[2].reaction_1
+(100000000, 0) main.b.test[3].reaction_1
+(200000000, 0) main.a.reaction_1 [main.a.test[0].in=3, main.a.test[1].in=3]
+(200000000, 0) main.b.reaction_1 [main.b.test[0].in=3, main.b.test[1].in=3, main.b.test[2].in=3, main.b.test[3].in=3]
+(200000000, 0) main.a.test[0].reaction_1
+(200000000, 0) main.a.test[1].reaction_1
+(200000000, 0) main.b.test[0].reaction_1
+(200000000, 0) main.b.test[1].reaction_1
+(200000000, 0) main.b.test[2].reaction_1
+(200000000, 0) main.b.test[3].reaction_1
+(300000000, 0) main.a.reaction_1 [main.a.test[0].in=4, main.a.test[1].in=4]
+(300000000, 0) main.b.reaction_1 [main.b.test[0].in=4, main.b.test[1].in=4, main.b.test[2].in=4, main.b.test[3].in=4]
+(300000000, 0) main.a.test[0].reaction_1
+(300000000, 0) main.a.test[1].reaction_1
+(300000000, 0) main.b.test[0].reaction_1
+(300000000, 0) main.b.test[1].reaction_1
+(300000000, 0) main.b.test[2].reaction_1
+(300000000, 0) main.b.test[3].reaction_1
+(400000000, 0) main.a.reaction_1 [main.a.test[0].in=5, main.a.test[1].in=5]
+(400000000, 0) main.b.reaction_1 [main.b.test[0].in=5, main.b.test[1].in=5, main.b.test[2].in=5, main.b.test[3].in=5]
+(400000000, 0) main.a.test[0].reaction_1
+(400000000, 0) main.a.test[1].reaction_1
+(400000000, 0) main.b.test[0].reaction_1
+(400000000, 0) main.b.test[1].reaction_1
+(400000000, 0) main.b.test[2].reaction_1
+(400000000, 0) main.b.test[3].reaction_1
+(500000000, 0) main.a.reaction_1 [main.a.test[0].in=6, main.a.test[1].in=6]
+(500000000, 0) main.b.reaction_1 [main.b.test[0].in=6, main.b.test[1].in=6, main.b.test[2].in=6, main.b.test[3].in=6]
+(500000000, 0) main.a.test[0].reaction_1
+(500000000, 0) main.a.test[1].reaction_1
+(500000000, 0) main.b.test[0].reaction_1
+(500000000, 0) main.b.test[1].reaction_1
+(500000000, 0) main.b.test[2].reaction_1
+(500000000, 0) main.b.test[3].reaction_1
+(600000000, 0) main.a.reaction_1 [main.a.test[0].in=7, main.a.test[1].in=7]
+(600000000, 0) main.b.reaction_1 [main.b.test[0].in=7, main.b.test[1].in=7, main.b.test[2].in=7, main.b.test[3].in=7]
+(600000000, 0) main.a.test[0].reaction_1
+(600000000, 0) main.a.test[1].reaction_1
+(600000000, 0) main.b.test[0].reaction_1
+(600000000, 0) main.b.test[1].reaction_1
+(600000000, 0) main.b.test[2].reaction_1
+(600000000, 0) main.b.test[3].reaction_1
+(700000000, 0) main.a.reaction_1 [main.a.test[0].in=8, main.a.test[1].in=8]
+(700000000, 0) main.b.reaction_1 [main.b.test[0].in=8, main.b.test[1].in=8, main.b.test[2].in=8, main.b.test[3].in=8]
+(700000000, 0) main.a.test[0].reaction_1
+(700000000, 0) main.a.test[1].reaction_1
+(700000000, 0) main.b.test[0].reaction_1
+(700000000, 0) main.b.test[1].reaction_1
+(700000000, 0) main.b.test[2].reaction_1
+(700000000, 0) main.b.test[3].reaction_1
+(800000000, 0) main.a.reaction_1 [main.a.test[0].in=9, main.a.test[1].in=9]
+(800000000, 0) main.b.reaction_1 [main.b.test[0].in=9, main.b.test[1].in=9, main.b.test[2].in=9, main.b.test[3].in=9]
+(800000000, 0) main.a.test[0].reaction_1
+(800000000, 0) main.a.test[1].reaction_1
+(800000000, 0) main.b.test[0].reaction_1
+(800000000, 0) main.b.test[1].reaction_1
+(800000000, 0) main.b.test[2].reaction_1
+(800000000, 0) main.b.test[3].reaction_1
+(900000000, 0) main.a.reaction_1 [main.a.test[0].in=10, main.a.test[1].in=10]
+(900000000, 0) main.b.reaction_1 [main.b.test[0].in=10, main.b.test[1].in=10, main.b.test[2].in=10, main.b.test[3].in=10]
+(900000000, 0) main.a.test[0].reaction_1
+(900000000, 0) main.a.test[1].reaction_1
+(900000000, 0) main.b.test[0].reaction_1
+(900000000, 0) main.b.test[1].reaction_1
+(900000000, 0) main.b.test[2].reaction_1
+(900000000, 0) main.b.test[3].reaction_1
+(1000000000, 0) main.a.reaction_1 [main.a.test[0].in=11, main.a.test[1].in=11]
+(1000000000, 0) main.b.reaction_1 [main.b.test[0].in=11, main.b.test[1].in=11, main.b.test[2].in=11, main.b.test[3].in=11]
+(1000000000, 0) main.a.test[0].reaction_1
+(1000000000, 0) main.a.test[1].reaction_1
+(1000000000, 0) main.b.test[0].reaction_1
+(1000000000, 0) main.b.test[1].reaction_1
+(1000000000, 0) main.b.test[2].reaction_1
+(1000000000, 0) main.b.test[3].reaction_1
+(1000000000, 0) main.a.test[0].reaction_2
+(1000000000, 0) main.a.test[1].reaction_2
+(1000000000, 0) main.b.test[0].reaction_2
+(1000000000, 0) main.b.test[1].reaction_2
+(1000000000, 0) main.b.test[2].reaction_2
+(1000000000, 0) main.b.test[3].reaction_2
+final (1000000000, 0)

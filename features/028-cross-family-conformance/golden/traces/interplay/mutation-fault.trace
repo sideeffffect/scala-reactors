@@ -1,0 +1,25 @@
+(0, 0) main.f.spawn
+(0, 0) main.f.w0.reaction_1 [main.f.w0.out=0]
+(10000000, 0) main.f.spawn
+(10000000, 0) main.f.w1.reaction_1 [main.f.w1.out=10]
+(20000000, 0) main.f.spawn [!=Crashed(main.f,main.f.spawn,java.lang.IllegalStateException: mutation boom)]
+(20000000, 1) main.reaction_1 [main.log=Vector(Crashed(main.f,main.f.spawn,java.lang.IllegalStateException: mutation boom))]
+(20000000, 1) main.f.spawn
+(20000000, 1) main.f.w0.reaction_1 [main.f.w0.out=0]
+(30000000, 0) main.f.spawn
+(30000000, 0) main.f.w1.reaction_1 [main.f.w1.out=10]
+(40000000, 0) main.f.spawn [!=Crashed(main.f,main.f.spawn,reactors.ReactorError: mutation main.f.spawn at (40000000, 0): main.f already has a child w0)]
+(40000000, 1) main.reaction_1 [main.log=Vector(Crashed(main.f,main.f.spawn,reactors.ReactorError: mutation main.f.spawn at (40000000, 0): main.f already has a child w0))]
+(40000000, 1) main.f.spawn
+(40000000, 1) main.f.w0.reaction_1 [main.f.w0.out=0]
+(50000000, 0) main.f.spawn
+(50000000, 0) main.f.w1.reaction_1 [main.f.w1.out=10]
+(60000000, 0) main.f.spawn
+(60000000, 0) main.f.w2.reaction_1 [main.f.w2.out=20]
+(70000000, 0) main.f.spawn
+(70000000, 0) main.f.w3.reaction_1 [main.f.w3.out=30]
+(70000000, 1) main.f.w0.reaction_3
+(70000000, 1) main.f.w1.reaction_3
+(70000000, 1) main.f.w2.reaction_3
+(70000000, 1) main.f.w3.reaction_3
+final (70000000, 1)

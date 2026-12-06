@@ -1,0 +1,8 @@
+(0, 0) main.test[0].reaction_1 [main.test[0].add_req=42]
+(0, 0) main.test[1].reaction_1 [main.test[1].add_req=42]
+(0, 0) main.a.reaction_1 [main.a.add_response=84]
+(0, 0) main.test[0].reaction_2
+(0, 0) main.test[1].reaction_2
+(0, 1) main.test[0].reaction_3
+(0, 1) main.test[1].reaction_3
+final (0, 1)

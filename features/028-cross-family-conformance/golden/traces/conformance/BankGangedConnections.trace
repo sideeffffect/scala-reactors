@@ -1,0 +1,6 @@
+(0, 0) main.s.reaction_1 [main.s.out=1]
+(0, 0) main.b[0].t.reaction_1 [main.b[0].t.out=1]
+(0, 0) main.b[1].t.reaction_1 [main.b[1].t.out=1]
+(0, 0) main.t.reaction_1
+(0, 0) main.t.reaction_2
+final (0, 0)
