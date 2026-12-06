@@ -43,6 +43,8 @@ abstract class FeatureRunner extends munit.FunSuite:
         "--monochrome",
         dir.toString
       )
+      // Initialise Console before the redirect: Console.out keeps the System.out of its first use.
+      Console.flush()
       val oldOut = System.out
       val status =
         try

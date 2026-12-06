@@ -29,6 +29,7 @@ trait AllSteps
     with LogicalTimeSteps
     with ModeSteps
     with MutationSteps
+    with ParameterSteps
     with PhysicalActionSteps
     with PrecedenceSteps
     with ReactionSteps

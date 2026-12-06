@@ -1,7 +1,8 @@
 package reactors
 
 /** Command-line flags of generated `main` objects, after LF: `-f`, `-o 2 sec`, `-k`, `-w n`,
-  * `--trace`. Each runtime module has an `LfMain` that uses them.
+  * `--trace`, and `--<param> value [unit]` for parameters of the main reactor. Each runtime module
+  * has an `LfMain` that uses them.
   */
 object LfOptions:
 
@@ -34,6 +35,112 @@ object LfOptions:
         println(
           s"---- Elapsed logical time: ${Duration.nanos(r.finalTag.time).show}, microstep ${r.finalTag.microstep}"
         )
+
+  /** The type of a main-reactor parameter that the command line can set (upstream reactor-c
+    * `lf_cli_type_t`; Scala names).
+    */
+  enum ParamKind:
+    case Time, Int, Long, Double, Float, Bool, Str
+
+  object ParamKind:
+    /** The kind of a parameter of Scala type `tpe`, if the command line can set it. */
+    def of(tpe: String): Option[ParamKind] = tpe match
+      case "Duration" => Some(Time)
+      case "Int"      => Some(Int)
+      case "Long"     => Some(Long)
+      case "Double"   => Some(Double)
+      case "Float"    => Some(Float)
+      case "Boolean"  => Some(Bool)
+      case "String"   => Some(Str)
+      case _          => None
+
+  /** A main-reactor parameter settable with `--name value` (`--name value unit` for a time).
+    * `width`: it sets a multiport or bank width, which the command line may not change (upstream).
+    */
+  final case class Param(name: String, kind: ParamKind, width: Boolean = false)
+
+  /** Values of main-reactor parameters given on the command line. */
+  final class Overrides(val values: Map[String, Any]):
+    /** The value of `name` if given, else `default`. */
+    def get[T](name: String, default: => T): T =
+      values.get(name).fold(default)(_.asInstanceOf[T])
+
+  object Overrides:
+    val none: Overrides = Overrides(Map.empty)
+
+  private def value(p: Param, args: List[String]): Either[String, (Any, List[String])] =
+    def one(f: String => Option[Any], what: String) = args match
+      case v :: rest => f(v).toRight(s"invalid $what value '$v' for --${p.name}").map(_ -> rest)
+      case Nil       => Left(s"--${p.name} needs a value")
+    p.kind match
+      case ParamKind.Time =>
+        args match
+          case v :: u :: rest =>
+            v.toLongOption
+              .flatMap(Duration.of(_, u))
+              .toRight(s"invalid time value '$v $u' for --${p.name}")
+              .map(_ -> rest)
+          case _ => Left(s"--${p.name} needs a time value and units (e.g., --${p.name} 500 msec)")
+      case ParamKind.Int    => one(_.toIntOption, "int")
+      case ParamKind.Long   => one(_.toLongOption, "long")
+      case ParamKind.Double => one(_.toDoubleOption, "double")
+      case ParamKind.Float  => one(_.toFloatOption, "float")
+      case ParamKind.Bool   =>
+        one(
+          {
+            case "true" | "1"  => Some(true)
+            case "false" | "0" => Some(false)
+            case _             => None
+          },
+          "bool"
+        )
+      case ParamKind.Str => one(Some(_), "string")
+
+  /** Takes `--name value [unit]` of `params` out of `args` (upstream reactor-c
+    * `process_user_args`); the rest are the usual flags. A width parameter is an error.
+    */
+  def takeParams(
+      params: Vector[Param],
+      args: List[String]
+  ): Either[String, (Overrides, List[String])] =
+    def go(
+        as: List[String],
+        vs: Map[String, Any],
+        rest: List[String]
+    ): Either[String, (Overrides, List[String])] =
+      as match
+        case Nil    => Right(Overrides(vs) -> rest.reverse)
+        case a :: t =>
+          params.find(p => a == s"--${p.name}") match
+            case None               => go(t, vs, a :: rest)
+            case Some(p) if p.width =>
+              Left(
+                "Command-line changes to multiport and bank widths are not supported. " +
+                  "Change the width in the source code instead."
+              )
+            case Some(p) => value(p, t).flatMap((v, t2) => go(t2, vs + (p.name -> v), rest))
+    go(args, Map.empty, Nil)
+
+  /** Takes the parameters out of `args` and calls `k` with their values and the other flags; exits
+    * with code 2 on a bad parameter value.
+    */
+  def withParams(params: Vector[Param], args: Array[String])(
+      k: (Overrides, Array[String]) => Unit
+  ): Unit =
+    takeParams(params, args.toList) match
+      case Left(msg) =>
+        System.err.println(msg)
+        sys.exit(2)
+      case Right((o, rest)) => k(o, rest.toArray)
+
+  /** Parameter values and run config from `args`, as a generated `main` with parameters reads them.
+    */
+  def configure(
+      params: Vector[Param],
+      base: RunConfig,
+      args: List[String]
+  ): Either[String, (Overrides, RunConfig)] =
+    takeParams(params, args).flatMap((o, rest) => parse(base, rest).map(o -> _))
 
   /** What one process of a federation runs. */
   enum FederationRole:

@@ -8,6 +8,12 @@ import reactors.lf as ast
   */
 object Validator:
 
+  /** Names a main or federated reactor's parameter may not have: flags of the generated `main`
+    * (upstream C: fast, timeout, keepalive, workers, id, rti, help; this project: trace, federate).
+    */
+  val reservedParams: Set[String] =
+    Set("fast", "timeout", "keepalive", "workers", "id", "rti", "help", "trace", "federate")
+
   val knownTargets: Set[String] =
     Set("C", "CCpp", "Cpp", "Python", "TypeScript", "Rust", "uC", "Polyglot", "Scala")
 
@@ -69,6 +75,18 @@ object Validator:
     val params = chain.flatMap(_.cls.params).map(_.name).toSet ++ Set("bank_index")
     val classes = prog.classesOf(c.file)
 
+    // Parameters (upstream LFValidator.checkParameter).
+    c.cls.params.foreach { p =>
+      p.init match
+        case None if c.cls.kind != ast.ReactorKind.Plain =>
+          err(s"parameter ${p.name} must have a default value", c.cls.pos)
+        case Some(ast.Initializer.Assign(ast.Expr.ParamRef(q))) =>
+          err(s"parameter ${p.name} cannot be initialized using parameter $q", c.cls.pos)
+        case _ => ()
+      if c.cls.kind != ast.ReactorKind.Plain && reservedParams(p.name) then
+        err(s"parameter ${p.name} conflicts with a built-in command-line option", c.cls.pos)
+    }
+
     // Names may repeat across modes (mode-local scopes), so count per scope.
     val topNames = all.collect {
       case x: ast.Input                    => x.name -> x.pos
@@ -104,6 +122,19 @@ object Validator:
           i.args.foreach(a =>
             if !ps(a.param) then err(s"${i.reactorClass} has no parameter ${a.param}", i.pos)
           )
+          // A parameter without a default needs an argument (upstream: a default is required).
+          elab
+            .linearize(k, k.file)
+            .flatMap(_.cls.params)
+            .filter(p => p.init.isEmpty && p.name != "bank_index")
+            .filterNot(p => i.args.exists(_.param == p.name))
+            .distinctBy(_.name)
+            .foreach(p =>
+              err(
+                s"parameter ${p.name} must have a default value or an argument in ${i.name}",
+                i.pos
+              )
+            )
           if k.cls.kind != ast.ReactorKind.Plain then
             err(s"cannot instantiate main reactor ${k.name}", i.pos)
     }

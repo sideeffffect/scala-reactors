@@ -1,0 +1,152 @@
+-- allium: 3
+-- Parameters: constants of a reactor instance, fixed when it is created. A parameter has a type
+-- and a default; an instantiation may give an argument, evaluated in the container. Parameters
+-- may set state initial values, port and bank widths, timer and action times, deadlines and the
+-- arguments of contained instances. The main reactor's parameters can be set on the command line
+-- of the generated program (`--name value`, `--name value unit` for a time).
+-- Sources: LF handbook "Parameters and State Variables" (raw/lingua-franca/lf-handbook-parameters-
+-- and-state-variables.md); upstream LFValidator.checkParameter, CMainFunctionGenerator
+-- (collectCliParameters, findWidthParams), reactor-c process_user_args, CCliTest; oracle tests
+-- CommandLineParam, CommandLineDeadline, CommandLineAction, ParameterizedState,
+-- ParentParamsAccessToChildInit, ArrayAsParameter, ParameterOverride
+-- (raw/lingua-franca/2026-12-06-parameters-imports-inheritance-upstream.md).
+-- Implementation: ScalaGenerator (class parameters with defaults; `mainObject`: `params`,
+-- `program(o)`, `widthParams`), LfOptions (`ParamKind`, `Param`, `Overrides`, `takeParams`,
+-- `configure`, `withParams`), LfMain.run / runFederation with parameters (both runtimes),
+-- Validator.checkReactor (parameter checks), Elaborator.build (defaults, arguments).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A parameter declaration of a reactor class.
+external entity Parameter {
+    name: String
+    kind: time | int | long | double | float | bool | string | other
+    has_default: Boolean
+    default_is_parameter: Boolean
+    of_main: Boolean
+    sets_width: Boolean
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- The value of a parameter in one instance.
+entity Binding {
+    parameter: Parameter
+    value: String
+    source: default | argument | command_line
+}
+
+-- An error about a parameter or a command-line argument.
+entity Diagnostic {
+    parameter: Parameter
+    subject: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Without an argument an instance takes the default.
+rule DefaultApplies {
+    when: Instantiated(parameter, argument)
+    requires: argument = null
+    ensures: Binding.created(parameter: parameter, value: default_of(parameter), source: default)
+}
+
+-- An argument replaces the default. It is evaluated in the container: a parameter name in it is
+-- the container's parameter (also `bank_index`, the container's index). In target code of a
+-- bank's argument, `bank_index` is the member's index and `this.bank_index` the container's
+-- (upstream C: `bank_index` and `self->bank_index`; ParentParamsAccessToChildInit).
+rule ArgumentOverridesDefault {
+    when: Instantiated(parameter, argument)
+    requires: argument != null
+    ensures: Binding.created(parameter: parameter, value: eval_in_container(argument), source: argument)
+}
+
+-- What a parameter sets: a state variable's initial value, a port or bank width, a timer or action
+-- time, a deadline, an argument of a contained instance. All are fixed when the instance is
+-- created (ParameterizedState, WidthParameter, CommandLineParam, CommandLineAction).
+rule ParameterSetsDerivedValues {
+    when: InstanceCreated(binding)
+    ensures: derived_values_use(binding)
+}
+
+-- `--name value` (time: `--name value unit`) sets a main-reactor parameter of type time, Int,
+-- Long, Double, Float, Boolean or String (upstream collectCliParameters: time, int, double, float,
+-- bool, string). Booleans: true, false, 1, 0.
+rule CommandLineOverride {
+    when: ProgramStarted(parameter, flag_value)
+    requires: parameter.of_main
+    requires: parameter.kind != other
+    requires: not parameter.sets_width
+    ensures: Binding.created(parameter: parameter, value: flag_value, source: command_line)
+}
+
+-- A width cannot change from the command line (upstream reactor-c: "Command-line changes to
+-- multiport and bank widths are not supported"). A width parameter is found through parameters
+-- passed down unchanged (upstream findWidthParams). The program exits with code 2.
+rule CommandLineWidthRejected {
+    when: ProgramStarted(parameter, flag_value)
+    requires: parameter.of_main
+    requires: parameter.sets_width
+    ensures: Diagnostic.created(parameter: parameter, subject: "multiport and bank widths")
+}
+
+-- A value that does not parse as the parameter's type is an error; the program exits with code 2
+-- (upstream: "invalid double value", "--x needs a time value and units").
+rule CommandLineValueRejected {
+    when: ProgramStarted(parameter, flag_value)
+    requires: not parses_as(flag_value, parameter.kind)
+    ensures: Diagnostic.created(parameter: parameter, subject: "invalid")
+}
+
+-- A parameter without a default needs an argument in every instantiation; a main reactor's
+-- parameter, which has no instantiation, needs a default. Deviation: upstream requires a default
+-- for every parameter ("Parameter must have a default value."), with a TODO to drop the rule
+-- (lingua-franca#623). Scala checks the arguments of a class without defaults at compile time, and
+-- a generic parameter (`expected: T`) has no literal default.
+rule ParameterNeedsDefault {
+    when: InstantiationChecked(parameter, argument)
+    requires: not parameter.has_default
+    requires: argument = null
+    ensures: Diagnostic.created(parameter: parameter, subject: "must have a default value")
+}
+
+-- A default cannot be another parameter (upstream: "Parameter cannot be initialized using
+-- parameter.").
+rule DefaultNotFromParameter {
+    when: ParameterChecked(parameter)
+    requires: parameter.default_is_parameter
+    ensures: Diagnostic.created(parameter: parameter, subject: "cannot be initialized using parameter")
+}
+
+-- A main parameter cannot take the name of a flag of the generated program: fast, timeout,
+-- keepalive, workers, id, rti, help (upstream C) and trace, federate (this project).
+rule ReservedMainParameterName {
+    when: ParameterChecked(parameter)
+    requires: parameter.of_main
+    requires: reserved(parameter.name)
+    ensures: Diagnostic.created(parameter: parameter, subject: "built-in command-line option")
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- The generated program of every LF example offers exactly the main parameters with a settable
+-- type and a default, and marks those that set a width.
+invariant SettableParametersOffered {
+    for p in Parameters:
+        (p.of_main and p.kind != other and p.has_default) implies offered(p)
+}
+
+-- Setting a main parameter on the command line gives the run of the program whose main reactor
+-- has that value as its default.
+invariant CommandLineEqualsDefault {
+    for b in Bindings:
+        b.source = command_line implies run_of(b) = run_with_default(b.parameter, b.value)
+}

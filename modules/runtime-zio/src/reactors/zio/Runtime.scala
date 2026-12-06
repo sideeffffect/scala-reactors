@@ -238,6 +238,15 @@ object LfMain:
   def run(main: Reactor, base: RunConfig, args: Array[String]): Unit =
     LfOptions.main(base, args)(cfg => Runtime.run(main, cfg).block)
 
+  /** Generated `main` of a main reactor with parameters that the command line can set. */
+  def run(
+      params: Vector[LfOptions.Param],
+      make: LfOptions.Overrides => Reactor,
+      base: RunConfig,
+      args: Array[String]
+  ): Unit =
+    LfOptions.withParams(params, args)((o, rest) => run(make(o), base, rest))
+
   /** Generated `main` of a `federated reactor`: all in this process (in memory), or with `--rti` /
     * `--federate <i|name>` one node over TCP at the addresses of `at` (see [[TcpTransport]]).
     */
@@ -263,6 +272,15 @@ object LfMain:
               .use(t => Engine.checkUnhandled(Runtime.runFederate(asm, i, cfg, t).block))
           )
     }
+
+  /** Generated `main` of a federated reactor with parameters that the command line can set. */
+  def runFederation(
+      params: Vector[LfOptions.Param],
+      make: LfOptions.Overrides => Federation,
+      base: RunConfig,
+      args: Array[String]
+  ): Unit =
+    LfOptions.withParams(params, args)((o, rest) => runFederation(make(o), base, rest))
 
   /** Start time = last federate's clock + this, as LF (about 1 s): room for clock skew. */
   val startDelay: Duration = 1.sec

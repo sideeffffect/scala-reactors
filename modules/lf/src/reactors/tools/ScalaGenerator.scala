@@ -851,11 +851,83 @@ object ScalaGenerator:
             None
       }
       val run = if r.kind == ast.ReactorKind.Federated then "runFederation" else "run"
+      // Parameters that the command line can set: a type of LfOptions.ParamKind and a default.
+      val cli = allParams(r, file).flatMap { p =>
+        for
+          t <- p.tpe.map(tpe(_, r.pos))
+          k <- reactors.LfOptions.ParamKind.of(t)
+          i <- p.init
+        yield (p.name, t, k, init(i, isTime(p.tpe)))
+      }
+      val widths = widthParams(ClassRef(r, file), cli.map(_._1).toSet)
       line(0, "")
       line(0, s"object ${name}Main:")
       line(1, s"val config: RunConfig = RunConfig(${cfg.mkString(", ")})")
-      line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
-      line(
-        1,
-        s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.$run(program(), config, args)"
-      )
+      if cli.isEmpty then
+        line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
+        line(
+          1,
+          s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.$run(program(), config, args)"
+        )
+      else
+        line(1, "val params: Vector[LfOptions.Param] = Vector(")
+        cli.zipWithIndex.foreach { case ((n, _, k, _), j) =>
+          val w = if widths(n) then ", width = true" else ""
+          val sep = if j < cli.size - 1 then "," else ""
+          line(2, s"LfOptions.Param(${lit(n)}, LfOptions.ParamKind.$k$w)$sep")
+        }
+        line(1, ")")
+        line(1, s"def program(): ${ident(name)} = program(LfOptions.Overrides.none)")
+        line(1, s"def program(o: LfOptions.Overrides): ${ident(name)} =")
+        val args = cli.map((n, t, _, d) => s"${ident(n)} = o.get[$t](${lit(n)}, $d)")
+        line(2, s"${ident(name)}(${args.mkString(", ")})")
+        line(
+          1,
+          s"def main(args: Array[String]): Unit =\n    ${o.runtime}.LfMain.$run(params, o => program(o), config, args)"
+        )
+
+    /** Main parameters that set a port or bank width, also through parameters passed down unchanged
+      * (upstream CMainFunctionGenerator.findWidthParams).
+      */
+    private def widthParams(main: ClassRef, names: Set[String]): Set[String] =
+      val result = scala.collection.mutable.Set.empty[String]
+      def terms(w: Option[ast.WidthSpec]): List[ast.WidthTerm] = w match
+        case Some(ast.WidthSpec.Terms(ts)) => ts
+        case _                             => Nil
+      def chain(c: ClassRef, seen: Set[String]): List[ClassRef] =
+        if seen(c.name) then Nil
+        else
+          c.cls.superClasses
+            .flatMap(b => prog.classesOf(c.file).get(b))
+            .flatMap(chain(_, seen + c.name))
+            .distinctBy(k => (k.file, k.name)) :+ c
+      def go(c: ClassRef, toMain: Map[String, String], stack: Set[(String, String)]): Unit =
+        val key = (c.file, c.name)
+        if !stack(key) then
+          def mark(ts: List[ast.WidthTerm]): Unit = ts.foreach {
+            case ast.WidthTerm.Param(n) => toMain.get(n).foreach(result += _)
+            case _                      => ()
+          }
+          chain(c, Set.empty).distinctBy(k => (k.file, k.name)).foreach { k =>
+            val ms = k.cls.members.flatMap {
+              case m: ast.Mode => m.members
+              case x           => List(x)
+            }
+            ms.foreach {
+              case p: ast.Input         => mark(terms(p.width))
+              case p: ast.Output        => mark(terms(p.width))
+              case i: ast.Instantiation =>
+                mark(terms(i.width))
+                prog.classesOf(k.file).get(i.reactorClass).foreach { child =>
+                  val down = i.args.collect {
+                    case ast.Assignment(lhs, ast.Initializer.Assign(ast.Expr.ParamRef(src)))
+                        if toMain.contains(src) =>
+                      lhs -> toMain(src)
+                  }.toMap
+                  if down.nonEmpty then go(child, down, stack + key)
+                }
+              case _ => ()
+            }
+          }
+      go(main, names.map(n => n -> n).toMap, Set.empty)
+      result.toSet
