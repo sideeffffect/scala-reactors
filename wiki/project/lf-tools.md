@@ -93,6 +93,12 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - `@enclave c = new R()` → `enclaveNamed("c", R())`; on a bank, `enclaveBankNamed`. The
   elaborator (`addChild`/`addBank` with `enclave`) and the exporter (`Attribute("enclave")` when
   `isEnclave`) handle it too.
+- Own extensions for supervision (2026-12-06, `SupervisionLf`): `@supervise(...)` on a
+  `logical action sup: Vector<Fault>` → `superviseNamed("sup", Vector(...), Strategy(...)).faults`;
+  `@deadline_fault` on a reaction → `.deadlineFault(d)`; `@maxwait(d)` with `@enclave` →
+  `enclaveNamed(..., Some(d))`. Elaborator, validator and exporter handle all three. Multi-line
+  code is exported with a leading newline (`LfExporter.body`), or `Code.normalize` flattens it.
+  See [Deterministic Supervision](deterministic-supervision.md).
 - An LF parameter must not be named like a `Reactor` member (`name`, `parent`, ...): error.
 - `Options.packageOf` maps an LF file to its Scala package; imports then refer to that package.
   The conformance suite uses one package per LF file, so test files can reuse class names.
@@ -154,7 +160,11 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 ## Open questions
 
 - `lfc` compatibility: the Scala target is not upstream; LF tools from lf-lang reject it.
-- Federation and mutations parse and format, but the runtime does not execute them.
+- Federation parses and formats, but the runtime does not execute it. Mutations work since
+  2026-12-06: `mutation(...) {= v => ... =}` generates `mutation(...) { v => ... }`, whose body
+  returns a `Mutation`. The exporter writes `mutation` back, the elaborator gives the validator a
+  mutation (so L7 loops are found), and the "TypeScript only" warning is gone for `target Scala`
+  ([Mutations in the Scala Runtime](../reactors/mutations.md)).
 - The validator does not type-check target code; errors in reaction bodies show up only when
   the generated Scala compiles.
 
@@ -162,6 +172,7 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 
 - [Property-Based Testing](../skills/property-based-testing.md)
 - [Runtime Implementation](runtime-implementation.md)
+- [Deterministic Supervision](deterministic-supervision.md)
 - [LF Advanced Features](../reactors/lf-advanced-features.md)
 - [Precedence Graph](../reactors/precedence-graph.md)
 - [Scala 3 Reactor Runtime: Design Options](scala-design-options.md)

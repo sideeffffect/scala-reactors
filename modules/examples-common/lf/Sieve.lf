@@ -1,0 +1,60 @@
+// Savina Sieve: a chain of filters that grows at run time. A number that passes every filter is
+// prime; a mutation one microstep later appends a filter for it. The mutation cannot be
+// triggered by found.out directly: it precedes all contained reactions (causality loop).
+target Scala {
+  fast: true,
+  timeout: 100 ms
+}
+
+reactor Numbers {
+  output out: Int
+  timer t(0, 1 ms)
+  state n: Int = 2
+
+  reaction(t) -> out {=
+    out.set(n.get)
+    n.update(_ + 1)
+  =}
+}
+
+reactor Filter(prime: Int = 2) {
+  input in: Int
+  output out: Int
+
+  reaction(in) -> out {=
+    if in.get % prime != 0 then out.set(in.get)
+  =}
+}
+
+reactor Found {
+  input in: Int
+  output out: Int
+
+  reaction(in) -> out {=
+    out.set(in.get)
+  =}
+}
+
+main reactor Sieve {
+  numbers = new Numbers()
+  found = new Found()
+  logical action prime: Int
+  state last: {= Option[Filter] =} = {= None =}
+  numbers.out -> found.in
+
+  reaction(found.out) -> prime {=
+    prime.schedule(found.out.get)
+  =}
+
+  mutation(prime) {= v =>
+    val p = v(prime).getOrElse(0)
+    val tail: PortSet[Int] = v(last).fold(numbers.out)(_.out)
+    for
+      f <- Mutation.create(s"f$p", Filter(p))
+      _ <- Mutation.disconnect(tail, found.in)
+      _ <- Mutation.connect(tail, f.in)
+      _ <- Mutation.connect(f.out, found.in)
+      _ <- Mutation.effects(last := Some(f))
+    yield ()
+  =}
+}

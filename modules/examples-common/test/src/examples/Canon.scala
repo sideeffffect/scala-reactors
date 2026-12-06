@@ -49,7 +49,24 @@ final class Canon(classes: Iterable[ast.Reactor]):
   def member(m: ast.Member): Any = m match
     case t: ast.Timer  => ("timer", t.name, t.offset.map(expr), t.period.map(expr))
     case a: ast.Action =>
-      ("action", a.origin, a.name, a.minDelay.map(expr), a.minSpacing.map(expr), a.policy, a.tpe)
+      val attrs = a.attributes.map(at =>
+        at.name -> at.params.map(p =>
+          p.name -> p.value.map {
+            case t: ast.Time => time(t)
+            case l           => l
+          }
+        )
+      )
+      (
+        "action",
+        attrs,
+        a.origin,
+        a.name,
+        a.minDelay.map(expr),
+        a.minSpacing.map(expr),
+        a.policy,
+        a.tpe
+      )
     case s: ast.StateVar      => ("state", s.reset, s.name, s.tpe, s.init.map(init))
     case i: ast.Instantiation =>
       (

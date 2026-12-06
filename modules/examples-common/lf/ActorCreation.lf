@@ -1,0 +1,50 @@
+// Savina ActorCreation (fork-join create): the master creates one actor per tick. The actor
+// answers at startup and is deleted at the next tick. The sink counts the answers and stops the
+// program after the last one.
+target Scala {
+  fast: true,
+  timeout: 1 sec
+}
+
+reactor Actor(id: Int = 0) {
+  output out: Int
+
+  reaction(startup) -> out {=
+    out.set(id)
+  =}
+}
+
+reactor Counter(n: Int = 10) {
+  input in: Int
+  output total: Int
+  state count: Int = 0
+  state sum: Int = 0
+
+  reaction(in) -> total {=
+    count.update(_ + 1)
+    sum.update(_ + in.get)
+    if count.get == n then
+      total.set(sum.get)
+      requestStop()
+  =}
+}
+
+main reactor ActorCreation(n: Int = 10) {
+  sink = new Counter(n = n)
+  timer t(0, 1 ms)
+  state made: Int = 0
+  state current: {= Option[Actor] =} = {= None =}
+
+  mutation(t) {= v =>
+    val i = v(made)
+    val drop = v(current).fold(Mutation.unit)(a => Mutation.disconnect(a.out, sink.in) *> Mutation.delete(a))
+    if i >= n then drop *> Mutation.effects(current := None)
+    else
+      for
+        _ <- drop
+        a <- Mutation.create(s"a$i", Actor(i))
+        _ <- Mutation.connect(a.out, sink.in)
+        _ <- Mutation.effects((made := i + 1) ++ (current := Some(a)))
+      yield ()
+  =}
+}
