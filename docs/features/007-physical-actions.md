@@ -36,8 +36,10 @@ reaction(a) -> out {= lf_set(out, a->value); =}
 ```
 
 A reaction can also get a thread-safe handle (`a.handle`, `PhysicalHandle`) for a callback, or
-schedule the physical action itself. The call then takes effect after the reaction, at the
-physical time of that moment.
+schedule the physical action itself. The tag then comes from the physical time **of the call**
+(as reactor-c, which reads `lf_time_physical()` in `lf_schedule_trigger`), not from the end of
+the reaction: a reaction that sleeps 10 ms (`sleep`, LF `lf_sleep`), schedules, then sleeps
+20 ms more gives the tag (10 ms, 0).
 
 ```mermaid
 sequenceDiagram
@@ -93,6 +95,15 @@ A program that waits for physical events needs `keepalive = true`. Without it, a
 queue ends the run (starvation), see
 [Startup, shutdown and stop](008-startup-shutdown-stop.md).
 
+- **Scala DSL**: set `RunConfig(keepalive = true)` yourself. A physical action does not imply
+  it. reactor-cpp and reactor-rs do the same; the reactor-c runtime also stops on an empty
+  queue when keepalive is false (`_lf_next_locked`).
+- **LF file** (`lfs gen-scala`): as lfc for the C, Python and TS targets, a physical action and
+  no `keepalive` target property give `keepalive = true` with the warning
+  `Setting keepalive to true because of the physical action a.`
+  (see [LF to Scala generator](023-lf-scala-generator.md)). An explicit `keepalive: false` is
+  kept.
+
 ## Testing under a virtual clock
 
 Physical tags depend on the clock, so most scenarios run under a **virtual clock**
@@ -105,14 +116,19 @@ outside world is a script of steps (`Outside.Sleep`, `Outside.Schedule`, `Outsid
   clock). `VirtualClock` (features tests) drives the shared engine on one thread with the same
   rules; the seed permutes ready tasks, enclaves and the reactions of a batch.
 
+Reaction bodies run under `BodyTime.Virtual` there: body code takes no virtual time, and
+`sleep(d)` (LF `lf_sleep`) adds d to the body's clock (`physicalNow`); the driver then waits d of
+virtual time after the body (Typelevel: `IO.sleep`; `VirtualClock`: the clock moves on). So a
+slow reaction is exact under a virtual clock.
+
 One scenario also feeds the action from a real thread with the real clock, then stops the run.
 
 ## Rules and invariants
 
 - **OutsideSchedules**: a call from outside proposes physical time + delay; only for physical
   actions.
-- **ReactionSchedulesPhysical**: a reaction's call takes effect at the physical time after the
-  reaction.
+- **ReactionSchedulesPhysical**: a reaction's call proposes the physical time of the call +
+  delay.
 - **PhysicalWithoutSpacing** / **PhysicalWithSpacing**: the spacing rules of logical actions,
   only with min_spacing.
 - **PhysicalTagInFuture** / **PhysicalTagNotInPast**: a tag at or before the current tag moves
@@ -130,10 +146,17 @@ spacing, policy and scheduler seed (200 cases each per family).
 
 - **Pile-up with min_spacing**: as for [logical actions](006-logical-actions.md) (thesis
   Algorithm 2, not reactor-c's merge).
-- **Keepalive is not implied by a physical action.** The handbook says that a program with
-  physical actions does not starve; reactor-c's runtime code (`_lf_next_locked`) stops on an
-  empty queue whenever keepalive is false. This project follows the runtime code; set
-  `keepalive` explicitly. No recorded decision yet (reported).
-- **Fast mode**: reactor-c clamps a physical tag that is behind the current tag only in debug
-  builds; here the rule "next microstep of the current tag" always applies, so fast mode with
-  physical actions is safe but its tags are not meaningful.
+- **Keepalive in the Scala DSL is explicit.** The handbook says that a program with physical
+  actions does not starve. That is a code-generator rule, not a runtime rule: lfc sets
+  `keepalive` when it is not set and the program has a physical action (C, Python, TS), and
+  the reactor-c runtime (`_lf_next_locked`) stops on an empty queue whenever keepalive is
+  false. The Scala DSL has no generator step, so it is explicit, as in reactor-cpp and
+  reactor-rs (lfc does not set it for them). The LF to Scala generator follows lfc.
+- **Tag at or before the current tag.** Here such a tag always moves to the next microstep of
+  the current tag (PhysicalTagNotInPast; with min_spacing, TagMovedAfterCurrent of 006), in real
+  time and in fast mode. reactor-c revises a time behind the current time only in debug builds
+  (`#ifndef NDEBUG`) and increments the microstep only of a tag equal to the current tag. In real
+  time the rule matters for a call at the start instant ((0, 1)) and for a call from a reaction
+  at the instant of its tag. In fast mode logical time runs ahead of physical time, so most
+  physical tags move to the next microstep: such runs are safe, but their tags are not
+  meaningful.

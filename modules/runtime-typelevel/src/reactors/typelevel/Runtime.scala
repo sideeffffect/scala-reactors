@@ -39,10 +39,25 @@ object Runtime:
     Resource.eval(IO(Assembly.of(main))).flatMap(start(_, cfg))
 
   def start(asm: Assembly, cfg: RunConfig): Resource[IO, Running] =
+    start(asm, cfg, BodyTime.Real)
+
+  /** As [[start]]. `BodyTime.Virtual` under `TestControl`: synchronous body code takes no virtual
+    * time; `sleep` in a body becomes an `IO.sleep` after it.
+    */
+  private[reactors] def start(
+      main: Reactor,
+      cfg: RunConfig,
+      bodyTime: BodyTime
+  ): Resource[IO, Running] =
+    Resource.eval(IO(Assembly.of(main))).flatMap(start(_, cfg, bodyTime))
+
+  private def start(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): Resource[IO, Running] =
     for
       dispatcher <- Dispatcher.parallel[IO](await = false)
       startTime <- Resource.eval(now)
-      prog <- Resource.eval(IO(Engine.program(asm, cfg, startTime, platform(dispatcher))))
+      prog <- Resource.eval(
+        IO(Engine.program(asm, cfg, startTime, platform(dispatcher, bodyTime)))
+      )
       running <- launch(prog)
     yield running
 
@@ -128,7 +143,8 @@ object Runtime:
   /** Background work through the run's `Dispatcher`. After the run it is released; work submitted
     * then (a late callback of a foreign thread) is dropped.
     */
-  private def platform(d: Dispatcher[IO]): Platform = new Platform:
+  private def platform(d: Dispatcher[IO], body: BodyTime = BodyTime.Real): Platform = new Platform:
+    override def bodyTime: BodyTime = body
     private def fire(io: IO[Unit]): Unit =
       try d.unsafeRunAndForget(io)
       catch case _: IllegalStateException => ()
@@ -169,7 +185,11 @@ object Runtime:
         if ok then IO.unit else awaitSignal *> ready
       }
 
-    private def runOne(rid: Int): IO[(Int, Buffer)] = now.flatMap(t => IO(s.runOne(rid, t)))
+    /** Runs one reaction, then waits the virtual time its body slept (`BodyTime.Virtual`). */
+    private def runOne(rid: Int): IO[(Int, Buffer)] =
+      now.flatMap(t => IO(s.runOne(rid, t))).flatTap { (_, b) =>
+        IO.sleep(FiniteDuration(b.slept, TimeUnit.NANOSECONDS)).whenA(b.slept > 0)
+      }
 
     private def runLevels: IO[Unit] = ready *> IO(s.nextBatch()).flatMap { batch =>
       if batch.isEmpty then IO.unit

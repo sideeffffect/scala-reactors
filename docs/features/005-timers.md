@@ -28,20 +28,24 @@ timer t(30 ms, 100 ms)
 | `timer t` / `timer()` | 0 | none | once, at the tag of `startup` |
 | `timer t(o)` / `timer(o)` | o | none | once, at (o, 0) |
 | `timer t(o, p)` / `timer(o, p)` | o | p | at (o + k·p, 0) for k = 0, 1, 2, … |
+| `timer t(o, 0)` / `timer(o, 0)` | o | 0 | once, at (o, 0): a period of 0 is one-shot |
 
 ## When a timer fires
 
 ```mermaid
 stateDiagram-v2
   [*] --> Armed: ProgramStarts\nnext_time = offset
-  Armed --> Armed: LogicalTimeReaches(next_time)\nperiodic: next_time += period
-  Armed --> Done: LogicalTimeReaches(next_time)\none-shot
+  [*] --> Done: ProgramStarts\noffset > timeout
+  Armed --> Armed: LogicalTimeReaches(next_time)\nperiod > 0: next_time += period
+  Armed --> Done: LogicalTimeReaches(next_time)\nno period or period 0
   Armed --> Done: program stopped or\nnext_time > timeout
   Done --> [*]
 ```
 
 Each event of a timer is at microstep 0. The timer is present only at that tag, so every
-reaction it triggers runs at (offset + k·period, 0).
+reaction it triggers runs at (offset + k·period, 0). At any other tag `t.isPresent` is false,
+also in a reaction that another trigger starts (LF test `Rust/TimerIsPresent.lf`: timers
+a(0, 5 ms), b(1 ms, 5 ms) and c(1 ms) present as "a", "b c", "a", "b" at 0, 1, 5, 6 ms).
 
 ```mermaid
 gantt
@@ -58,7 +62,9 @@ gantt
 
 ## Rules
 
-- **TimerArmsAtStart**: at start, the first event is at the offset.
+- **TimerArmsAtStart**: at start, the first event is at the offset. An offset after the timeout
+  arms no event (reactor-c `_lf_initialize_timer` checks the stop tag): with no other event the
+  run starves at (0, 1), it does not wait until the timeout.
 - **TimerFires**: when logical time reaches the next event, the timer is present at
   (time, 0). A periodic timer then arms the next event one period later.
 - A timer fires no more when the program has stopped, or when the event is after the timeout.
@@ -80,5 +86,5 @@ physical time reaches the tag. The tags are the same in both modes: a scenario c
 ## Deviations from upstream
 
 None. The rules match the LF handbook and reactor-c (`_lf_initialize_timer`,
-`_lf_trigger_timer`). Timers inside modes follow mode-local time: see
+`_lf_trigger_timer`; a timer is rescheduled only if its period is > 0). Timers inside modes follow mode-local time: see
 [Modes](010-modes.md).

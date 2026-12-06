@@ -26,7 +26,8 @@ entity Timer {
     -- Logical time (since start) of the next event; null when the timer fires no more.
     next_time: Duration?
 
-    is_periodic: period != null
+    -- A period of 0 is one-shot, as no period (reactor-c reschedules only if period > 0).
+    is_periodic: period != null and period > 0.seconds
     events: TimerEvent with timer = this
 }
 
@@ -50,7 +51,12 @@ entity TimerEvent {
 rule TimerArmsAtStart {
     when: ProgramStarts(program)
     for timer in Timers where program = program:
-        ensures: timer.next_time = timer.offset
+        ensures:
+            -- reactor-c `_lf_initialize_timer`: no first event after the timeout.
+            if program.timeout = null or timer.offset <= program.timeout:
+                timer.next_time = timer.offset
+            else:
+                timer.next_time = null
 }
 
 -- When logical time reaches the next event, the timer is present at (time, 0). A periodic timer

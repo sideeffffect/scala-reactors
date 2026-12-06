@@ -24,8 +24,8 @@ final case class VirtualRun(result: RunResult, end: Duration)
   * cats-effect runtime. Physical time moves only when no task can make progress: then it jumps to
   * the earliest tag a driver waits for or the next step of the `outside` script. `seed` permutes
   * what is ready at one instant: submitted tasks, enclaves, and the reactions of a batch when
-  * `workers > 1`. Not supported: federates (links) and real-time watchdogs (their timer thread
-  * follows the real clock).
+  * `workers > 1`. Bodies take no virtual time except `sleep` (`BodyTime.Virtual`). Not supported:
+  * federates (links) and real-time watchdogs (their timer thread follows the real clock).
   */
 object VirtualClock:
 
@@ -37,6 +37,7 @@ object VirtualClock:
     val platform = new Platform:
       def submit(f: Long => Unit): Unit = { val _ = tasks.add(f) }
       def submitBlocking(f: Long => Unit): Unit = submit(f)
+      override def bodyTime: BodyTime = BodyTime.Virtual
     val prog = Engine.program(asm, cfg, 0L, platform)
     val active = mutable.ArrayBuffer.from(prog.schedulers)
     val results = mutable.Map.empty[Int, RunResult]
@@ -74,8 +75,20 @@ object VirtualClock:
       ready(s)
       var batch = s.nextBatch()
       while batch.nonEmpty do
-        val order = if s.workers > 1 then rnd.shuffle(batch) else batch
-        s.commit(order.map(s.runOne(_, now)), now)
+        // A body's `sleep` takes virtual time: one after the other with one worker; with more,
+        // the batch runs in parallel and takes the longest sleep.
+        val bufs =
+          if s.workers > 1 then
+            val bs = rnd.shuffle(batch).map(s.runOne(_, now))
+            now += bs.map(_._2.slept).maxOption.getOrElse(0L)
+            bs
+          else
+            batch.map { rid =>
+              val b = s.runOne(rid, now)
+              now += b._2.slept
+              b
+            }
+        s.commit(bufs, now)
         ready(s)
         batch = s.nextBatch()
       s.endOfTag(g, now)

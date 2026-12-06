@@ -113,7 +113,10 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - `Options.packageOf` maps an LF file to its Scala package; imports then refer to that package.
   The conformance suite uses one package per LF file, so test files can reuse class names.
 - A `<Main>Main` object holds `config` (from target properties: `fast`, `timeout`, `keepalive`,
-  `workers`) and `program()`.
+  `workers`) and `program()`. A physical action (also imported, also in a mode) and no
+  `keepalive` property give `keepalive = true` and a warning, as lfc
+  (`ScalaGenerator.generateWithWarnings`; feature 023). `lfs gen-scala` does not print warnings
+  of a successful generation yet.
 - `Options.runtime` is the package of the `LfMain` that the generated `main` calls
   (`reactors.typelevel` or `reactors.zio`; set by the `lfs-*` tool).
 - Decision (2026-12-03, owner): generated Scala is not committed (no golden files). Each

@@ -4,15 +4,23 @@
 -- Sources: Lingua Franca handbook "Deadlines" (raw/lingua-franca/lf-handbook-deadlines.md);
 -- Lohstroh 2020 thesis (deadlines, EDF) (raw/papers/2020-12-21-lohstroh-phd-thesis-reactors.md);
 -- lfc ReactionInstanceGraph `assignInferredDeadlines` (raw/lingua-franca/lfc-reaction-instance-graph.md).
+-- reactor-c deadline check, `lf_check_deadline`, `lf_update_deadline`
+-- (raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md); LF tests DeadlineZero.lf,
+-- DeadlineAnytime.lf, DeadlineUpdateDecrease.lf.
 -- Implementation: modules/core/src/reactors/Model.scala `Reaction.deadline`, `deadlineHint`,
--- `deadlineFault`; Engine.scala `Scheduler.runOne`; Assembly.scala `inferDeadlines`,
--- `ReactionInfo.inferredDeadline`.
+-- `deadlineFault`; Engine.scala `Scheduler.runOne`, `Ctx.checkDeadline`, `Ctx.updateDeadline`;
+-- Context.scala `checkDeadline`, `updateDeadline`, `sleep`, `physicalNow`; Assembly.scala
+-- `inferDeadlines`, `ReactionInfo.inferredDeadline`.
 -- `deadlineFault` (a violation becomes a fault for a supervisor) belongs to 013-supervision.
 --
--- Deviation: upstream (GEDF_NP in reactor-c) uses the inferred deadline to order the reactions of
--- one level. Here the inferred deadline is computed and shown (`lfs`), but every reaction of a
--- level runs (in reaction order, or in parallel); there is no deadline priority. This changes
--- only physical timing, never tags or values.
+-- Deviation: upstream uses the inferred deadline to order the reactions of one tag: reactor-c's
+-- single-threaded scheduler and GEDF_NP sort the reaction queue by deadline, then level
+-- (`lf_combine_deadline_and_level`); LF tests DeadlinePriority.lf, DeadlineInherited.lf and
+-- DeadlineWithAfterDelay.lf check that a reaction with a deadline runs before an independent one
+-- without. Here the inferred deadline is computed and shown (`lfs`), but every reaction of a
+-- level runs in reaction order, or in parallel; there is no deadline priority. This changes only
+-- physical timing, never tags or values (the three tests observe the order through a global
+-- variable shared by two reactors, which this runtime does not order).
 
 ------------------------------------------------------------
 -- Entities and Variants
@@ -50,23 +58,43 @@ entity ReactionStart {
 ------------------------------------------------------------
 
 -- The check is lazy: when the reaction is about to start at tag time t and physical time T, the
--- deadline is violated if T - t > deadline. Then the handler runs instead of the body, with the
+-- deadline is violated if T - t > deadline, or if the deadline is 0 (reactor-c: a zero deadline is
+-- always violated, LF test DeadlineZero.lf). Then the handler runs instead of the body, with the
 -- same triggers, sources and effects.
 rule DeadlineHandlerRuns {
     when: ReactionAboutToStart(reaction, tag_time, physical_time)
     requires: reaction.deadline != null
-    requires: physical_time - tag_time > reaction.deadline
+    requires: reaction.deadline = 0.seconds or physical_time - tag_time > reaction.deadline
     requires: reaction.deadline_kind = handler
     ensures: HandlerRuns(reaction: reaction)
 }
 
--- Without a deadline, within it, or with a hint only, the body runs.
+-- Without a deadline, within a positive deadline, or with a hint only, the body runs.
 rule ReactionBodyRuns {
     when: ReactionAboutToStart(reaction, tag_time, physical_time)
     requires:
-        reaction.deadline = null or physical_time - tag_time <= reaction.deadline
+        reaction.deadline = null
+            or (reaction.deadline > 0.seconds and physical_time - tag_time <= reaction.deadline)
             or reaction.deadline_kind = hint
     ensures: BodyRuns(reaction: reaction)
+}
+
+-- LF `lf_check_deadline(self, invoke)`: during the body, at physical time T, the deadline is
+-- violated if T - t > deadline (strict, no special case for 0). With `invoke`, the handler runs at
+-- once, inside the body; the body then goes on. The call returns whether it is violated.
+rule DeadlineCheckedInBody {
+    when: ReactionChecksDeadline(reaction, tag_time, physical_time, invoke)
+    requires: reaction.deadline != null
+    requires: physical_time - tag_time > reaction.deadline
+    requires: invoke
+    ensures: HandlerRuns(reaction: reaction)
+}
+
+-- LF `lf_update_deadline(self, d)`: the running reaction has deadline d from now on, at later tags
+-- too. Inferred deadlines do not change (reactor-c changes `reaction->deadline` only).
+rule DeadlineUpdated {
+    when: ReactionUpdatesDeadline(reaction, deadline)
+    ensures: reaction.deadline = deadline
 }
 
 -- Deadline inference (lfc `assignInferredDeadlines`): a deadline passes upstream along every
@@ -90,9 +118,11 @@ invariant InferredNotLonger {
         r.deadline != null implies r.inferred_deadline <= r.deadline
 }
 
--- When the runtime keeps up with physical time (zero lag, as under a virtual clock that moves only
--- while every task waits), no deadline handler runs, whatever the deadline.
+-- When the runtime keeps up with physical time (zero lag, as under a virtual clock while no body
+-- sleeps), no deadline handler runs, whatever the positive deadline.
 invariant NeverLateWithoutLag {
     for s in ReactionStarts:
-        s.reaction.deadline != null and s.physical_time <= s.tag_time implies not s.handler_ran
+        s.reaction.deadline != null and s.reaction.deadline > 0.seconds
+            and s.physical_time <= s.tag_time
+            implies not s.handler_ran
 }

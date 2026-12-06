@@ -50,6 +50,21 @@ Feature: Logical actions
     When the program runs in fast mode with timeout 1 sec
     Then the logical action delivers 0@(100 ms, 0), 1@(110 ms, 0), 2@(120 ms, 0)
 
+  @obligation:rule-success.TagAfterCurrent @obligation:rule-failure.TagMovedAfterCurrent.1
+  Scenario: rule DeferMovesEvent — min_spacing 0, defer: an event that schedules its own action with delay 0 goes to L + (0, 1)
+    Given a logical action with min delay 0 ms, min spacing 0 ms and policy defer
+    And at startup a reaction schedules the logical action with extra delays 0 ms
+    And each event of the logical action schedules it again with extra delay 0 ms, until 3 events ran
+    When the program runs in fast mode with timeout 1 sec
+    Then the logical action delivers 0@(0 ms, 1), 1@(0 ms, 2), 2@(0 ms, 3)
+
+  @obligation:rule-success.TagMovedAfterCurrent @obligation:rule-failure.TagAfterCurrent.1
+  Scenario: rule TagMovedAfterCurrent — a deferred tag at or before the current tag moves to the next microstep
+    # L = (0, 1); at (0, 3) the call is deferred to L + (0, 1) = (0, 2), which has passed: (0, 4).
+    Given a logical action with min spacing 0 ms and policy defer that another action schedules again after 2 microsteps
+    When the program runs in fast mode with timeout 1 sec
+    Then the logical action delivers 0@(0 ms, 1), 1@(0 ms, 4)
+
   @obligation:rule-success.DropDiscardsEvent @obligation:rule-failure.SpacingViolated.2
   @obligation:rule-failure.DeferMovesEvent.1 @obligation:rule-failure.ReplaceDefersWhenGone.1
   Scenario: rule DropDiscardsEvent — drop keeps the first event and discards the one too close
@@ -86,6 +101,12 @@ Feature: Logical actions
     Given at startup a reaction schedules a logical action with payload "hello" and extra delay 5 ms
     When the program runs in fast mode with timeout 1 sec
     Then the reaction to the logical action reads "read hello at (5000000, 0)"
+
+  @obligation:rule-success.ActionPresent
+  Scenario: rule ActionPresent — the action is absent at startup and present only at its event (LF test ActionIsPresent.lf)
+    Given a reaction to startup and to a logical action that schedules the action 1 ns later if it is absent
+    When the program runs in fast mode with timeout 1 sec
+    Then the reaction to startup and to the action logs "absent at (0, 0); present at (1, 0)"
 
   @obligation:rule-failure.EventQueued.1
   Scenario: rule EventQueued — an event after the final tag is discarded

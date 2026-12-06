@@ -10,6 +10,22 @@ trait ReactionContext:
 
   /** Physical time (ns since epoch) when the reaction started. */
   def physicalTime: Long
+
+  /** LF `lf_time_physical()`: physical time (ns since epoch) now, inside the body. */
+  def physicalNow(): Long
+
+  /** LF `lf_sleep(d)`: the body takes `d` more physical time. */
+  def sleep(d: Duration): Unit
+
+  /** LF `lf_check_deadline(self, invoke)`: true if physical time is now past the tag plus the
+    * deadline of this reaction; then, with `invokeHandler`, the deadline handler runs at once.
+    */
+  def checkDeadline(invokeHandler: Boolean): Boolean
+
+  /** LF `lf_update_deadline(self, d)`: the deadline of this reaction is `d` from now on, also at
+    * later tags. The inferred deadlines do not change.
+    */
+  def updateDeadline(d: Duration): Unit
   def read[T](p: Port[T]): Option[T]
   def write[T](p: Port[T], v: T): Unit
   def readAction[T](a: Action[T]): Option[T]
@@ -76,6 +92,19 @@ def physicalTime(using ctx: ReactionContext): Long = ctx.physicalTime
 def setMode(m: Mode)(using ctx: ReactionContext): Unit = ctx.setMode(m)
 def requestStop()(using ctx: ReactionContext): Unit = ctx.requestStop()
 def startTime(using ctx: ReactionContext): Long = ctx.startTime
+
+/** LF `lf_time_physical()`. See [[ReactionContext.physicalNow]]. */
+def physicalNow(using ctx: ReactionContext): Long = ctx.physicalNow()
+
+/** LF `lf_sleep(d)`. See [[ReactionContext.sleep]]. */
+def sleep(d: Duration)(using ctx: ReactionContext): Unit = ctx.sleep(d)
+
+/** LF `lf_check_deadline(self, invoke)`. See [[ReactionContext.checkDeadline]]. */
+def checkDeadline(invokeHandler: Boolean = true)(using ctx: ReactionContext): Boolean =
+  ctx.checkDeadline(invokeHandler)
+
+/** LF `lf_update_deadline(self, d)`. See [[ReactionContext.updateDeadline]]. */
+def updateDeadline(d: Duration)(using ctx: ReactionContext): Unit = ctx.updateDeadline(d)
 
 /** LF `in->intended_tag`, absolute. See [[ReactionContext.intendedTag]]. */
 def intendedTag[T](p: Port[T])(using ctx: ReactionContext): Option[Tag] = ctx.intendedTag(p)

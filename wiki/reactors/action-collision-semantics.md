@@ -129,7 +129,10 @@ Tests: feature `features/006-logical-actions` (spec `specs/006-logical-actions.a
 "for any" scenario (model of Algorithm 2 plus `update`, `min_spacing` none, 0 or 1-10 ms, both
 families) and the scenario outline "same-tag collisions follow the thesis algorithm" (cases B-H;
 A and I as rule scenarios). A mutation that removes pile-up for actions with min_spacing (the
-reactor-c behaviour) fails both.
+reactor-c behaviour) fails both. The model had a gap until 2026-12-06: a deferred event with
+min_spacing 0 went to (L.time, 0), not L + (0, 1); the engine was right, and the property
+failed only for rare random cases. `LogicalActionSteps.edgeCalls` now checks those cases first,
+and a scenario has an action handler that schedules itself with delay 0 under defer.
 
 ## See Also
 

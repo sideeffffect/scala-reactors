@@ -44,6 +44,21 @@ trait Platform:
   /** As `submit`, for `f` that may block (a watchdog handler waits for its reactor's lock). */
   def submitBlocking(f: Long => Unit): Unit
 
+  /** How reaction bodies spend physical time (see [[BodyTime]]). */
+  def bodyTime: BodyTime = BodyTime.Real
+
+/** How a reaction body spends physical time: what `physicalNow` (LF `lf_time_physical`) reads and
+  * what `sleep` (LF `lf_sleep`) does inside a body.
+  */
+enum BodyTime:
+  /** The system clock: the run time of the body counts; `sleep` blocks the thread. */
+  case Real
+
+  /** A virtual clock (a test kit): body code takes no time; `sleep(d)` adds d to the body's clock,
+    * and the driver waits d of virtual time after the body ([[Engine.Buffer.slept]]).
+    */
+  case Virtual
+
 /** The effect-free reactor engine: event queue, levels, modes, watchdogs, enclave coordination.
   * Effect-system modules (`runtime-typelevel`, `runtime-zio`) drive it: they read the clock, wait,
   * run a level's reactions (maybe in parallel) and expose start, stop and schedule.
@@ -627,6 +642,9 @@ object Engine:
     /** Set if the reaction failed under a supervisor; then it has no other effects. */
     private[reactors] var fault: Option[Fault] = None
 
+    /** [[BodyTime.Virtual]]: ns the body slept; the driver waits this long after the body. */
+    private[reactors] var slept: Long = 0L
+
   private object Buffer:
     def failed(f: Fault): Buffer =
       val b = Buffer()
@@ -712,6 +730,12 @@ object Engine:
 
     /** Locks of reactors with watchdogs: handlers and reactions of the owner exclude each other. */
     private val locks = java.util.concurrent.ConcurrentHashMap[Reactor, AnyRef]()
+
+    /** Deadlines changed at run time (LF `lf_update_deadline`); they replace the declared ones. */
+    private val updatedDeadlines = java.util.concurrent.ConcurrentHashMap[Reaction, Duration]()
+
+    private def deadlineOf(r: Reaction): Option[Duration] =
+      Option(updatedDeadlines.get(r)).orElse(r.deadline.map(_.delay))
     private def addLocks(a: Assembly): Unit =
       a.watchdogs.foreach(w => locks.computeIfAbsent(w.owner, _ => new Object))
     addLocks(asm)
@@ -760,8 +784,10 @@ object Engine:
     markEverActive()
     insert(startTag, Key.Startup, ())
     asm.timers.indices.foreach { i =>
-      if active(asm.timerChains(i)) && mine(asm.timers(i).owner) then
-        insert(Tag(startTime + asm.timers(i).offset.toNanos, 0), Key.TimerK(i), ())
+      val t = Tag(startTime + asm.timers(i).offset.toNanos, 0)
+      // reactor-c `_lf_initialize_timer`: no first event after the stop tag.
+      if active(asm.timerChains(i)) && mine(asm.timers(i).owner) && !afterStop(t) then
+        insert(t, Key.TimerK(i), ())
     }
 
     private def active(chain: List[Mode]): Boolean =
@@ -814,6 +840,8 @@ object Engine:
         case Some(ms) =>
           lastTag(aid).foreach { last =>
             val earliest = last.time + ms.toNanos
+            // Thesis Algorithm 2 line 26: max(L + (s, 0), L + (0, 1)).
+            val deferred = Ordering[Tag].max(Tag(earliest, 0), last.nextMicrostep)
             if earliest > t.time || (earliest == t.time && ms.isZero) then
               a.policy match
                 case Policy.Drop    => drop = true
@@ -821,9 +849,9 @@ object Engine:
                   if has(last, key) then
                     insert(last, key, value)
                     drop = true
-                  else t = Tag(earliest, 0)
+                  else t = deferred
                 case Policy.Update => remove(last, key)
-                case Policy.Defer  => t = Tag(earliest, 0)
+                case Policy.Defer  => t = deferred
           }
       if !drop then
         if Ordering[Tag].lteq(t, current) then t = current.nextMicrostep
@@ -1063,6 +1091,18 @@ object Engine:
       def watchdogStart(x: Watchdog, extra: Duration): Unit = no(s"start $x")
       def watchdogStop(x: Watchdog): Unit = no(s"stop $x")
       def watchdogPresent(x: Watchdog): Boolean = false
+      private val nano0 = System.nanoTime()
+      private var slept = 0L
+      def physicalNow(): Long = platform.bodyTime match
+        case BodyTime.Real    => physicalTime + (System.nanoTime() - nano0)
+        case BodyTime.Virtual => physicalTime + slept
+      def sleep(d: Duration): Unit =
+        if d.isPositive then
+          platform.bodyTime match
+            case BodyTime.Real => Thread.sleep(d.toNanos / 1000000L, (d.toNanos % 1000000L).toInt)
+            case BodyTime.Virtual => slept += d.toNanos
+      def checkDeadline(invokeHandler: Boolean): Boolean = false
+      def updateDeadline(d: Duration): Unit = no("update a deadline")
 
     // Ports
 
@@ -1122,6 +1162,24 @@ object Engine:
         extends ReactionContext
         with View:
       private def r = ri.reaction
+      private val nano0 = System.nanoTime()
+
+      def physicalNow(): Long = platform.bodyTime match
+        case BodyTime.Real    => physicalTime + (System.nanoTime() - nano0)
+        case BodyTime.Virtual => physicalTime + buf.slept
+
+      def sleep(d: Duration): Unit =
+        if d.isPositive then
+          platform.bodyTime match
+            case BodyTime.Real => Thread.sleep(d.toNanos / 1000000L, (d.toNanos % 1000000L).toInt)
+            case BodyTime.Virtual => buf.slept += d.toNanos
+
+      def checkDeadline(invokeHandler: Boolean): Boolean =
+        val late = deadlineOf(r).exists(d => physicalNow() > current.time + d.toNanos)
+        if late && invokeHandler then r.deadline.flatMap(_.handler).foreach(runBody(_, this))
+        late
+
+      def updateDeadline(d: Duration): Unit = updatedDeadlines.put(r, d)
       def tag: Tag = current
       def startTime: Long = Scheduler.this.startTime
 
@@ -1150,7 +1208,10 @@ object Engine:
         val aid = asm.actionId(a)
         if !ri.effectActions.contains(aid) then
           throw ReactorError(s"$r schedules $a, which is not among its effects")
-        if a.physical then buf.after += (() => schedulePhysical(a, v, extra))
+        if a.physical then
+          // reactor-c reads `lf_time_physical()` at the call, not after the reaction.
+          val at = physicalNow()
+          buf.after += (() => enqueuePhysical(a, v, extra, at))
         else buf.schedules += ((aid, v, extra))
 
       def stateGet[T](s: State[T]): T =
@@ -1235,7 +1296,8 @@ object Engine:
     def runOne(rid: Int, now: Long): (Int, Buffer) =
       val ri = asm.reactions(rid)
       val r = ri.reaction
-      val late = r.deadline.exists(d => now - current.time > d.delay.toNanos)
+      // reactor-c: a deadline of 0 is always violated (test DeadlineZero.lf).
+      val late = deadlineOf(r).exists(d => d.isZero || now - current.time > d.toNanos)
       if late && r.deadlineIsFault then
         rid -> Buffer.failed(Fault.DeadlineMissed(r.owner.fqn, r.fqn))
       else

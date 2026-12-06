@@ -62,6 +62,24 @@ object PipelineMain:
   `enclaveNamed("a", A(), Some(Duration.nanos(20000000L)))`; a bank becomes `enclaveBankNamed`.
 - **SuperviseIsGenerated**: `@supervise(...)` on a logical action becomes
   `superviseNamed("sup", Vector(a) ++ b.members, Strategy(...))`. A bad attribute is an error.
+- **PhysicalActionImpliesKeepalive**: a physical action anywhere in the program (also in an
+  imported file or a mode) and no `keepalive` target property: the config gets
+  `keepalive = true` and the generator warns
+  `Setting keepalive to true because of the physical action a.` (as lfc,
+  `GeneratorUtils.accommodatePhysicalActionsIfPresent`, for the C, Python and TS targets).
+- **KeepaliveFromTarget**: an explicit `keepalive` property is kept as it is, also `false`,
+  and there is no warning.
+
+```mermaid
+flowchart TD
+  k{"target property<br/>keepalive?"} -- set --> keep["RunConfig(keepalive = value)<br/>no warning"]
+  k -- not set --> p{"physical action<br/>in the program?"}
+  p -- yes --> auto["RunConfig(keepalive = true)<br/>warning, as lfc"]
+  p -- no --> off["RunConfig()<br/>keepalive off"]
+```
+
+The runtime DSL does not do this: a Scala program sets `RunConfig(keepalive = true)` itself, as
+in reactor-cpp and reactor-rs (see [Physical Actions](007-physical-actions.md)).
 
 Invariant **SourceUsesRequestedPackage**: the source declares the package of the request.
 
