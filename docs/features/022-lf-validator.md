@@ -13,7 +13,7 @@ disagree: they run the same code.
 |---|---|
 | Spec | [`specs/022-lf-validator.allium`](../../specs/022-lf-validator.allium) |
 | Scenarios | [`features/022-lf-validator/`](../../features/022-lf-validator/) |
-| Code | `modules/lf/src/reactors/tools/Validator.scala` (`Validator.validate`), `Elaborator.scala` (`Elaborator.assemble`, `Elaborator.maxwaitOf`), `SupervisionLf.scala` (`SupervisionLf.parse`), `modules/core/src/reactors/Assembly.scala` (`Assembly.of`) |
+| Code | `modules/lf/src/reactors/tools/Validator.scala` (`Validator.validate`), `Elaborator.scala` (`Elaborator.assemble`, `Elaborator.maxwaitOf`, `Elaborator.onUnhandledFaultOf`), `SupervisionLf.scala` (`SupervisionLf.parse`), `modules/core/src/reactors/Assembly.scala` (`Assembly.of`) |
 | Wiki | [LF Tools](../../wiki/project/lf-tools.md), [Precedence Graph](../../wiki/reactors/precedence-graph.md), [Deterministic Supervision](../../wiki/project/deterministic-supervision.md) |
 | Upstream | [`LFValidator.java` excerpts](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md) |
 
@@ -22,7 +22,7 @@ disagree: they run the same code.
 ```mermaid
 flowchart LR
   text["LF text"] -->|LfParser| ast["AST (LfProgram)"]
-  ast --> checks["Validator: names, directions,<br/>time units, modes, watchdogs,<br/>@supervise, @maxwait"]
+  ast --> checks["Validator: names, directions,<br/>time units, modes, watchdogs,<br/>@supervise, @maxwait,<br/>@on_unhandled_fault"]
   ast --> elab["Elaborator: instances,<br/>banks, enclaves, supervisors"]
   elab --> asm["Assembly.of<br/>(runtime code)"]
   asm --> levels["levels, causality loops,<br/>widths"]
@@ -173,6 +173,12 @@ Watchdogs and attributes:
   unknown directive, unknown scope, unknown mode, missing `children`, bad `max_restarts`.
 - **MaxwaitNeedsEnclaveOrFederate**: `@maxwait(d)` needs `@enclave`, or an instance in a
   `federated reactor`.
+- **UnhandledFaultPolicyNeedsFederate**: `@on_unhandled_fault(...)` on an instance outside a
+  `federated reactor` is an error: `@on_unhandled_fault needs a federate`.
+- **UnknownUnhandledFaultPolicyIsError**: on a federate the value is `"stop_federation"` (the
+  default) or `"fail_federate"` ([019](019-feature-interplay.md)). Any other value, or a value
+  that is not one string, is an error:
+  `@on_unhandled_fault: unknown policy "fail"; expected "fail_federate" or "stop_federation"`.
 
 ```lf
 reactor P { input in: int  output out: int  reaction(in) -> out {= out.set(in.get) =} }
@@ -259,6 +265,10 @@ final class Top extends Reactor:
   action is safe.
 - `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions. Upstream LF
   has no supervision; its `@maxwait` exists only on federates.
+- `@on_unhandled_fault("stop_federation" | "fail_federate")` on a federate is an own extension
+  with no upstream equivalent. It carries the DSL's per-federate `OnUnhandledFault`
+  ([019](019-feature-interplay.md)). Upstream has no choice: a reactor-c federate with a fatal
+  error always fails alone (`fail_federate`).
 - Upstream `checkReactor` rejects enclaves in federated programs (C targets). This validator does
   not; the Scala runtime runs them (see [Enclaves](015-enclaves.md)).
 - Names: upstream (Xtext NamesAreUnique) has two clusters per reactor: "Variable" (inputs,

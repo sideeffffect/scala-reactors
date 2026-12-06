@@ -696,15 +696,24 @@ object ScalaGenerator:
           err(e, i.pos)
           ""
         case None => ""
+      if !inFederation then
+        Elaborator.onUnhandledFaultOf(i, federate = false).foreach(_.left.foreach(err(_, i.pos)))
       i.width match
         case None if inFederation =>
           if enclave then warn("@enclave on a federate is ignored: a federate is one", i.pos)
           val at = i.host.fold("Host.local")(hostExpr(_, i.pos))
           val maxwait =
             timeAttr(i.attributes, "maxwait", i.pos).flatten.fold("None")(d => s"Some($d)")
+          val policy = Elaborator.onUnhandledFaultOf(i, federate = true) match
+            case Some(Right(p)) if p != reactors.OnUnhandledFault.StopFederation =>
+              s", onUnhandledFault = OnUnhandledFault.$p"
+            case Some(Left(e)) =>
+              err(e, i.pos)
+              ""
+            case _ => ""
           line(
             ind,
-            s"val ${ident(i.name)} = federateNamed(${lit(i.name)}, ${ident(i.reactorClass)}$targs(${args.mkString(", ")}), $at, $maxwait)"
+            s"val ${ident(i.name)} = federateNamed(${lit(i.name)}, ${ident(i.reactorClass)}$targs(${args.mkString(", ")}), $at, $maxwait$policy)"
           )
           sources(ind, s"${ident(i.name)}.reactor", argSources*)
         case Some(_) if inFederation => err("a bank of federates is not supported", i.pos)

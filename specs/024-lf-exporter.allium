@@ -12,6 +12,8 @@
 --   to decentralized and upstream LF to centralized, so an omitted key would change the meaning
 --   for `lfc`. Alignment: the exported file means the same under both defaults.
 -- * `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions.
+-- * `@on_unhandled_fault("fail_federate")` on a federate is an own extension: LF has no syntax
+--   for the DSL's per-federate `OnUnhandledFault` (019), so the exporter writes it as an attribute.
 
 ------------------------------------------------------------
 -- External Entities
@@ -55,6 +57,16 @@ entity ExportedEnclave {
     maxwait: Duration?
     enclave_attribute: Boolean
     maxwait_attribute: Duration?
+}
+
+-- A federate of a `Federation`; `fails_alone` when its `onUnhandledFault` is `FailFederate`.
+entity ExportedFederate {
+    program: ScalaProgram
+    fails_alone: Boolean
+    -- The value written in `@on_unhandled_fault(...)`; null when the attribute is not written.
+    on_unhandled_fault_attribute: String?
+    -- The policy of the federate that the Scala generator generates back from the exported LF.
+    generated_fails_alone: Boolean
 }
 
 -- A reaction with a deadline.
@@ -120,6 +132,23 @@ rule FederationExportsNoKeepalive {
 rule WatchdogIsExported {
     when: watchdog: ExportedWatchdog.created
     ensures: watchdog.written = true
+}
+
+-- `federate(r, onUnhandledFault = FailFederate)` exports as `@on_unhandled_fault("fail_federate")`
+-- and generates back with the same policy.
+rule FailingFederatePolicyIsExported {
+    when: federate: ExportedFederate.created
+    requires: federate.fails_alone
+    ensures: federate.on_unhandled_fault_attribute = "fail_federate"
+    ensures: federate.generated_fails_alone = true
+}
+
+-- The default policy (`StopFederation`) writes no attribute and generates back as the default.
+rule DefaultFederatePolicyIsNotExported {
+    when: federate: ExportedFederate.created
+    requires: not federate.fails_alone
+    ensures: federate.on_unhandled_fault_attribute = null
+    ensures: federate.generated_fails_alone = false
 }
 
 -- `enclave(r)` exports as `@enclave`; a maxwait adds `@maxwait(d)`.

@@ -302,6 +302,57 @@ Feature: LF validator and elaborator
     When the LF validator checks the program
     Then the validator reports no errors
 
+  @obligation:rule-success.UnhandledFaultPolicyNeedsFederate @obligation:rule-entity-creation.UnhandledFaultPolicyNeedsFederate.1 @obligation:rule-failure.UnknownUnhandledFaultPolicyIsError.1
+  Scenario: rule UnhandledFaultPolicyNeedsFederate, UnknownUnhandledFaultPolicyIsError — @on_unhandled_fault on a plain instance is an error, whatever its value
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { }
+      main reactor { @on_unhandled_fault("bogus") a = new A() }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "@on_unhandled_fault needs a federate"
+    And the validator reports no error that mentions "unknown policy"
+
+  @obligation:rule-failure.UnhandledFaultPolicyNeedsFederate.1
+  Scenario: rule UnhandledFaultPolicyNeedsFederate — an instance without @on_unhandled_fault needs nothing
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { }
+      main reactor { a = new A() }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-failure.UnhandledFaultPolicyNeedsFederate.2 @obligation:rule-failure.UnknownUnhandledFaultPolicyIsError.2 @obligation:config-default.unhandled_fault_policies
+  Scenario: rule UnhandledFaultPolicyNeedsFederate, UnknownUnhandledFaultPolicyIsError — each policy is valid on a federate
+    Then each of these unhandled fault policies is valid on a federate: stop_federation, fail_federate
+
+  @obligation:rule-success.UnknownUnhandledFaultPolicyIsError @obligation:rule-entity-creation.UnknownUnhandledFaultPolicyIsError.1
+  Scenario: rule UnknownUnhandledFaultPolicyIsError — an unknown policy on a federate is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output out: int }
+      reactor B { input in: int }
+      federated reactor { @on_unhandled_fault("fail") a = new A()  b = new B()  a.out -> b.in }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "@on_unhandled_fault: unknown policy "fail"; expected "fail_federate" or "stop_federation""
+
+  @obligation:rule-success.UnknownUnhandledFaultPolicyIsError
+  Scenario: rule UnknownUnhandledFaultPolicyIsError — a value that is not one string is an unknown policy
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output out: int }
+      reactor B { input in: int }
+      federated reactor { @on_unhandled_fault(10 ms) a = new A()  b = new B()  a.out -> b.in }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "@on_unhandled_fault: unknown policy (it needs one string)"
+
   @obligation:rule-success.BankElaborates @obligation:rule-failure.BankElaborates.1
   Scenario: rule BankElaborates — @enclave marks every bank member; a plain instance is one reactor
     Given the LF program for the tools:

@@ -69,6 +69,11 @@ Reaction bodies come from the source text that a macro captures. Recorded LF exp
   run config has it: lfc and the Scala generator run every federate with keepalive
   ([023 FederatedProgramKeepsAlive](023-lf-scala-generator.md)). A plain reactor writes
   `keepalive: true` when its run config has it.
+- **FailingFederatePolicyIsExported**: `federate(One(), onUnhandledFault =
+  OnUnhandledFault.FailFederate)` exports as `@on_unhandled_fault("fail_federate") a = new One()`.
+  The Scala generator generates it back with the same policy.
+- **DefaultFederatePolicyIsNotExported**: a federate with the default policy (`StopFederation`)
+  writes no attribute and generates back with the default.
 - **WatchdogIsExported**: `watchdog(5.ms, a)(...)` exports as `watchdog w(5 ms) -> a {= ... =}`.
 - **EnclaveIsExported**: `enclave(Leaf())` exports as `@enclave`; with a maxwait also
   `@maxwait(20 ms)`.
@@ -92,6 +97,7 @@ flowchart TB
   fs["federate(Src(), at = Host(10.0.0.2, 15101), maxwait = Some(10.ms))"] --> lf2["@maxwait(10 ms) s = new Src() at 10.0.0.2:15101;"]
   lk["link(..., Some(5.ms), absentAfter = 2.ms)"] --> lf3["@absent_after(2 ms) s.out -> d.in after 5 ms"]
   td[".tardy(...)"] --> lf4["tardy {= ... =}"]
+  ff["federate(One(), onUnhandledFault = FailFederate)"] --> lf5["@on_unhandled_fault(#quot;fail_federate#quot;) a = new One()"]
 ```
 
 ## Limits
@@ -110,3 +116,7 @@ flowchart TB
   file means the same under both defaults (alignment found by the federated round trip,
   2026-12-06).
 - `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions.
+- `@on_unhandled_fault("fail_federate")` on a federate is an own extension: LF has no syntax for
+  the DSL's per-federate `OnUnhandledFault` ([019](019-feature-interplay.md)). Before
+  2026-12-06 the exporter dropped the policy, so a `FailFederate` federate came back as
+  `StopFederation`.

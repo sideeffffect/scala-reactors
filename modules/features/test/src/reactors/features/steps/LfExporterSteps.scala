@@ -33,6 +33,11 @@ object LfExporterFixtures:
   final class OneFed extends Federation():
     val a = federate(One())
 
+  final class FailingFed extends Federation():
+    val a = federate(One(), onUnhandledFault = OnUnhandledFault.FailFederate)
+    val b = federate(Dst())
+    link(a.out(_.out), b.in(_.in))
+
   final class Hello extends Reactor:
     val out = output[Int]
     val t = timer(Duration.Zero, 10.ms)
@@ -84,6 +89,7 @@ object LfExporterFixtures:
   val programs: Map[String, () => Reactor] = Map(
     "Fed" -> (() => Fed()),
     "OneFed" -> (() => OneFed()),
+    "FailingFed" -> (() => FailingFed()),
     "Top" -> (() => Top()),
     "Dog" -> (() => Dog()),
     "EnclaveTop" -> (() => EnclaveTop()),

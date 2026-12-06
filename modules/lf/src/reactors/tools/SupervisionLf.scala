@@ -88,7 +88,7 @@ object SupervisionLf:
         val Array(v, u) = shown.split(" ")
         ast.Time.Interval(v.toLong, u)
 
-  private def unquote(s: String): String =
+  private[tools] def unquote(s: String): String =
     val q = if s.startsWith("\"\"\"") then 3 else if s.startsWith("\"") then 1 else 0
     s.drop(q).dropRight(q)
 

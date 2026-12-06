@@ -128,6 +128,32 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains "val a = federateNamed(\"a\", A(), Host.local, None)"
 
+  @obligation:rule-success.FederateKeepsUnhandledFaultPolicy
+  Scenario: rule FederateKeepsUnhandledFaultPolicy — @on_unhandled_fault("fail_federate") gives OnUnhandledFault.FailFederate
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output out: int }
+      reactor B { input in: int }
+      federated reactor { @maxwait(10 ms) @on_unhandled_fault("fail_federate") a = new A()  b = new B()  a.out -> b.in }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "val a = federateNamed(\"a\", A(), Host.local, Some(10.ms), onUnhandledFault = OnUnhandledFault.FailFederate)"
+    And the generated Scala contains "val b = federateNamed(\"b\", B(), Host.local, None)"
+
+  @obligation:rule-failure.FederateKeepsUnhandledFaultPolicy.1
+  Scenario: rule FederateKeepsUnhandledFaultPolicy — "stop_federation" and no attribute give the default policy
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output out: int }
+      reactor B { input in: int }
+      federated reactor { @on_unhandled_fault("stop_federation") a = new A()  b = new B()  a.out -> b.in }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "val a = federateNamed(\"a\", A(), Host.local, None)"
+    And the generated Scala does not contain "onUnhandledFault"
+
   @obligation:rule-success.FederationHoldsOnlyFederates @obligation:rule-entity-creation.FederationHoldsOnlyFederates.1
   Scenario: rule FederationHoldsOnlyFederates — a reaction in a federated reactor is an error
     Given the LF program for the tools:

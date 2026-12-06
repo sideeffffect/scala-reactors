@@ -351,6 +351,8 @@ final class Elaborator(prog: LfProgram):
             err(e, k.file, i.pos)
             None
         }
+        // A federate's policy acts only in a federated run; here it is only checked.
+        Elaborator.onUnhandledFaultOf(i, federate).foreach(_.left.foreach(err(_, k.file, i.pos)))
         i.width match
           case None    => r.addChild(i.name, instantiate(cls, args, None), enclave, maxwait)
           case Some(w) =>
@@ -504,6 +506,32 @@ object Elaborator:
           Right(Duration.Zero)
         case _ if !enclave => Left("@maxwait needs @enclave or a federate")
         case _             => Left("@maxwait needs one time, e.g. @maxwait(10 ms)")
+    }
+
+  /** Name of the attribute that sets a federate's [[OnUnhandledFault]] (own extension). */
+  val onUnhandledFault = "on_unhandled_fault"
+
+  /** LF text of a policy: `stop_federation`, `fail_federate`. */
+  def policyText(p: OnUnhandledFault): String =
+    p.toString.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase
+
+  private val policies = OnUnhandledFault.values.map(p => policyText(p) -> p).toMap
+  private val expected =
+    policies.keys.toVector.sorted.map(k => s"\"$k\"").mkString("; expected ", " or ", "")
+
+  /** `@on_unhandled_fault("fail_federate")` of an instance: only on a federate. */
+  def onUnhandledFaultOf(
+      i: ast.Instantiation,
+      federate: Boolean
+  ): Option[Either[String, OnUnhandledFault]] =
+    i.attributes.find(_.name == onUnhandledFault).map { a =>
+      a.params match
+        case _ if !federate =>
+          Left(s"@$onUnhandledFault needs a federate (an instance in a federated reactor)")
+        case List(ast.AttrParam(None, Some(ast.Literal.Str(raw)))) =>
+          val v = SupervisionLf.unquote(raw)
+          policies.get(v).toRight(s"@$onUnhandledFault: unknown policy \"$v\"$expected")
+        case _ => Left(s"@$onUnhandledFault: unknown policy (it needs one string)$expected")
     }
 
   /** Elaborates the main reactor (or the named class) and assembles it. */

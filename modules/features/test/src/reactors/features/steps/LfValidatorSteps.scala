@@ -108,6 +108,19 @@ trait LfValidatorSteps extends LfToolsWorld:
     }
   }
 
+  Then("""^each of these unhandled fault policies is valid on a federate: (.*)$""") {
+    (list: String) =>
+      names(list).foreach { p =>
+        val text =
+          s"""target Scala
+             |reactor A { output out: int }
+             |reactor B { input in: int }
+             |federated reactor { @on_unhandled_fault("$p") a = new A()  b = new B()  a.out -> b.in }
+             |""".stripMargin
+        Steps.equal(lfErrors(text), Vector.empty, s"errors with policy $p")
+      }
+  }
+
   private def serializerText(target: String, s: String): String =
     s"""target $target
        |reactor A { output o: Int }

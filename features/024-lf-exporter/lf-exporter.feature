@@ -65,6 +65,26 @@ Feature: Scala to LF exporter
     When the LF validator checks the program
     Then the validator reports no errors
 
+  @obligation:rule-success.FailingFederatePolicyIsExported @obligation:rule-failure.DefaultFederatePolicyIsNotExported.1
+  Scenario: rule FailingFederatePolicyIsExported, DefaultFederatePolicyIsNotExported — a FailFederate federate exports @on_unhandled_fault and generates back with it
+    Given the Scala program "FailingFed": a federation with federate a of class One with onUnhandledFault FailFederate, federate b of class Dst with the default policy, and a link a.out to b.in
+    When the LF exporter exports it
+    Then the exported LF contains "@on_unhandled_fault(\"fail_federate\")\n  a = new One()"
+    And the exported LF does not contain "stop_federation"
+    When the LF validator checks the program
+    Then the validator reports no errors
+    When the Scala generator generates the program
+    Then the generated Scala contains "val a = federateNamed(\"a\", One(), Host.local, None, onUnhandledFault = OnUnhandledFault.FailFederate)"
+    And the generated Scala contains "val b = federateNamed(\"b\", Dst(), Host.local, None)"
+
+  @obligation:rule-success.DefaultFederatePolicyIsNotExported @obligation:rule-failure.FailingFederatePolicyIsExported.1
+  Scenario: rule DefaultFederatePolicyIsNotExported, FailingFederatePolicyIsExported — a federate with the default policy writes no @on_unhandled_fault and generates back with the default
+    Given the Scala program "OneFed": a federation with one federate a of class One and the default policy
+    When the LF exporter exports it
+    Then the exported LF does not contain "@on_unhandled_fault"
+    When the Scala generator generates the program
+    Then the generated Scala does not contain "onUnhandledFault"
+
   @obligation:rule-success.EnclaveIsExported
   Scenario: rule EnclaveIsExported — an enclave child keeps the @enclave attribute
     Given the Scala program "EnclaveTop": a main reactor with an enclave child s of class Leaf

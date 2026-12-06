@@ -117,8 +117,8 @@ others stop at the consensus tag.
 ### A federate that fails alone
 
 Stopping the whole federation is this project's default (deterministic supervision). The upstream
-behaviour is reachable per federate: `federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)`
-(rule UnhandledFaultFailsOnlyItsFederate). Then an unhandled fault fails that federate's run, as
+behaviour is reachable per federate: `federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)`,
+in LF `@on_unhandled_fault("fail_federate") r = new R()` (rule UnhandledFaultFailsOnlyItsFederate). Then an unhandled fault fails that federate's run, as
 in a program without federates. reactor-c does the same on a fatal error: the federate exits and
 sends `MSG_TYPE_FAILED` (`lf_terminate_execution`, `send_failed_signal`).
 
@@ -205,6 +205,8 @@ are static. The decisions and their arguments:
   (`MSG_TYPE_FAILED`); the others run on. This project's default instead requests a stop, so all
   federates end at one tag, as one program with an unhandled fault ends (013). The reactor-c
   behaviour is the per-federate policy `OnUnhandledFault.FailFederate` (section above). LF has no
-  syntax for it: a generated program keeps the default, and the LF exporter (024) drops it.
+  syntax for it. This project writes it as the attribute `@on_unhandled_fault("fail_federate")` on
+  a federate: the validator checks it ([022](022-lf-validator.md)), the generator reads it
+  ([023](023-lf-scala-generator.md)) and the exporter writes it ([024](024-lf-exporter.md)).
 - **Static boundaries.** Coordinators keep upstream sets, link ids and maxwait per enclave from
   the initial assembly; dynamic cross-enclave edges would need a protocol to add links at a tag.

@@ -278,7 +278,22 @@ object LfExporter:
             )
             val spec = c.federateSpec
             val attrs =
-              if spec.isDefined then spec.flatMap(_.maxwait).map(d => timeAttr("maxwait", d)).toList
+              if spec.isDefined then
+                spec.flatMap(_.maxwait).map(d => timeAttr("maxwait", d)).toList ++
+                  spec
+                    .map(_.onUnhandledFault)
+                    .filter(_ != OnUnhandledFault.StopFederation)
+                    .map(p =>
+                      ast.Attribute(
+                        Elaborator.onUnhandledFault,
+                        List(
+                          ast.AttrParam(
+                            None,
+                            Some(ast.Literal.Str(s"\"${Elaborator.policyText(p)}\""))
+                          )
+                        )
+                      )
+                    )
               else
                 (if c.isEnclave then List(ast.Attribute("enclave", Nil)) else Nil) ++
                   c.maxwait.map(d =>

@@ -54,6 +54,10 @@ object PipelineMain:
 - **FederateKeepsHostAndMaxwait**: `@maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;`
   becomes `federateNamed("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))`. The user part is
   ignored. `@maxwait(forever)` and no `@maxwait` give `None`; no `at` gives `Host.local`.
+- **FederateKeepsUnhandledFaultPolicy**: `@on_unhandled_fault("fail_federate") a = new A()` in a
+  federated reactor becomes `federateNamed("a", A(), Host.local, None, onUnhandledFault =
+  OnUnhandledFault.FailFederate)` ([019](019-feature-interplay.md)). `"stop_federation"` and no
+  attribute leave the argument out (the default).
 - **TardyHandlerIsGenerated**: `tardy {= =}` after a reaction body becomes `.tardy { }`.
 - **StpHandlerIsTardy**: `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream keeps them for backward
   compatibility) also become `.tardy { h }`. The value `v` goes to the links (below).
@@ -165,6 +169,9 @@ The generated `main` calls `LfMain.runFederation`: without flags all federates r
   of one federate. A Scala `Federation` has no reactions, so they are an error.
 - Multiports and banks on a link between federates are errors; upstream allows them.
 - `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions.
+- `@on_unhandled_fault("fail_federate")` on a federate is an own extension with no upstream
+  equivalent. It gives the DSL's `OnUnhandledFault.FailFederate`; upstream federates always fail
+  alone.
 - Serializers: the runtime has one serialization, the `Codec` in scope; it stands for upstream
   `native` and `custom`. `proto` and `ros2` are errors. Upstream ignores a serializer on a
   connection that is not between federates; here it is a warning.

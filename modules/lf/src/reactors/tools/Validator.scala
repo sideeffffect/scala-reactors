@@ -327,6 +327,9 @@ object Validator:
       Elaborator
         .maxwaitOf(i, c.cls.kind == ast.ReactorKind.Federated)
         .foreach(_.left.foreach(err(_, i.pos)))
+      Elaborator
+        .onUnhandledFaultOf(i, c.cls.kind == ast.ReactorKind.Federated)
+        .foreach(_.left.foreach(err(_, i.pos)))
       classes.get(i.reactorClass) match
         case None    => err(s"unknown reactor class ${i.reactorClass}", i.pos)
         case Some(k) =>

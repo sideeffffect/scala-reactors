@@ -1,6 +1,6 @@
 # LF Tools
 
-> Sources: First-hand implementation and tests, 2026-12-03; Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02; features 030–032 (inheritance, parameters, imports), 2026-12-06
+> Sources: First-hand implementation and tests, 2026-12-03 (`@on_unhandled_fault`: 2026-12-06); Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02; features 030–032 (inheritance, parameters, imports), 2026-12-06
 > Raw: [LFValidator.java checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md) and [part 2](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md) (upstream validator excerpts); [Parameters, imports, inheritance upstream](../../raw/lingua-franca/2026-12-06-parameters-imports-inheritance-upstream.md); otherwise first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`
 
 ## Overview
@@ -194,6 +194,14 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   `--rti` or `--federate <i|name>` = one node over TCP at the `at` addresses (start delay 1 s).
 - Export: a `Federation` exports as `federated reactor` with `at`, `@maxwait`, `@absent_after`,
   `tardy` and `coordination: centralized`; it generates back.
+- `@on_unhandled_fault("fail_federate" | "stop_federation")` on a federate (own extension,
+  2026-12-06; no upstream equivalent): the per-federate `OnUnhandledFault` of feature 019.
+  `Elaborator.onUnhandledFaultOf(i, federate)` parses it (shared by validator, elaborator and
+  generator); outside a federated reactor it is an error, an unknown value or a non-string is
+  "unknown policy". The generator adds `onUnhandledFault = OnUnhandledFault.FailFederate` to
+  `federateNamed`; the exporter writes the attribute only for `FailFederate` (the default is
+  left out, as default arguments are). Before, the exporter dropped the policy silently. Name
+  and value style follow `@supervise` (snake case: `scope = "one_for_all"`).
 - PR #4 alignment (done after the merge): `Elaborator.maxwaitOf(i, federate)` reads `@maxwait`
   as the federate form inside a federated reactor and as the enclave form elsewhere (a federate
   elaborates as a plain child). Same time syntax (`10 ms`, `0`).

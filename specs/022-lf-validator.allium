@@ -16,6 +16,9 @@
 -- * `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions for
 --   deterministic supervision; upstream LF has no such attributes (upstream `@maxwait` exists
 --   only on federates). The validator checks them as LF attributes.
+-- * `@on_unhandled_fault("stop_federation" | "fail_federate")` on a federate is an own extension:
+--   it carries the DSL's per-federate `OnUnhandledFault` (019 UnhandledFaultFailsOnlyItsFederate),
+--   for which LF has no syntax. The validator checks it as an LF attribute.
 -- * A watchdog handler may only have actions as effects (upstream also allows outputs and modes;
 --   the Scala runtime runs a handler outside a tag, where only scheduling an action is safe).
 -- * Names: upstream (Xtext NamesAreUnique) has two clusters per reactor, "Variable" (inputs,
@@ -60,6 +63,8 @@ config {
     mutation_targets: Set<String> = { "TypeScript", "Scala" }
     -- Upstream SupportedSerializers (names compared in lower case).
     serializers: Set<String> = { "native", "ros2", "proto", "custom" }
+    -- Values of `@on_unhandled_fault` (own extension, see header).
+    unhandled_fault_policies: Set<String> = { "stop_federation", "fail_federate" }
 }
 
 ------------------------------------------------------------
@@ -266,6 +271,8 @@ entity Instance {
     enclave_attribute: Boolean
     in_federated_reactor: Boolean
     maxwait_attribute: Duration?
+    -- The value of `@on_unhandled_fault(...)` as written; null when absent.
+    on_unhandled_fault_attribute: String?
     members: ReactorInstance with instance = this
 }
 
@@ -647,6 +654,23 @@ rule MaxwaitNeedsEnclaveOrFederate {
     requires: not inst.enclave_attribute
     requires: not inst.in_federated_reactor
     ensures: Diagnostic.created(file: inst.file, severity: error, subject: "@maxwait needs @enclave")
+}
+
+-- `@on_unhandled_fault("p")` sets the policy of a federate (own extension, see header); on any
+-- other instance it is an error.
+rule UnhandledFaultPolicyNeedsFederate {
+    when: inst: Instance.created
+    requires: inst.on_unhandled_fault_attribute != null
+    requires: not inst.in_federated_reactor
+    ensures: Diagnostic.created(file: inst.file, severity: error, subject: "@on_unhandled_fault needs a federate")
+}
+
+-- On a federate, the policy is `stop_federation` (the default) or `fail_federate`.
+rule UnknownUnhandledFaultPolicyIsError {
+    when: inst: Instance.created
+    requires: inst.in_federated_reactor
+    requires: inst.on_unhandled_fault_attribute != null and inst.on_unhandled_fault_attribute not in config.unhandled_fault_policies
+    ensures: Diagnostic.created(file: inst.file, severity: error, subject: "unknown policy")
 }
 
 ------------------------------------------------------------

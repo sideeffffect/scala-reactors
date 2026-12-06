@@ -19,6 +19,8 @@
 --   reactions), so they are an error.
 -- * Multiports and banks on a link between federates are errors (upstream allows them).
 -- * `@supervise` and `@maxwait` on an enclave are own extensions (no upstream equivalent).
+-- * `@on_unhandled_fault("fail_federate")` on a federate is an own extension (no upstream
+--   equivalent): it gives the DSL's `OnUnhandledFault.FailFederate` (019).
 -- * Serializers: a link uses the `Codec` in scope, which is the `native` (and `custom`) serializer
 --   of upstream `SupportedSerializers`. `proto` and `ros2` are errors: the runtime has no such
 --   codec. A serializer on a connection inside a federate is a warning; upstream ignores it.
@@ -105,6 +107,11 @@ entity Federate {
     -- The host and bound in the generated `federateNamed(...)`; null is `None`.
     generated_host: String?
     generated_maxwait: Duration?
+    -- The value of `@on_unhandled_fault(...)`; null when absent.
+    on_unhandled_fault: String?
+    -- The `onUnhandledFault` argument of the generated `federateNamed(...)`; null when the
+    -- default (`StopFederation`) is left out.
+    generated_on_unhandled_fault: String?
 }
 
 -- A reaction with a `tardy {= =}` handler (decentralized coordination: an input arrived late).
@@ -231,6 +238,14 @@ rule FederateKeepsHostAndMaxwait {
     requires: federate.maxwait != null
     ensures: federate.generated_host = federate.host
     ensures: federate.generated_maxwait = federate.maxwait
+}
+
+-- `@on_unhandled_fault("fail_federate") a = new A();` → `federateNamed(..., onUnhandledFault =
+-- OnUnhandledFault.FailFederate)`. No attribute or `"stop_federation"` gives the default.
+rule FederateKeepsUnhandledFaultPolicy {
+    when: federate: Federate.created
+    requires: federate.on_unhandled_fault = "fail_federate"
+    ensures: federate.generated_on_unhandled_fault = "FailFederate"
 }
 
 -- A `tardy` handler is generated after the body.

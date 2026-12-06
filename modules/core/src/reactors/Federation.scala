@@ -128,7 +128,7 @@ abstract class Federation(
 ) extends Reactor:
 
   /** LF `@maxwait(d) name = new R() at host`. No maxwait: wait forever (reactor-c PR #583).
-    * `onUnhandledFault`: see [[OnUnhandledFault]] (LF has no syntax for it).
+    * `onUnhandledFault`: see [[OnUnhandledFault]] (LF: `@on_unhandled_fault("fail_federate")`).
     */
   protected def federate[R <: Reactor](
       r: R,
