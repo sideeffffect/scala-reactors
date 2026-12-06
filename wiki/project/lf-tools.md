@@ -39,6 +39,10 @@ files in the LF test corpus (all targets), with round trip and idempotence.
     A check never writes a reference: a missing reference fails (`MissingReferenceFails`).
     Regenerate on purpose with `CONFORMANCE_REFERENCE_UPDATE=1 ./mill features-typelevel.test`
     (only the Typelevel family writes), then review the diff.
+  - Upstream strictness (2026-12-06): a file needs at least one reactor (`Model:
+    (reactors+=Reactor)+`) and `widthof(` is one terminal (`widthof (x)` is an error). Both
+    parsers follow it; `AstGen.model` makes at least one reactor. The reference table only
+    merges on update (`Reference.add`), so rows of old generated texts stay as harmless stale rows.
   - Intended differences: the hand-written parser returns a parse error where cats-parse throws
     (`NumberFormatException` on a time beyond `Long` or a width beyond `Int`;
     `StackOverflowError` at ~1000–1500 nesting levels); it stops at 256 levels

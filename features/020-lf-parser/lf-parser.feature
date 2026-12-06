@@ -374,6 +374,9 @@ Feature: LF parser
       | a mode with an input                | reactor R { mode M { input x } }     |
       | the keyword reset as a state name   | reactor R { state reset = 1 }        |
       | the keyword physical as an input name | reactor R { input physical }       |
+      | a file with no reactor (upstream reactors+) | target C                       |
+      | imports and preambles but no reactor | import A from <a.lf> preamble {= =} |
+      | widthof with a space before the parenthesis (upstream terminal widthof() | reactor R { input[widthof (x)] i: int } |
 
   # ------------------------------------------------------------ limits (a deviation)
 

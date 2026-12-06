@@ -457,9 +457,11 @@ object AstGen:
     t <- Gen.frequency(5 -> target.map(Some(_)), 1 -> Gen.const(None))
     is <- smallList(importDecl, 2)
     ps <- smallList(preamble, 2)
-    rs <- smallList(reactor, 3)
+    // Upstream Model: `(reactors+=Reactor)+`.
+    r <- reactor
+    rs <- smallList(reactor, 2)
     tc <- blockComments
-  yield Model(t, is, ps, rs, tc)
+  yield Model(t, is, ps, r :: rs, tc)
 
   // ------------------------------------------------------------ shrinking
 
@@ -485,7 +487,7 @@ object AstGen:
     LazyList(m.copy(target = None), m.copy(trailingComments = Nil)).filter(_ != m) #:::
       dropEach(m.imports).map(is => m.copy(imports = is)) #:::
       dropEach(m.preambles).map(ps => m.copy(preambles = ps)) #:::
-      dropEach(m.reactors).map(rs => m.copy(reactors = rs)) #:::
+      dropEach(m.reactors).filter(_.nonEmpty).map(rs => m.copy(reactors = rs)) #:::
       LazyList
         .from(m.reactors.indices)
         .flatMap(i =>

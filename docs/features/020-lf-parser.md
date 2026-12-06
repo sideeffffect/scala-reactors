@@ -86,7 +86,9 @@ line. `ParseError.show` draws a caret under the column (here the hand-written pa
 
 - **ParseAccepts**: a text of the grammar, within the limits, gives an AST.
 - **ParseRejects**: a text outside the grammar gives a parse error. Reserved words are not
-  identifiers (`state reset`). A mode has no inputs.
+  identifiers (`state reset`). A mode has no inputs. A file has at least one reactor (upstream
+  `Model`: `(reactors+=Reactor)+`), so `target C` alone is not LF. `widthof(` is one upstream
+  terminal: `widthof (x)` with a space is not LF.
 - **LimitExceeded**: a nesting deeper than 256 levels, a time beyond 64 bits or a width beyond
   32 bits gives a parse error in the hand-written parser.
 - **TargetIsParsed**, **ImportsAreParsed**, **PreamblesAreParsed**, **ReactorsAreParsed**,
