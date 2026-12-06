@@ -124,6 +124,8 @@ abstract class FederationContract extends FunSuite:
 
   private val fast = RunConfig(fast = true, timeout = Some(100.ms))
   private val real = RunConfig(timeout = Some(60.ms))
+  // Long enough that late messages still find the receiver running, even under load.
+  private val longer = RunConfig(timeout = Some(200.ms))
   private def msgLatency(d: Duration) = InMemoryTransport((_, _, f) =>
     f match
       case _: Frame.Msg => d
@@ -178,7 +180,7 @@ abstract class FederationContract extends FunSuite:
     val r = merged(
       federationSync(
         Pipeline(Coordination.Decentralized, after = None, sinkMaxwait = Some(Duration.Zero)),
-        real,
+        longer,
         msgLatency(15.ms)
       )
     )
@@ -211,7 +213,11 @@ abstract class FederationContract extends FunSuite:
 
   test("federation (real time): maxwait 0 + absent_after 0 makes loop responses tardy"):
     val r = merged(
-      federationSync(Loop(Coordination.Decentralized, Some(Duration.Zero)), real, msgLatency(5.ms))
+      federationSync(
+        Loop(Coordination.Decentralized, Some(Duration.Zero)),
+        longer,
+        msgLatency(5.ms)
+      )
     )
     assert(r.valuesOf("main.cp.late").nonEmpty, norm(r).mkString("\n"))
 
