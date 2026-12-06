@@ -65,15 +65,23 @@ entity Run {
 -- lfc adds only the edge from the previous reaction (`addNodesAndEdges`); its transitive closure is
 -- the same order and gives the same levels. This project adds every pair, so that a reaction in
 -- another mode in between (010-modes) does not break the order of the others.
+-- Two reactions in different modes of their reactor are mutually exclusive (010-modes): lfc adds no
+-- order edge between them ("modes are always mutually exclusive"), and neither does this project.
 rule DeclarationOrderEdge {
     when: ReactionsCompared(a, b)
     requires: a.reaction.owner = b.reaction.owner
     requires: a.reaction.index < b.reaction.index
+    requires: not in_different_modes(a.reaction, b.reaction)
     ensures: PrecedenceEdge.created(before: a, after: b, cause: declaration_order)
 }
 
 -- A reaction precedes every reaction that has, as a trigger or a source, a port that the first one
--- writes or that receives the written value through connections without a logical delay.
+-- writes or that receives the written value through connections without a logical delay and
+-- without `~>`: a physical connection makes no edge (`Assembly` `isDelayed`). The path may pass
+-- through the ports of composites at any depth.
+-- Deviation: lfc (`addDownstreamReactions`) also drops a data edge between two reactions of one
+-- reactor in different modes. This project keeps it; it can only add a level or reject a loop
+-- through two exclusive modes that lfc accepts (docs/features/004-precedence-and-levels.md).
 rule DataDependencyEdge {
     when: ReactionsCompared(a, b)
     requires: undelayed_path(a.reaction, b.reaction)
@@ -89,8 +97,10 @@ rule LevelsAssigned {
 }
 
 -- A cycle of precedence edges is a causality loop: the program is rejected before the first tag,
--- and the error lists the reactions of the cycle. A logical delay (`after`, an action) makes no
--- edge, so it breaks the loop.
+-- and the error lists the reactions of the cycle. A logical delay (`after`, an action) or a
+-- physical connection (`~>`, LF `PhysicalConnectionCycle.lf`) makes no edge, so it breaks the
+-- loop. The loop is on reactions, not on reactors: a cycle of connections through a composite with
+-- independent paths inside is no causality loop.
 rule CausalityLoopRejected {
     when: ProgramAssembled(program)
     requires: program.cycle.count > 0

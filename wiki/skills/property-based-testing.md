@@ -58,6 +58,16 @@ the reference simulator, the graph oracle and the LF printer. `lf.test` depends 
   always have a **positive** delay: a cycle of `after 0` edges is Zeno and never reaches the
   timeout. With `genNet(loops = true)` backward edges may be undelayed (causality loops).
 - Nodes without inputs always get a timer, else the reaction has no trigger.
+- Since 2026-12-06 nodes may sit in up to two composites (`groups`, `groupParent`; the second may
+  sit inside the first). An edge between composites passes through pass-through ports `x<edge>`
+  (`RScope`, `NetSpec.route`); its delay is on the connection in the lowest common container.
+  The oracles stay flat because pass-through connections do not change the semantics. Random
+  composites make reactor-level loops that are no reaction-level loops (false loops), and
+  `toLf` prints the same composites, so the 022 differential test covers hierarchy too. Fixture
+  paths: `fired` reads node `j` at `spec.path(j)` (`g0.g1.n3`). `genNet(nested = false)` gives
+  flat networks. Mutation check: dropping the connections declared inside composites in
+  `Assembly.contribution` makes 2 properties of 004 fail; before, no generated network had a
+  composite, so the bug was invisible.
 - Timeout 40 ms; times are whole milliseconds, so tags collide often (good for tie-breaking bugs).
 
 ## Findings

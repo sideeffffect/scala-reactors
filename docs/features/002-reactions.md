@@ -96,6 +96,8 @@ flowchart LR
   the fault (see [Supervision](013-supervision.md)).
 - **ReactionDeclared**: a reaction gets the next index of its reactor. Its body source is kept,
   without outer braces and common indentation, for the LF exporter and the diagrams.
+- **StateDeclared**: a state variable keeps its name, its type and the source of its initial
+  value (`count`, `Int`, `0`), for the same tools.
 
 ## Order at one tag
 
@@ -117,7 +119,21 @@ sequenceDiagram
 - **ReactionsOfOneReactorRunInDeclarationOrder**: at one tag, the reactions of one reactor run
   one after the other, in declaration order.
 - **LastWriteWins**: when several reactions write one port at one tag, readers see the last write
-  in reaction order. Example: two timer reactions write 1, then 2; the reader sees 2.
+  in reaction order: the value of the write with the largest position. Example: three timer
+  reactions write 1, 2, then 3; the reader sees 3.
+- **ReactionRunsAtMostOncePerTag**: a reaction runs once at a tag, however many of its triggers
+  are present. Two timers at startup run their common reaction once (LF `DoubleTrigger.lf`); two
+  clocks into two inputs run it once per tag, with both values (`DoubleReaction.lf`). Triggers at
+  two microsteps of one time are two tags, so two runs (`Microsteps.lf`).
+
+```mermaid
+flowchart LR
+  t1["timer t1 (0, 0)"] --> r["reaction(t1, t2)<br/>runs once at (0, 0)"]
+  t2["timer t2 (0, 0)"] --> r
+  x["d.x at (0, 0)"] --> s["reaction(x, y)"]
+  y["d.y at (0, 1)"] --> s
+  s --> o["runs at (0, 0) and at (0, 1)"]
+```
 
 ## Pure and imperative reactions
 

@@ -114,6 +114,18 @@ rule ReactionDeclared {
     )
 }
 
+-- A declared state variable keeps its name, its type and the source of its initial value, for tools.
+rule StateDeclared {
+    when: StateDeclaredIn(owner, name, type_name, initial_source)
+    ensures: StateVariable.created(
+        owner: owner,
+        name: name,
+        type_name: type_name,
+        initial_source: initial_source,
+        value: evaluate(initial_source)
+    )
+}
+
 -- A state variable starts with its initial value at the start of the program.
 rule StateStartsWithInitialValue {
     when: ProgramStarts(state)
@@ -179,12 +191,24 @@ invariant ReactionsOfOneReactorRunInDeclarationOrder {
                 implies a.position < b.position
 }
 
--- When several reactions write one port at one tag, readers see the last write in reaction order.
+-- When several reactions write one port at one tag, readers see the last write in reaction order:
+-- the value of the write with the largest position at that tag.
 invariant LastWriteWins {
-    for a in PortWrites:
-        for b in PortWrites:
-            a.port = b.port and a.tag = b.tag and a.position < b.position
-                implies a.seen_downstream = b.value
+    for w in PortWrites:
+        for last in PortWrites:
+            w.port = last.port and w.tag = last.tag
+                and not PortWrites.any(o => o.port = last.port and o.tag = last.tag
+                    and o.position > last.position)
+                implies w.seen_downstream = last.value
+}
+
+-- A reaction runs at most once per tag, however many of its triggers are present (LF
+-- `DoubleTrigger.lf`, `DoubleReaction.lf`). Triggers at different microsteps are different tags
+-- (LF `Microsteps.lf`).
+invariant ReactionRunsAtMostOncePerTag {
+    for a in ReactionExecutions:
+        for b in ReactionExecutions:
+            a.reaction = b.reaction and a.tag = b.tag implies a = b
 }
 
 -- A pure reaction (a function of a snapshot to effects) has the same results as an imperative

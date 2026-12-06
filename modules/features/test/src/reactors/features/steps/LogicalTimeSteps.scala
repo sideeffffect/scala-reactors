@@ -6,21 +6,72 @@ import io.cucumber.datatable.DataTable
 import org.scalacheck.{Gen, Prop}
 import reactors.*
 import reactors.features.{Steps, World}
+import reactors.lf.LfParser
+import reactors.tools.{Elaborator, LfProgram, Validator}
 
 import scala.jdk.CollectionConverters.*
 
 object LogicalTimeSteps:
   val ord: Ordering[Tag] = Ordering[Tag]
 
-  /** Tags far from overflow, with small microsteps to make ties likely. */
-  val genTag: Gen[Tag] =
-    for
-      t <- Gen.oneOf(Gen.choose(0L, 5L), Gen.choose(0L, 1L << 50))
-      m <- Gen.choose(0L, 3L)
-    yield Tag(t, m)
+  private val Max = Long.MaxValue
+  private val Min = Long.MinValue
 
+  /** Tags with small microsteps to make ties likely; some near the largest time, forever, never. */
+  val genTag: Gen[Tag] =
+    val finite =
+      for
+        t <- Gen.oneOf(
+          Gen.choose(0L, 5L),
+          Gen.choose(0L, 1L << 50),
+          Gen.choose(Max - (1L << 20), Max - 1),
+          Gen.choose(Min + 1, Min + (1L << 20))
+        )
+        m <- Gen.choose(0L, 3L)
+      yield Tag(t, m)
+    Gen.frequency(8 -> finite, 1 -> Gen.const(Tag.Forever), 1 -> Gen.const(Tag.Never))
+
+  /** Delays: 0, small, large (overflow near the largest time), and forever. */
   val genDelay: Gen[Duration] =
-    Gen.oneOf(Gen.const(0L), Gen.choose(1L, 10L), Gen.choose(1L, 1L << 40)).map(Duration.nanos)
+    Gen
+      .frequency(
+        2 -> Gen.const(0L),
+        3 -> Gen.choose(1L, 10L),
+        3 -> Gen.choose(1L, 1L << 40),
+        2 -> Gen.choose(1L << 40, Max - 1),
+        1 -> Gen.const(Max)
+      )
+      .map(Duration.nanos)
+
+  /** Time values of both signs, near both limits, forever and never. */
+  val genTime: Gen[Duration] =
+    Gen
+      .frequency(
+        3 -> Gen.choose(-10L, 10L),
+        2 -> Gen.choose(0L, 1L << 40),
+        2 -> Gen.choose(Max - (1L << 20), Max - 1),
+        2 -> Gen.choose(Min + 1, Min + (1L << 20)),
+        2 -> Gen.choose(Min + 1, Max - 1),
+        1 -> Gen.const(Max),
+        1 -> Gen.const(Min)
+      )
+      .map(Duration.nanos)
+
+  def isFinite(d: Duration): Boolean = d != Duration.Forever && d != Duration.Never
+
+  /** The saturated value of an exact sum: forever above, never below the 64-bit range. */
+  def saturate(exact: BigInt): Duration =
+    if exact >= Max then Duration.Forever
+    else if exact <= Min then Duration.Never
+    else Duration.nanos(exact.toLong)
+
+  /** The delay rules of the spec, as a reference for the properties. */
+  def expectedDelay(t: Tag, d: Duration): Tag =
+    if t == Tag.Never then t
+    else if t.time == Max then Tag.Forever
+    else if d.isZero then t.nextMicrostep
+    else if d == Duration.Forever || BigInt(t.time) + d.toNanos >= Max then Tag.Forever
+    else Tag(t.time + d.toNanos, 0)
 
   /** Finite, non-zero durations that `show` prints with each unit. */
   val genShowable: Gen[Duration] =
@@ -29,12 +80,15 @@ object LogicalTimeSteps:
       n <- Gen.choose(-1000000L, 1000000L)
     yield Duration.nanos(n * k)
 
-  /** `"30 ms"` read as LF reads a time literal; None for an unknown unit. */
-  def read(lit: String): Option[Duration] =
-    lit.trim.split(' ') match
-      case Array("0")     => Some(Duration.Zero)
-      case Array(n, unit) => Duration.of(n.toLong, unit)
-      case _              => None
+  /** `lit` read by the product LF tools: the family's parser, the validator and the elaborator read
+    * it as the offset of a timer. None for a parse or validation error.
+    */
+  def read(lit: String)(using LfParser): Option[Duration] =
+    val text = s"target Scala\n\nmain reactor {\n  timer t($lit)\n}\n"
+    LfProgram.fromString(text).toOption.flatMap { p =>
+      if Validator.validate(p).exists(_.isError) then None
+      else Elaborator.assemble(p).toOption.flatMap(_.timers.headOption).map(_.offset)
+    }
 
   def check(name: String, p: Prop): Unit = PropertyCheck.run(name, p).orThrow
 
@@ -52,6 +106,18 @@ trait LogicalTimeSteps extends World:
     origin = Some(Tag(t.toNanos, m.toLong))
   }
 
+  Given("""the tag forever""") { () => origin = Some(Tag.Forever) }
+
+  Given("""the tag never""") { () => origin = Some(Tag.Never) }
+
+  Given("""a tag {duration} before forever""") { (d: Duration) =>
+    origin = Some(Tag(Long.MaxValue - d.toNanos, 0L))
+  }
+
+  Given("""a tag {duration} after never""") { (d: Duration) =>
+    origin = Some(Tag(Long.MinValue + d.toNanos, 0L))
+  }
+
   When("""that tag is delayed by {duration}""") { (d: Duration) =>
     delayed = Some(theTag.delay(d))
   }
@@ -66,6 +132,102 @@ trait LogicalTimeSteps extends World:
 
   Then("""the delayed tag is the tag forever""") { () =>
     Steps.equal(theDelayed, Tag.Forever, "delayed tag")
+  }
+
+  Then("""the delayed tag is the tag never""") { () =>
+    Steps.equal(theDelayed, Tag.Never, "delayed tag")
+  }
+
+  Then("""the delayed tag is {duration} before forever at microstep {int}""") {
+    (d: Duration, m: Int) =>
+      Steps.equal(theDelayed, Tag(Long.MaxValue - d.toNanos, m.toLong), "delayed tag")
+  }
+
+  Then("""the delayed tag is {duration} after never at microstep {int}""") {
+    (d: Duration, m: Int) =>
+      Steps.equal(theDelayed, Tag(Long.MinValue + d.toNanos, m.toLong), "delayed tag")
+  }
+
+  Then("""a tag {duration} before forever delayed by {duration} is the tag forever""") {
+    (b: Duration, d: Duration) =>
+      Steps.equal(Tag(Long.MaxValue - b.toNanos, 0L).delay(d), Tag.Forever, "delayed tag")
+  }
+
+  Then("""a tag at time {duration} delayed by forever is the tag forever""") { (t: Duration) =>
+    Steps.equal(Tag(t.toNanos, 0L).delay(Duration.Forever), Tag.Forever, "delayed tag")
+  }
+
+  Then("""for any delay, a delay of the tag forever is the tag forever""") { () =>
+    check("DelayOfForever", Prop.forAll(genDelay)(d => Tag.Forever.delay(d) == Tag.Forever))
+  }
+
+  Then("""for any delay, a delay of the tag never is the tag never""") { () =>
+    check("DelayOfNever", Prop.forAll(genDelay)(d => Tag.Never.delay(d) == Tag.Never))
+  }
+
+  Then("""the tag forever is at the largest time""") { () =>
+    Steps.equal(Tag.Forever.time, Long.MaxValue, "time of forever")
+  }
+
+  Then("""the tag never is at the smallest time""") { () =>
+    Steps.equal(Tag.Never.time, Long.MinValue, "time of never")
+  }
+
+  Then("""for any finite tag, never is before it and forever is after it""") { () =>
+    check(
+      "ForeverAndNeverBound",
+      Prop.forAll(genTag.suchThat(t => t != Tag.Forever && t != Tag.Never)) { t =>
+        ord.lt(Tag.Never, t) && ord.lt(t, Tag.Forever)
+      }
+    )
+  }
+
+  Then("""the time value forever is {long} nanoseconds""") { (n: Long) =>
+    Steps.equal(Duration.Forever.toNanos, n, "forever")
+  }
+
+  Then("""the time value never is {long} nanoseconds""") { (n: Long) =>
+    Steps.equal(Duration.Never.toNanos, n, "never")
+  }
+
+  Then("""the time value never is not zero""") { () =>
+    Steps.check(!Duration.Never.isZero, "never is zero")
+  }
+
+  Then("""the time value never is shown as {string}""") { (s: String) =>
+    Steps.equal(Duration.Never.show, s, "show of never")
+  }
+
+  Then("""the time value never plus forever is never""") { () =>
+    Steps.equal(Duration.Never + Duration.Forever, Duration.Never, "never + forever")
+    Steps.equal(Duration.Forever + Duration.Never, Duration.Never, "forever + never")
+  }
+
+  Then("""{duration} before forever plus {duration} is forever""") { (b: Duration, d: Duration) =>
+    Steps.equal(Duration.nanos(Long.MaxValue - b.toNanos) + d, Duration.Forever, "sum")
+  }
+
+  Then("""{duration} after never minus {duration} is never""") { (b: Duration, d: Duration) =>
+    Steps.equal(Duration.nanos(Long.MinValue + b.toNanos) - d, Duration.Never, "difference")
+  }
+
+  Then("""for any time value, adding never on either side gives never""") { () =>
+    check(
+      "NeverAbsorbsAddition",
+      Prop.forAll(genTime) { d =>
+        d + Duration.Never == Duration.Never && Duration.Never + d == Duration.Never
+      }
+    )
+  }
+
+  Then("""for any two finite time values, addition and subtraction saturate""") { () =>
+    check(
+      "AdditionSaturates",
+      Prop.forAll(genTime.suchThat(isFinite), genTime.suchThat(isFinite)) { (a, b) =>
+        a + b == saturate(BigInt(a.toNanos) + b.toNanos) &&
+        a - b == saturate(BigInt(a.toNanos) - b.toNanos)
+      }
+    )
   }
 
   Then("""that tag is before the tag at time {duration} and microstep {int}""") {
@@ -91,11 +253,11 @@ trait LogicalTimeSteps extends World:
   }
 
   Then("""the time literal {string} is {long} nanoseconds""") { (lit: String, n: Long) =>
-    Steps.equal(read(lit).map(_.toNanos), Some(n), lit)
+    Steps.equal(read(lit)(using family.parser).map(_.toNanos), Some(n), lit)
   }
 
   Then("""the time literal {string} is not a time value""") { (lit: String) =>
-    Steps.equal(read(lit), None, lit)
+    Steps.equal(read(lit)(using family.parser), None, lit)
   }
 
   Then("""the time units are exactly these, with their aliases:""") { (table: DataTable) =>
@@ -136,16 +298,8 @@ trait LogicalTimeSteps extends World:
     check("DelayForever", Prop.forAll(genTag)(t => t.delay(Duration.Forever) == Tag.Forever))
   }
 
-  Then(
-    """for any tag and delay, delay 0 is the next microstep and a positive delay resets the microstep"""
-  ) { () =>
-    check(
-      "DelayRules",
-      Prop.forAll(genTag, genDelay) { (t, d) =>
-        if d.isZero then t.delay(d) == t.nextMicrostep
-        else t.delay(d) == Tag(t.time + d.toNanos, 0)
-      }
-    )
+  Then("""for any tag and delay, the delayed tag follows the delay rules""") { () =>
+    check("DelayRules", Prop.forAll(genTag, genDelay)((t, d) => t.delay(d) == expectedDelay(t, d)))
   }
 
   Then("""for any tag and delay, the delayed tag has a microstep of at least 0""") { () =>
@@ -185,7 +339,13 @@ trait LogicalTimeSteps extends World:
   }
 
   Then("""for any tag and delay, the delayed tag is strictly later""") { () =>
-    check("DelayIncreasesTag", Prop.forAll(genTag, genDelay)((t, d) => ord.lt(t, t.delay(d))))
+    check(
+      "DelayIncreasesTag",
+      Prop.forAll(genTag, genDelay) { (t, d) =>
+        val r = t.delay(d)
+        r == Tag.Forever || r == Tag.Never || ord.lt(t, r)
+      }
+    )
   }
 
   Then("""for any two tags and one delay, the delayed tags keep their order""") { () =>
@@ -237,23 +397,37 @@ trait LogicalTimeSteps extends World:
   }
 
   Then("""for any time value, reading its shown form gives the same time value""") { () =>
-    check("ShowThenReadIsIdentity", Prop.forAll(genShowable)(d => read(d.show).contains(d)))
+    check(
+      "ShowThenReadIsIdentity",
+      Prop.forAll(genShowable.map(d => Duration.nanos(math.abs(d.toNanos)))) { d =>
+        read(d.show)(using family.parser).contains(d)
+      }
+    )
   }
 
   Then("""for any time value, adding forever on either side gives forever""") { () =>
     check(
       "ForeverAbsorbsAddition",
-      Prop.forAll(genDelay) { d =>
+      Prop.forAll(genTime.suchThat(_ != Duration.Never)) { d =>
         d + Duration.Forever == Duration.Forever && Duration.Forever + d == Duration.Forever
       }
     )
   }
 
-  Then("""for any three time values, addition is commutative and associative""") { () =>
+  Then(
+    """for any three time values, addition is commutative, and associative when none is negative"""
+  ) { () =>
+    def nonNegative(d: Duration) = d.toNanos >= 0 || d == Duration.Never
     check(
-      "AdditionIsCommutativeAndAssociative",
-      Prop.forAll(genDelay, genDelay, genDelay) { (a, b, c) =>
-        a + b == b + a && (a + b) + c == a + (b + c)
-      }
+      "AdditionIsCommutative",
+      Prop.forAll(genTime, genTime)((a, b) => a + b == b + a)
+    )
+    check(
+      "AdditionIsAssociative",
+      Prop.forAll(
+        genTime.suchThat(nonNegative),
+        genTime.suchThat(nonNegative),
+        genTime.suchThat(nonNegative)
+      )((a, b, c) => (a + b) + c == a + (b + c))
     )
   }

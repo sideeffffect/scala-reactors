@@ -61,6 +61,34 @@ flowchart TB
   - `connect(s.in, t.in)`: `main.s.in cannot be a source here`.
   - `connect(a.out, b.out)`: `main.b.out cannot be a destination here`.
   - two connections into `s.in`: `port main.s.in has 2 sources; at most one is allowed`.
+  - `connect(e.out, m.d.in)` (a grandchild's input): `main.m.d.in cannot be a destination here`.
+    A connection never skips a level; the composite `m` must pass the value on.
+
+A composite passes a value down and up at the same tag (LF `Hierarchy.lf`, `SendingInside.lf`):
+
+```mermaid
+flowchart LR
+  e["main.e.out"] --> mi
+  subgraph m["main.m"]
+    mi["m.in"] --> di["m.d.in"]
+    subgraph d["m.d (Doubler)"]
+      di --> do["m.d.out"]
+    end
+    do --> mo["m.out"]
+  end
+  mo --> r["main.r.in"]
+```
+
+```scala
+final class Middle extends Reactor:
+  val in = input[Int]; val out = output[Int]
+  val d = child(Doubler())
+  connect(in, d.in)   // down: container input -> child input
+  connect(d.out, out) // up: child output -> container output
+```
+
+Different widths on the two sides of a connection are a warning, as in LF; the surplus channels
+stay unconnected (`WidthMismatchWarns` in [Banks and multiports](011-banks-and-multiports.md)).
 
 ## When the value arrives
 
@@ -83,9 +111,16 @@ sequenceDiagram
   [Precedence and levels](004-precedence-and-levels.md)).
 - **DelayedConnectionDelivers**: `after d` delivers the final value of the source at
   `tag.delay(d)` (see [Logical time](001-logical-time.md)). `after 0` is one microstep later.
+  When two reactions write the port at one tag, the last write is delivered. Several messages can
+  be in flight on one connection: with a counter every 1 s and `after 2 s`, the values arrive at
+  2 s, 3 s, 4 s, ... in order (LF `AfterOverlapped.lf`).
 - **PhysicalConnectionDelivers**: `~>` delivers at the physical time of sending plus the delay, at
   microstep 0. The tag is not deterministic. If that tag is not after the sending tag (fast mode
-  runs ahead of the clock), the value comes one microstep later.
+  runs ahead of the clock), the value comes one microstep later. The scenarios prove that the
+  physical clock is used: a sender that is busy for 30 ms at startup (logical tag `(0, 0)`)
+  records the physical time of sending, and the value arrives no earlier than that time plus the
+  delay; a direct connection from the same sender still delivers at `(0, 0)`. In fast mode, a
+  value sent at 10 s arrives at `(10 s, 1)`, not at `(10 s + d, 0)`.
 - **PortsAreAbsentAtTheNextTag**: a port is present only at the tag of its value. A value that no
   reaction reads at that tag is lost.
 
@@ -121,7 +156,5 @@ Invariants:
 - **Two events at one tag on one delayed connection** pile up to later microsteps, as for actions
   (see [Action Collision Semantics](../../wiki/reactors/action-collision-semantics.md) and
   [Logical actions](006-logical-actions.md)).
-- **Width mismatch** of a connection is a warning, as in LF; banks and multiports are in
-  [Banks and multiports](011-banks-and-multiports.md).
 - Otherwise none: one source per destination, one level of hierarchy, `after 0` = one microstep
   and the physical tag rule are those of the LF handbook and the thesis.

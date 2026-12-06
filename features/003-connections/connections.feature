@@ -9,11 +9,24 @@ Feature: Connections
     Given a counter connected to a doubler connected to a sink, with a direct connection
     Then the program assembles with the connections "main.c.out -> main.d.in, main.d.out -> main.s.in"
 
+  @obligation:rule-success.ConnectionAccepted @obligation:rule-success.DirectConnectionDelivers
+  Scenario: rule ConnectionAccepted — container input to child input and child output to container output (LF Hierarchy.lf, SendingInside.lf)
+    Given a value that passes down into a composite and up out of it
+    Then the program assembles with the connections "main.e.out -> main.m.in, main.m.out -> main.r.in, main.m.in -> main.m.d.in, main.m.d.out -> main.m.out"
+    When the program runs in fast mode with timeout 10 ms
+    Then the linked receiver gets 42 at the tag (0 ms, 0)
+
+  @obligation:rule-failure.ConnectionAccepted.2
+  Scenario: rule ConnectionAccepted — a connection to the input of a grandchild skips a level and is rejected
+    Given a connection from a child output to the input of a grandchild
+    Then assembly rejects the program with an error that contains "main.m.d.in cannot be a destination here"
+
   @obligation:rule-failure.ConnectionAccepted.1
   Scenario: rule ConnectionAccepted — an input of a child cannot be the source of a connection
     Given a connection from the input of one child to the input of another child
     Then assembly rejects the program with an error that contains "main.s.in cannot be a source here"
     And a connection from a child input to a child output also fails with "cannot be a source"
+    And a connection from the output of a grandchild also fails with "main.m.d.out cannot be a source here"
 
   @obligation:rule-failure.ConnectionAccepted.2
   Scenario: rule ConnectionAccepted — an output of a child cannot be the destination of a connection
@@ -45,6 +58,18 @@ Feature: Connections
     When the program runs in fast mode with timeout 3 s
     Then the first value of port "main.d.out" is 2 at the tag (0 ms, 1)
 
+  @obligation:rule-success.DelayedConnectionDelivers
+  Scenario: rule DelayedConnectionDelivers — several messages in flight on one after connection all arrive, in order (LF AfterOverlapped.lf)
+    Given a counter connected to a doubler connected to a sink, with a connection after 2 s
+    When the program runs in fast mode with timeout 5 s
+    Then the run writes 2, 4, 6, 8 to port "main.d.out" at the tags (2 s, 0), (3 s, 0), (4 s, 0), (5 s, 0)
+
+  @obligation:rule-success.DelayedConnectionDelivers
+  Scenario: rule DelayedConnectionDelivers — after carries the final value of a tag: two writes at one tag deliver the last
+    Given two reactions that write 1 and then 2 to one output at startup, connected after 1 ms
+    When the program runs in fast mode with timeout 10 ms
+    Then the linked receiver gets 2 at the tag (1 ms, 0)
+
   @obligation:rule-failure.DelayedConnectionDelivers.1
   Scenario: rule DelayedConnectionDelivers — a direct connection does not delay
     Given a counter connected to a doubler connected to a sink, with a direct connection
@@ -52,22 +77,31 @@ Feature: Connections
     Then the first value of port "main.d.out" is 2 at the tag (0 ms, 0)
 
   @obligation:rule-success.PhysicalConnectionDelivers @obligation:rule-entity-creation.PhysicalConnectionDelivers.1
-  Scenario: rule PhysicalConnectionDelivers — a physical connection delivers at a later tag
-    Given a source that sends 42 at startup over a physical connection
-    When the program runs in fast mode with timeout 1 s
-    Then the linked receiver gets 42 at a tag after (0 ms, 0)
+  Scenario: rule PhysicalConnectionDelivers — a physical connection delivers at the physical time of sending, not at the logical tag
+    Given a source that is busy for 30 ms at startup, then sends 42 over a physical connection
+    When the program runs in real time with timeout 300 ms
+    Then the source sent at a physical time of at least 30 ms after the start
+    And the linked receiver gets 42 at a tag no earlier than the physical time of sending plus 0 ms
 
   @obligation:rule-success.PhysicalConnectionDelivers
-  Scenario: rule PhysicalConnectionDelivers — a physical connection with a delay delivers at least that delay later
-    Given a source that sends 42 at startup over a physical connection after 5 ms
-    When the program runs in fast mode with timeout 1 s
-    Then the linked receiver gets 42 at a tag after (5 ms, 0)
+  Scenario: rule PhysicalConnectionDelivers — a physical connection after d delivers at the physical time of sending plus d
+    Given a source that is busy for 30 ms at startup, then sends 42 over a physical connection after 5 ms
+    When the program runs in real time with timeout 300 ms
+    Then the source sent at a physical time of at least 30 ms after the start
+    And the linked receiver gets 42 at a tag no earlier than the physical time of sending plus 5 ms
+
+  @obligation:rule-success.PhysicalConnectionDelivers
+  Scenario: rule PhysicalConnectionDelivers — when fast mode runs ahead of the clock, the value comes one microstep after the sending tag
+    Given a timer at 10 s that sends 42 over a physical connection after 5 ms
+    When the program runs in fast mode with timeout 20 s
+    Then the linked receiver gets 42 at the tag (10 s, 1)
 
   @obligation:rule-failure.PhysicalConnectionDelivers.1
-  Scenario: rule PhysicalConnectionDelivers — in real time, a direct connection still delivers at the sending tag
-    Given a source that sends 42 at startup over a direct connection
-    When the program runs in real time with timeout 20 ms
-    Then the linked receiver gets 42 at the tag (0 ms, 0)
+  Scenario: rule PhysicalConnectionDelivers — a direct connection ignores physical time: a busy sender still delivers at its logical tag
+    Given a source that is busy for 30 ms at startup, then sends 42 over a direct connection
+    When the program runs in real time with timeout 300 ms
+    Then the source sent at a physical time of at least 30 ms after the start
+    And the linked receiver gets 42 at the tag (0 ms, 0)
 
   @obligation:invariant.DelayedMessagesArriveLater
   Scenario: invariant DelayedMessagesArriveLater — a delayed connection always delivers at the delayed tag

@@ -8,13 +8,15 @@ Feature: Reactions
     Given a reactor with three reactions, the second named "ticked"
     Then the reactions of the program are named "main.reaction_1, main.ticked, main.reaction_3"
 
+  @obligation:rule-entity-creation.ReactionDeclared.1
   Scenario: rule ReactionDeclared — the body source is kept without braces and common indentation
     Then the body source of the doubling reaction is "out.set(in.get * 2)"
     And the body source of the pure doubling reaction starts with "v =>"
     And a body that starts on its own line keeps its relative indentation
     And a body that starts after other text loses only the common indentation
 
-  Scenario: metadata — names and types of ports and state, and the source of the initial value
+  @obligation:rule-success.StateDeclared @obligation:rule-entity-creation.StateDeclared.1
+  Scenario: rule StateDeclared — names and types of ports and state, and the source of the initial value
     Then the input of the doubler is named "in" with type "Int"
     And the state of the counter is named "count" with type "Int" and initial value "0"
 
@@ -92,6 +94,33 @@ Feature: Reactions
     Given two reactions of one reactor that write 1 and then 2 to one output, read by a parent
     When the program runs in fast mode with timeout 3 s
     Then the run writes 2 to port "main.seen" at the tags (0 s, 0)
+
+  @obligation:invariant.LastWriteWins
+  Scenario: invariant LastWriteWins — three reactions write one output: readers see the write with the largest position
+    Given three reactions of one reactor that write 1, 2 and then 3 to one output, read by a parent
+    When the program runs in fast mode with timeout 3 s
+    Then the run writes 3 to port "main.seen" at the tags (0 s, 0)
+
+  @obligation:invariant.ReactionRunsAtMostOncePerTag
+  Scenario: invariant ReactionRunsAtMostOncePerTag — two timers present at one tag run their reaction once (LF DoubleTrigger.lf)
+    Given one reaction triggered by two timers that both fire at startup
+    When the program runs in fast mode with timeout 1 s
+    Then the reaction "both" runs once at each of the tags (0 s, 0)
+    And the run writes 1 to port "main.out" at the tags (0 s, 0)
+
+  @obligation:invariant.ReactionRunsAtMostOncePerTag
+  Scenario: invariant ReactionRunsAtMostOncePerTag — two inputs present at one tag run their reaction once, with both values (LF DoubleReaction.lf)
+    Given two clocks connected to the two inputs of one reaction
+    When the program runs in fast mode with timeout 3 s
+    Then the reaction "sum" runs once at each of the tags (0 s, 0), (1 s, 0), (2 s, 0), (3 s, 0)
+    And the run writes 2, 4, 6, 8 to port "main.d.out" at the tags (0 s, 0), (1 s, 0), (2 s, 0), (3 s, 0)
+
+  @obligation:invariant.ReactionRunsAtMostOncePerTag @obligation:rule-success.ReactionTriggered
+  Scenario: invariant ReactionRunsAtMostOncePerTag — inputs at two microsteps of one time are two tags: two runs, each with one input (LF Microsteps.lf)
+    Given one reaction triggered by two inputs, set at startup and one microstep later
+    When the program runs in fast mode with timeout 1 s
+    Then the reaction "sum" runs once at each of the tags (0 s, 0), (0 s, 1)
+    And the run writes 1, 10 to port "main.d.out" at the tags (0 s, 0), (0 s, 1)
 
   @obligation:invariant.PureReactionsEqualImperativeOnes
   Scenario: invariant PureReactionsEqualImperativeOnes — a pure doubler gives the values of an imperative one
