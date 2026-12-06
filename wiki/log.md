@@ -684,3 +684,10 @@
 
 ## [2026-12-06] lint | exclusive-mode loops merge
 - Script: `python3 scripts/wiki-lint.py`; removed the contradiction on lfc enclave keepalive.
+
+## [2026-12-06] learn | merge breakage: constructor proxy shadowing
+- The deadline-priority merge (821b579) broke `features.test.compile`: a local `class Sink` in DeadlineSteps was shadowed by a new top-level `object Sink` in package `reactors` from a parallel branch ("Reference to constructor proxy ... shadows outer reference"; fix: `new Sink(...)`). Each branch was green alone.
+- Gotcha: `./mill __.test | tail -2` returns tail's exit code; the failure was hidden. Use `set -o pipefail` (or grep for `FAILED`) when piping build output.
+
+## [2026-12-06] lint | merge fix
+- Script: `python3 scripts/wiki-lint.py`.

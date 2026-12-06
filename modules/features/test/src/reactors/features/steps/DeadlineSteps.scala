@@ -220,7 +220,7 @@ final class DeadlineBanksProbe extends Reactor:
     reaction(in).named("r")(()).deadline(dead)(())
   val rp: Bank[Member] = bankNamed("rp", 4)(Member(_))
   val sinks: Vector[Sink] =
-    Vector(14, 12, 11, 13).zipWithIndex.map((d, i) => childNamed(s"s${i + 1}", Sink(d.ms)))
+    Vector(14, 12, 11, 13).zipWithIndex.map((d, i) => childNamed(s"s${i + 1}", new Sink(d.ms)))
   connectAll(Vector(rp.ports(_.out)), sinks.map(_.in), iterated = false, None, physical = false)
 
 /** Equal deadlines: `a` (declared first) has a reaction to the timer without a deadline (level 0)
