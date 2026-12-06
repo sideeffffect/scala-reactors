@@ -767,3 +767,8 @@
 
 ## [2026-12-06] lint | obligation tag lint merge
 - Script: `python3 scripts/wiki-lint.py`.
+
+## [2026-12-06] lint | obligation tag lint merge (2269745..80857c0)
+- Checked the new Allium Features sections (tag lint, split skill): `ObligationTagLint.scala` (`MaxTags`, `allowList`), `BankOf`, `TypelevelFeaturesSuite` (in `Glue.scala`) exist.
+- Stale: the Status section's "528 scenarios run per family" predates the split that added 33 scenarios; marked as the pre-split count.
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.

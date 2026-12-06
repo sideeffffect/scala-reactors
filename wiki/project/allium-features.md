@@ -129,7 +129,7 @@ scenario that proves the failure of another rule: name both in the head,
 All 28 features exist 1:1:1. `allium plan` gives 827 obligations: 196 `rule_success`, 208
 `rule_failure`, 46 `rule_entity_creation`, 95 `invariant`, 15 `config_default`, 8 `derived`,
 3 `projection` (all covered by scenarios) and 256 shape obligations (`entity_fields`,
-`entity_optional`, `entity_relationship`; out of scope). 528 scenarios run per family
+`entity_optional`, `entity_relationship`; out of scope). 528 scenarios ran per family before the tag-lint split (33 more, see below)
 (Scenario Outline rows counted), plus 5 `@cross` scenarios. Every old munit suite is ported and
 deleted; `./mill __.test` runs only `CoverageGateSuite`, the two family runners and
 `CrossFeaturesSuite` (about 45 s per family).
