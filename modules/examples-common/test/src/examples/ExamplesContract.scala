@@ -44,7 +44,8 @@ object Examples:
     )
 
   /** The top-level examples with a main reactor of the same name. */
-  val named: Vector[String] = Vector("HelloWorld", "Pipeline", "Modes", "BankMesh", "Spacing")
+  val named: Vector[String] =
+    Vector("HelloWorld", "Pipeline", "Modes", "BankMesh", "Spacing", "PrimaryBackup")
 
   def example(name: String): (() => Reactor, RunConfig) = mainOf(lfDir.resolve(s"$name.lf"), name)
 
@@ -110,6 +111,34 @@ abstract class ExamplesContract extends munit.FunSuite:
     val r = run("Spacing")
     assertEquals(r.valuesOf("main.out"), Vector(ms(100) -> 1, ms(110) -> 2, ms(120) -> 3))
     assertEquals(r.valuesOf("main.late").map(_._2), Vector("done at 120 ms"))
+
+  test("PrimaryBackup: restart after a crash, backup after a hang"):
+    val r = run("PrimaryBackup")
+    val applied = r.valuesOf("main.act.applied").map((t, v) => (t.time / 1000000L, v))
+    // Primary (2 * reading) until it crashes at 40 ms (restart) and hangs from 120 ms; the
+    // watchdog expires at 135 ms; the backup (1 * reading) from 140 ms.
+    val primary =
+      Vector(0, 10, 20, 30, 50, 60, 70, 80, 90, 100, 110).map(t => (t.toLong, 2 * (t / 10 + 1)))
+    val backup = (140 to 200 by 10).map(t => (t.toLong, t / 10 + 1)).toVector
+    assertEquals(applied, primary ++ backup)
+    val log = r.valuesOf("main.log.line").map((t, v) => (t.time / 1000000L, t.microstep, v))
+    assertEquals(
+      log,
+      Vector(
+        (
+          40L,
+          1L,
+          Fault
+            .Crashed(
+              "main.p",
+              "main.p.reaction_1",
+              "java.lang.IllegalArgumentException: bad reading -1"
+            )
+            .toString
+        ),
+        (135L, 1L, Fault.WatchdogExpired("main.p", "main.p.alive").toString)
+      )
+    )
 
   test("Scala -> LF round trip: exported LF equals the source LF (normalized)"):
     named.foreach { name =>

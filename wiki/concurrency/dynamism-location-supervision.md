@@ -102,6 +102,9 @@ timing fault that is detected at a known logical time.
   ([Runtime Implementation](../project/runtime-implementation.md)).
 - A reactor-style "supervisor" fits as: a watchdog or deadline detects the fault; a mode switch
   moves to a fallback; a reset mode re-initializes state at a tag. All deterministic.
+  Implemented 2026-12-06 as OTP-style supervisors whose faults are logical events (restart,
+  stop, escalate, intensity in logical time, fallback mode): see
+  [Deterministic Supervision](../project/deterministic-supervision.md).
 - An actor edge (Pekko or Erlang messages entering as physical actions) is the clean boundary:
   dynamism and supervision outside, determinism inside. Own idea.
 - If mutations are added: restrict them to tag boundaries and recompute levels incrementally only
@@ -115,3 +118,4 @@ timing fault that is detected at a known logical time.
 - [Federated Execution](../scheduling/federated-execution.md)
 - [Maxwait Coordination Patterns](../scheduling/maxwait-patterns.md)
 - [Deterministic Concurrency](../determinism/deterministic-concurrency.md)
+- [Deterministic Supervision](../project/deterministic-supervision.md)

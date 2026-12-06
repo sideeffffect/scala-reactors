@@ -47,6 +47,7 @@ final class Assembly private (
     val timers: Vector[Timer],
     val actions: Vector[Action[?]],
     val watchdogs: Vector[Watchdog],
+    val supervisors: Vector[Supervisor],
     val states: Vector[State[?]],
     val modes: Vector[Mode],
     val edges: Vector[ChannelEdge],
@@ -112,6 +113,42 @@ final class Assembly private (
     edges.foreach(e => b(e.src) += e)
     b.map(_.result())
 
+  /** Supervisor id of each supervised child, by reactor id. */
+  val supervisedBy: Map[Int, Int] =
+    supervisors.zipWithIndex.flatMap((s, i) => s.children.map(c => reactorId(c) -> i)).toMap
+
+  /** Nearest supervisor that covers each reactor: (supervisor id, reactor id of its supervised
+    * child that contains the reactor).
+    */
+  val cover: Vector[Option[(Int, Int)]] = reactors.map { r =>
+    // Within the reactor's enclave: an enclave root ends the walk.
+    Iterator
+      .iterate(Option(r))(x => x.filterNot(y => y.isEnclave && (y ne main)).flatMap(_.parent))
+      .takeWhile(_.isDefined)
+      .flatten
+      .map(reactorId)
+      .collectFirst { case id if supervisedBy.contains(id) => (supervisedBy(id), id) }
+  }
+
+  /** Reactor ids of the subtree of each reactor, itself included. */
+  val subtree: Vector[Set[Int]] =
+    val b = Array.fill(reactors.size)(Set.empty[Int])
+    reactors.foreach { r =>
+      val id = reactorId(r)
+      Iterator
+        .iterate(Option(r))(_.flatMap(_.parent))
+        .takeWhile(_.isDefined)
+        .flatten
+        .foreach(a => b(reactorId(a)) += id)
+    }
+    b.toVector
+
+  /** Supervisor id watching each watchdog id. */
+  val watchedBy: Map[Int, Int] =
+    supervisors.zipWithIndex
+      .flatMap((s, i) => s.strategy.watched.map(w => watchdogId(w) -> i))
+      .toMap
+
   val portChains: Vector[List[Mode]] = ports.map(p => Assembly.reactorChain(p.owner))
   val timerChains: Vector[List[Mode]] = timers.map(Assembly.elementChain)
   val actionChains: Vector[List[Mode]] = actions.map(Assembly.elementChain)
@@ -161,8 +198,12 @@ object Assembly:
       p.channels.map(c => c: Port[?])
     }
     val timers = collect { case Decl.TimerDecl(t) => Vector(t) }
-    val actions = collect { case Decl.ActionDecl(a) => Vector(a) }
+    val actions = collect {
+      case Decl.ActionDecl(a)     => Vector(a)
+      case Decl.SupervisorDecl(s) => Vector(s.faults)
+    }
     val watchdogs = collect { case Decl.WatchdogDecl(w) => Vector(w) }
+    val supervisors = collect { case Decl.SupervisorDecl(s) => Vector(s) }
     val states = collect { case Decl.StateDecl(s) => Vector(s) }
     val modes = collect { case Decl.ModeDecl(m) => Vector(m) }
     val connections = collect { case Decl.ConnectionDecl(c) => Vector(c) }
@@ -241,6 +282,36 @@ object Assembly:
         case a: Action[?] if a.owner eq w.owner => ()
         case e => errors += s"watchdog $w: effect $e is not an action of ${w.owner}"
       }
+    }
+
+    // Supervisors: direct children, each supervised once, in the owner's enclave.
+    def inside(r: Reactor, top: Reactor): Boolean =
+      (r eq top) || r.parent.exists(inside(_, top))
+    val supervisedOnce = mutable.Map.empty[Reactor, Supervisor]
+    supervisors.foreach { s =>
+      if s.children.isEmpty then errors += s"supervisor $s has no children"
+      s.children.foreach { c =>
+        if !c.parent.exists(_ eq s.owner) then
+          errors += s"supervisor $s: $c is not a child of ${s.owner}"
+        else if enclaveIds(reactorIds(c)) != enclaveIds(reactorIds(s.owner)) then
+          errors += s"supervisor $s: $c is an enclave; supervise inside the enclave"
+        else if rs.exists(x => x.isEnclave && (x ne c) && inside(x, c)) then
+          errors += s"supervisor $s: $c contains an enclave; supervise inside the enclave"
+        supervisedOnce.get(c) match
+          case Some(o) => errors += s"$c has two supervisors: $o and $s"
+          case None    => supervisedOnce(c) = s
+      }
+      s.strategy.watched.foreach { w =>
+        if !s.children.exists(inside(w.owner, _)) then
+          errors += s"supervisor $s watches $w, which is not in a supervised child"
+      }
+      val directives = s.strategy.default +: s.strategy.rules.map(_._2)
+      directives.foreach {
+        case Directive.Switch(t) if t.mode.owner ne s.owner =>
+          errors += s"supervisor $s switches to ${t.mode}, which is not a mode of ${s.owner}"
+        case _ => ()
+      }
+      if s.strategy.maxRestarts < 0 then errors += s"supervisor $s: maxRestarts is negative"
     }
 
     final case class Pre(
@@ -479,6 +550,7 @@ object Assembly:
       timers,
       actions,
       watchdogs,
+      supervisors,
       states,
       modes,
       edges,
