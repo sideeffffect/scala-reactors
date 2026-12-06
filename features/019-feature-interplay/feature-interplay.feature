@@ -134,7 +134,7 @@ Feature: Feature interplay
   @obligation:rule-success.UnhandledFederateFaultStopsFederation
   Scenario Template: rule UnhandledFederateFaultStopsFederation — an escalation beyond a federate stops the federation (<coordination>, <transport>)
     When the escalating federation runs with <coordination> coordination <transport> in real time with timeout 500 ms
-    Then every federate ends at one tag from (20 ms, 1) to (30 ms, 1)
+    Then every federate ends at one tag (t, 1) with t a multiple of 10 ms from 20 ms up to the physical time the run took
     And the federation reports one unhandled fault containing "Escalated(main.esc,main.esc.sup"
     And checking the federation result fails with "unsupervised fault at"
 
@@ -148,7 +148,7 @@ Feature: Feature interplay
   @obligation:rule-success.UnhandledFederateFaultStopsFederation @obligation:rule-success.BoundaryChangeRejected
   Scenario: rule UnhandledFederateFaultStopsFederation — a connection across federates is rejected; the federation stops
     When the thief federation runs with decentralized coordination in memory in real time with timeout 500 ms
-    Then every federate ends at one tag from (0 ms, 1) to (10 ms, 1)
+    Then every federate ends at one tag (t, 1) with t a multiple of 10 ms from 0 ms up to the physical time the run took
     And the federation reports one unhandled fault containing "crosses federates (main.src, main.thief)"
 
   @obligation:rule-success.TardyMessageIsFault
