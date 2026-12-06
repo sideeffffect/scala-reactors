@@ -702,3 +702,23 @@
 
 ## [2026-12-06] lint | features 020-028 merge
 - Script: `python3 scripts/wiki-lint.py`.
+
+## [2026-12-06] ingest | Parameters, imports, inheritance upstream
+- Raw: raw/lingua-franca/2026-12-06-parameters-imports-inheritance-upstream.md
+- Updated: LF Tools
+
+## [2026-12-06] learn | Features 029–032 (determinism, inheritance, parameters, imports)
+- 029-determinism: observer (trace) defined; invariants across runs, workers, seeds, families, transports; random body durations and transport jitter; oracle validation with a test-only bad scheduler.
+- 030 inheritance, 031 parameters (CLI overrides), 032 imports: new features, LF -> Scala -> run.
+- Not covered (argued): lf_async/lf_await, UCLID5/Lean, tracing, logging/single-threaded target properties, clock sync, LET, LF packages.
+- Updated: Allium Features, LF Tools, Federation Implementation, Formal Verification of Reactors, Scala Implementation Gotchas.
+
+## [2026-12-06] learn | Merge 029-032 with main: reconciliation
+- 029: genNet nests nodes in composites; RandomFederation/RandomEnclaves put every node at the top, so the observer missed every firing (main.g0.n0 vs main.n0). Placement properties use flatNets (nested = false).
+- 027: ImportComposition(Local), CommandLineAction: outputs moved into a child (main reactor cannot have outputs).
+- 030: upstream "Cannot extend A due to the following conflicts: x."; redeclared parameter override kept (upstream validator accepts it, C emits two fields). DeadlineInherited.lf is 009, not inheritance.
+- 031: every parameter needs a default, as upstream (#623); deviation dropped.
+- 032: instantiation cycles across files: upstream "Imported reactor 'A' has cyclic instantiation in it."
+
+## [2026-12-06] lint | 029-032 merge
+- Script: `python3 scripts/wiki-lint.py`.

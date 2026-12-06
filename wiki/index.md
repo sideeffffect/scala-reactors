@@ -45,7 +45,7 @@ Deterministic concurrency, logical vs physical time, causality, formal semantics
 | [Logical Time, Tags and Superdense Time](determinism/logical-time.md) | Logical vs physical time, tags (t, m), microsteps, multiple timelines, LET generalization, Zeno | 2026-12-06 |
 | [Fixed-Point Semantics of Reactors](determinism/fixed-point-semantics.md) | Reactor network as one function on signals; Cantor metric, generalized ultrametric, causality-loop rejection | 2026-12-02 |
 | [Reactor Formalization](determinism/reactor-formalization.md) | Formal reactor/reaction/action tuples, set/schedule/next algorithms; CyPhy 2019 vs thesis vs Lean | 2026-12-02 |
-| [Formal Verification of Reactors](determinism/formal-verification-of-reactors.md) | Lean semantics with progress and determinism theorems; LF Verifier (UCLID5, Safety MTL) | 2026-12-02 |
+| [Formal Verification of Reactors](determinism/formal-verification-of-reactors.md) | Lean semantics with progress and determinism theorems; LF Verifier (UCLID5, Safety MTL) | 2026-12-06 |
 | [CAL Theorem](determinism/cal-theorem.md) | Consistency, availability, latency: A = max(O, max(L − C)) in max-plus form, design method, LF mapping | 2026-12-02 |
 | [Reactor and LF Papers](determinism/reactor-papers.md) | Annotated bibliography of reactor/LF papers by category, reading order, access notes | 2026-12-02 |
 
@@ -94,7 +94,7 @@ Scala 3 skills, library APIs, idioms and gotchas.
 |---------|---------|---------|
 | [Scala Project Setup](scala/project-setup.md) | Mill modules under modules/ (shared core/lfsyntax, typelevel and zio-blocks runtimes and parsers, crosscheck), versions, flags, commands, CI, Mill gotchas | 2026-12-06 |
 | [cats-parse Gotchas](scala/cats-parse-gotchas.md) | Backtracking, `~` vs `*>` precedence, error offsets, LF time ambiguity, corpus testing skill | 2026-12-06 |
-| [Scala Implementation Gotchas](scala/implementation-gotchas.md) | Macros (val names, source capture of closures/constants), name clashes, trait initialization order, unused context bounds, eager IO, blocking reactions vs IO.sleep timers, race hunting | 2026-12-05 |
+| [Scala Implementation Gotchas](scala/implementation-gotchas.md) | Macros (val names, source capture of closures/constants), name clashes, trait initialization order, unused context bounds, eager IO, blocking reactions vs IO.sleep timers, race hunting | 2026-12-06 |
 | [ZIO Blocks](scala/zio-blocks.md) | zio-blocks (0.0.57; snapshots repo) async/scope/streams: next- artifacts and -experimental, eager Async, inline nested wake on commonPool (starvation, swallowed StackOverflowError; upstream issue #2039, PRs #2041 (NonFatal, merged), #2040 (stacked fix, merged; in 0.0.57, `later` hop removed) and #2057 (fatal swallowed by outer catch-all, open)), eager `ensuring` finalizer (no bug), 3.10.1 `Catching Throwable` from inline methods (#2064, #2065), DCA unused param, Unscoped, macro warnings, parser options (no parser module; zio-parser needs ZIO core) | 2026-12-05 |
 | [JVM Reactor Landscape](scala/jvm-reactor-landscape.md) | No JVM LF runtime/target exists; Akka/Pekko, cats-effect, fs2, ZIO, Gears and their test kits | 2026-12-02 |
 | [Cats Effect TestControl](scala/cats-effect-testcontrol.md) | Virtual time, seeded random fiber order, API, gotchas, use for a reactor runtime | 2026-12-02 |
