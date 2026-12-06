@@ -51,3 +51,23 @@ Feature: Cross-family conformance
     Then lfs parse of "Ok.lf" exits with code 0
     And lfs parse of "Broken.lf" exits with code 1
     And lfs parse of every example LF file exits with code 0
+
+  # Scenarios tagged @cross need both families in one JVM: the crosscheck module runs them, the
+  # per-family runners skip them.
+  @cross @obligation:rule-success.MixedFederationMatchesTwin @obligation:rule-entity-creation.MixedFederationMatchesTwin.1
+  Scenario Outline: rule MixedFederationMatchesTwin — a <program> federation over TCP with <coordination> coordination, split over both families, gives the twin's trace
+    Given the <program> federation with <coordination> coordination
+    When the RTI and federate 0 run on Typelevel and the other federates on ZIO, over TCP
+    Then the merged trace of the mixed federation is the trace of its twin
+    And every federate of the mixed federation ends at the final tag of the twin
+
+    Examples:
+      | program      | coordination  |
+      | pipeline     | centralized   |
+      | pipeline     | decentralized |
+      | bank         | centralized   |
+      | bank         | decentralized |
+
+  @cross @obligation:rule-success.FederatedExampleAgrees
+  Scenario: rule FederatedExampleAgrees — each federated example gives one trace on both families in memory
+    Then each federated example gives the same merged trace and final tag on Typelevel and on ZIO

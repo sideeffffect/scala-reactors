@@ -48,7 +48,7 @@ trait LfValidatorSteps extends LfToolsWorld:
   Given(
     """^a supervisor action with the attribute @supervise\((.*)\) over the child "([^"]*)" of class W in a reactor with the initial mode M$"""
   ) { (attr: String, child: String) =>
-    lfText = Some(
+    toolsLfText = Some(
       s"""target Scala
          |reactor W { }
          |main reactor { $child = new W()  initial mode M { }  @supervise($attr) logical action s: Vector<Fault> }
@@ -57,7 +57,7 @@ trait LfValidatorSteps extends LfToolsWorld:
   }
 
   When("""the LF validator checks the program""") { () =>
-    diagnostics = Validator.validate(lfProgram(lfSource))
+    diagnostics = Validator.validate(lfProgram(toolsLfSource))
   }
 
   Then("""the validator reports no errors""") { () =>

@@ -61,6 +61,16 @@ entity ParseResult {
     scala: String
 }
 
+-- One federation whose federates run on different families: the RTI and federate 0 on one
+-- family, the other federates on the other, over TCP, each side with its own assembly (as
+-- separate processes). Its merged trace is compared with the trace of its unfederated twin.
+entity MixedFederationRun {
+    program: String
+    coordination: centralized | decentralized
+    merged_trace: String
+    twin_trace: String
+}
+
 ------------------------------------------------------------
 -- Config
 ------------------------------------------------------------
@@ -120,6 +130,24 @@ rule ParserMatchesReference {
 rule ToolAcceptsLikeReference {
     when: LfsParses(family, file)
     ensures: lfs_parse_code(family, file) = if file.parses: 0 else: 1
+}
+
+-- Both families speak one wire protocol and one coordination protocol (018-transports,
+-- 016/017), so a federation that mixes them gives the trace of its unfederated twin.
+rule MixedFederationMatchesTwin {
+    when: FederatesRunOnBothFamilies(program, coordination)
+    ensures: MixedFederationRun.created(
+        program: program,
+        coordination: coordination,
+        merged_trace: twin_trace_of(program),
+        twin_trace: twin_trace_of(program)
+    )
+}
+
+-- A federated example run in memory gives the same merged trace and final tag on each family.
+rule FederatedExampleAgrees {
+    when: FederatedExampleRunsOnBothFamilies(program)
+    ensures: federated_trace(typelevel, program) = federated_trace(zio, program)
 }
 
 ------------------------------------------------------------

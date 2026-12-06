@@ -13,9 +13,7 @@ object Versions:
   val fs2 = "3.16.0"
   val catsParse = "1.1.0"
   val munit = "1.3.6"
-  val munitCatsEffect = "2.2.1"
   val munitScalacheck = "1.3.1"
-  val scalacheckEffect = "2.1.0"
   val zioBlocks = "0.0.57"
   val cucumberScala = "9.3.0"
   val allium = "0.1.0"
@@ -33,15 +31,9 @@ trait Common extends ScalaModule with ScalafmtModule:
       mvn"org.scalameta::munit-scalacheck:${Versions.munitScalacheck}"
     )
 
-  /** Tests on cats-effect: munit-cats-effect, `TestControl`, effectful ScalaCheck. */
-  trait TypelevelTests extends CommonTests:
-    override def mvnDeps = super.mvnDeps() ++ Seq(
-      mvn"org.typelevel::munit-cats-effect:${Versions.munitCatsEffect}",
-      mvn"org.typelevel::cats-effect-testkit:${Versions.catsEffect}",
-      mvn"org.typelevel::scalacheck-effect-munit:${Versions.scalacheckEffect}"
-    )
-
-/** Shared reactor core: DSL, assembly, time, effect-free engine. No dependencies. */
+/** Shared reactor core: DSL, assembly, time, effect-free engine. No dependencies. Its tests hold
+  * the test programs and generators that the feature steps use.
+  */
 object core extends Common:
   object test extends CommonTests
 
@@ -53,8 +45,6 @@ object `runtime-typelevel` extends Common:
     mvn"co.fs2::fs2-core:${Versions.fs2}",
     mvn"co.fs2::fs2-io:${Versions.fs2}"
   )
-  object test extends TypelevelTests:
-    def moduleDeps = super.moduleDeps ++ Seq(core.test)
 
 /** Reactor runtime on zio-blocks (`async`, `scope`, `streams`): no effect system, no cats. On
   * Scala 3.10 zio-blocks publishes `zio-blocks-next-*`, compiled with `-experimental`.
@@ -71,8 +61,6 @@ object `runtime-zio` extends Common:
   def mvnDeps = Seq("async", "scope", "streams").map(m =>
     mvn"dev.zio::zio-blocks-next-$m:${Versions.zioBlocks}"
   )
-  object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(core.test)
 
 /** Lingua Franca syntax: AST, formatter, `LfParser` interface. No dependencies. Its tests hold
   * shared helpers (`AstGen`, the vendored corpus); the scenarios of `features/020-lf-parser` and
@@ -90,25 +78,18 @@ object `lfparser-typelevel` extends Common:
 object `lfparser-zio` extends Common:
   def moduleDeps = Seq(lfsyntax)
 
-/** Lingua Franca tools on top of the runtime: elaboration, validator, diagrams, generators. Its
-  * tests are abstract suites that each `lfs-*` module runs with its parser.
-  */
+/** Lingua Franca tools on top of the runtime: elaboration, validator, diagrams, generators. */
 object lf extends Common:
   def moduleDeps = Seq(core, lfsyntax)
-  object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(core.test)
 
 /** The `lfs` commands, for any LF parser and runtime. */
 object `lfs-common` extends Common:
   def moduleDeps = Seq(lf)
-  object test extends CommonTests
 
 /** An `lfs-*` tool: `lfs-common` with the parser and runtime of one library family. */
 trait LfsModule extends Common:
   def parser: ModuleRef[Common]
   def moduleDeps = Seq(`lfs-common`, parser())
-  object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(`lfs-common`.test, lf.test)
 
 /** Command-line tool `lfs-typelevel`. */
 object `lfs-typelevel` extends LfsModule:
@@ -120,8 +101,8 @@ object `lfs-zio` extends LfsModule:
   def parser = ModuleRef(`lfparser-zio`)
   def mainClass = Some("reactors.cli.zio.Main")
 
-/** The LF example and conformance programs (`lf/`) and the abstract suites that each
-  * `examples-*` module runs. No generated code: each `examples-*` module generates its own.
+/** The LF example and conformance programs (`lf/`); its tests hold the helpers that load them.
+  * No generated code: each `examples-*` module generates its own.
   */
 object `examples-common` extends Common:
   def lfSources = Task.Source(moduleDir / "lf")
@@ -145,11 +126,6 @@ trait ExamplesModule extends Common:
     )
     super.generatedSources() :+ PathRef(Task.dest)
   }
-  object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(`examples-common`.test, lfs())
-    def forkEnv = Task {
-      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
-    }
 
 object `examples-typelevel` extends ExamplesModule:
   def lfs = ModuleRef(`lfs-typelevel`)
@@ -161,26 +137,6 @@ object `examples-zio` extends ExamplesModule:
   // Code that calls `reactors.zio` (experimental zio-blocks-next) must be `-experimental` too.
   def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
 
-/** Test-only: the two runtimes and the two parsers against each other on the LF conformance
-  * programs and examples.
-  */
-object crosscheck extends Common:
-  object test extends CommonTests:
-    // The programs generated for Typelevel; their `program()` and `config` run on both runtimes.
-    def moduleDeps = super.moduleDeps ++ Seq(
-      `examples-typelevel`,
-      `examples-common`.test,
-      core.test,
-      `runtime-zio`,
-      `lfs-typelevel`,
-      `lfs-zio`,
-      lfsyntax.test
-    )
-    def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
-    def forkEnv = Task {
-      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
-    }
-
 /** Feature tests: Gherkin scenarios under `features/`, one directory per Allium spec in `specs/`.
   * Test-only. The step definitions are traits over `Family`; each `features-*` module mixes them into
   * one glue class with its family and runs every scenario. The Allium coverage gate is here.
@@ -190,7 +146,7 @@ object features extends Common:
     def moduleDeps = super.moduleDeps ++ Seq(
       core.test,
       lfsyntax.test,
-      lf.test,
+      lf,
       `lfs-common`,
       `examples-common`.test
     )
@@ -225,3 +181,14 @@ object `features-typelevel` extends FeaturesModule:
 object `features-zio` extends FeaturesModule:
   def family = ModuleRef(`examples-zio`)
   def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
+
+/** Test-only: the `@cross` scenarios of feature 028, which need both families in one JVM (one
+  * federation with federates on each runtime).
+  */
+object crosscheck extends Common:
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(`features-typelevel`.test, `features-zio`.test)
+    def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
+    def forkEnv = Task {
+      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
+    }

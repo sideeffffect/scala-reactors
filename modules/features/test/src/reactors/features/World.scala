@@ -41,6 +41,10 @@ trait World extends ScalaDsl with EN:
     runProgram(RunConfig(timeout = Some(d)))
   }
 
+  Then("""the run ends at the tag \({duration}, {int})""") { (d: Duration, m: Int) =>
+    Steps.equal(run.finalTag, Tag(d.toNanos, m.toLong), "final tag")
+  }
+
   Then("""the run succeeds""") { () =>
     failure.foreach(e => throw AssertionError(s"the run failed: $e", e))
   }

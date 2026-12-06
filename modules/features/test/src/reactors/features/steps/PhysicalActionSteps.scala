@@ -177,10 +177,6 @@ trait PhysicalActionSteps extends VirtualClockSteps:
     Steps.equal(run.valuesOf("main.out").map(_._2), s.split(", ").toVector.map(_.toInt), "payloads")
   }
 
-  Then("""the run ends at the tag \({duration}, {int})""") { (d: Duration, m: Int) =>
-    Steps.equal(run.finalTag, Tag(d.toNanos, m.toLong), "final tag")
-  }
-
   Then("""the run ends before the timeout""") { () =>
     val t = stopBefore.getOrElse(sys.error("no timeout"))
     Steps.check(run.finalTag.time < t.toNanos, s"final tag ${run.finalTag} is not before $t")

@@ -21,14 +21,23 @@ abstract class FeatureRunner extends munit.FunSuite:
   /** The package of the family's glue class. */
   def gluePackage: String
 
+  /** Which scenarios run. `@cross` scenarios need both families in one JVM: `crosscheck` runs them.
+    */
+  def tags: String = "not @cross"
+
+  /** The feature directories to run. */
+  def dirs: Vector[java.nio.file.Path] = Repo.featureDirs
+
   override val munitTimeout = scala.concurrent.duration.Duration(10, "min")
 
-  Repo.featureDirs.foreach { dir =>
+  dirs.foreach { dir =>
     test(dir.getFileName.toString) {
       val out = java.io.ByteArrayOutputStream()
       val args = Array(
         "--glue",
         gluePackage,
+        "--tags",
+        tags,
         "--plugin",
         "summary",
         "--monochrome",

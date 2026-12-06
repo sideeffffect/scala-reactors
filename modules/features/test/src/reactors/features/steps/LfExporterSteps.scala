@@ -95,7 +95,7 @@ trait LfExporterSteps extends LfToolsWorld:
 
   private var scalaProgram: Option[() => Reactor] = None
 
-  private def exported: String = lfSource
+  private def exported: String = toolsLfSource
 
   private def unescape(s: String): String = s.replace("\\n", "\n")
 
@@ -108,7 +108,7 @@ trait LfExporterSteps extends LfToolsWorld:
 
   When("""the LF exporter exports it""") { () =>
     val main = scalaProgram.getOrElse(sys.error("no Scala program"))()
-    lfText = Some(exportLf(main))
+    toolsLfText = Some(exportLf(main))
   }
 
   Then("""the exported LF contains {string}""") { (s: String) =>

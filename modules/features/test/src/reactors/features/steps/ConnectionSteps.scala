@@ -136,10 +136,6 @@ trait ConnectionSteps extends World:
     Steps.check(msg.contains("main.out has 2 sources"), msg)
   }
 
-  Then("""the run ends at the tag {tagList}""") { (ts: Vector[Tag]) =>
-    Steps.equal(Vector(run.finalTag), ts, "final tag")
-  }
-
   Then("""the first value of port {string} is {int} at the tag {tagList}""") {
     (p: String, v: Int, ts: Vector[Tag]) =>
       Steps.equal(run.valuesOf(p).headOption, ts.headOption.map(_ -> v), s"first value of $p")

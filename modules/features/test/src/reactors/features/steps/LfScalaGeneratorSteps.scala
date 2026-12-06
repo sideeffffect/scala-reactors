@@ -15,7 +15,7 @@ trait LfScalaGeneratorSteps extends LfToolsWorld:
 
   private def generate(pkg: String): Unit =
     generated = Some(
-      ScalaGenerator.generate(lfProgram(lfSource), ScalaGenerator.Options("my.runtime", pkg))
+      ScalaGenerator.generate(lfProgram(toolsLfSource), ScalaGenerator.Options("my.runtime", pkg))
     )
 
   When("""the Scala generator generates the program""") { () => generate("generated") }

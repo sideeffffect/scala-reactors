@@ -12,10 +12,11 @@ trait LfToolsWorld extends World:
   given LfParser = family.parser
 
   /** The LF source of the scenario. */
-  var lfText: Option[String] = None
+  var toolsLfText: Option[String] = None
   var assembly: Option[Either[Vector[Diagnostic], Assembly]] = None
 
-  def lfSource: String = lfText.getOrElse(sys.error("no LF program: a Given step must set one"))
+  def toolsLfSource: String =
+    toolsLfText.getOrElse(sys.error("no LF program: a Given step must set one"))
 
   /** Parses `text`; a parse error fails the step. */
   def lfProgram(text: String): LfProgram =
@@ -38,10 +39,10 @@ trait LfToolsWorld extends World:
   /** The program without its first line (`target Scala`), as the exporter writes it. */
   def withoutTarget(text: String): String = text.linesIterator.drop(1).mkString("\n")
 
-  Given("""the LF program for the tools:""") { (doc: String) => lfText = Some(doc) }
+  Given("""the LF program for the tools:""") { (doc: String) => toolsLfText = Some(doc) }
 
   When("""the elaborator assembles the program""") { () =>
-    assembly = Some(Elaborator.assemble(lfProgram(lfSource)))
+    assembly = Some(Elaborator.assemble(lfProgram(toolsLfSource)))
   }
 
   Then("""elaboration fails with an error that mentions {string}""") { (frag: String) =>
