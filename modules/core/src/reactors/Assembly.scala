@@ -360,6 +360,42 @@ object Assembly:
       }
       .toMap
 
+  /** lfc `addDownstreamReactions`: no data edge joins two reactions of one reactor in different
+    * modes of it (mutually exclusive). Ports are shared nodes, so for a reader with such a writer
+    * each edge `port -> reader` is replaced by edges from the reactions that reach the port through
+    * ports only, except the exclusive ones. Returns (edges to remove, edges to add).
+    */
+  private[reactors] def exclusiveModeEdges(
+      edges: Iterable[(AnyRef, AnyRef)]
+  ): (Set[(AnyRef, AnyRef)], Set[(AnyRef, AnyRef)]) =
+    def exclusive(a: Reaction, b: Reaction): Boolean =
+      (a.owner eq b.owner) && a.mode.isDefined && b.mode.isDefined && !a.mode.contains(b.mode.get)
+    val pred = edges.groupMap(_._2)(_._1)
+    // Reactions that reach `p` through ports only.
+    def writers(p: AnyRef): Set[Reaction] =
+      val out = Set.newBuilder[Reaction]
+      val seen = mutable.Set(p)
+      val stack = mutable.Stack(p)
+      while stack.nonEmpty do
+        pred.getOrElse(stack.pop(), Nil).foreach {
+          case r: Reaction => out += r
+          case q           => if seen.add(q) then stack.push(q)
+        }
+      out.result()
+    val remove = Set.newBuilder[(AnyRef, AnyRef)]
+    val add = Set.newBuilder[(AnyRef, AnyRef)]
+    pred.foreach {
+      case (x: Reaction, ps) if x.mode.isDefined =>
+        val ins = ps.filterNot(_.isInstanceOf[Reaction]).map(p => p -> writers(p))
+        if ins.exists(_._2.exists(exclusive(_, x))) then
+          ins.foreach { (p, ws) =>
+            remove += (p -> x)
+            ws.filterNot(exclusive(_, x)).foreach(w => add += (w -> x))
+          }
+      case _ => ()
+    }
+    (remove.result(), add.result())
+
   /** Inferred deadline of each reaction: the minimum of its own and all downstream deadlines. */
   private def inferDeadlines(dag: Dag[AnyRef]): Map[AnyRef, Option[Duration]] =
     val memo = mutable.Map.empty[AnyRef, Option[Duration]]
@@ -742,12 +778,21 @@ object Assembly:
         .flatMap(_._1.contrib.get(r))
         .getOrElse(contribution(r))
     }.toMap
-    val dagResult = prev match
+    lazy val baseEdges = contrib.valuesIterator.flatMap(_.edges).toVector
+    def exclusiveEdges(m: Vector[Mode], es: => Vector[(AnyRef, AnyRef)]) =
+      if m.isEmpty then (Set.empty, Set.empty) else exclusiveModeEdges(es)
+    val (exclRemove, exclAdd) = exclusiveEdges(modes, baseEdges)
+    lazy val allEdges =
+      if exclRemove.isEmpty then baseEdges
+      else baseEdges.filterNot(exclRemove.contains) ++ exclAdd
+    // Contributions do not hold the replaced edges: rebuild when either assembly has any.
+    val incremental = prev.filter { (old, _) =>
+      exclRemove.isEmpty &&
+      exclusiveEdges(old.modes, old.contrib.valuesIterator.flatMap(_.edges).toVector)._1.isEmpty
+    }
+    val dagResult = incremental match
       case None =>
-        Dag.build(
-          contrib.valuesIterator.flatMap(_.nodes).toMap,
-          contrib.valuesIterator.flatMap(_.edges).toVector
-        )
+        Dag.build(contrib.valuesIterator.flatMap(_.nodes).toMap, allEdges)
       case Some((old, _)) =>
         val gone = old.reactors.filterNot(reactorIds.contains)
         val changed = rs.filter(r => !old.contrib.get(r).exists(_ eq contrib(r)))
@@ -767,7 +812,7 @@ object Assembly:
       case Left(left) =>
         val leftR = pres.filter(p => left.contains(p.reaction))
         val order = leftR.map(p => (p.reaction: AnyRef) -> p.order).toMap
-        val succR = contract(left.contains, contrib.valuesIterator.flatMap(_.edges).toVector)
+        val succR = contract(left.contains, allEdges)
         val cyc = findCycle(
           leftR.map(_.order).toSet,
           i => succR.getOrElse(pres(i).reaction, Set.empty).flatMap(order.get)

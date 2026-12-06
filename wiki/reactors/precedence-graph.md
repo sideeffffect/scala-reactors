@@ -24,7 +24,12 @@ Built in `addNodesAndEdges` and `addDownstreamReactions`:
    an *eventual destination* of p as a trigger **or as a source (uses)**. Eventual destination
    follows connections through hierarchy levels (output → parent output → sibling input ...).
 3. **Modes**: edges are omitted between reactions in different modes of the same reactor.
-   Modes are mutually exclusive, so this lets modes break apparent cycles.
+   Modes are mutually exclusive, so this lets modes break apparent cycles. The test uses the
+   *direct* mode (`getMode(true)`: the mode of the reaction's own reactor, not of an ancestor) and
+   the same parent `ReactorInstance`. Reactions of two reactors in different modes of their parent
+   stay ordered. A `ReactorInstance` stands for a whole bank, so lfc also drops the data edge
+   between two different bank members in different modes, although members switch modes
+   independently.
 4. **Banks and multiports**: edges are per runtime instance and per channel. The compiler walks
    the channel ranges with mixed-radix counters (`MixedRadixInt`, `RuntimeRange`), so a bank of
    1000 reactors does not create a quadratic number of AST nodes.
@@ -110,10 +115,14 @@ Design observations, not LF facts.
   `r1 -> r3` when `r2` is in another mode (lfc then has no chain through `r2`). Found while
   specifying feature 004 (2026-12-06); recorded as a deviation in
   [docs/features/004-precedence-and-levels.md](../../docs/features/004-precedence-and-levels.md).
-- Data edges between modes: lfc `addDownstreamReactions` drops a data edge between two reactions
-  of one reactor in different modes. `Assembly` keeps it, since its graph routes data through
-  port nodes (a single reaction-to-reaction edge cannot be removed there). It can reject a loop
-  through two exclusive modes of one reactor that lfc accepts. Deviation in feature 004; open.
+- Data edges between modes: as lfc `addDownstreamReactions`, no data edge joins two reactions of
+  one reactor in different modes of it, so a loop through two exclusive modes assembles. Ports are
+  shared nodes, so one reaction-to-reaction edge cannot be removed by deleting a graph edge.
+  `Assembly.exclusiveModeEdges` therefore replaces each `port -> reader` edge of an affected reader
+  with direct edges from the writers that reach the port through ports only (except the exclusive
+  writers). Weight-0 ports keep all other levels. A mutation then rebuilds the whole graph, since
+  contributions do not hold the replaced edges. Deviation kept: the edge between two different
+  bank members stays (each member is its own `Reactor`). Done 2026-12-06 (was an open deviation).
 - Physical connections (`~>`) make no edge (`ChannelEdge.isDelayed`), as in lfc where `~>` becomes
   an action. LF `PhysicalConnectionCycle.lf` is a scenario of feature 004.
 - The engine runs one level at a time (`nextBatch`), possibly in parallel, buffers the writes and

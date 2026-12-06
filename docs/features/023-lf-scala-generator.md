@@ -67,13 +67,17 @@ object PipelineMain:
   `keepalive = true` and the generator warns
   `Setting keepalive to true because of the physical action a.` (as lfc,
   `GeneratorUtils.accommodatePhysicalActionsIfPresent`, for the C, Python and TS targets).
+  A connection between enclaves does not count, as in lfc: lfc runs this check before
+  `CEnclavedReactorTransformation` adds the library reactor `_EnclaveConnection` and its
+  physical action ([raw](../../raw/lingua-franca/2026-12-06-lfc-generator-order-keepalive-enclaves.md);
+  [Enclaves](015-enclaves.md)).
 - **KeepaliveFromTarget**: an explicit `keepalive` property is kept as it is, also `false`,
   and there is no warning.
 
 ```mermaid
 flowchart TD
   k{"target property<br/>keepalive?"} -- set --> keep["RunConfig(keepalive = value)<br/>no warning"]
-  k -- not set --> p{"physical action<br/>in the program?"}
+  k -- not set --> p{"physical action<br/>in the program?<br/>(an enclave connection<br/>does not count)"}
   p -- yes --> auto["RunConfig(keepalive = true)<br/>warning, as lfc"]
   p -- no --> off["RunConfig()<br/>keepalive off"]
 ```

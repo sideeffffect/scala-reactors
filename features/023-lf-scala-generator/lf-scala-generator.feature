@@ -225,3 +225,28 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains "val config: RunConfig = RunConfig()"
     And the Scala generator gives no warning about keepalive
+
+  @obligation:rule-failure.PhysicalActionImpliesKeepalive.2
+  Scenario: rule PhysicalActionImpliesKeepalive — a connection between enclaves does not set keepalive (as lfc: its check runs before the enclave transformation)
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src {
+        output out: Int
+        timer t(1 msec)
+        reaction(t) -> out {= out.set(42) =}
+      }
+      reactor Snk {
+        input in: Int
+        reaction(in) {= () =}
+      }
+      main reactor Main {
+        @enclave src = new Src()
+        sink = new Snk()
+        src.out -> sink.in
+      }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "enclaveNamed("
+    And the generated Scala contains "val config: RunConfig = RunConfig()"
+    And the Scala generator gives no warning about keepalive

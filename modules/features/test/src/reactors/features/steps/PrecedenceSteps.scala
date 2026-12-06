@@ -116,6 +116,48 @@ object PrecedenceSteps:
     inMode(a)(reaction(startup)(()))
     inMode(b)(reaction(startup)(()))
 
+  /** Mode `a` reads `inA` and writes `outB`; mode `b` (or `a` too, if `oneMode`) reads `inB` and
+    * writes `outA`. Each reaction switches to the other mode; a 1 ms timer triggers both.
+    */
+  final class Flip(oneMode: Boolean) extends Reactor:
+    val inA = input[Int]
+    val inB = input[Int]
+    val outA = output[Int]
+    val outB = output[Int]
+    val t = timer(Duration.Zero, 1.ms)
+    val n = state(0)
+    val a = initialMode
+    val b = mode
+    inMode(a)(reaction(t, inA).effects(outB, b.reset) {
+      n.update(_ + 1)
+      outB.set(n.get)
+      setMode(b)
+    })
+    inMode(if oneMode then a else b)(reaction(t, inB).effects(outA, a.reset) {
+      n.update(_ + 1)
+      outA.set(n.get)
+      setMode(a)
+    })
+
+  /** `m.outA -> m.inA`, `m.outB -> m.inB`: a loop through the two reactions of `m`. */
+  final class FlipLoop(oneMode: Boolean) extends Reactor:
+    val m = child(Flip(oneMode))
+    connect(m.outA, m.inA)
+    connect(m.outB, m.inB)
+
+  /** Two echoes in modes `x` and `y` of the parent, connected in a ring outside modes. */
+  final class EchoesInModes extends Reactor:
+    val x = initialMode
+    val y = mode
+    private def in[R](m: Mode)(r: => R): R =
+      val box = scala.collection.mutable.ArrayBuffer.empty[R]
+      inMode(m)(box += r)
+      box.head
+    val a = in(x)(childNamed("a", Echo()))
+    val b = in(y)(childNamed("b", Echo()))
+    connect(a.out, b.in)
+    connect(b.out, a.in)
+
   final class Work(idx: Int) extends Reactor:
     val in = input[Int]
     val out = output[Int]
@@ -191,6 +233,20 @@ trait PrecedenceSteps extends World:
     () => program = Some(() => TwoModes())
   }
 
+  Given("""a reactor whose two reactions in two exclusive modes feed each other without delay""") {
+    () => program = Some(() => FlipLoop(oneMode = false))
+  }
+
+  Given("""a reactor whose two reactions in one mode feed each other without delay""") { () =>
+    program = Some(() => FlipLoop(oneMode = true))
+  }
+
+  Given(
+    """two echo reactors in two different modes of their parent, connected in a ring without delay"""
+  ) { () =>
+    program = Some(() => EchoesInModes())
+  }
+
   Given("""two echo reactors connected in a ring without delay""") { () =>
     program = Some(() => EchoRing())
   }
@@ -226,12 +282,19 @@ trait PrecedenceSteps extends World:
     Steps.equal(got, s.split(", ").toVector, "levels")
   }
 
-  Then("""runs with {int} and with {int} workers give the same trace""") { (w1: Int, w2: Int) =>
-    val cfg = RunConfig(fast = true, timeout = Some(20.ms))
-    Vector(w1, w2).foreach { w =>
+  private def sameTrace(timeout: Duration, workers: Vector[Int]): Unit =
+    val cfg = RunConfig(fast = true, timeout = Some(timeout))
+    workers.foreach { w =>
       val par = family.runSync(program.get(), cfg.copy(workers = w))
       Steps.equal(par.trace, run.trace, s"trace with $w workers")
     }
+
+  Then("""runs with {int} and with {int} workers give the same trace""") { (w1: Int, w2: Int) =>
+    sameTrace(20.ms, Vector(w1, w2))
+  }
+
+  Then("""runs with {int} and with {int} workers and timeout {duration} give the same trace""") {
+    (w1: Int, w2: Int, d: Duration) => sameTrace(d, Vector(w1, w2))
   }
 
   Then("""the fan writes {int} sums""") { (n: Int) =>

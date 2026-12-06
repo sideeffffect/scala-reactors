@@ -13,9 +13,11 @@
 --
 -- LF tests ported as scenarios (test/C/src/enclave): EnclaveRequestStop, PhysicalEnclavedConnection,
 -- EnclaveBlockingReaction, ShutdownStarvation1, ShutdownStarvation2, ContainedEnclaveToParent.
--- Deviation: lfc turns keepalive on for every program with an enclave connection (its library
--- reactor `_EnclaveConnection` has a physical action; GeneratorUtils.accommodatePhysicalActionsIfPresent).
--- Here keepalive is explicit, as for physical actions (007, 008).
+-- Keepalive is explicit, as in lfc: lfc checks for physical actions (GeneratorUtils.
+-- accommodatePhysicalActionsIfPresent) before CEnclavedReactorTransformation adds the library reactor
+-- `_EnclaveConnection` and its physical action, so an enclave connection does not turn keepalive on
+-- (raw/lingua-franca/2026-12-06-lfc-generator-order-keepalive-enclaves.md; C ConnectionNoDelay.lf
+-- has an enclave connection, no timeout and no keepalive, and ends).
 
 ------------------------------------------------------------
 -- External Entities
@@ -151,6 +153,10 @@ rule PhysicalMessageCrosses {
 -- An enclave with an empty event queue, without keepalive, whose upstream enclaves cannot send
 -- any more, shuts down one microstep after its last tag, alone: the other enclaves go on
 -- (ShutdownStarvation1.lf, ShutdownStarvation2.lf; reactor-c: each environment starves alone).
+-- Deviation (open): reactor-c with enclaves starves an environment only when its next tag is
+-- FOREVER (`_lf_next_locked`); with a timeout, `get_next_event_tag` gives at most the stop tag, so
+-- no enclave starves before the timeout. Here an enclave starves also with a timeout, so the ports of
+-- PhysicalEnclavedConnection and ContainedEnclaveToParent set keepalive.
 rule EnclaveStarves {
     when: EnclaveQueueEmpty(enclave, time, microstep)
     requires: not enclave.program.keepalive

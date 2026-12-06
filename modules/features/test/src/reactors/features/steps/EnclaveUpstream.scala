@@ -118,10 +118,10 @@ object EnclaveUpstream:
     val r = childNamed("r", EnclaveSink())
     connect(c.out, r.in)
 
-  /** lfc turns `keepalive` on for a program with an enclave connection: its library reactor
-    * `_EnclaveConnection` has a physical action
-    * (`GeneratorUtils.accommodatePhysicalActionsIfPresent`). Here keepalive is explicit (007, 008),
-    * so the ports that need it set it.
+  /** Keepalive is explicit, as in lfc (an enclave connection does not set it). reactor-c does not
+    * starve an enclave before the timeout; this runtime does (015 deviation), so
+    * `PhysicalEnclavedConnection` and `ContainedEnclaveToParent` set keepalive. The C test of
+    * `EnclaveBlockingReaction` sets it itself.
     */
   val programs: Map[String, (() => Reactor, RunConfig)] = Map(
     "PhysicalEnclavedConnection" -> (

@@ -70,7 +70,7 @@ Feature: Enclaves
   @obligation:rule-success.PhysicalMessageCrosses @obligation:invariant.PhysicalConnectionIsNoUpstream
   @obligation:rule-failure.EnclaveStarves.1
   Scenario: rule PhysicalMessageCrosses — a physical connection between enclaves does not stall the receiver (LF PhysicalEnclavedConnection)
-    # keepalive (lfc sets it for enclave connections) keeps the sink alive after its 1 ms timer.
+    # The port sets keepalive: here an enclave starves also with a timeout (reactor-c: not before it).
     Given the LF test program "PhysicalEnclavedConnection"
     When the program runs with the options of its LF target
     Then the sink gets the value 0 at a tag of 100 ms or later, after its 1 ms timer ran

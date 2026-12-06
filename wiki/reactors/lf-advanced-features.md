@@ -248,12 +248,24 @@ reaction(watch) -> watch {= /* logical reaction at the expiry tag */ =}
   never waits for the sender. `EnclaveBlockingReaction.lf`: the main enclave keeps its 100 ms
   ticks within a 300 ms deadline while an enclave sleeps 500 ms per reaction.
 - Every enclave connection goes through the library reactor `_EnclaveConnection`
-  (`lib/c/EnclaveConnection.lf`), which declares a physical action. So lfc turns `keepalive` on
-  for every program with an enclave connection (`GeneratorUtils.accommodatePhysicalActionsIfPresent`,
-  with a warning). The Scala project keeps keepalive explicit (feature 015 deviation).
+  (`lib/c/EnclaveConnection.lf`), which declares a physical action. But lfc does **not** turn
+  `keepalive` on because of it: `GeneratorBase.doGenerate` calls
+  `GeneratorUtils.accommodatePhysicalActionsIfPresent` *before* the AST transformations, and
+  `CEnclavedReactorTransformation` adds `_EnclaveConnection` to the program only then. The later
+  `CGenerator.accommodatePhysicalActionsIfPresent` only forces the threaded runtime. Evidence: C
+  `ConnectionNoDelay.lf` has an enclave connection, no timeout, no keepalive, and ends
+  ([raw](../../raw/lingua-franca/2026-12-06-lfc-generator-order-keepalive-enclaves.md)). An earlier
+  version of this page (2026-12-06) said the opposite; it was wrong. The Scala DSL and the LF→Scala
+  generator both keep keepalive explicit here, as lfc.
 - Starvation is per environment (reactor-c `_lf_next_locked(env)` checks `env->event_q`;
   reactor-c commit cce628a, `core/threaded/reactor_threaded.c`). In the Scala port of
   `ShutdownStarvation2.lf` one enclave shuts down at (0, 1) and the other at (1 s, 1).
+- With enclaves (`LF_ENCLAVES`), reactor-c starves an environment only when its next tag is
+  `FOREVER`. `get_next_event_tag` clamps the next tag to the stop tag, so with a `timeout` no
+  enclave starves before the timeout. This is why C `PhysicalEnclavedConnection.lf` and
+  `ContainedEnclaveToParent.lf` work without keepalive. Without enclaves, reactor-c starves on an
+  empty queue also with a timeout. The Scala runtime starves an enclave also with a timeout, so
+  its two ports set keepalive (feature 015, open deviation).
 - The Scala runtime implements enclaves; see [Runtime Implementation](../project/runtime-implementation.md#enclaves-2026-12-02).
   Feature 015 ports `EnclaveRequestStop`, `PhysicalEnclavedConnection`, `EnclaveBlockingReaction`,
   `ShutdownStarvation1/2` and `ContainedEnclaveToParent`
