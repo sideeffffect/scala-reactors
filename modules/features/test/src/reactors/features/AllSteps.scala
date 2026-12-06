@@ -11,14 +11,18 @@ trait AllSteps
     with ConformanceSteps
     with ConnectionSteps
     with DeadlineSteps
+    with DeterminismSteps
     with EnclaveSteps
     with ExampleSteps
     with FederationSteps
+    with ImportSteps
+    with InheritanceSteps
     with InterplaySteps
     with LfDiagramSteps
     with LfExporterSteps
     with LfFormatterSteps
     with LfParserSteps
+    with LfProgramSteps
     with LfScalaGeneratorSteps
     with LfValidatorSteps
     with LifecycleSteps
@@ -26,6 +30,7 @@ trait AllSteps
     with LogicalTimeSteps
     with ModeSteps
     with MutationSteps
+    with ParameterSteps
     with PhysicalActionSteps
     with PrecedenceSteps
     with ReactionSteps

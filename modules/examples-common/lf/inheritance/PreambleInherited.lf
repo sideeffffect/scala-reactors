@@ -1,0 +1,20 @@
+// Feature 030: a preamble in a reactor body is visible in its subclasses (upstream
+// test/C/src/PreambleInherited.lf).
+target Scala {
+  fast: true
+}
+
+reactor A {
+  preamble {=
+    val Foo: Int = 2
+  =}
+  output out: Int
+}
+
+reactor B extends A {
+  reaction(startup) -> out {= out.set(Foo * 21) =}
+}
+
+main reactor PreambleInherited {
+  b = new B()
+}

@@ -9,6 +9,12 @@ import reactors.lf as ast
   */
 object Validator:
 
+  /** Names a main or federated reactor's parameter may not have: flags of the generated `main`
+    * (upstream C: fast, timeout, keepalive, workers, id, rti, help; this project: trace, federate).
+    */
+  val reservedParams: Set[String] =
+    Set("fast", "timeout", "keepalive", "workers", "id", "rti", "help", "trace", "federate")
+
   val knownTargets: Set[String] =
     Set("C", "CCpp", "Cpp", "Python", "TypeScript", "Rust", "uC", "Polyglot", "Scala")
 
@@ -56,6 +62,23 @@ object Validator:
 
     checkImports(prog, warn)
     val cyclic = checkInstantiationCycles(prog, err)
+    // An imported name may not be the name of a local class or of another import.
+    val localNames = model.reactors.flatMap(_.name).toSet
+    val importedNames =
+      model.imports.flatMap(i => i.reactors.map(ir => ir.alias.getOrElse(ir.name) -> i.pos))
+    importedNames.foreach((n, p) =>
+      if localNames(n) then err(s"imported class $n conflicts with the reactor class $n", p)
+    )
+    importedNames
+      .groupBy(_._1)
+      .foreach((n, xs) => if xs.size > 1 then err(s"two imports under the name $n", xs(1)._2))
+    // Deviation: LF packages (Lingo) are not supported.
+    model.imports.foreach(i =>
+      i.source match
+        case ast.ImportSource.Package(p) =>
+          warn(s"package import <$p> is not supported; its classes are unknown", i.pos)
+        case _ => ()
+    )
 
     val elab = Elaborator(prog)
     model.reactors.foreach(r => checkReactor(prog, elab, ClassRef(r, file), err, warn))
@@ -225,6 +248,8 @@ object Validator:
         case Some(ast.Initializer.Assign(e)) if p.tpe.contains(ast.Type.TimeType) =>
           Validator.checkTime(e, c.cls.pos, s"parameter ${p.name}", paramDecls, err)
         case _ => ()
+      if isMain && reservedParams(p.name) then
+        err(s"parameter ${p.name} conflicts with a built-in command-line option", c.cls.pos)
     }
 
     // Names: one scope per class, mode members included (upstream scopes state variables, timers,
@@ -306,6 +331,19 @@ object Validator:
           i.args.foreach(a =>
             if !ps(a.param) then err(s"${i.reactorClass} has no parameter ${a.param}", i.pos)
           )
+          // A parameter without a default needs an argument (upstream: a default is required).
+          elab
+            .linearize(k, k.file)
+            .flatMap(_.cls.params)
+            .filter(p => p.init.isEmpty && p.name != "bank_index")
+            .filterNot(p => i.args.exists(_.param == p.name))
+            .distinctBy(_.name)
+            .foreach(p =>
+              err(
+                s"parameter ${p.name} must have a default value or an argument in ${i.name}",
+                i.pos
+              )
+            )
           if k.cls.kind != ast.ReactorKind.Plain then
             err(s"Cannot instantiate a main (or federated) reactor: ${i.reactorClass}", i.pos)
     }

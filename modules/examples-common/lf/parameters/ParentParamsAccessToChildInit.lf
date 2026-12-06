@@ -1,0 +1,27 @@
+// Feature 031: arguments of a bank's members see the parameters of the container: a plain
+// `bank_index` is the container's; in target code `bank_index` is the member's and
+// `this.bank_index` the container's (upstream test/C/src/ParentParamsAccessToChildInit.lf, where C
+// writes `self->bank_index` for the container's).
+target Scala {
+  fast: true
+}
+
+preamble {=
+  val childIds: Vector[Int] = Vector(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+=}
+
+reactor Child(bank_index: Int = 0, parent_index: Int = 0, value: Int = 0) {
+  output out: String
+
+  reaction(startup) -> out {= out.set(s"$parent_index/$bank_index:$value") =}
+}
+
+reactor Parent(bank_index: Int = 0, n_parents: Int = 0, n_children: Int = 1) {
+  c = new[n_children] Child(
+      parent_index = bank_index,
+      value = {= childIds((this.bank_index * n_children + bank_index) % childIds.size) =})
+}
+
+main reactor ParentParamsAccessToChildInit(n_parents: Int = 2, per_parent_n_children: Int = 3) {
+  p = new[n_parents] Parent(n_parents = n_parents, n_children = per_parent_n_children)
+}

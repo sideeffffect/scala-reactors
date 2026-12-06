@@ -1,0 +1,17 @@
+// Feature 032: imported by lib/Imported.lf. Its file-level preamble defines a type that files that
+// import this file, also through another file, can use (upstream test/C/src/lib/ImportedAgain.lf).
+target Scala
+
+preamble {=
+  final case class Foo(foo: Double)
+=}
+
+reactor ImportedAgain {
+  input x: Int
+  output got: Int
+
+  reaction(x) -> got {=
+    if x.get != 42 then throw AssertionError(s"Expected input to be 42. Got: ${x.get}.")
+    got.set(x.get)
+  =}
+}

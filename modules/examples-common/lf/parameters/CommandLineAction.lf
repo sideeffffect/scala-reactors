@@ -1,0 +1,26 @@
+// Feature 031: main parameters reach an action's minimum delay and spacing; `--min_delay 10 us
+// --min_spacing 100 us` overrides them (upstream test/C/src/CommandLineAction.lf and CCliTest).
+target Scala {
+  fast: true
+}
+
+main reactor CommandLineAction(min_delay: time = 1 ns, min_spacing: time = 10 ns) {
+  logical action a(min_delay, min_spacing)
+  timer t(0, 1 ns)
+  state count: Int = 0
+  output elapsed_ns: Long
+
+  reaction(t) -> a {= a.schedule(()) =}
+
+  reaction(a) -> elapsed_ns {=
+    val expected = min_spacing * count.get + min_delay
+    if elapsed != expected then throw AssertionError(s"Expected $expected but got $elapsed")
+    elapsed_ns.set(elapsed.toNanos)
+    count.set(count.get + 1)
+    if count.get == 10 then requestStop()
+  =}
+
+  reaction(shutdown) {=
+    if count.get != 10 then throw AssertionError(s"Expected 10 events but got ${count.get}")
+  =}
+}

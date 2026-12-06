@@ -267,14 +267,16 @@ object RandomNetworks:
   // ------------------------------------------------------------------ reactors
 
   /** `deadline`: every reaction gets this deadline; its handler writes [[RNode.Late]]. `hints`:
-    * deadline hints by (node, reaction), for deadline priority.
+    * deadline hints by (node, reaction), for deadline priority. `delay` runs first in every body
+    * (feature 029: random body durations).
     */
   final class RNode(
       idx: Int,
       spec: NodeSpec,
       width: Int,
       deadline: Option[Duration] = None,
-      hints: Map[(Int, Int), Duration] = Map.empty
+      hints: Map[(Int, Int), Duration] = Map.empty,
+      delay: () => Unit = () => ()
   ) extends Reactor:
     override def className: String = s"N$idx"
     val ins: Vector[Input[Int]] = Vector.tabulate(width)(c => inputNamed[Int](s"in$c", "Int"))
@@ -295,6 +297,7 @@ object RandomNetworks:
       def due(c: Int) = c % NetSpec.ScheduleEvery == 0
       val rx: Reaction = if rs.pure then
         b.pure { v =>
+          delay()
           val c = v(count) + 1
           val act = a.filter(_ => rs.action).flatMap(v(_))
           val x = NetSpec.combine(idx, r, c, rs.timer && t.exists(v.present), act, ins.map(v(_)))
@@ -303,6 +306,7 @@ object RandomNetworks:
         }
       else
         b {
+          delay()
           count.update(_ + 1)
           val c = count.get
           val act = a.filter(_ => rs.action).flatMap(_.getOption)
@@ -326,7 +330,8 @@ object RandomNetworks:
       spec: NetSpec,
       scope: Int,
       deadline: Option[Duration],
-      hints: Map[(Int, Int), Duration]
+      hints: Map[(Int, Int), Duration],
+      delay: () => Unit
   ) extends Reactor:
     private val routes = spec.edges.indices.map(spec.route).toVector
     private val order = spec.edgeOrder
@@ -344,12 +349,15 @@ object RandomNetworks:
     val nodes: Map[Int, RNode] = spec.nodes.indices
       .filter(spec.groupOf(_) == scope)
       .map(j =>
-        j -> childNamed(s"n$j", RNode(j, spec.nodes(j), spec.inEdges(j).size, deadline, hints))
+        j -> childNamed(
+          s"n$j",
+          RNode(j, spec.nodes(j), spec.inEdges(j).size, deadline, hints, delay)
+        )
       )
       .toMap
     val subs: Map[Int, RGroup] = spec.groupParent.indices
       .filter(spec.groupParent(_) == scope)
-      .map(g => g -> childNamed(s"g$g", RGroup(spec, g, deadline, hints)))
+      .map(g => g -> childNamed(s"g$g", RGroup(spec, g, deadline, hints, delay)))
       .toMap
 
     private def source(k: Int) = nodes(spec.edges(k).from).out
@@ -377,15 +385,17 @@ object RandomNetworks:
       spec: NetSpec,
       id: Int,
       deadline: Option[Duration],
-      hints: Map[(Int, Int), Duration]
-  ) extends RScope(spec, id, deadline, hints):
+      hints: Map[(Int, Int), Duration],
+      delay: () => Unit
+  ) extends RScope(spec, id, deadline, hints, delay):
     override def className: String = s"G$id"
 
   final class RNet(
       spec: NetSpec,
       deadline: Option[Duration] = None,
-      hints: Map[(Int, Int), Duration] = Map.empty
-  ) extends RScope(spec, -1, deadline, hints)
+      hints: Map[(Int, Int), Duration] = Map.empty,
+      delay: () => Unit = () => ()
+  ) extends RScope(spec, -1, deadline, hints, delay)
 
   // ------------------------------------------------------------------ graph oracle
 

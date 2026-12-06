@@ -1,0 +1,26 @@
+// Feature 031: parameters set widths of a bank and of a multiport, directly and through a child
+// parameter. The command line cannot change them, nor set a parameter of a type it does not
+// parse (`weights`) (upstream reactor-c: "Command-line changes to
+// multiport and bank widths are not supported").
+target Scala {
+  fast: true
+}
+
+reactor Node(bank_index: Int = 0) {
+  output out: Int
+
+  reaction(startup) -> out {= out.set(bank_index) =}
+}
+
+reactor Sink(n: Int = 1) {
+  input[n] in: Int
+  output sum: Int
+
+  reaction(in) -> sum {= sum.set((0 until in.width).map(i => in(i).get).sum) =}
+}
+
+main reactor WidthParameter(width: Int = 3, label: String = "sum", weights: {= Vector[Int] =} = {1, 1, 1}) {
+  nodes = new[width] Node()
+  sink = new Sink(n = width)
+  nodes.out -> sink.in
+}

@@ -1,0 +1,29 @@
+// Feature 030: in a diamond (A extends B, C; B and C extend D) the reactions run deepest base
+// first, then the bases in declaration order, each class once: D, B, C, A (upstream
+// ASTUtils.superClasses). D's state exists once.
+target Scala {
+  fast: true
+}
+
+reactor D {
+  output order: String
+  state log: String = ""
+
+  reaction(startup) {= log.set(log.get + "D") =}
+}
+
+reactor B extends D {
+  reaction(startup) {= log.set(log.get + "B") =}
+}
+
+reactor C extends D {
+  reaction(startup) {= log.set(log.get + "C") =}
+}
+
+reactor A extends B, C {
+  reaction(startup) -> order {= order.set(log.get + "A") =}
+}
+
+main reactor DiamondOrder {
+  a = new A()
+}

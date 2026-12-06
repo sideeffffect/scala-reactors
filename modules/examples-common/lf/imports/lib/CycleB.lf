@@ -1,0 +1,16 @@
+// Feature 032: CycleA.lf and CycleB.lf import each other; no class instantiates itself.
+target Scala
+
+import Ping from "CycleA.lf"
+
+reactor Pong {
+  output out: Int
+
+  reaction(startup) -> out {= out.set(2) =}
+}
+
+reactor PongHost {
+  output out: Int
+  p = new Ping()
+  p.out -> out
+}

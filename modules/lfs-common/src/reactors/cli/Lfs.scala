@@ -174,13 +174,60 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
       val d = Diagnostic(Severity.Error, "directory not found", root.toString, ast.Pos.none)
       Outcome(1, "", show(Vector(d)))
 
+  private val scalaKeywords = Set(
+    "abstract",
+    "case",
+    "catch",
+    "class",
+    "def",
+    "do",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "false",
+    "final",
+    "finally",
+    "for",
+    "given",
+    "if",
+    "implicit",
+    "import",
+    "lazy",
+    "match",
+    "new",
+    "null",
+    "object",
+    "override",
+    "package",
+    "private",
+    "protected",
+    "return",
+    "sealed",
+    "super",
+    "then",
+    "throw",
+    "trait",
+    "true",
+    "try",
+    "type",
+    "val",
+    "var",
+    "while",
+    "with",
+    "yield"
+  )
+
+  // A package segment that is a Scala keyword (lf/imports/Import.lf) is quoted.
+  private def segment(s: String): String = if scalaKeywords(s) then s"`$s`" else s
+
   private def genTreeOf(rest: List[String], root: Path, out: Path): Outcome =
     val base = opt(rest, "--package").getOrElse("generated")
     def packageOf(file: String): String =
       val rel = root.relativize(Path.of(file).toAbsolutePath.normalize)
       val parts = rel.iterator.asScala.map(_.toString).toVector
       val last = parts.last.stripSuffix(".lf").toLowerCase.filter(_.isLetterOrDigit)
-      (base +: parts.init.map(_.toLowerCase) :+ last).mkString(".")
+      (base +: parts.init.map(_.toLowerCase) :+ last).map(segment).mkString(".")
     val lfFiles =
       Files.walk(root).iterator.asScala.filter(_.toString.endsWith(".lf")).toVector.sorted
     val results = lfFiles.map { f =>

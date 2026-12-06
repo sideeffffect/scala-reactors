@@ -319,6 +319,9 @@ object Engine:
     private val startTag = Tag(startTime, 0)
     private val known = mutable.Map.from(linkIn.flatten.map(e => e.id -> e.shift(startTag)))
     private val sentKnown = mutable.Map.empty[Int, Tag]
+
+    /** Receiver tag of the last message sent on each outgoing link. */
+    private val lastMsg = mutable.Map.empty[Int, Tag]
     private var grant: Option[Tag] = None
     private var ptag: Option[Tag] = None
     private var stopBound: Option[Tag] = None
@@ -411,7 +414,8 @@ object Engine:
         stopBound.forall(lteq(t, _)) && linksAllow(me, t, now) && (upstream(me).isEmpty || {
           val e = eot(now)
           upstream(me).forall { (u, d) =>
-            done(u) || ltc(u).exists(l => lteq(t, plus(l, d))) ||
+            // After `l`, `u` may still send from `l.nextMicrostep` (reactor-c `lf_delay_strict`).
+            done(u) || ltc(u).exists(l => lt(t, plus(l.nextMicrostep, d))) ||
             e(u).forall(x => lt(t, plus(x, d)))
           }
         } || maxwaitPassed(me, t, now))
@@ -495,11 +499,18 @@ object Engine:
       val e = asm.edges(e0.id)
       link.foreach { l =>
         val to = if centralized then Transport.Rti else asm.federateOf(asm.ports(e.dst).owner)
+        // `after d > 0` drops the microstep: two sender tags can map to one receiver tag. The
+        // later message piles up one microstep later, as in one program (006 pile-up).
+        val piled = tag.map(t => lastMsg.get(e.id).filter(lteq(t, _)).fold(t)(_.nextMicrostep))
         value match
-          case Some(v) => l.send(to, Frame.Msg(e.id, tag, e.link.get.codec.encode(v)))
-          case None    => ()
+          case Some(v) =>
+            piled.foreach(lastMsg(e.id) = _)
+            l.send(to, Frame.Msg(e.id, piled, e.link.get.codec.encode(v)))
+          case None => ()
         tag.foreach { t =>
-          val below = t.nextMicrostep
+          // The next sender tag may still map to `t` when the delay drops the microstep.
+          val next = if e.delay.exists(_.isPositive) then t else t.nextMicrostep
+          val below = lastMsg.get(e.id).fold(next)(m => Ordering[Tag].max(next, m.nextMicrostep))
           if sentKnown.get(e.id).forall(lt(_, below)) then
             sentKnown(e.id) = below
             if value.isEmpty then l.send(to, Frame.Known(e.id, below))

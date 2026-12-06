@@ -1,0 +1,20 @@
+// Feature 032: a composite library class with delayed connections (upstream
+// test/C/src/lib/ImportedComposition.lf).
+target Scala
+
+reactor Gain {
+  input x: Int
+  output y: Int
+
+  reaction(x) -> y {= y.set(x.get * 2) =}
+}
+
+reactor ImportedComposition {
+  input x: Int
+  output y: Int
+  g1 = new Gain()
+  g2 = new Gain()
+  x -> g1.x after 10 msec
+  g1.y -> g2.x after 30 msec
+  g2.y -> y after 15 msec
+}

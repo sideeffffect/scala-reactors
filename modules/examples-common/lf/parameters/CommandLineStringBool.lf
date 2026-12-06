@@ -1,0 +1,15 @@
+// Feature 031: string and bool main parameters from the command line (upstream CCliTest
+// testCommandLineStringBoolOverride: `--value Goodbye! --use_default false`).
+target Scala {
+  fast: true
+}
+
+reactor Print(value: String = "Hello, world!", use_default: Boolean = false) {
+  output shown: String
+
+  reaction(startup) -> shown {= shown.set(if use_default then "Hello, world!" else value) =}
+}
+
+main reactor CommandLineStringBool(value: String = "Hello, world!", use_default: Boolean = false) {
+  p = new Print(value = value, use_default = use_default)
+}

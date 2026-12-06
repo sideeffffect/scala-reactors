@@ -1,0 +1,14 @@
+// Feature 031: CommandLineParam with the defaults that CCliTest sets on the command line
+// (`--period 500 msec --expected 11 --value 2.71828`); both runs have one trace.
+target Scala {
+  timeout: 5 sec,
+  fast: true
+}
+
+import Source, Print from "CommandLineParam.lf"
+
+main reactor CommandLineParamTuned(period: time = 500 msec, expected: Int = 11, value: Double = 2.71828) {
+  s = new Source(period = period, value = value)
+  p = new Print(expected = expected, value = value)
+  s.out -> p.in
+}

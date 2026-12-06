@@ -1,0 +1,17 @@
+// Feature 031: a state variable initialised from a parameter, with the default and with an
+// argument (upstream test/C/src/ParameterizedState.lf).
+target Scala {
+  fast: true
+}
+
+reactor Foo(bar: Int = 42) {
+  state baz: Int = bar
+  output out: Int
+
+  reaction(startup) -> out {= out.set(baz.get) =}
+}
+
+main reactor ParameterizedState {
+  a = new Foo()
+  b = new Foo(bar = 7)
+}

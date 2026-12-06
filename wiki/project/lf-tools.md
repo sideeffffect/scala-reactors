@@ -1,7 +1,7 @@
 # LF Tools
 
-> Sources: First-hand implementation and tests, 2026-12-03; Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02
-> Raw: [LFValidator.java checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md) and [part 2](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md) (upstream validator excerpts); otherwise first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`
+> Sources: First-hand implementation and tests, 2026-12-03; Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02; features 030–032 (inheritance, parameters, imports), 2026-12-06
+> Raw: [LFValidator.java checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md) and [part 2](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md) (upstream validator excerpts); [Parameters, imports, inheritance upstream](../../raw/lingua-franca/2026-12-06-parameters-imports-inheritance-upstream.md); otherwise first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`
 
 ## Overview
 
@@ -266,6 +266,37 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   both.
 - Gotcha: `LfProgram.fromString` names the file `<input>.lf`, so an unnamed main reactor becomes
   class `<input>` in generated Scala (not valid Scala). Name the main reactor in tests.
+
+## Inheritance, parameters, imports (features 030–032, 2026-12-06)
+
+Upstream sources: `LFValidator` (`checkReactor`, `checkParameter`, `checkImport`), `ASTUtils.superClasses`,
+`CMainFunctionGenerator`, reactor-c `process_user_args`
+([raw](../../raw/lingua-franca/2026-12-06-parameters-imports-inheritance-upstream.md)).
+
+- **Inheritance.** `reactor D extends B, C` generates `trait D.Body extends B.Body, C.Body`.
+  Scala's trait linearisation gives the chain D, B, C, A (base reactions first), the same order as
+  upstream `superClasses`; a diamond base is initialised once. A redeclared parameter overrides
+  the base's (deviation; upstream rejects it). Errors: cyclic, unknown and conflicting members.
+  Programs: `lf/inheritance/`.
+- **Command-line parameters.** A main reactor with parameters of a settable type (time, Int,
+  Long, Double, Float, Boolean, String) gets `params`, `program(o: LfOptions.Overrides)` and a
+  `main` that reads `--name value [unit]` before the runtime flags (`LfOptions.takeParams`, both
+  `LfMain.run` overloads). A parameter that sets a width (also through children, like upstream
+  `findWidthParams`) is rejected on the command line, as upstream. Without settable parameters
+  the generated `Main` is unchanged. Validator: a main parameter needs a default; a parameter
+  without a default needs an argument in every instantiation (deviation from lingua-franca#623:
+  `GenericMultipleInstantiations.lf` has `expected: T`); `= otherParam` defaults and reserved
+  names (`fast`, `timeout`, `keepalive`, `workers`, `id`, `rti`, `help`, `trace`, `federate`) are
+  errors. Programs: `lf/parameters/`.
+- **Imports.** Paths resolve against the importing file. `LfProgram.load` reports `file not
+  found` and `no reactor class X in p` at the import. `importedClasses` has a cycle guard (files
+  may import each other); a class defined in a file wins over one it re-exports. The validator
+  rejects an imported name that is a local class or another import, and warns on `<pkg>`
+  imports. In `--tree` mode the generator imports the top-level names of imported files'
+  preambles that the file uses (`ScalaGenerator.preambleNames`; a wildcard would be an unused
+  import under `-Werror`). Package segments that are Scala keywords are quoted
+  (`Lfs.segment`: `lf/imports/Import.lf` → ``examples.imports.`import` ``). Programs:
+  `lf/imports/`.
 
 ## Open questions
 

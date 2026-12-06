@@ -1,6 +1,6 @@
 # Scala Implementation Gotchas
 
-> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03
+> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03; features 031–032, 2026-12-06
 > Raw: none (first-hand experience)
 
 ## Overview
@@ -42,6 +42,13 @@ has the symptom and the fix.
 - A package named `reactors.zio` hides the root `zio` package: in files of `reactors.zio` and in
   files that `import reactors.*`, `import zio.blocks.async.*` fails with "value blocks is not a
   member of reactors.zio". Write `import _root_.zio.blocks...`.
+- A keyword is not a valid package segment: `package examples.imports.import` fails with
+  "an identifier expected, but 'import' found". Quote it: ``package examples.imports.`import` ``
+  (and in imports); the JVM name stays `examples.imports.import`, so reflection needs no quotes.
+- Generated code cannot use a wildcard import that may be unused (`import p.*` of a preamble
+  package): under `-Wunused:all -Werror` it fails the build. Import only the names the file uses.
+- In a Cucumber step trait, a `private def program` clashes with a `var program` of the shared
+  `World` trait ("private method cannot override variable"): pick a distinct name.
 
 ## Traits and initialization
 
@@ -95,6 +102,11 @@ has the symptom and the fix.
   it; kill the PIDs from `jps -l` instead. A hung test: `jstack <pid>` shows the waiting thread.
 - After `scalafmt` changes a file, text-based patches made from the old text do not apply.
   Re-read the file first; make patch scripts assert that each replacement matched.
+
+- `Console.out` (used by `println`) is bound to `System.out` when `Console` is first used. A
+  test that calls `System.setOut` before that sees `println` output go to the redirect forever,
+  and a later report vanishes. Call `Console.flush()` before the first redirect
+  (`FeatureRunner`); capture output with `Console.withOut` instead.
 
 ## Warnings (Scala 3.10.1, `-Wunused:all -Werror`)
 

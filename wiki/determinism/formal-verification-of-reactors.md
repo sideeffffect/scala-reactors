@@ -1,6 +1,6 @@
 # Formal Verification of Reactors (Lean Semantics, LF Verifier)
 
-> Sources: Rossel, Lin, Lohstroh, Castrillon, Goens (VSTTE), 2023-10; Lin, Manerkar, Lohstroh, Polgreen, Yu, Jerad, Lee, Seshia (TECS/EMSOFT), 2023-09-09; lf-lang/reactor-model repository, collected 2026-12-02
+> Sources: Rossel, Lin, Lohstroh, Castrillon, Goens (VSTTE), 2023-10; Lin, Manerkar, Lohstroh, Polgreen, Yu, Jerad, Lee, Seshia (TECS/EMSOFT), 2023-09-09; lf-lang/reactor-model repository, collected 2026-12-02; first-hand tests (feature 029), 2026-12-06
 > Raw: [Rossel VSTTE 2023](../../raw/papers/2023-10-01-rossel-provable-determinism-software-cps-vstte.md); [LF Verifier paper](../../raw/papers/2023-09-09-lin-towards-building-verifiable-cps-lingua-franca.md)
 
 ## Overview
@@ -111,6 +111,24 @@ See [Reactor Papers](reactor-papers.md) for links.
 - Reaction bodies as functions returning a list of changes (not side-effecting) fit a pure-FP
   Scala design well, and they are exactly what the proof needs.
 
+## How the project tests the Lean results (feature 029, 2026-12-06)
+
+- **Observer = Theorem 2's notion of "same".** `Observer.canonical` (in
+  `modules/features/test/src/reactors/features/Determinism.scala`) groups the trace by tag and
+  sorts inside a tag (reactions by name, writes by port), then adds the final tag and unhandled
+  faults. Order inside a tag is not observed: precedence fixes it or the reactions are independent.
+- **Swap lemma as a property.** `ScheduleExplorer` drives the shared engine in virtual time with
+  N workers and seeded body durations. Policy `AnyTopologicalOrder` runs one reaction at a time in
+  a random linear extension of the precedence graph (the Lean execution); it gives the same
+  observation as the runtime's `LevelBarrier`, with a different raw trace.
+- **Mutant.** Policy `IgnorePrecedence` (every triggered reaction at once) must change the
+  observation; the scenario fails if it does not, so the explorer can see a wrong schedule.
+- The same observer compares workers 1..8, both runtime families, enclaves vs one program, and
+  federations under transport jitter vs their single-program twin. That last comparison found the
+  colliding-microstep bug ([Federation Implementation](../project/federation-implementation.md)).
+- Spec, document, scenarios: `specs/029-determinism.allium`, `docs/features/029-determinism.md`,
+  `features/029-determinism/` ([Allium Features](../project/allium-features.md)).
+
 ## Open questions
 
 - Could the Scala runtime be specified in a way that reuses the Lean model (e.g. differential
@@ -123,5 +141,6 @@ See [Reactor Papers](reactor-papers.md) for links.
 - [Reactor Formalization](reactor-formalization.md)
 - [Fixed-Point Semantics of Reactors](fixed-point-semantics.md)
 - [Precedence Graph](../reactors/precedence-graph.md)
+- [Allium Features](../project/allium-features.md)
 - [Scala Design Options](../project/scala-design-options.md)
 - [Reactor Papers (bibliography)](reactor-papers.md)

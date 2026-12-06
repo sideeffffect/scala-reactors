@@ -29,14 +29,21 @@ final case class LfProgram(
     val local = model.reactors.map(r => ClassRef(r, file)).map(c => c.name -> c)
     local.toMap ++ importedClasses(file, model)
 
-  private def importedClasses(from: String, m: ast.Model): Map[String, ClassRef] =
+  /** Classes that `m` (in file `from`) imports, under their local names. A class that an imported
+    * file itself imports is visible too. `seen` stops at import cycles.
+    */
+  private def importedClasses(
+      from: String,
+      m: ast.Model,
+      seen: Set[String] = Set.empty
+  ): Map[String, ClassRef] =
     m.imports.flatMap { imp =>
       imp.source match
         case ast.ImportSource.File(p) =>
           val path = LfProgram.resolve(from, p)
-          imported.get(path).toList.flatMap { im =>
-            val all = im.reactors.map(r => ClassRef(r, path)).map(c => c.name -> c).toMap ++
-              importedClasses(path, im)
+          imported.get(path).filterNot(_ => seen(path)).toList.flatMap { im =>
+            val all = importedClasses(path, im, seen + from) ++
+              im.reactors.map(r => ClassRef(r, path)).map(c => c.name -> c).toMap
             imp.reactors.flatMap(ir => all.get(ir.name).map(c => ir.alias.getOrElse(ir.name) -> c))
           }
         case ast.ImportSource.Package(_) => Nil
@@ -86,11 +93,19 @@ object LfProgram:
             case ast.ImportSource.File(p) =>
               val f = resolve(from, p)
               if !done.contains(f) && f != file then
-                read(f) match
-                  case Right(im) =>
-                    done += f -> im
-                    visit(f, im)
-                  case Left(es) => errors ++= es
+                if !Files.exists(Path.of(f)) then
+                  errors :+= Diagnostic(
+                    Severity.Error,
+                    s"file not found: $p (resolved to $f)",
+                    from,
+                    imp.pos
+                  )
+                else
+                  read(f) match
+                    case Right(im) =>
+                      done += f -> im
+                      visit(f, im)
+                    case Left(es) => errors ++= es
             case ast.ImportSource.Package(p) =>
               errors :+= Diagnostic(
                 Severity.Warning,
@@ -100,5 +115,25 @@ object LfProgram:
               )
         }
       visit(file, root)
-      if errors.exists(_.isError) then Left(errors) else Right(LfProgram(file, root, done))
+      if errors.exists(_.isError) then Left(errors)
+      else
+        val prog = LfProgram(file, root, done)
+        // Each imported name must be a class of the file (or one that the file imports).
+        val missing = ((file -> root) +: done.toVector.sortBy(_._1)).flatMap { (from, m) =>
+          m.imports.flatMap { imp =>
+            imp.source match
+              case ast.ImportSource.File(p) =>
+                val f = resolve(from, p)
+                val visible =
+                  if f == file then root.reactors.map(r => ClassRef(r, f).name).toSet
+                  else prog.classesOf(f).keySet
+                imp.reactors
+                  .filterNot(ir => visible(ir.name))
+                  .map(ir =>
+                    Diagnostic(Severity.Error, s"no reactor class ${ir.name} in $p", from, imp.pos)
+                  )
+              case ast.ImportSource.Package(_) => Nil
+          }
+        }
+        if missing.nonEmpty then Left(errors ++ missing) else Right(prog)
     }

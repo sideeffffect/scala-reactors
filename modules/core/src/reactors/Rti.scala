@@ -134,7 +134,9 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
     for i <- 0 until n if !done(i) && upstream(i).nonEmpty; g <- net(i) do
       val eimt =
         upstream(i).flatMap((u, d) => if done(u) then None else e(u).map(plus(_, d))).minOption
-      val byLtc = upstream(i).forall((u, d) => done(u) || ltc(u).exists(l => lteq(g, plus(l, d))))
+      // After `l`, `u` may still send from `l.nextMicrostep`: reactor-c `lf_delay_strict`.
+      val byLtc =
+        upstream(i).forall((u, d) => done(u) || ltc(u).exists(l => lt(g, plus(l.nextMicrostep, d))))
       val fresh = granted(i).forall(lt(_, g))
       if byLtc || eimt.forall(lt(g, _)) then
         if fresh then

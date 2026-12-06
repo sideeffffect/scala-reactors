@@ -1,0 +1,22 @@
+// Feature 032: a type from the file-level preamble of a file imported through another file
+// (upstream test/C/src/ImportedType.lf: lib/Imported.lf imports lib/ImportedAgain.lf).
+target Scala {
+  fast: true
+}
+
+import Imported from "lib/Imported.lf"
+
+reactor Test {
+  state s: Foo = {= Foo(0.0) =}
+  output out: Double
+
+  reaction(startup) -> out {=
+    s.set(Foo(42.0))
+    out.set(s.get.foo)
+  =}
+}
+
+main reactor ImportedType {
+  a = new Imported()
+  b = new Test()
+}

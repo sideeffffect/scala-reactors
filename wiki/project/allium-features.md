@@ -1,6 +1,6 @@
 # Allium Features: Spec, Document, Scenarios
 
-> Sources: Project owner, 2026-12-06; scala-allium 0.1.0 README and docs/testing-strategy.md (github.com/Chili-Piper/scala-allium); Allium language reference 3 (juxt/allium); first-hand setup, 2026-12-06; features 026–028, 2026-12-06; review fixes for 010–015, 2026-12-06
+> Sources: Project owner, 2026-12-06; scala-allium 0.1.0 README and docs/testing-strategy.md (github.com/Chili-Piper/scala-allium); Allium language reference 3 (juxt/allium); first-hand setup, 2026-12-06; features 026–032, 2026-12-06; review fixes for 010–015, 2026-12-06
 > Raw: none (owner decision and first-hand setup)
 
 ## Overview
@@ -57,6 +57,25 @@ implementations; a deviation needs an argument in the document and the spec.
 | 026 | lfs-cli | the `lfs` commands |
 | 027 | examples | the example programs |
 | 028 | cross-family-conformance | both runtimes and both parsers agree |
+| 029 | determinism | one observable trace per program: schedule explorer, random networks, enclaves, transports, LET example |
+| 030 | inheritance | `extends`: chain order, inherited members and reactions, diamond once, cycles and conflicts |
+| 031 | parameters | defaults, arguments, derived values, `--name value [unit]` on generated mains, validation |
+| 032 | imports | relative paths, aliases, missing file/class, import cycles, name conflicts, imported preambles |
+
+## Not covered (deliberately, 2026-12-06)
+
+These LF concepts have no feature. The argument for each is also in
+`docs/features/029-determinism.md` ("Not covered").
+
+| Concept | Why not |
+|---|---|
+| `lf_async` / `lf_await` | Suspends a reaction across tags, so reactions stop being atomic. A Scala body is a plain function; suspension needs a fiber per reaction and a rule for triggers that arrive meanwhile (C drops them). A feedback connection `after d` gives the same effect deterministically (the handbook's own explanation). |
+| UCLID5 verifier, Lean proofs | The model checker reads a C subset of reaction bodies; Scala bodies do not apply. The Lean lemmas are tested instead: independent reaction swap (029 `AnyTopologicalOrder`), observer equality (Theorem 2). |
+| Tracing (`tracing`, `trace_to_csv`, Chrome trace) | The runtime always records a logical trace (`RunResult.trace`), the observer of 029. Binary trace files and physical-time trace points are tooling, not semantics. |
+| Target properties `scheduler`, `single-threaded`, `logging` | They choose how reactor-c runs a level: speed only (`workers` is the Scala counterpart). GEDF priority inside a level (`DeadlineInherited.lf`) orders independent reactions, which no port observes. `logging` is diagnostics. The validator accepts and ignores them. |
+| Clock synchronization (`clock-sync`, PTP/NTP) | Test federates share one host clock. Clock error is one term of the CAL latency (`L = O + X + N + E`), already covered by `maxwait` and the transport tests. |
+| LET / generalized LET | `after` gives logical execution time (029 `LetOutputAtFixedDelay`, `LogicalExecutionTime.lf`). Generalized LET (a worker skips barriers until `t + LET`) is a speed-up, not semantics. |
+| LF packages (`import A from <pkg/A.lf>`, Lingo) | No package manager in this project; the import is a warning (032 `PackageImportUnsupported`). |
 
 ## How it is built
 
@@ -94,7 +113,17 @@ All 28 features exist 1:1:1. `allium plan` gives 827 obligations: 196 `rule_succ
 deleted; `./mill __.test` runs only `CoverageGateSuite`, the two family runners and
 `CrossFeaturesSuite` (about 45 s per family).
 
+Features 029–032 were added later the same day (branch `feat/determinism-inheritance-params-imports`);
+the counts above are for 001–028.
+
 Found while specifying (each with a scenario):
+
+- Federations (029): with `after d > 0` two sender tags can map to one receiver tag; the second
+  message was tardy. Now it piles up one microstep later, and safe-to-process is strict
+  ([Federation Implementation](federation-implementation.md)).
+- Imports (032): `importedClasses` overflowed the stack on files that import each other; a
+  missing imported class was dropped silently; package `import` (from `Import.lf`) was not valid
+  Scala; an imported file's preamble was not visible to the importer.
 
 - Modes (reactor-c `modes.c`): `reaction(reset)` did not run on the first reset entry; shutdown
   ran only in the active mode (now: every mode that was ever active). Fixed in `Engine.scala`.
@@ -139,7 +168,8 @@ rule PhysicalActionImpliesKeepalive). See [Actions and Timers](../reactors/actio
   used only through untyped trigger parameters; a black-box function (`is_program(name)`) or a
   boolean trigger parameter avoids the warning. `config` entries give `config_default`
   obligations; cover them with a scenario that uses the default.
-- Cucumber expressions: `worker(s)` is optional text; `{durations}` takes a bare list, not a
+- Cucumber expressions: `worker(s)` is optional text, so a literal parenthesis needs `\(`
+  (`the tag \({duration}, {int})`); `{durations}` takes a bare list, not a
   quoted string.
 
 - Two step traits that define the same step text (or member name) work alone and fail once
@@ -179,9 +209,19 @@ rule PhysicalActionImpliesKeepalive). See [Actions and Timers](../reactors/actio
   (`Gen.pureApply(params, Seed(i))`) so both families see the same inputs
   (`features/020-lf-parser/reference-results.tsv`, see [LF Tools](lf-tools.md)).
 
+- A new LF file under `modules/examples-common/lf/` adds a row to
+  `features/028-cross-family-conformance/golden/parsers.tsv`: the first 028 run writes it and
+  fails, the second passes. When the generated Scala of existing files changes (031 mains with
+  parameters), delete their rows and run 028 twice.
+- LF programs for one feature go to `lf/<feature>/`; steps load them with
+  `LfPrograms.mainOf("dir/File")` (`steps/LfProgramSteps.scala`).
+
 ## See Also
 
 - [Runtime Implementation](runtime-implementation.md)
 - [LF Tools](lf-tools.md)
+- [Federation Implementation](federation-implementation.md): the determinism bug that 029 found
+- [Logical Execution Time](../concurrency/logical-execution-time.md)
+- [Formal Verification of Reactors](../determinism/formal-verification-of-reactors.md): how 029 tests the Lean results
 - [Skill: Property-Based Testing](../skills/property-based-testing.md)
 - [Feature Review 2026-12](feature-review-2026-12.md): open HIGH/MEDIUM findings against literature and upstream

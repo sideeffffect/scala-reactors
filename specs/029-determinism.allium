@@ -1,0 +1,159 @@
+-- allium: 3
+-- Determinism: what a run shows (the observer) and the claim that it depends only on the program
+-- and its inputs, not on how the run is executed (workers, schedule, body durations, runtime
+-- family, transport latency). The claim is tested against mutants of the scheduler: a test that
+-- cannot fail proves nothing.
+-- Sources: Rossel et al. 2023 "Provable Determinism for Software in Cyber-Physical Systems"
+-- (VSTTE; Lean: Theorem 2 Determinism, Lemma 2 Independent Reaction Swap)
+-- (raw/papers/2023-10-01-rossel-provable-determinism-software-cps-vstte.md); Lohstroh 2020
+-- thesis ch. 2 (determinism of the APG execution; raw/papers/2020-12-21-lohstroh-phd-thesis-
+-- reactors.md); Lee 2021 "Determinism" (TECS; determinism is a property of a model;
+-- raw/papers/2021-05-01-lee-determinism-tecs.md); Lin et al. 2023 (verifiable CPS;
+-- raw/papers/2023-09-09-lin-towards-building-verifiable-cps-lingua-franca.md).
+-- Implementation: modules/features/test/src/reactors/features/Determinism.scala (`Observer`,
+-- `ScheduleExplorer`, `RandomFederation`); Engine.scala `nextBatch`, `commit` (one level at a
+-- time, commit in reaction order); RandomNetworks.scala (generator, reference simulator).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A program with its inputs (fixed: timers, actions and logical delays only; no physical input).
+external entity Program {
+    name: String
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- How a run is executed. None of these is an input of the program.
+-- `policy`: how reactions of one tag are run and committed.
+--   level_barrier: the runtime's own (a level at a time, writes committed after the level);
+--   any_topological_order: one reaction at a time, in any order that respects the precedence
+--     graph, each committed at once (the execution of the Lean semantics);
+--   ignore_precedence (mutant): every triggered reaction at once, on parallel workers; each reads
+--     at its start and commits at its end, as a scheduler without levels would.
+entity Execution {
+    program: Program
+    family: typelevel | zio
+    workers: Integer
+    seed: Integer
+    body_delays: Boolean
+    transport_jitter: Boolean
+    policy: level_barrier | any_topological_order | ignore_precedence
+}
+
+-- What a run shows. `trace` is canonical: the tags in order and, at each tag, the set of executed
+-- reactions, each with the sorted values it wrote to ports; then the final tag and the faults
+-- without a supervisor. `raw` is the trace in commit order.
+entity Observation {
+    execution: Execution
+    trace: String
+    raw: String
+}
+
+-- The verdict of a determinism check over many programs and executions.
+entity Verdict {
+    policy: level_barrier | any_topological_order | ignore_precedence
+    violation_found: Boolean
+}
+
+-- An output of a LET task, by the tag at which it is published.
+entity LetOutput {
+    tag_ms: Integer
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- The observer: a finished run is observed as its canonical trace. Order inside a tag is not
+-- observed: reactions of one level are independent (004-precedence-and-levels), and the order of
+-- dependent reactions is fixed by the program. Values are compared by their text.
+rule RunObserved {
+    when: ExecutionFinished(execution, result)
+    ensures: Observation.created(execution: execution, trace: canonical(result), raw: commit_order(result))
+}
+
+-- A mutant scheduler that runs dependent reactions at the same time makes the determinism check
+-- fail: some program gives a trace that differs from the reference semantics, and the trace
+-- depends on the worker count. With the runtime's policy the same check passes.
+rule MutantIsDetected {
+    when: DeterminismChecked(policy)
+    requires: policy = ignore_precedence
+    ensures: Verdict.created(policy: policy, violation_found: true)
+}
+
+-- Lean Lemma 2 (Independent Reaction Swap): running independent reactions in another order gives
+-- the same state. So any order that respects the precedence graph gives the canonical trace of the
+-- runtime, while the raw commit order may differ.
+rule IndependentReactionsCommute {
+    when: OrderPermuted(execution, result)
+    requires: execution.policy = any_topological_order
+    ensures: canonical(result) = reference_trace(execution.program)
+}
+
+-- Logical execution time (Giotto LET; Lee and Lohstroh, "Generalizing Logical Execution Time"):
+-- a task whose output goes through `after p` publishes exactly p after the tag of its input,
+-- however long its body takes (as long as it takes less than p in real time). LF needs no LET
+-- construct: `after` is the LET of a connection (example LogicalExecutionTime.lf).
+rule LetOutputAtFixedDelay {
+    when: LetTaskRuns(input_tag_ms, period_ms, body_ms)
+    ensures: LetOutput.created(tag_ms: input_tag_ms + period_ms)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Repeating a run gives the same canonical trace (and, with one worker, the same raw trace).
+invariant RepeatedRunsAgree {
+    for a in Observations:
+        for b in Observations:
+            (a.execution.program = b.execution.program and a.execution.workers = b.execution.workers and a.execution.family = b.execution.family) implies a.trace = b.trace
+}
+
+-- The number of workers changes only speed. (Also 004 WorkersDoNotChangeTheTrace, 028 RuntimesAgree.)
+invariant WorkerCountIrrelevant {
+    for a in Observations:
+        for b in Observations:
+            a.execution.program = b.execution.program implies a.trace = b.trace
+}
+
+-- The order in which ready reactions start (the schedule seed) and how long their bodies take do
+-- not change the trace.
+invariant ScheduleAndBodyDelaysIrrelevant {
+    for a in Observations:
+        (a.execution.body_delays or a.execution.seed != 0) implies a.trace = reference_trace(a.execution.program)
+}
+
+-- Both runtime families give the same trace. (Also 028 RunMatchesReference, MixedFederationMatchesTwin.)
+invariant FamiliesAgree {
+    for a in Observations:
+        for b in Observations:
+            (a.execution.program = b.execution.program and a.execution.family != b.execution.family) implies a.trace = b.trace
+}
+
+-- Latency and jitter of the transport between federates do not change the merged trace.
+-- (Also 016 DecentralizedEqualsTwin, 018 transports.)
+invariant TransportJitterIrrelevant {
+    for a in Observations:
+        a.execution.transport_jitter implies a.trace = reference_trace(a.execution.program)
+}
+
+-- Where reactors run (one program, an enclave per reactor, a federate per reactor) does not change
+-- the trace. (Also 015 OneTracePerProgram, 016 DecentralizedEqualsTwin, 017 CentralizedEqualsTwin.)
+-- It holds also when a link `after d > 0` maps two sender microsteps to one receiver tag: the sender
+-- piles them up and a tag is safe only strictly below LTC + 1 microstep + d (reactor-c lf_delay_strict).
+invariant PlacementIrrelevant {
+    for a in Observations:
+        for b in Observations:
+            a.execution.program = b.execution.program implies a.trace = b.trace
+}
+
+-- Every observation equals the trace of an independent reference simulator of the semantics.
+invariant TraceEqualsReferenceSemantics {
+    for a in Observations:
+        a.trace = reference_trace(a.execution.program)
+}

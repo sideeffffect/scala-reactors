@@ -1,0 +1,51 @@
+// Logical execution time (Giotto LET) in LF: the task reads its input at the start of its period
+// and its output is published exactly one period later, through `after`, however long the body
+// takes (Lee and Lohstroh, "Generalizing Logical Execution Time"). Feature 029.
+target Scala {
+  timeout: 45 ms
+}
+
+reactor Sensor(period: time = 10 ms) {
+  timer t(0, period)
+  output out: Int
+  state n: Int = 0
+
+  reaction(t) -> out {=
+    n.set(n.get + 1)
+    out.set(n.get)
+  =}
+}
+
+reactor Task(work: time = 3 ms) {
+  input in: Int
+  output out: Int
+
+  reaction(in) -> out {=
+    Thread.sleep(work.toNanos / 1000000L)
+    out.set(in.get * 10)
+  =}
+}
+
+reactor Actuator(period: time = 10 ms) {
+  input in: Int
+  output log: Long
+  state count: Int = 0
+
+  reaction(in) -> log {=
+    count.set(count.get + 1)
+    val ms = elapsed.toNanos / 1000000L
+    if in.get != count.get * 10 then throw AssertionError(s"value ${in.get} at $ms ms")
+    if elapsed != period * count.get then throw AssertionError(s"value ${in.get} at $ms ms")
+    log.set(ms)
+  =}
+
+  reaction(shutdown) {= if count.get != 4 then throw AssertionError(s"${count.get} outputs") =}
+}
+
+main reactor LogicalExecutionTime {
+  s = new Sensor()
+  task = new Task()
+  a = new Actuator()
+  s.out -> task.in
+  task.out -> a.in after 10 ms
+}

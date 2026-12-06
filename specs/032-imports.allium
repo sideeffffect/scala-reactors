@@ -1,0 +1,134 @@
+-- allium: 3
+-- Imports: `import A, B as C from "path.lf"` makes reactor classes of another file visible, under
+-- their names or aliases. The path is relative to the importing file. An imported file's own
+-- imports resolve from that file; its file-level preambles are visible to the importer.
+-- Sources: LF handbook "Composing Reactors", Import Statement (raw/lingua-franca/lf-handbook-
+-- composing-reactors.md); upstream LFValidator.checkImport ("Error loading resource.",
+-- "Unused import."), checkImportedReactor ("has cyclic instantiation in it"),
+-- LFScopeProviderImpl.getScopeForReactorDecl; oracle tests Import, ImportRenamed, ImportedType,
+-- ImportComposition (raw/lingua-franca/2026-12-06-parameters-imports-inheritance-upstream.md).
+-- Unused imports are a validator warning of feature 022.
+-- Generated package names quote Scala keywords (lf/imports/Import.lf: package `import`).
+-- Implementation: LfProgram.load (resolution, missing file, missing class), LfProgram.classes /
+-- importedClasses (aliases, cycle guard), Validator.validate (name conflicts), ScalaGenerator.header
+-- (imports of classes with aliases; packages of imported files with file-level preambles),
+-- Elaborator.instantiate (recursive instantiation).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- One imported class of an import statement.
+external entity ImportedClass {
+    path: String
+    name: String
+    alias: String?
+    file_exists: Boolean
+    class_defined: Boolean
+    from_package: Boolean
+    clashes: Boolean
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- A class visible in the importing file under a local name.
+entity Binding {
+    local_name: String
+    class_name: String
+}
+
+-- An error or warning about an import.
+entity Diagnostic {
+    severity: error | warning
+    subject: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- A class imported from an existing file that defines it (or imports it) is visible under its
+-- name, or under its alias. The path is relative to the importing file; an imported file's own
+-- imports are resolved from that file (Import.lf, lib/Imported.lf).
+rule ImportResolved {
+    when: ImportLoaded(imported)
+    requires: imported.file_exists
+    requires: imported.class_defined
+    ensures: Binding.created(local_name: local_name_of(imported), class_name: imported.name)
+}
+
+-- An alias replaces the name: `import Imported as X` binds X, not Imported. One class may be
+-- imported under several aliases (ImportRenamed.lf).
+rule AliasBindsName {
+    when: ImportLoaded(imported)
+    requires: imported.alias != null
+    ensures: Binding.created(local_name: imported.alias, class_name: imported.name)
+}
+
+-- A missing file is an error at the import (upstream: "Error loading resource.").
+rule MissingFileRejected {
+    when: ImportLoaded(imported)
+    requires: not imported.file_exists
+    requires: not imported.from_package
+    ensures: Diagnostic.created(severity: error, subject: "file not found")
+}
+
+-- A name that the file does not define (nor import) is an error at the import (upstream: a
+-- linking error, "Couldn't resolve reference").
+rule MissingClassRejected {
+    when: ImportLoaded(imported)
+    requires: imported.file_exists
+    requires: not imported.class_defined
+    ensures: Diagnostic.created(severity: error, subject: "no reactor class")
+}
+
+-- File-level preambles of imported files, also of files imported through another file, are
+-- visible to the importer (ImportedType.lf: the type of lib/ImportedAgain.lf's preamble). The
+-- Scala generator imports the top-level names of such a preamble that the file uses (an unused
+-- import is a warning under -Werror); givens and extensions are not imported.
+rule ImportedPreambleVisible {
+    when: ImportLoaded(imported)
+    requires: has_file_level_preamble(imported.path)
+    ensures: preamble_visible(imported.path)
+}
+
+-- Files may import each other; loading ends and each class resolves (ImportCycle.lf).
+rule ImportCycleAllowed {
+    when: FilesImportEachOther(a, b)
+    ensures: loads_without_error(a)
+}
+
+-- A class that instantiates itself, also through classes of other files, is an error (upstream:
+-- "Imported reactor 'X' has cyclic instantiation in it", "Instantiation is part of a cycle").
+rule InstantiationCycleRejected {
+    when: InstantiationChecked(cls)
+    requires: instantiates_itself(cls)
+    ensures: Diagnostic.created(severity: error, subject: "recursive")
+}
+
+-- An imported name may not be the name of a local class or of another import.
+rule ImportNameConflictRejected {
+    when: ImportLoaded(imported)
+    requires: imported.clashes
+    ensures: Diagnostic.created(severity: error, subject: "conflicts")
+}
+
+-- Deviation: `import A from <package/file.lf>` (LF packages, Lingo) is not supported; it is a
+-- warning, and the classes must be defined elsewhere.
+rule PackageImportUnsupported {
+    when: ImportLoaded(imported)
+    requires: imported.from_package
+    ensures: Diagnostic.created(severity: warning, subject: "package import")
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Importing a class instead of declaring it in the file does not change a run.
+invariant ImportIsTransparent {
+    for i in ImportedClasses:
+        (i.file_exists and i.class_defined) implies run_with_import(i) = run_with_local_copy(i)
+}

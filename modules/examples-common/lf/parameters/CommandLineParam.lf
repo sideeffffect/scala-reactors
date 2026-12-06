@@ -1,0 +1,41 @@
+// Feature 031: main parameters reach child timers; `--period 500 msec --expected 11 --value 2.71828`
+// overrides them (upstream test/C/src/CommandLineParam.lf and CCliTest). With the defaults: 6
+// firings in 5 s.
+target Scala {
+  timeout: 5 sec,
+  fast: true
+}
+
+reactor Source(period: time = 1 sec, value: Double = 3.14159) {
+  timer t(0, period)
+  output out: Double
+  state count: Int = 0
+
+  reaction(t) -> out {=
+    count.set(count.get + 1)
+    out.set(value)
+  =}
+}
+
+reactor Print(expected: Int = 6, value: Double = 3.14159) {
+  input in: Double
+  output total: Int
+  state count: Int = 0
+
+  reaction(in) {=
+    count.set(count.get + 1)
+    if in.get != value then throw AssertionError(s"Expected $value but got ${in.get}.")
+  =}
+
+  reaction(shutdown) -> total {=
+    if count.get != expected then
+      throw AssertionError(s"Expected $expected firings but got ${count.get}.")
+    total.set(count.get)
+  =}
+}
+
+main reactor CommandLineParam(period: time = 1 sec, expected: Int = 6, value: Double = 3.14159) {
+  s = new Source(period = period, value = value)
+  p = new Print(expected = expected, value = value)
+  s.out -> p.in
+}

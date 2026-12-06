@@ -11,6 +11,31 @@ import reactors.lf as ast
   */
 object ScalaGenerator:
 
+  private val word = raw"[A-Za-z_][A-Za-z0-9_]*".r
+  private val definition =
+    raw"^(\s*)(?:(?:final|sealed|abstract|case|implicit|lazy|private\[\w+\]|opaque)\s+)*(?:class|object|trait|enum|type|def|val|var)\s+([A-Za-z_][A-Za-z0-9_]*)".r
+
+  /** Top-level names defined by the file-level preambles of `m` (at the least indentation, outside
+    * braces), sorted. Givens and extensions are not found.
+    */
+  private def preambleNames(m: ast.Model): Vector[String] =
+    m.preambles
+      .flatMap { p =>
+        val lines = p.code.raw.linesIterator.toVector
+        val indent = lines.filter(_.trim.nonEmpty).map(_.takeWhile(_.isWhitespace).length)
+        val base = indent.minOption.getOrElse(0)
+        val depths = lines.scanLeft(0)((d, l) => d + l.count(_ == '{') - l.count(_ == '}'))
+        lines.zip(depths).flatMap { (l, d) =>
+          definition
+            .findFirstMatchIn(l)
+            .filter(mm => d == 0 && mm.group(1).length == base)
+            .map(_.group(2))
+        }
+      }
+      .distinct
+      .sorted
+      .toVector
+
   /** `runtime` is the package of the `LfMain` that a generated `main` calls (for example
     * `reactors.typelevel`). `packageOf` maps an LF file path to the Scala package of its classes
     * (default: `pkg`).
@@ -194,6 +219,22 @@ object ScalaGenerator:
           case ast.ImportSource.Package(p) =>
             warn(s"package import <$p>: classes must exist in ${o.pkg}", imp.pos)
           case _ => ()
+      }
+      // File-level preambles of imported files (also transitively) are visible, as in upstream C
+      // (ImportedType.lf): import the names they define that this file uses (no unused import).
+      o.packageOf.foreach { pkgOf =>
+        lazy val used = word.findAllIn(ast.Formatter.format(m.copy(imports = Nil))).toSet
+        prog.imported.toVector
+          .sortBy(_._1)
+          .map((f, im) => (pkgOf(f), preambleNames(im).filter(used)))
+          .filter((p, ns) => p != o.pkg && ns.nonEmpty)
+          .foreach { (p, ns) =>
+            line(
+              0,
+              if ns.sizeIs == 1 then s"import $p.${ns.head}"
+              else ns.mkString(s"import $p.{", ", ", "}")
+            )
+          }
       }
       m.preambles.foreach { p =>
         line(0, "")
@@ -969,6 +1010,15 @@ object ScalaGenerator:
         warn(s"Setting keepalive to true because of the physical action ${a.name}.", a.pos)
       )
       val run = if r.kind == ast.ReactorKind.Federated then "runFederation" else "run"
+      // Parameters that the command line can set: a type of LfOptions.ParamKind and a default.
+      val cli = allParams(r, file).flatMap { p =>
+        for
+          t <- p.tpe.map(tpe(_, r.pos))
+          k <- reactors.LfOptions.ParamKind.of(t)
+          i <- p.init
+        yield (p.name, t, k, init(i, isTime(p.tpe)))
+      }
+      val widths = widthParams(ClassRef(r, file), cli.map(_._1).toSet)
       line(0, "")
       line(0, s"object ${name}Main:")
       auto.foreach(a =>
@@ -978,8 +1028,71 @@ object ScalaGenerator:
         1,
         s"val config: RunConfig = RunConfig(${(cfg ++ auto.map(_ => "keepalive = true")).mkString(", ")})"
       )
-      line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
-      line(
-        1,
-        s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.$run(program(), config, args)"
-      )
+      if cli.isEmpty then
+        line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
+        line(
+          1,
+          s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.$run(program(), config, args)"
+        )
+      else
+        line(1, "val params: Vector[LfOptions.Param] = Vector(")
+        cli.zipWithIndex.foreach { case ((n, _, k, _), j) =>
+          val w = if widths(n) then ", width = true" else ""
+          val sep = if j < cli.size - 1 then "," else ""
+          line(2, s"LfOptions.Param(${lit(n)}, LfOptions.ParamKind.$k$w)$sep")
+        }
+        line(1, ")")
+        line(1, s"def program(): ${ident(name)} = program(LfOptions.Overrides.none)")
+        line(1, s"def program(o: LfOptions.Overrides): ${ident(name)} =")
+        val args = cli.map((n, t, _, d) => s"${ident(n)} = o.get[$t](${lit(n)}, $d)")
+        line(2, s"${ident(name)}(${args.mkString(", ")})")
+        line(
+          1,
+          s"def main(args: Array[String]): Unit =\n    ${o.runtime}.LfMain.$run(params, o => program(o), config, args)"
+        )
+
+    /** Main parameters that set a port or bank width, also through parameters passed down unchanged
+      * (upstream CMainFunctionGenerator.findWidthParams).
+      */
+    private def widthParams(main: ClassRef, names: Set[String]): Set[String] =
+      val result = scala.collection.mutable.Set.empty[String]
+      def terms(w: Option[ast.WidthSpec]): List[ast.WidthTerm] = w match
+        case Some(ast.WidthSpec.Terms(ts)) => ts
+        case _                             => Nil
+      def chain(c: ClassRef, seen: Set[String]): List[ClassRef] =
+        if seen(c.name) then Nil
+        else
+          c.cls.superClasses
+            .flatMap(b => prog.classesOf(c.file).get(b))
+            .flatMap(chain(_, seen + c.name))
+            .distinctBy(k => (k.file, k.name)) :+ c
+      def go(c: ClassRef, toMain: Map[String, String], stack: Set[(String, String)]): Unit =
+        val key = (c.file, c.name)
+        if !stack(key) then
+          def mark(ts: List[ast.WidthTerm]): Unit = ts.foreach {
+            case ast.WidthTerm.Param(n) => toMain.get(n).foreach(result += _)
+            case _                      => ()
+          }
+          chain(c, Set.empty).distinctBy(k => (k.file, k.name)).foreach { k =>
+            val ms = k.cls.members.flatMap {
+              case m: ast.Mode => m.members
+              case x           => List(x)
+            }
+            ms.foreach {
+              case p: ast.Input         => mark(terms(p.width))
+              case p: ast.Output        => mark(terms(p.width))
+              case i: ast.Instantiation =>
+                mark(terms(i.width))
+                prog.classesOf(k.file).get(i.reactorClass).foreach { child =>
+                  val down = i.args.collect {
+                    case ast.Assignment(lhs, ast.Initializer.Assign(ast.Expr.ParamRef(src)))
+                        if toMain.contains(src) =>
+                      lhs -> toMain(src)
+                  }.toMap
+                  if down.nonEmpty then go(child, down, stack + key)
+                }
+              case _ => ()
+            }
+          }
+      go(main, names.map(n => n -> n).toMap, Set.empty)
+      result.toSet

@@ -1,0 +1,36 @@
+// Feature 031: main parameters reach a child deadline; `--execution_time 10 msec --deadline_time
+// 500 msec --expect_violation 0` overrides them (upstream test/C/src/CommandLineDeadline.lf and
+// CCliTest). Default: 100 ms of work against a 50 ms deadline is a violation. Real time.
+target Scala
+
+reactor Source(execution_time: time = 100 ms) {
+  output out: Int
+
+  reaction(startup) -> out {=
+    Thread.sleep(execution_time.toNanos / 1000000L)
+    out.set(42)
+  =}
+}
+
+reactor Print(deadline_time: time = 50 ms, expect_violation: Int = 1) {
+  input in: Int
+  output violated: Int
+  state violation_detected: Int = 0
+
+  reaction(in) {= () =} deadline(deadline_time) {= violation_detected.set(1) =}
+
+  reaction(shutdown) -> violated {=
+    if violation_detected.get != expect_violation then
+      throw AssertionError(s"Expected expect_violation=$expect_violation but got ${violation_detected.get}.")
+    violated.set(violation_detected.get)
+  =}
+}
+
+main reactor CommandLineDeadline(
+    execution_time: time = 100 ms,
+    deadline_time: time = 50 ms,
+    expect_violation: Int = 1) {
+  s = new Source(execution_time = execution_time)
+  p = new Print(deadline_time = deadline_time, expect_violation = expect_violation)
+  s.out -> p.in
+}
