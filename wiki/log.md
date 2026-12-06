@@ -526,3 +526,9 @@
 
 ## [2026-12-06] lint | TCP drain gotcha
 - Script: `python3 scripts/wiki-lint.py`: clean. Heuristic: no contradictions with the TCP section.
+
+## [2026-12-06] lint | mutations, supervision, federation merges
+- Checked upstream merges up to 7414c97 (PRs #2–#6). Backticked code symbols in Mutations, Deterministic Supervision and Federation Implementation all exist in `modules/` (only reactor-ts/Pekko names are external, as the text says).
+- Stale: Dynamism, Location Transparency and Supervision and Runtime Implementation still said "No federation"; both now link to Federation Implementation.
+- Federation Implementation: test counts 19 → 21 per runtime (a "slow stop consensus, 30 ms per frame" test was added); verified with `./mill runtime-typelevel.test.testOnly reactors.TypelevelFederationSuite reactors.TypelevelTcpFederationSuite` (21 and 6 total, 0 failed) and `./mill runtime-zio.test.testOnly reactors.zio.ZioFederationSuite` (21 total, 0 failed). Glob path `modules/runtime-*/src/.../Runtime.scala` replaced by the two real paths.
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.

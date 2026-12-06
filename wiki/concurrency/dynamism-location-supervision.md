@@ -99,8 +99,9 @@ timing fault that is detected at a known logical time.
 ## Meaning for this Scala runtime
 
 - Since 2026-12-06 the runtime has mutations: pure `Mutation` values applied at the tag, levels
-  recomputed only downstream of the change. No federation
-  ([Mutations in the Scala Runtime](../reactors/mutations.md)).
+  recomputed only downstream of the change ([Mutations in the Scala Runtime](../reactors/mutations.md)).
+  Federation with explicit locations (`at`, `after`, `maxwait`, RTI; in-memory and TCP transports)
+  exists too ([Federation Implementation](../project/federation-implementation.md)).
 - A reactor-style "supervisor" fits as: a watchdog or deadline detects the fault; a mode switch
   moves to a fallback; a reset mode re-initializes state at a tag. All deterministic.
   Implemented 2026-12-06 as OTP-style supervisors whose faults are logical events (restart,

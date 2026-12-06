@@ -18,7 +18,8 @@ Scala code does it, and why.
 Code: `modules/core/src/reactors/Federation.scala` (API), `Transport.scala` (`Frame`, `Transport`,
 `InMemoryTransport`), `FederateLink.scala`, `Rti.scala`, `Engine.scala` (`Coordinator`,
 `Scheduler`); drivers `runFederation`/`runFederate`/`rti` (Typelevel) and
-`runFederation`/`runFederate`/`startRti` (ZIO) in `modules/runtime-*/src/.../Runtime.scala`.
+`runFederation`/`runFederate`/`startRti` (ZIO) in `modules/runtime-typelevel/src/reactors/typelevel/Runtime.scala`
+and `modules/runtime-zio/src/reactors/zio/Runtime.scala`.
 
 ## API
 
@@ -236,15 +237,15 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
 ## Tests
 
 `modules/core/test/src/reactors/FederationContract.scala` (abstract), extended by
-`TypelevelFederationSuite` and `ZioFederationSuite`. 19 tests each, per coordination where it
+`TypelevelFederationSuite` and `ZioFederationSuite`. 21 tests each, per coordination where it
 applies: same trace as the unfederated twin (fast, no-after, real time), stop consensus (one final
-tag, equal to the twin's), centralized zero-delay cycle (PTAG), after-delay values, maxwait forever
+tag, equal to the twin's; also with 30 ms per frame), centralized zero-delay cycle (PTAG), after-delay values, maxwait forever
 with 15 ms latency (no tardy), maxwait 0 with latency (tardy, handler sees the intended tag),
 maxwait 200 ms vs 10 ms latency (no tardy; 40 ms was too tight under full-suite load), zero-delay loop with maxwait 0 + absentAfter forever
 (exact) and with absentAfter 0 (tardy), plain connect rejected, plain run rejected.
 
-Command: `./mill runtime-typelevel.test.testOnly reactors.TypelevelFederationSuite` (19/19, about
-1.6 s) and `./mill runtime-zio.test.testOnly reactors.zio.ZioFederationSuite` (19/19, about 1.1 s),
+Command: `./mill runtime-typelevel.test.testOnly reactors.TypelevelFederationSuite` (21/21, about
+3.2 s on 2026-12-06 after the TCP merge; 19/19 before) and `./mill runtime-zio.test.testOnly reactors.zio.ZioFederationSuite` (21/21, about 3.0 s; 19/19 before),
 2026-12-06.
 
 ## Open questions

@@ -230,7 +230,8 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
 ## Open questions
 
 - No benchmarks yet. Effects are boxed (`Any` values in maps); performance unknown.
-- No federation. Mutations exist since 2026-12-06 ([Mutations](../reactors/mutations.md)), but
+- Federation exists since 2026-12-06 ([Federation Implementation](federation-implementation.md)).
+  Mutations exist since 2026-12-06 ([Mutations](../reactors/mutations.md)), but
   not together with enclaves or watchdogs. Supervision exists only inside one process (no enclave
   in a supervised child).
 - Resolved 2026-12-02: `min_spacing` plus a collision piles up to the next microstep. This is
