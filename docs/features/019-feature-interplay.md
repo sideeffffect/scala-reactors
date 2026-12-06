@@ -76,7 +76,12 @@ flowchart LR
 
 A fault without a supervisor in a federate becomes `unhandled`, a trace entry, and a stop request
 at the next microstep. Stop consensus then ends every federate at one tag;
-`Engine.checkUnhandled` (and `runFederation`) fails with "unsupervised fault at".
+`Engine.checkUnhandled` (and `runFederation`) fails with "unsupervised fault at". The stop tag is
+the fault's tag plus one microstep, or up to one source period later: the source federate runs
+free in real time and may begin its next timer tag before the stop query reaches it; it then
+replies with that tag plus one microstep (reactor-c counteroffer). The scenarios check this
+window: escalation at 20 ms ends in [(20 ms, 1), (30 ms, 1)], the thief at startup in
+[(0, 1), (10 ms, 1)]. A stop that is ignored runs to the timeout and fails the check.
 
 ```mermaid
 sequenceDiagram

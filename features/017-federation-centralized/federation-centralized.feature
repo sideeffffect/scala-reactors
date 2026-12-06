@@ -38,11 +38,25 @@ Feature: Centralized coordination, the RTI and stop consensus
     And every federate ends at the final tag of the program without federates
 
   @obligation:invariant.FederatesStopAtOneTag
-  Scenario Template: invariant FederatesStopAtOneTag — after a stop request every federate ends at one tag (<coordination>, fast)
+  Scenario Template: invariant FederatesStopAtOneTag — without after delays every federate ends at the stop tag (20 ms, 1) (<coordination>, fast)
+    Given the federated pipeline with <coordination> coordination
+    And the relay-to-sink link has no after delay
+    And the source federate requests stop when it sends its third value
+    When the federation runs in memory in fast mode with timeout 100 ms
+    Then every federate ends at (20 ms, 1)
+    And the federation stopped like the program without federates
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — with after 5 ms every federate ends at one tag from (20 ms, 1) to (25 ms, 1) (<coordination>, fast)
     Given the federated pipeline with <coordination> coordination
     And the source federate requests stop when it sends its third value
     When the federation runs in memory in fast mode with timeout 100 ms
-    Then every federate ends at one tag, at or after 20 ms microstep 1
+    Then the federation stopped like the program without federates
 
     Examples:
       | coordination  |
@@ -73,6 +87,51 @@ Feature: Centralized coordination, the RTI and stop consensus
       | coordination  |
       | decentralized |
       | centralized   |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStop: both federates stop at (1 us, 1) (<coordination>, <mode>)
+    Given the federation DistributedStop ported from LF, with <coordination> coordination
+    When the federation runs in memory in <mode> until it stops
+    Then every federate ends at (1 us, 1)
+    And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42, 1 us microstep 1: 42"
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | centralized   | fast mode |
+      | decentralized | real time |
+      | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStop with 30 ms stop frames: no federate reaches the proposed stop tag before the grant (<coordination>, <mode>)
+    Given the federation DistributedStop ported from LF, with <coordination> coordination
+    And every stop-consensus frame takes 30 ms on the in-memory transport
+    When the federation runs in memory in <mode> until it stops
+    Then every federate ends at (1 us, 1)
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | centralized   | fast mode |
+      | decentralized | real time |
+      | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStopZero: a stop requested at (0, 0) ends both federates at (0, 1) (<coordination>, <mode>)
+    Given the federation DistributedStopZero ported from LF, with <coordination> coordination
+    When the federation runs in memory in <mode> until it stops
+    Then every federate ends at (0 ms, 1)
+    And federated port "main.receiver.got" has the values "0: 42"
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | centralized   | fast mode |
+      | decentralized | real time |
+      | centralized   | real time |
 
   @obligation:rule-success.RtiFixesStartTime
   Scenario: rule RtiFixesStartTime — the start time is the latest clock, sent to every federate

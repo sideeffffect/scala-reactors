@@ -150,8 +150,10 @@ the reactor-c rule (`handle_message_now`, tardy tag = current + 1 microstep).
   `startDelay` defaults to zero in tests (LF uses about 1 s). No clock synchronization: all nodes
   in one JVM or on one host share the clock (open question below).
 - **Stop consensus** (both coordinations): `StopRequest(t)` → RTI `StopQuery(t)` to all → each
-  answers `StopReply(max(t, granted.next, existing bound))` and from then on does not begin a tag
-  above its reply → RTI `StopGranted(max)` → every federate ends at the same final tag. The test
+  answers `StopReply(max(t, granted.next, existing bound))` and from then on does not reach its
+  reply before the grant (strict barrier, as reactor-c `_lf_increment_tag_barrier_locked`; the
+  requester does not reach its own proposal either) → RTI `StopGranted(max)` → every federate ends
+  at the same final tag. The test
   "stop consensus matches the twin" checks that the final tag equals the unfederated program's.
 
 ## Alignment with PR #4 (enclave `@maxwait`, `Fault.Tardy`)
@@ -210,9 +212,20 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   load: final (30 ms, 1) instead of (20 ms, 1). Mitigation: while a stop is pending, a federate
   caps its horizons and NET at the stop bound, so zero-delay paths cannot run past it. An `after`
   delay still lets a receiver begin up to that delay past the stop tag before the query arrives
-  (test with 30 ms stop frames: (25 ms, 1)). Contract: centralized must match the twin exactly;
-  decentralized must end every federate at one tag ≥ the twin's, with the twin's trace up to the
-  twin's final tag (`FedPrograms.assertStoppedLikeTwin`).
+  (test with 30 ms stop frames: (25 ms, 1)). Contract: centralized, or decentralized without
+  `after` delays, must match the twin exactly; decentralized with links `after d` must end every
+  federate at one tag from the twin's (t, m) up to (t + d, m), with the twin's trace up to the
+  twin's final tag (`FederationSupport.stoppedLikeTwin` in the feature steps). The old contract
+  ("≥ the twin's") passed when the stop was ignored and every federate ran to the timeout (review
+  2026-12, finding 7); a mutation that drops `StopRequest` now fails 23 scenarios of 017-019.
+  Ported LF `DistributedStop`/`DistributedStopZero` end exactly at (1 us, 1) / (0, 1).
+- **Stop barrier must be strict (2026-12-06).** The coordinator let a federate *begin* its stop
+  proposal (`stopBound` compared with ≤). In LF `DistributedStop` the sender requests stop at
+  (1 us, 0), proposes (1 us, 1), begins it (its logical action is there) and then answers the
+  RTI's query with (1 us, 2); both federates ended at (1 us, 2), upstream says (1 us, 1). Seen on
+  zio-blocks only (timing); 30 ms stop frames make it fail on both families. reactor-c's barrier
+  keeps logical time from *reaching* the barrier tag (`Engine.Coordinator.canProcess`/`begin`
+  now use <).
 - **RTI: count messages in transit** (reactor-c `in_transit_message_tags`). The RTI lowered a
   federate's NET when it forwarded a message, but a `Net` that the federate sent before that
   message reached it then overwrote the lower value. The RTI over-estimated that federate's EOT

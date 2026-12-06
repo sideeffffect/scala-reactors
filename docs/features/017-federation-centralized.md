@@ -83,7 +83,9 @@ sequenceDiagram
 - **Start.** Each federate sends `Hello(clock)`. When all have, the RTI sends
   `Start(max(clocks) + startDelay)` once.
 - **Stop consensus.** A `StopRequest(t)` opens one round: the RTI sends `StopQuery(t)` to every
-  live federate. Each answers with a tag at or after t and after what it has already begun. When
+  live federate. Each answers with a tag at or after t and after what it has already begun, and
+  from then on does not reach its answer before the grant (reactor-c tag barrier,
+  `_lf_increment_tag_barrier_locked`); the requester does not reach its own proposal either. When
   every live federate has replied, the RTI sends `StopGranted(max)`. A second request during the
   round, or after the grant, opens no new round. A federate that has resigned (`Done`) need not
   reply.
@@ -122,8 +124,13 @@ Invariants:
 - **CentralizedEqualsTwin**: a centralized federation gives the trace and final tags of the
   program without federates, also in real time and for zero-delay cycles.
 - **FederatesStopAtOneTag**: after a stop request every federate ends at one tag, never before
-  the twin's. Centralized: exactly the twin's. Decentralized: the largest tag a federate had begun
-  when the query came (reactor-c); the trace up to the twin's final tag is the twin's.
+  the twin's. Centralized, or without `after` delays: exactly the twin's. Ported LF tests:
+  `DistributedStop(Decentralized).lf` ends both federates at (1 us, 1),
+  `DistributedStopZero(Decentralized).lf` at (0, 1), in both coordinations, fast and real time.
+  Decentralized with `after d`: from the twin's final tag (t, m) up to (t + d, m), because a
+  receiver may begin a tag up to d past the stop tag before the query reaches it and then replies
+  with that tag plus one microstep (reactor-c counteroffer). The trace up to the twin's final tag
+  is the twin's. A stop that is ignored ends at the timeout and fails every check.
 
 ## Deviations from upstream
 

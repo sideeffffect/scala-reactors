@@ -306,6 +306,8 @@ object Engine:
     private val sentKnown = mutable.Map.empty[Int, Tag]
     private var grant: Option[Tag] = None
     private var ptag: Option[Tag] = None
+    // Stop barrier (reactor-c `_lf_increment_tag_barrier_locked`): while a stop is pending, no local
+    // enclave reaches the proposed stop tag before STOP_GRANTED.
     private var stopBound: Option[Tag] = None
     private var sentNet: Option[Tag] = None
     private var sentLtc: Option[Tag] = None
@@ -393,7 +395,7 @@ object Engine:
           net(me) = Some(t)
           others(wake, me)
           publish(now)
-        stopBound.forall(lteq(t, _)) && linksAllow(me, t, now) && (upstream(me).isEmpty || {
+        stopBound.forall(lt(t, _)) && linksAllow(me, t, now) && (upstream(me).isEmpty || {
           val e = eot(now)
           upstream(me).forall { (u, d) =>
             done(u) || ltc(u).exists(l => lteq(t, plus(l, d))) ||
@@ -406,7 +408,7 @@ object Engine:
     /** Called after the physical wait: `me` starts `t` unless a message or a stop came first. */
     def begin(me: Int, t: Tag): Boolean = synchronized {
       val ok = runs(me).remote.isEmpty && net(me).contains(t) &&
-        stop.forall(lteq(t, _)) && stopBound.forall(lteq(t, _))
+        stop.forall(lteq(t, _)) && stopBound.forall(lt(t, _))
       if ok then granted(me) = Some(t)
       ok
     }

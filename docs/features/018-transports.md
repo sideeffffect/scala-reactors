@@ -87,7 +87,9 @@ Invariants:
 - **InOrderPerPair**: frames between one pair of nodes arrive in send order.
 - **TcpEqualsInMemory**: a federation over TCP gives the trace and final tags of the in-memory run
   and of the program without federates (both coordinations, fast mode and real-time stop
-  consensus, zero-delay cycle with PTAG).
+  consensus, zero-delay cycle with PTAG). Decentralized stop consensus with an `after 5 ms` link
+  may end up to 5 ms past the twin's stop tag (see
+  [017 FederatesStopAtOneTag](017-federation-centralized.md)), never later.
 
 ## Deviations from upstream
 

@@ -90,23 +90,6 @@ object FedPrograms:
     connect(cp.req, d.in)
     connect(d.out, cp.resp)
 
-  /** Real-time stop consensus against the twin. Centralized: the same final tag and trace.
-    * Decentralized (LF, reactor-c): the stop tag is the largest tag a federate had reached when the
-    * query came, so it may be later than the twin's; all federates end at one tag, and the trace up
-    * to the twin's final tag is the twin's.
-    */
-  def assertStoppedLikeTwin(c: Coordination, f: Vector[RunResult], t: RunResult): Unit =
-    val tags = f.map(_.finalTag).distinct
-    val all = Engine.merge(f.map(_.startTime).min, f)
-    if c == Coordination.Centralized then
-      munit.Assertions.assertEquals(tags, Vector(t.finalTag))
-      munit.Assertions.assertEquals(norm(all), norm(t))
-    else
-      munit.Assertions.assertEquals(tags.size, 1, tags.toString)
-      munit.Assertions.assert(Ordering[Tag].gteq(tags.head, t.finalTag), s"$tags < ${t.finalTag}")
-      val upTo = norm(all).filter(e => Ordering[Tag].lteq(e.tag, t.finalTag))
-      munit.Assertions.assertEquals(upTo, norm(t))
-
   /** Trace in a canonical order: by tag, then reaction name. */
   def norm(r: RunResult): Vector[TraceEntry] =
     r.trace.sortBy(e => (e.tag.time, e.tag.microstep, e.reaction))

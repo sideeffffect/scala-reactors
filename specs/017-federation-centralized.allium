@@ -17,12 +17,17 @@
 external entity Federation {
     coordination: decentralized | centralized
     federate_count: Integer
+    -- The largest `after` delay of the links (0 without delays).
+    largest_after: Duration
 }
 
 -- A tag (see 001-logical-time).
 external entity Tag {
     time: Duration
     microstep: Integer
+
+    -- Lexicographic order on (time, microstep), as reactor-c `lf_tag_compare`.
+    precedes(other): time < other.time or (time = other.time and microstep < other.microstep)
 }
 
 ------------------------------------------------------------
@@ -128,7 +133,10 @@ rule StopRequestOpensRound {
 }
 
 -- When every live federate has replied (each with a tag at or above the request and above what it
--- has already begun), the RTI grants the largest reply; every federate stops there.
+-- has already begun), the RTI grants the largest reply; every federate stops there. Until the
+-- grant, a federate does not reach its reply (nor a requester its proposal): reactor-c tag barrier
+-- `_lf_increment_tag_barrier_locked`. Without it a requester began its proposal, answered the
+-- query one microstep later and DistributedStop ended at (1 us, 2).
 rule StopGrantedAtLargestReply {
     when: StopReplyReceived(rti, reply)
     requires: rti.stop_replies + 1 >= rti.live_federates.count
@@ -147,12 +155,19 @@ invariant CentralizedEqualsTwin {
         r.rti.federation.coordination = centralized implies r.final_tag = r.twin_final_tag
 }
 
--- After stop consensus all federates of one federation end at one tag, never before the twin's.
--- Decentralized: the stop tag is the largest tag a federate had begun when the query came
--- (reactor-c), so it may be later than the twin's.
+-- After stop consensus all federates of one federation end at one tag. Centralized, or without
+-- `after` delays: exactly the twin's (LF DistributedStop: (1 us, 1); DistributedStopZero: (0, 1)).
+-- Decentralized with `after`: from the twin's final tag (t, m) up to (t + largest after, m). A
+-- receiver may begin a tag up to that delay past the stop tag before the stop query reaches it,
+-- and then replies with that tag plus one microstep (reactor-c `handle_stop_request_message`
+-- counteroffer). A stop that is ignored ends at the timeout and breaks this invariant.
 invariant FederatesStopAtOneTag {
     for a in FederateRuns:
         for b in FederateRuns:
-            a.rti = b.rti implies a.final_tag = b.final_tag and a.final_tag.time >= a.twin_final_tag.time
+            a.rti = b.rti implies a.final_tag = b.final_tag
+                and not a.final_tag.precedes(a.twin_final_tag)
+                and (a.final_tag = a.twin_final_tag
+                    or (a.rti.federation.coordination = decentralized
+                        and a.rti.federation.largest_after > 0
+                        and a.final_tag.time <= a.twin_final_tag.time + a.rti.federation.largest_after))
 }
-

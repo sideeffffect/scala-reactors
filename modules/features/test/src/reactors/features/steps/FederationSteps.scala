@@ -47,13 +47,25 @@ trait FederationSteps extends World:
   /** A federation of another feature's steps; overrides [[fedProgram]] when set. */
   protected var customFederation: Option[() => Federation] = None
 
+  /** The program without federates of [[customFederation]]. */
+  protected var customTwin: Option[() => Reactor] = None
+
+  /** The coordination of [[customFederation]]. */
+  protected var fedCoordination: Option[Coordination] = None
+
+  protected def coordinationOf: Coordination = fedCoordination.getOrElse(fedProg match
+    case p: FedProgram.Pipeline => p.c
+    case l: FedProgram.Loop     => l.c)
+
   protected def federation(): Federation = customFederation.fold(build(fedProg))(_())
 
   private def build(p: FedProgram): Federation = p match
     case FedProgram.Pipeline(c, a, mw, s) => FedPrograms.Pipeline(c, a, mw, s)
     case FedProgram.Loop(c, mw, aa)       => FedPrograms.Loop(c, mw, aa)
 
-  protected def twin(): Reactor = fedProg match
+  protected def twin(): Reactor = customTwin.fold(fedTwin())(_())
+
+  private def fedTwin(): Reactor = fedProg match
     case FedProgram.Pipeline(_, a, _, s) => FedPrograms.PipelineTwin(a, s)
     case FedProgram.Loop(_, _, _)        => FedPrograms.LoopTwin()
 

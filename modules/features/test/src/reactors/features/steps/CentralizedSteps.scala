@@ -180,21 +180,8 @@ trait CentralizedSteps extends FederationSteps:
       transport = () => stopLatency(d)
   }
 
-  Then("""every federate ends at one tag, at or after {duration} microstep {int}""") {
-    (d: Duration, m: Int) =>
-      val _ = fedMerged
-      val tags = fedResults.map(_.finalTag).distinct
-      Steps.equal(tags.size, 1, s"final tags $tags")
-      Steps.check(
-        Ordering[Tag].gteq(tags.head, Tag(d.toNanos, m.toLong)),
-        s"final tag ${tags.head}"
-      )
-  }
-
   Then("""the federation stopped like the program without federates""") { () =>
     val _ = fedMerged
-    val c = fedProg match
-      case p: FedProgram.Pipeline => p.c
-      case l: FedProgram.Loop     => l.c
-    stoppedLikeTwin(c, fedResults, twinResult)
+    val slack = Assembly.of(federation()).links.flatMap(_.delay).maxOption
+    stoppedLikeTwin(coordinationOf, fedResults, twinResult, slack.getOrElse(Duration.Zero))
   }
