@@ -77,6 +77,22 @@ delay is subtracted is stale. So maxwait 0 with absent_after 60 ms starts each t
 still waits up to 60 ms inside it for a link with `after 60 ms` (a scenario: no message is
 tardy with 45 ms per hop; with the old subtraction every message was tardy).
 
+At a stop tag from a stop request (microstep > 0) the wait inside the tag is 0, as the reactor-c
+STAA thread: an input still unknown there is assumed absent at once, also with maxwait forever,
+and a message for that tag that comes later is lost. Starting that tag still waits as usual. The
+stop tag of a timeout (microstep 0) keeps the wait, and so does fast mode.
+
+```mermaid
+sequenceDiagram
+  participant S as sender
+  participant R as receiver (maxwait forever)
+  Note over S,R: stop granted at (1 us, 1)
+  S->>R: 42 at (1 us, 0)
+  R->>R: starts (1 us, 1): inputs known up to (1 us, 0)
+  R->>R: input unknown at (1 us, 1): absent at once; ends
+  S--xR: 42 at (1 us, 1), 50 ms late: lost
+```
+
 ```mermaid
 stateDiagram-v2
   [*] --> Waiting: next event at tag g
@@ -137,7 +153,9 @@ sequenceDiagram
 Ported LF tests with microsteps across links: `DistributedLoopedAction.lf` (ten values per time
 in superdense time; break 40 ms here instead of 400 ms) and `DecentralizedMicrosteps.lf` (a
 zero-delay cycle through four federates, one microstep per round, stop at (0, 5)). Both give the
-trace of the program without federates, in fast mode and in real time.
+trace of the program without federates, in fast mode and in real time; in real time
+`DecentralizedMicrosteps` may lose the inputs of its stop tag (0, 5), as upstream (LF checks "at
+least 5" rounds), so there the trace before the stop tag is the twin's.
 
 ### Handled or passed down
 
@@ -230,6 +248,10 @@ needs a value; an unknown name lists the federates.
   physical time passes g.time + maxwait, whatever its inputs.
 - **UnknownInputAssumedAbsent**: inside the tag, an input still unknown at
   t + maxwait + absent_after is assumed absent (no subtraction of `after`).
+- **InputAbsentAtRequestedStopTag**: in real time, at a stop tag from a stop request
+  (microstep > 0), an unknown input is assumed absent at once (reactor-c STAA thread waits 0). A
+  value sent 50 ms late at (1 us, 1) is lost there; in fast mode, and at the timeout's stop tag
+  (1 us, 0), it comes on time.
 - **TardyMessageDeliveredLate**: a message for a passed tag (tag order), or for the current tag
   after its port is resolved, is delivered one microstep after the later of the current tag and
   the port's last known status, with its intended tag; the `tardy` handler runs.
@@ -245,7 +267,9 @@ Invariants:
 
 - **CodecRoundTrip**: the receiver reads the value the sender wrote.
 - **DecentralizedEqualsTwin**: with maxwait forever or in fast mode, the federation gives the
-  trace of the program without federates, and every federate ends at the twin's final tag.
+  trace of the program without federates, and every federate ends at the twin's final tag. In
+  real time, the inputs at a stop tag from a stop request may be absent (the rule above): there
+  the federation runs a subsequence of the twin's reactions.
 - **TardyNotBeforeIntended**: a tardy message is handled after its intended tag (tag order).
 
 ## Deviations from upstream
@@ -264,11 +288,6 @@ Invariants:
 - **Default maxwait is forever**, as reactor-c since PR #583 (2026-06-06). Older papers say 0.
 - **No clock synchronization.** All nodes share one host clock in the tests. LF has PTP-like
   synchronization with the RTI.
-- **The stop tag keeps the wait.** At a stop tag set by `lf_request_stop` (microstep > 0)
-  reactor-c waits 0 for unknown inputs (STAA thread), so a message for the stop tag may be
-  assumed absent and then dropped ("Received message too late"). LF `DecentralizedMicrosteps.lf`
-  says so in a comment and checks only "at least 5" rounds. This runtime keeps maxwait +
-  absent_after at the stop tag; the stop tag's values are then the same as without federates.
 - **Physical receivers end when the senders do.** reactor-c with `keepalive` waits forever for
   physical input. Here a receiver ends once every physical-link sender has finished and its queue
   is empty. A run with a stop or a timeout is the same.

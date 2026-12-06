@@ -43,6 +43,38 @@ object FedPorts:
       if elapsed == 1.us then requestStop()
     }
 
+  /** As [[StopSender]], but at 1 us, microstep `slowAt`, it sleeps 50 ms before it sends; it
+    * requests stop at 1 us only when `stop`.
+    */
+  final class SlowStopSender(slowAt: Long, stop: Boolean) extends Reactor:
+    val out = output[Int]
+    val t = timer(Duration.Zero, 1.us)
+    val act = logicalAction[Unit]()
+    reaction(t, act).effects(out, act) {
+      if elapsed == 1.us && tag.microstep == slowAt then sleep(50.ms)
+      out.set(42)
+      if tag.microstep == 0 then act.schedule(())
+      if stop && elapsed == 1.us then requestStop()
+    }
+
+  final class GotReceiver extends Reactor:
+    val in = input[Int]
+    val got = output[Int]
+    reaction(in).effects(got)(got.set(in.get))
+
+  /** reactor-c waits 0 for unknown inputs at a stop tag from a stop request (microstep > 0): the
+    * value sent 50 ms late at (1 us, 1) is lost there. A stop tag from the timeout keeps the wait.
+    */
+  final class SlowStop(c: Coordination, slowAt: Long, stop: Boolean) extends Federation(c):
+    val sender = federate(SlowStopSender(slowAt, stop))
+    val receiver = federate(GotReceiver())
+    link(sender.out(_.out), receiver.in(_.in))
+
+  final class SlowStopTwin(slowAt: Long, stop: Boolean) extends Reactor:
+    val sender = child(SlowStopSender(slowAt, stop))
+    val receiver = child(GotReceiver())
+    connect(sender.out, receiver.in)
+
   final class DistributedStop(c: Coordination) extends Federation(c):
     val sender = federate(StopSender())
     val receiver = federate(StopReceiver())
@@ -697,6 +729,9 @@ object FedPorts:
     "PhysicalActionToOutput" -> Port((c, _) => PhysicalNet(c, toOutput = true), None),
     "PhysicalActionWithoutOutput" -> Port((c, _) => PhysicalNet(c, toOutput = false), None),
     "WatchdogNet" -> Port((c, _) => WatchdogNet(c), None),
+    "SlowAtRequestedStop" ->
+      plain(SlowStop(_, 1L, stop = true), () => SlowStopTwin(1L, stop = true)),
+    "SlowAtTimeout" -> plain(SlowStop(_, 0L, stop = false), () => SlowStopTwin(0L, stop = false)),
     "DecentralizedLagging" ->
       plain(DecentralizedLagging(_), () => DecentralizedLaggingTwin()),
     "MultipleSTP" -> Port((c, _) => MultipleSTP(c), None),

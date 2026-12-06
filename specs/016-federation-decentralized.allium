@@ -56,6 +56,8 @@ entity Federate {
     index: Integer
     -- LF `@maxwait`. Null means forever (reactor-c PR #583: the default).
     maxwait: Duration?
+    -- The stop tag that stop consensus fixed (null: none).
+    stop_tag: Tag?
 }
 
 -- LF `from -> to after d` (or `from ~> to after d`, physical) between two federates, with a codec
@@ -144,14 +146,23 @@ rule TagStartsAfterMaxwait {
 -- tag.time + maxwait + absent_after is assumed absent; a message for that tag that comes later is
 -- tardy. absent_after is not reduced by the link's `after` (LF `FedASTUtils.findMaxSTAA`; the
 -- reactor-c comment that says the generator subtracts the delay is stale).
--- Deviation (docs/features/016-federation-decentralized.md): reactor-c waits 0 at a stop tag set
--- by `lf_request_stop` (microstep > 0); this runtime keeps the wait there, so the stop tag's
--- messages are not lost to a race.
 rule UnknownInputAssumedAbsent {
     when: PhysicalTimePasses(federate, link, tag, physical)
     requires: not federate.federation.program.fast
     requires: federate.maxwait != null
     requires: link.absent_after != null and physical >= tag.time + federate.maxwait + link.absent_after
+    ensures: InputAssumedAbsent(link, tag)
+}
+
+-- At a stop tag from a stop request (microstep > 0) the STAA thread of reactor-c waits 0: inputs
+-- still unknown there are assumed absent at once, and a message for that tag that comes later is
+-- lost (LF `DecentralizedMicrosteps.lf` checks "at least 5" rounds for this reason). Starting the
+-- tag still waits maxwait (`lf_wait_until_time`). A stop tag at microstep 0 (the timeout) keeps
+-- the wait. Fast mode keeps it too: there maxwait acts as forever (see the deviations).
+rule InputAbsentAtRequestedStopTag {
+    when: StopTagStarted(federate, link, tag)
+    requires: not federate.federation.program.fast
+    requires: federate.stop_tag = tag and tag.microstep > 0
     ensures: InputAssumedAbsent(link, tag)
 }
 
@@ -245,11 +256,14 @@ rule FederateSelected {
 
 -- With maxwait forever, or in fast mode (maxwait acts as forever there), a decentralized
 -- federation behaves as the same program without federates: the same trace and every federate
--- ends at the twin's final tag.
+-- ends at the twin's final tag. In real time a message for a stop tag from a stop request may be
+-- lost (rule InputAbsentAtRequestedStopTag); the trace before that tag is the twin's.
 invariant DecentralizedEqualsTwin {
     for m in Messages:
         m.link.federation.coordination = decentralized
             and (m.link.receiver.maxwait = null or m.link.federation.program.fast)
+            and (m.link.federation.program.fast or m.link.receiver.stop_tag = null
+                or m.intended != m.link.receiver.stop_tag or m.intended.microstep = 0)
             implies not m.tardy
 }
 

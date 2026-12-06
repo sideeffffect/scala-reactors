@@ -119,8 +119,14 @@ Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
    `FedASTUtils.findMaxSTAA` returns `@absent_after` as it is (default 0). Scenario "maxwait 0
    starts each tag at once; absent_after 60 ms on a link with after 60 ms" in
    `features/016-federation-decentralized/` failed before the fix (every message tardy).
-   reactor-c waits 0 at a stop tag from `lf_request_stop` (microstep > 0); this runtime keeps
-   the deadline there (documented deviation).
+   At a stop tag from a stop request (microstep > 0) the deadline is t.time (real time only), as
+   the reactor-c STAA thread (`wait_time = 0` when `current_tag == stop_tag` and microstep > 0,
+   federate.c `update_ports_from_staa_offsets`); the STA wait to start the tag stays
+   (`lf_wait_until_time` has no stop-tag check). Since 2026-12-06 (before: a deviation that kept
+   the wait). Spec 016 rule `InputAbsentAtRequestedStopTag`; port `FedPorts.SlowStop` (a value
+   sent 50 ms late at (1 us, 1) is lost; kept in fast mode and at the timeout's stop tag). Real-time
+   LF `DistributedStop` and `DecentralizedMicrosteps` may now lose stop-tag inputs, as upstream;
+   their scenarios compare the trace before the stop tag and a subsequence at it.
 3. **Outputs per level.** A link output is sent as soon as its last writer level
    (`linkFinalLevel`) has run: `Msg` if present, else `Known(e, t.nextMicrostep)` (absent). This is
    what lets a zero-delay cycle between federates make progress inside one tag. The flush bound is

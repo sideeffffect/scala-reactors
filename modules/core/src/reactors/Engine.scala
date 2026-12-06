@@ -2276,11 +2276,14 @@ object Engine:
 
     /** Physical time by which link `e` must be known at the current tag, else it is absent
       * (reactor-c STAA thread: t + maxwait + absent_after; LF's generator does not subtract the
-      * link delay, `FedASTUtils.findMaxSTAA`).
+      * link delay, `FedASTUtils.findMaxSTAA`). At a stop tag from a stop request (microstep > 0)
+      * reactor-c waits 0.
       */
     private def linkDeadline(e: ChannelEdge): Long =
       val aa = e.link.fold(Duration.Zero)(_.absentAfter)
-      if cfg.fast || centralized || aa == Duration.Forever then Long.MaxValue
+      if cfg.fast || centralized then Long.MaxValue
+      else if current.microstep > 0 && stopTag.contains(current) then current.time
+      else if aa == Duration.Forever then Long.MaxValue
       else coord.after(coord.after(current.time, maxwait), aa)
 
     /** The level from which link `e` must be resolved in a tag. Centralized: a link with no reader

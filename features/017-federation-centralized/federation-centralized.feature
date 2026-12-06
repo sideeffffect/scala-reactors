@@ -128,8 +128,15 @@ Feature: Centralized coordination, the RTI and stop consensus
       | coordination  | mode      |
       | decentralized | fast mode |
       | centralized   | fast mode |
-      | decentralized | real time |
       | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario: invariant FederatesStopAtOneTag — LF DistributedStop: both federates stop at (1 us, 1); at that stop tag the receiver may assume its input absent (decentralized, real time; LF's receiver does not check it)
+    Given the federation DistributedStop ported from LF, with decentralized coordination
+    When the federation runs in memory in real time until it stops
+    Then every federate ends at (1 us, 1)
+    And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42" before the stop tag
+    And the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent
 
   @obligation:invariant.FederatesStopAtOneTag
   Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStop with 30 ms stop frames: no federate reaches the proposed stop tag before the grant (<coordination>, <mode>)
@@ -143,8 +150,15 @@ Feature: Centralized coordination, the RTI and stop consensus
       | coordination  | mode      |
       | decentralized | fast mode |
       | centralized   | fast mode |
-      | decentralized | real time |
       | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario: invariant FederatesStopAtOneTag — LF DistributedStop with 30 ms stop frames: no federate reaches the proposed stop tag before the grant; at the stop tag inputs may be absent (decentralized, real time)
+    Given the federation DistributedStop ported from LF, with decentralized coordination
+    And every stop-consensus frame takes 30 ms on the in-memory transport
+    When the federation runs in memory in real time until it stops
+    Then every federate ends at (1 us, 1)
+    And the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent
 
   @obligation:invariant.FederatesStopAtOneTag
   Scenario Template: invariant FederatesStopAtOneTag — LF DistributedStopZero: a stop requested at (0, 0) ends both federates at (0, 1) (<coordination>, <mode>)

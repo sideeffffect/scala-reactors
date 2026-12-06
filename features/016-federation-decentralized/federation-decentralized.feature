@@ -103,17 +103,43 @@ Feature: Federation and decentralized coordination
       | real time |
 
   @obligation:invariant.DecentralizedEqualsTwin
-  Scenario Template: invariant DecentralizedEqualsTwin — LF DecentralizedMicrosteps: a zero-delay cycle through four federates takes one microstep per round and stops at (0, 5) (<mode>)
+  Scenario: invariant DecentralizedEqualsTwin — LF DecentralizedMicrosteps: a zero-delay cycle through four federates takes one microstep per round and stops at (0, 5) (fast mode)
     Given the federation DecentralizedMicrosteps ported from LF, with decentralized coordination
-    When the federation runs in memory in <mode> until it stops
+    When the federation runs in memory in fast mode until it stops
     Then federated port "main.g.rounds" has the values "0: 1, 0 microstep 1: 2, 0 microstep 2: 3, 0 microstep 3: 4, 0 microstep 4: 5, 0 microstep 5: 6"
     And every federate ends at (0 ms, 5)
     And the federation trace equals the trace of the program without federates
 
-    Examples:
-      | mode      |
-      | fast mode |
-      | real time |
+  @obligation:invariant.DecentralizedEqualsTwin
+  Scenario: invariant DecentralizedEqualsTwin — LF DecentralizedMicrosteps in real time: the rounds before the stop tag (0, 5) are the twin's; at the stop tag inputs may be absent (reactor-c waits 0 there; LF checks "at least 5")
+    Given the federation DecentralizedMicrosteps ported from LF, with decentralized coordination
+    When the federation runs in memory in real time until it stops
+    Then federated port "main.g.rounds" has the values "0: 1, 0 microstep 1: 2, 0 microstep 2: 3, 0 microstep 3: 4, 0 microstep 4: 5" before the stop tag
+    And every federate ends at (0 ms, 5)
+    And the federation trace equals the trace of the program without federates, but at the stop tag inputs may be absent
+
+  @obligation:rule-success.InputAbsentAtRequestedStopTag
+  Scenario: rule InputAbsentAtRequestedStopTag — at the stop tag (1 us, 1) of a stop request the receiver does not wait: the value its sender sends there 50 ms late is lost, although maxwait is forever
+    Given the federation SlowAtRequestedStop with decentralized coordination
+    When the federation runs in memory in real time until it stops
+    Then every federate ends at (1 us, 1)
+    And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42"
+
+  @obligation:rule-failure.InputAbsentAtRequestedStopTag.1
+  Scenario: rule InputAbsentAtRequestedStopTag — fast mode keeps the wait at the stop tag: the value sent 50 ms late at (1 us, 1) comes on time
+    Given the federation SlowAtRequestedStop with decentralized coordination
+    When the federation runs in memory in fast mode until it stops
+    Then every federate ends at (1 us, 1)
+    And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42, 1 us microstep 1: 42"
+    And the federation trace equals the trace of the program without federates
+
+  @obligation:rule-failure.InputAbsentAtRequestedStopTag.2
+  Scenario: rule InputAbsentAtRequestedStopTag — the stop tag of a timeout (microstep 0) keeps the wait: the value sent 50 ms late at the timeout 1 us comes on time
+    Given the federation SlowAtTimeout with decentralized coordination
+    When the federation runs in memory in real time with timeout 1 us
+    Then every federate ends at (1 us, 0)
+    And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42"
+    And the federation trace equals the trace of the program without federates
 
   @obligation:rule-success.TagStartsAfterMaxwait @obligation:rule-failure.UnknownInputAssumedAbsent.3
   Scenario: rule TagStartsAfterMaxwait — maxwait 0 starts each tag at once; absent_after 60 ms on a link with after 60 ms still waits 60 ms inside the tag (no subtraction of the delay)

@@ -200,7 +200,9 @@ Invariants:
   Decentralized with `after d`: from the twin's final tag (t, m) up to (t + d, m), because a
   receiver may begin a tag up to d past the stop tag before the query reaches it and then replies
   with that tag plus one microstep (reactor-c counteroffer). The trace up to the twin's final tag
-  is the twin's. A stop that is ignored ends at the timeout and fails every check. More ported
+  is the twin's. Decentralized in real time, an input at a stop tag from a stop request may be
+  assumed absent (016 rule InputAbsentAtRequestedStopTag; LF `DistributedStop.lf`'s receiver does
+  not check it); then the trace before the stop tag is the twin's. A stop that is ignored ends at the timeout and fails every check. More ported
   tests, both coordinations, fast and real time: `PingPongDistributed.lf` (ten round trips in
   microsteps, both federates end at (0, 10)) and `StopAtShutdown.lf` (stop requests in shutdown
   reactions do not extend the run; it ends at the timeout). The program without federates of
