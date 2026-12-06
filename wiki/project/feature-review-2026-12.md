@@ -39,7 +39,7 @@ are the HIGH and MEDIUM ones. Each is a claim from code reading; it was not run.
 
 ## Cross-cutting
 
-- **Coverage gate counts tags, not exercise.** 171 of 571 obligations appear only in scenarios with 3+ tags; some scenarios carry 7–8. Failure obligations ride on success scenarios. Fix: a tag-count lint.
+- **Coverage gate counts tags, not exercise.** 171 of 571 obligations appear only in scenarios with 3+ tags; some scenarios carry 7–8. Failure obligations ride on success scenarios. Fix: a tag-count lint. **Done 2026-12-06** for 001–015 and 020–032: `ObligationTagLint` (at most 3 tags, failure tags only on the named rule's scenario, every scenario tagged; see [Allium Features](allium-features.md)); 016–019 on the allow-list until their branch merges.
 - **Unreachable failure obligations** in 019: `requires` repeats the trigger.
 - **Determinism tests are medium strength.** The engine commits each level sorted by reaction id, so worker-count tests cannot fail on data races; both families share one `Engine`. Fix: a test-only bad scheduler that must make the properties fail (mutation testing of the oracle), random body delays, random transport latency.
 - **Concepts with no feature:** a determinism observer (trace equivalence) feature; inheritance semantics; import resolution failures; parameters and overrides; `lf_async`/`lf_await`; verification (Uclid, Lean swap lemma); tracing and scheduler target properties. Unrecorded in `specs/plan/out-of-scope.json`.
