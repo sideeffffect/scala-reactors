@@ -1,0 +1,126 @@
+# Enclaves
+
+An enclave is a part of one program that runs **in parallel** with the rest. It has its own
+event queue, logical clock and scheduler, on its own thread or fiber. So a slow enclave does not
+block the others. A local coordinator (like the RTI of a federation) lets an enclave start a tag
+only when no other enclave can still send it a message for that tag. So the result is the same
+as without enclaves.
+
+| Artefact | Path |
+|---|---|
+| Spec | [`specs/015-enclaves.allium`](../../specs/015-enclaves.allium) |
+| Scenarios | [`features/015-enclaves/`](../../features/015-enclaves/) |
+| Code | `modules/core/src/reactors/Model.scala` (`Reactor.enclave`, `enclaveNamed`, `enclaveBankNamed`, `maxwait`); `Assembly.scala` (enclave ids, cross edges, checks); `Engine.scala` (`Coordinator`: `canProcess`, `begin`, `noMoreInput`, `completed`, `eot`, `maxwaitPassed`; `Scheduler`: `deliverRemote`, `flushRemote`, wake signal) |
+| Wiki | [Runtime Implementation](../../wiki/project/runtime-implementation.md) (Enclaves), [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (Enclaves), [Federated Execution](../../wiki/scheduling/federated-execution.md), [Maxwait Coordination Patterns](../../wiki/scheduling/maxwait-patterns.md) |
+| Sources | [reactor-c `lf_request_stop` and C enclave tests](../../raw/runtimes/2026-12-02-reactor-c-enclave-stop.md); "Timing Enclaves for Performance in Lingua Franca", FDL 2024 |
+
+## Declaring an enclave
+
+```scala
+final class Main extends Reactor:
+  val s = enclave(Src())                 // LF: @enclave s = new Src()
+  val k = enclave(Snk(), 20.ms)          // LF: @enclave @maxwait(20 ms) k = new Snk()
+  connect(s.out, k.in)                   // a connection between enclaves
+  connect(k.out, s.in, 10.ms)            // a cycle needs a delay
+```
+
+A reaction may only use ports of its own enclave. Values cross enclaves through connections.
+
+| Connection | Delivered at (sender tag (t, m)) |
+|---|---|
+| no `after` | (t, m): same tag (C `ConnectionNoDelay`) |
+| `after 0` | (t, m + 1) |
+| `after d` | (t + d, 0) |
+
+## Coordination
+
+Each enclave publishes its **next event tag** (NET) and its **last completed tag** (LTC). The
+coordinator computes for each enclave its **earliest output tag** (EOT): a fixed point of
+`min(NET(u), EOT(upstream of u) + delay)`. In real time an enclave with physical sources
+(physical actions, watchdogs) has the floor (now, 0).
+
+```mermaid
+flowchart TD
+  want["enclave me wants to start tag t"] --> check{"for every input connection<br/>from u with delay d"}
+  check --> done{"u is done?"}
+  done -- yes --> ok
+  done -- no --> ltc{"LTC(u) + d ≥ t?"}
+  ltc -- yes --> ok
+  ltc -- no --> eot{"t < EOT(u) + d?"}
+  eot -- yes --> ok["safe for this input"]
+  eot -- no --> mw{"maxwait set, real time,<br/>now ≥ t + maxwait?"}
+  mw -- yes --> go
+  mw -- no --> wait["sleep until a wake:<br/>a message, a new NET/LTC, a timer"]
+  ok --> all{"all inputs safe?"}
+  all -- yes --> go["start t"]
+  wait --> want
+```
+
+A message crosses at the end of the sender's tag, before the sender reports the tag as
+completed. A waiting enclave **sleeps**: the coordinator wakes only *other* enclaves, only when
+NET, LTC or done changed, and after it releases its lock. It does not poll.
+
+```mermaid
+sequenceDiagram
+  participant S as source enclave
+  participant C as coordinator
+  participant K as sink enclave
+  K->>C: canProcess(100 ms)? upstream S may still send
+  C-->>K: no: sleep
+  S->>S: tag (100 ms, 0): out = 2
+  S->>C: send(value, (100 ms, 0)); completed(100 ms)
+  C-->>K: wake
+  K->>C: canProcess(100 ms)? LTC(S) ≥ 100 ms
+  C-->>K: yes
+  K->>K: tag (100 ms, 0): seen = 2
+```
+
+## Stop
+
+`requestStop()` in any enclave stops all enclaves at one tag: the maximum tag any enclave
+started, plus one microstep, and not earlier than the requested tag (reactor-c
+`lf_request_stop`). Two enclaves that request stop at 500 ms and at 50 ms both stop at
+(50 ms, 1), in real time, as the C test `EnclaveRequestStop`.
+
+## maxwait
+
+`enclave(r, maxwait)` (LF `@enclave @maxwait(d)`) gives decentralized coordination in real time:
+the enclave may start tag t once physical time passes t + maxwait, even if an upstream enclave
+can still send for t. A message that then comes for a passed tag is delivered one microstep
+after the receiver's current tag. For a supervised receiver it is a `Tardy` fault
+([Supervision](013-supervision.md)). A message for a tag after the receiver's last tag is
+dropped. Fast mode ignores maxwait. Without maxwait no message is ever late.
+
+## Rules
+
+- **EnclaveStartsTag**: an enclave starts tag t only when every upstream enclave is done, or
+  completed a tag that covers t, or cannot send for a tag at or before t (EOT); or, with maxwait
+  in real time, when physical time passed t + maxwait.
+- **MessageCrosses**: a value crosses at the end of the sender's tag, to the tag that the
+  connection delay gives; late only when the receiver passed that tag (maxwait).
+- **StopAllEnclaves**: all enclaves stop at the maximum started tag plus one microstep.
+
+Invariants:
+
+- **NoLateMessageWithoutMaxwait**: without maxwait a message is delivered at its intended tag.
+- **OneTracePerProgram**: a program gives one trace with or without enclaves, in fast mode and
+  real time, and in 100 repeated runs, 8 at a time (this stress test found four coordination
+  races; see the wiki).
+- **WaitingEnclaveDoesNotSpin**: an enclave that waits for its upstream uses almost no CPU (a
+  1 s run uses less than 1000 ms of CPU of application threads; busy-waiting used 2.8 to 7.9 s).
+- **ReactionsStayInOwnEnclave**: assembly rejects a reaction that uses a port of another
+  enclave.
+- **NoZeroDelayCycleBetweenEnclaves**: assembly rejects a cycle between enclaves without delay.
+
+## Deviations from upstream
+
+- **Stop tag in fast mode.** As in reactor-c, the stop tag is the maximum started tag plus one
+  microstep. In fast mode a free-running enclave can be far ahead, so this tag depends on thread
+  timing. The scenarios check the stop tag in real time only, where it matches the C test.
+- **Coordination is a local RTI with EOT**, as centralized federated execution, not the
+  generated connection reactors of reactor-c. Both give the same tags; ours also allows a zero
+  delay connection without a cycle at microstep 0 (C `ConnectionNoDelay`).
+- **`@maxwait` on an enclave** is an extension: in LF `@maxwait` is for federates of a
+  decentralized federation. Here an enclave can use the same decentralized rule; the late
+  message is the LF `tardy` case, a `Tardy` fault under a supervisor.
+- **Supervision does not cross enclaves**: a supervised child may not be or contain an enclave.

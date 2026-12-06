@@ -120,8 +120,8 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   runs every program (generated at build time) in fast mode, on each runtime. Status 2026-12-02: 86 programs pass: 68 from multiports, banks,
   inheritance and generics (all 57 C `multiport/` tests except `BankInitialization`, which tests
   the C helper `initialize_from_file`), 5 watchdog ports and 13 enclave ports (`Enclave*.lf`,
-  `lib/SimpleEnclave.lf`). Not ported from C `enclave/`: `EnclaveRequestStop` (real time; core
-  `EnclaveSuite` has it), `NonCommunicating`, `EnclaveBlockingReaction` (real-time stall checks),
+  `lib/SimpleEnclave.lf`). Not ported from C `enclave/`: `EnclaveRequestStop` (real time; scenario
+  "rule StopAllEnclaves" in `features/015-enclaves` has it), `NonCommunicating`, `EnclaveBlockingReaction` (real-time stall checks),
   physical-connection, token, tracing and worker-count tests, and the `failing/` directory. A deliberately wrong expected
   value makes the suite fail, so the checks are live. Bug found: `Code.dedent`
   (`modules/core/src/reactors/Meta.scala`) flattened nested lines of a body that starts on its own line.

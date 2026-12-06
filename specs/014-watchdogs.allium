@@ -1,0 +1,136 @@
+-- allium: 3
+-- Watchdogs: a timer that a reaction starts and restarts; if it is not restarted or stopped in
+-- time, it expires: its handler runs and it triggers reactions at its logical expiration.
+-- Sources: LF handbook / LF advanced features (wiki/reactors/lf-advanced-features.md, "Watchdogs");
+-- reactor-c core/threaded/watchdog.c and the C generator CWatchdogGenerator
+-- (raw/runtimes/2026-12-02-reactor-c-watchdog.md); starvation rule
+-- (raw/runtimes/2026-12-03-reactor-c-watchdog-starvation.md); Asch et al. 2025, software-defined
+-- watchdog timers (raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md).
+-- Implementation: modules/core/src/reactors/Model.scala `Watchdog`, `Reactor.watchdog`;
+-- Engine.scala `watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `HandlerCtx`,
+-- `armedOnly`; Assembly.scala (handler effects).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A running program (see 008-startup-shutdown-stop).
+external entity Program {
+    failed: Boolean
+    keepalive: Boolean
+    -- True if the event queue holds an event other than an armed watchdog.
+    has_other_events: Boolean
+}
+
+-- A reactor instance (see 002-reactions).
+external entity Reactor {
+    program: Program
+    -- True while one of its reactions runs.
+    reaction_running: Boolean
+}
+
+-- A reaction (see 002-reactions); `watchdog_effects` are the watchdogs it declares as effects.
+external entity Reaction {
+    owner: Reactor
+    watchdog_effects: Set<Watchdog>
+}
+
+-- An element a watchdog handler may name as an effect (see 002-reactions, 006-logical-actions).
+external entity Element {
+    owner: Reactor
+    is_action: Boolean
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- LF `watchdog w(timeout) -> effects {= handler =}`.
+entity Watchdog {
+    owner: Reactor
+    timeout: Duration
+    handler_effects: Set<Element>
+    -- Logical time (since start) of the expiration; null when not armed.
+    expiration: Duration?
+    handler_running: Boolean
+
+    events: WatchdogEvent with watchdog = this
+}
+
+-- One expiry: the watchdog is present at this tag; its reactions run there.
+entity WatchdogEvent {
+    watchdog: Watchdog
+    -- The expiration the watchdog had when it expired.
+    expiration: Duration
+    time: Duration
+    microstep: Integer
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- `w.start(extra)` / `lf_watchdog_start(w, extra)`: expiration = current logical time + timeout
+-- + extra. Starting an armed watchdog replaces its expiration (a restart, "kicking" it). A
+-- watchdog that expired or was stopped can be started again (reactor-c: after the handler,
+-- expiration = NEVER and the thread waits for the next start).
+rule WatchdogStarts {
+    when: ReactionStartsWatchdog(reaction, watchdog, time, extra)
+    requires: watchdog in reaction.watchdog_effects
+    ensures: watchdog.expiration = time + watchdog.timeout + extra
+}
+
+-- `w.stop()` / `lf_watchdog_stop(w)`: disarms the watchdog.
+rule WatchdogStops {
+    when: ReactionStopsWatchdog(reaction, watchdog)
+    requires: watchdog in reaction.watchdog_effects
+    ensures: watchdog.expiration = null
+}
+
+-- A reaction that starts or stops a watchdog it does not declare as an effect fails the run.
+rule UndeclaredWatchdogUseFailsRun {
+    when: ReactionUsesWatchdog(reaction, watchdog)
+    requires: watchdog not in reaction.watchdog_effects
+    ensures: reaction.owner.program.failed = true
+}
+
+-- The expiration is reached (fast mode: logical time reaches it; real time: physical time
+-- passes it) and the watchdog was not restarted or stopped since. The handler runs, mutually
+-- exclusive with the owner's reactions, then the watchdog is present at (expiration, 0).
+-- Starvation rule (reactor-c `_lf_next_locked`): an armed watchdog is no event; without
+-- keepalive and without other events the program stops first and the handler never runs.
+rule WatchdogExpires {
+    when: ExpirationReached(watchdog, time)
+    requires: watchdog.expiration = time
+    requires: watchdog.owner.program.has_other_events or watchdog.owner.program.keepalive
+    ensures: watchdog.expiration = null
+    ensures: WatchdogEvent.created(watchdog: watchdog, expiration: time, time: time, microstep: 0)
+    ensures: WatchdogExpires(watchdog, time, 0)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- The expiry is at the logical expiration, also in real time when the handler thread lags: the
+-- loop claims every armed expiration up to a tag before it begins that tag (generation
+-- compare-and-set under the owner's lock, so only one of loop and handler thread fires it).
+-- The microstep is 0, or 1 when the loop is still inside the tag (expiration, 0) (upstream:
+-- "current tag + 1 microstep if that tag is not in the future").
+invariant ExpiryAtLogicalExpiration {
+    for e in WatchdogEvents:
+        e.time = e.expiration
+}
+
+-- A handler may only schedule actions of its own reactor (no ports, no modes).
+invariant HandlerEffectsAreOwnActions {
+    for w in Watchdogs:
+        w.handler_effects.all(e => e.is_action and e.owner = w.owner)
+}
+
+-- A handler never runs while a reaction of its owner runs (reactor-c: the handler holds the
+-- reactor mutex).
+invariant HandlerExcludesOwnerReactions {
+    for w in Watchdogs:
+        not (w.handler_running and w.owner.reaction_running)
+}

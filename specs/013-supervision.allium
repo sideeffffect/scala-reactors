@@ -1,0 +1,320 @@
+-- allium: 3
+-- Supervision: faults of reactors are logical events; a supervisor restarts, stops, resumes,
+-- escalates or switches to a fallback mode, at defined tags.
+--
+-- NO UPSTREAM LF EQUIVALENT. Lingua Franca and its runtimes have no supervision. The sources are
+-- Erlang/OTP (raw/concurrency/2026-12-06-erlang-otp-supervisor-behaviour.md: restart strategies
+-- one_for_one, one_for_all, rest_for_one; restart intensity; escalation to the parent; a restart
+-- starts the child from its child spec) and Apache Pekko (raw/concurrency/
+-- 2026-12-06-pekko-supervision-and-monitoring.md, 2026-12-06-pekko-typed-fault-tolerance.md:
+-- resume/restart/stop/escalate, restart with backoff). Lee & Li 2026 schedule a reset "at a
+-- fixed logical time in the future" (raw/distributed/2026-08-25-lee-li-replacing-quorums-with-time.md).
+-- Design and decisions: wiki/project/deterministic-supervision.md.
+--
+-- Why this extension keeps determinism: a fault is detected at a tag g (a reaction runs at g, a
+-- watchdog expires at its logical expiration, a message is late for a known tag); it is delivered
+-- as a logical event one microstep after g; every directive applies at tags computed from g and
+-- from logical durations only (restart delay, intensity window). Faults are plain data (names
+-- and the error text, no physical times). A failed reaction commits no effect, so the result does
+-- not depend on where in its body the exception happened. Hence for a given program and given
+-- inputs the trace is one, for any worker count and both runtimes. Only WHETHER a physical fault
+-- (deadline miss, tardy message, real-time watchdog expiry) happens depends on physical time, as
+-- in LF; its tag does not.
+--
+-- Implementation: modules/core/src/reactors/Supervision.scala (Fault, Directive, RestartScope,
+-- Strategy); Model.scala (Reactor.supervise, Reaction.deadlineFault, Reactor.enclave maxwait);
+-- Engine.scala (raise, raiseTo, tardy, affected, deliver, plan, stopTree, startTree).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A running program (see 008-startup-shutdown-stop).
+external entity Program {
+    failed: Boolean
+}
+
+-- A reactor instance (see 002-reactions). `parent` is the reactor that declares it.
+external entity Reactor {
+    program: Program
+    parent: Reactor?
+    -- The nearest supervisor whose child contains this reactor (the walk stops at an enclave
+    -- root); null when none.
+    supervisor: Supervisor?
+    stopped: Boolean
+    -- True while the reactor has the children declared in its class (mutations can add or
+    -- delete children; see 012-mutations).
+    has_declared_structure: Boolean
+    in_initial_state: Boolean
+}
+
+-- A reaction body, a deadline handler or a watchdog handler (see 002-reactions, 009-deadlines,
+-- 014-watchdogs).
+external entity Body {
+    owner: Reactor
+    -- `deadlineFault(d)` / LF `@deadline_fault`: a deadline miss is a fault, no handler runs.
+    has_deadline_fault: Boolean
+}
+
+-- A watchdog (see 014-watchdogs).
+external entity Watchdog {
+    owner: Reactor
+}
+
+-- A mode transition of a reactor (see 010-modes).
+external entity ModeTransition {
+    owner: Reactor
+}
+
+-- One execution of a body at a tag.
+external entity BodyRun {
+    body: Body
+    time: Duration
+    microstep: Integer
+    -- True if the run's port writes, state writes and schedules took effect.
+    committed: Boolean
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- `supervise(strategy, children*)`: a supervisor of direct children of its owner.
+entity Supervisor {
+    owner: Reactor
+    -- In `supervise` order; dynamic children follow the declared ones (start order).
+    children: List<Reactor>
+    scope: one_for_one | one_for_all | rest_for_one
+    restart_delay: Duration
+    max_restarts: Integer
+    within: Duration
+    watched: Set<Watchdog>
+    restarts: RestartRecord with supervisor = this
+    faults: Fault with supervisor = this
+}
+
+-- A restart that counts towards the intensity of its supervisor (logical time).
+entity RestartRecord {
+    supervisor: Supervisor
+    time: Duration
+}
+
+-- A fault as the supervisor's `faults` action sees it: plain data, present one microstep after
+-- the tag where it was detected.
+entity Fault {
+    supervisor: Supervisor
+    -- The supervised child that contains the faulty reactor.
+    child: Reactor
+    reactor: Reactor
+    kind: crashed | deadline_missed | watchdog_expired | tardy | too_many_restarts | escalated
+    detected_time: Duration
+    detected_microstep: Integer
+    delivered_time: Duration
+    delivered_microstep: Integer
+    -- The rule of the strategy for `kind`, else its default directive.
+    directive: resume | restart | stop | escalate | switch
+    switch_to: ModeTransition?
+}
+
+-- One run of a deterministic program (fast mode, no physical inputs) with a worker count, for
+-- the determinism invariant.
+entity SupervisedRun {
+    program_text: String
+    workers: Integer
+    trace: String
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- OTP defaults: at most 1 restart within 5 s.
+    default_max_restarts: Integer = 1
+    default_within: Duration = 5.seconds
+    default_restart_delay: Duration = 0.seconds
+}
+
+------------------------------------------------------------
+-- Rules: detection
+------------------------------------------------------------
+
+-- A body (reaction, deadline handler, watchdog handler) throws. Its effects are discarded: the
+-- trace shows only the fault. The fault is raised at the tag of the run.
+rule BodyCrashes {
+    when: BodyThrows(run)
+    ensures: run.committed = false
+    ensures: FaultRaised(run.body.owner, crashed, run.time, run.microstep)
+}
+
+-- A reaction with `@deadline_fault` starts later than its deadline: its body does not run and
+-- the miss is a fault. A plain deadline runs its handler instead (009-deadlines), no fault.
+rule DeadlineMissIsFault {
+    when: ReactionStartsLate(run)
+    requires: run.body.has_deadline_fault
+    ensures: run.committed = false
+    ensures: FaultRaised(run.body.owner, deadline_missed, run.time, run.microstep)
+}
+
+-- A watchdog in the strategy's `watched` set expires: a fault at the expiry tag. The watchdog
+-- still triggers its reactions.
+rule WatchedWatchdogExpiryIsFault {
+    when: WatchdogExpires(watchdog, time, microstep)
+    requires: watchdog.owner.supervisor != null
+    requires: watchdog in watchdog.owner.supervisor.watched
+    ensures: FaultRaised(watchdog.owner, watchdog_expired, time, microstep)
+}
+
+-- With `@maxwait` an enclave may pass a tag before a message for it arrives (015-enclaves); the
+-- message is then delivered later. For a supervised receiver this is a Tardy fault at the tag of
+-- the late delivery. Unsupervised: delivered late, no error (LF prints an error and goes on).
+rule TardyMessageIsFault {
+    when: MessageDeliveredLate(receiver, actual_time, actual_microstep)
+    requires: receiver.supervisor != null
+    ensures: FaultRaised(receiver, tardy, actual_time, actual_microstep)
+}
+
+------------------------------------------------------------
+-- Rules: routing
+------------------------------------------------------------
+
+-- The nearest supervisor gets the fault one microstep after the tag where it was detected.
+rule FaultDelivered {
+    when: FaultRaised(reactor, kind, time, microstep)
+    requires: reactor.supervisor != null
+    ensures: Fault.created(
+        supervisor: reactor.supervisor,
+        reactor: reactor,
+        kind: kind,
+        detected_time: time,
+        detected_microstep: microstep,
+        delivered_time: time,
+        delivered_microstep: microstep + 1
+    )
+}
+
+-- A fault without a supervisor fails the run, as an unhandled exception does (an OTP application
+-- terminates). In a federation the federate stops the federation instead (016, 019).
+rule UnsupervisedFaultFailsRun {
+    when: FaultRaised(reactor, kind, time, microstep)
+    requires: reactor.supervisor = null
+    ensures: reactor.program.failed = true
+}
+
+------------------------------------------------------------
+-- Rules: directives
+------------------------------------------------------------
+
+-- Resume: the child keeps running with its state; only the failed run's effects are lost.
+rule ResumeChild {
+    when: fault: Fault.created
+    requires: fault.directive = resume
+    ensures: fault.child.stopped = false
+}
+
+-- Restart within the intensity: the affected children stop one microstep after the fault and
+-- start again `restart_delay` after the fault (same microstep if the delay is 0).
+rule RestartChildren {
+    when: fault: Fault.created
+    requires: fault.directive = restart
+    let s = fault.supervisor
+    let recent = s.restarts where fault.detected_time - time < s.within
+    requires: recent.count < s.max_restarts
+    ensures: RestartRecord.created(supervisor: s, time: fault.detected_time)
+    ensures:
+        for c in affected(s, fault.child):
+            ChildStops(c, fault.delivered_time, fault.delivered_microstep)
+            ChildStarts(c, fault.detected_time + s.restart_delay)
+}
+
+-- A restart that would exceed `max_restarts` within `within` (logical time) stops all children
+-- and escalates TooManyRestarts from the supervisor's owner (OTP restart intensity).
+rule RestartIntensityExceeded {
+    when: fault: Fault.created
+    requires: fault.directive = restart
+    let s = fault.supervisor
+    let recent = s.restarts where fault.detected_time - time < s.within
+    requires: recent.count >= s.max_restarts
+    ensures:
+        for c in s.children:
+            ChildStops(c, fault.delivered_time, fault.delivered_microstep)
+    ensures: FaultRaised(s.owner, too_many_restarts, fault.detected_time, fault.detected_microstep)
+}
+
+-- Stop: the affected children stop one microstep after the fault and never react again, unless
+-- a restart of an enclosing reactor starts them.
+rule StopChildren {
+    when: fault: Fault.created
+    requires: fault.directive = stop
+    ensures:
+        for c in affected(fault.supervisor, fault.child):
+            ChildStops(c, fault.delivered_time, fault.delivered_microstep)
+}
+
+-- Escalate: the supervisor's owner raises Escalated at the fault's tag.
+rule EscalateFault {
+    when: fault: Fault.created
+    requires: fault.directive = escalate
+    ensures: FaultRaised(fault.supervisor.owner, escalated, fault.detected_time, fault.detected_microstep)
+}
+
+-- Fallback mode: the supervisor's owner takes the mode transition, so the new mode is active
+-- from the next microstep (010-modes).
+rule SwitchToFallbackMode {
+    when: fault: Fault.created
+    requires: fault.directive = switch
+    ensures: ModeTransitionRequested(fault.switch_to, fault.detected_time, fault.detected_microstep)
+}
+
+------------------------------------------------------------
+-- Rules: stop and start of a child
+------------------------------------------------------------
+
+-- A stopped child no longer reacts: its pending events, stashed mode events and armed watchdogs
+-- are dropped.
+rule ChildStopsReacting {
+    when: ChildStops(child, time, microstep)
+    ensures: child.stopped = true
+}
+
+-- A restart starts the child from its declaration, as OTP starts a child from its child spec:
+-- the declared structure (no dynamic children; deleted declared children come back), initial
+-- state of all state variables, initial modes, timers from the restart tag, startup reactions.
+rule ChildStartsFresh {
+    when: ChildStarts(child, time)
+    ensures: child.stopped = false
+    ensures: child.has_declared_structure = true
+    ensures: child.in_initial_state = true
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- A fault is present at its supervisor exactly one microstep after the tag of its detection.
+invariant FaultOneMicrostepLater {
+    for f in Faults:
+        f.delivered_time = f.detected_time
+            and f.delivered_microstep = f.detected_microstep + 1
+}
+
+-- A supervisor supervises direct children of its owner, and each child has one supervisor.
+invariant SupervisedAreOwnChildren {
+    for s in Supervisors:
+        for c in s.children:
+            c.parent = s.owner
+}
+
+invariant OneSupervisorPerChild {
+    for a in Supervisors:
+        for b in Supervisors:
+            a != b implies not a.children.any(c => c in b.children)
+}
+
+-- Determinism: runs of one program give one trace, for any worker count. (Equality across the
+-- two runtime families is 028-cross-family-conformance.)
+invariant TraceIndependentOfWorkers {
+    for a in SupervisedRuns:
+        for b in SupervisedRuns:
+            a.program_text = b.program_text implies a.trace = b.trace
+}
