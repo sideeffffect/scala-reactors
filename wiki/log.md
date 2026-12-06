@@ -733,3 +733,10 @@
 - Checked the wiki text added with features 029–032: every named symbol exists in `modules/`, `specs/` or `features/`; `lf/inheritance/`, `lf/parameters/`, `lf/imports/Import.lf` are under `modules/examples-common/` (pathcheck flags are short forms); upstream `CMainFunctionGenerator.findWidthParams` confirmed at lingua-franca f98cfbe.
 - Stale: index row of Allium Features said "28 features" and "keepalive open question" (now 32 features, keepalive decided); Runtime Implementation listed runtime scenarios of 001–019 and 027–028 (029 runs on both families too). Fixed.
 - Script: `python3 scripts/wiki-lint.py` clean; millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] learn | 015 enclave starvation follows reactor-c; 004 declaration order and modes
+- reactor-c LF_ENCLAVES (numEnclaves > 1, main counts): every environment starves only when its next tag is FOREVER; get_next_event_tag clamps to the stop tag, so with a timeout no enclave starves. Engine.next now steps to the final tag when enclaveCount > 1. PhysicalEnclavedConnection and ContainedEnclaveToParent run without keepalive; deviation removed. Side effect (also reactor-c): with a timeout, a program that starves without enclaves runs to the timeout with enclaves. Raw: raw/runtimes/2026-12-06-reactor-c-enclave-starvation.md. Updated: reactors/lf-advanced-features.md.
+- lfc addNodesAndEdges: the mode test is always true, so lfc chains all reactions of a reactor, across modes too, against its own comment (lfc 0.13.0: levels 1,2,3,4 for outside/A/B/outside; ModeLoop.lf is a causality loop). This project keeps mode→later-outside edges (determinism) and omits edges between different modes (argued deviation in 004). Raw: raw/lingua-franca/2026-12-06-lfc-declaration-order-across-modes.md. Updated: reactors/precedence-graph.md.
+
+## [2026-12-06] lint | enclave starvation merge
+- Script: `python3 scripts/wiki-lint.py`; precedence-graph claim "edges omitted between modes" corrected (data edges only).
