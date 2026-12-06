@@ -105,6 +105,12 @@ Design observations, not LF facts.
   `r1 -> r3` when `r2` is in another mode (lfc then has no chain through `r2`). Found while
   specifying feature 004 (2026-12-06); recorded as a deviation in
   [docs/features/004-precedence-and-levels.md](../../docs/features/004-precedence-and-levels.md).
+- Data edges between modes: lfc `addDownstreamReactions` drops a data edge between two reactions
+  of one reactor in different modes. `Assembly` keeps it, since its graph routes data through
+  port nodes (a single reaction-to-reaction edge cannot be removed there). It can reject a loop
+  through two exclusive modes of one reactor that lfc accepts. Deviation in feature 004; open.
+- Physical connections (`~>`) make no edge (`ChannelEdge.isDelayed`), as in lfc where `~>` becomes
+  an action. LF `PhysicalConnectionCycle.lf` is a scenario of feature 004.
 - The engine runs one level at a time (`nextBatch`), possibly in parallel, buffers the writes and
   commits them in reaction-id order (`commit`), so the trace does not depend on the number of
   workers. Feature scenarios: `features/004-precedence-and-levels/`.

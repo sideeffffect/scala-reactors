@@ -22,6 +22,12 @@ Feature: Precedence and levels
     Then there is no precedence edge from "main.reaction_3" to "main.reaction_1"
     And there is no precedence edge from "main.reaction_2" to "main.reaction_1"
 
+  @obligation:rule-failure.DeclarationOrderEdge.3
+  Scenario: rule DeclarationOrderEdge — reactions in two different modes of one reactor are not ordered (mutually exclusive)
+    Given a reactor with one reaction on startup outside modes and one in each of two modes
+    Then the precedence edges are "main.reaction_1 -> main.reaction_2, main.reaction_1 -> main.reaction_3"
+    And the levels are "main.reaction_1: 0, main.reaction_2: 1, main.reaction_3: 1"
+
   @obligation:rule-success.DataDependencyEdge @obligation:rule-entity-creation.DataDependencyEdge.1 @obligation:rule-success.LevelsAssigned
   Scenario: rule DataDependencyEdge — a connection orders the writer before the reader
     Given a counter connected to a doubler connected to a sink, with a direct connection
@@ -40,8 +46,17 @@ Feature: Precedence and levels
     And the levels are "main.c.reaction_1: 0, main.d.reaction_1: 0, main.s.reaction_1: 1"
 
   @obligation:rule-success.LevelsAssigned
-  Scenario: rule LevelsAssigned — for any network, levels and edges equal those of a graph oracle
+  Scenario: rule LevelsAssigned — for any network, nested in composites or flat, levels and edges equal those of a graph oracle
     Then for any random network, possibly with loops, assembly agrees with the graph oracle on loops, levels and precedence edges
+    And for any random network, each shrink is valid and smaller
+
+  @obligation:rule-success.DataDependencyEdge @obligation:rule-failure.CausalityLoopRejected.1
+  Scenario: rule DataDependencyEdge — a loop of reactors through a composite with independent paths is no causality loop (LF Hierarchy.lf, ToReactionNested.lf)
+    Given a composite with two independent paths, its first output fed back to its second input through a sibling
+    Then the precedence edges are "main.w.reaction_1 -> main.m.p.reaction_1, main.m.p.reaction_1 -> main.e.reaction_1, main.e.reaction_1 -> main.m.q.reaction_1"
+    And the levels are "main.w.reaction_1: 0, main.m.p.reaction_1: 1, main.e.reaction_1: 2, main.m.q.reaction_1: 3"
+    When the program runs in fast mode with timeout 10 ms
+    Then the run writes 1 to port "main.m.q.out" at the tags (0 ms, 0)
 
   @obligation:rule-success.CausalityLoopRejected
   Scenario: rule CausalityLoopRejected — two reactors that feed each other without delay are a causality loop
@@ -57,6 +72,17 @@ Feature: Precedence and levels
   @obligation:rule-success.CausalityLoopRejected
   Scenario: rule CausalityLoopRejected — for any ring size, a ring of undelayed connections is a causality loop
     Then for any ring of 1 to 6 reactors without a delay, assembly reports a causality loop
+
+  @obligation:rule-success.CausalityLoopRejected
+  Scenario: rule CausalityLoopRejected — a loop through the one path of a composite is a causality loop
+    Given a composite with one path, its output connected to its own input
+    Then assembly rejects the program with an error that contains "causality loop: main.m.p.reaction_1"
+
+  @obligation:rule-failure.CausalityLoopRejected.1 @obligation:rule-failure.DataDependencyEdge.1
+  Scenario: rule CausalityLoopRejected — a physical connection breaks the loop (LF PhysicalConnectionCycle.lf)
+    Given two echo reactors in a ring, one connection physical
+    Then the precedence edges are "main.b.reaction_1 -> main.a.reaction_1"
+    And the levels are "main.b.reaction_1: 0, main.a.reaction_1: 1"
 
   @obligation:rule-failure.CausalityLoopRejected.1
   Scenario: rule CausalityLoopRejected — a logical delay breaks the loop
@@ -83,6 +109,3 @@ Feature: Precedence and levels
   @obligation:invariant.RuntimeEqualsReferenceSimulator
   Scenario: invariant RuntimeEqualsReferenceSimulator — for any network, the runtime equals the reference simulator
     Then for any random network, every node fires as in the reference simulator
-
-  Scenario: the random network shrinker keeps the generator invariants and makes networks smaller
-    Then for any random network, each shrink is valid and smaller

@@ -32,11 +32,15 @@ flowchart LR
   d1 -- "data: d.out -> s.in" --> s1
 ```
 
-- **DeclarationOrderEdge**: in one reactor, each reaction precedes every later one.
+- **DeclarationOrderEdge**: in one reactor, each reaction precedes every later one, except
+  between two reactions in different modes of the reactor: they are mutually exclusive
+  ([Modes](010-modes.md); lfc `addNodesAndEdges` does the same).
 - **DataDependencyEdge**: a reaction precedes every reaction that has, as a trigger **or as a
-  source**, a port that it writes, directly or through connections without a logical delay.
+  source**, a port that it writes, directly or through connections without a logical delay. The
+  path may pass up and down through the ports of composites at any depth.
 - A logical delay (`after d`, `after 0`, an action, a timer) makes no edge: the value arrives at a
-  later tag.
+  later tag. A physical connection (`~>`) makes no edge either: its tag comes from the physical
+  clock, always later than the sending tag.
 
 ## Levels
 
@@ -70,7 +74,25 @@ main reactor {
 
 - **CausalityLoopRejected**: a cycle of precedence edges is rejected before the first tag. The
   error lists the cycle, for example `causality loop: main.e.reaction_1` for a reaction that feeds
-  its own trigger. A logical delay on one connection of the ring breaks the loop.
+  its own trigger. A logical delay or a physical connection (`a.out ~> b.in`, LF
+  `PhysicalConnectionCycle.lf`) on one connection of the ring breaks the loop.
+
+The loop is on reactions, not on reactors. A composite `m` with two independent paths, whose
+first output feeds its second input through a sibling `e`, is a loop of reactors (`m → e → m`) but
+no loop of reactions:
+
+```mermaid
+flowchart LR
+  w["main.w"] --> in1
+  subgraph m["main.m (composite)"]
+    in1["in1"] --> p["p.reaction_1<br/>level 1"] --> out1["out1"]
+    in2["in2"] --> q["q.reaction_1<br/>level 3"] --> out2["out2"]
+  end
+  out1 --> e["main.e.reaction_1<br/>level 2"] --> in2
+```
+
+A composite with one path, `in -> p -> out`, and `m.out -> m.in` outside, is a true loop:
+`causality loop: main.m.p.reaction_1`.
 
 ## Determinism
 
@@ -95,9 +117,12 @@ sequenceDiagram
   connections, pure and imperative reactions), the runtime equals a reference simulator, a direct
   implementation of the semantics in the test code.
 
-The "for any" scenarios run 150 random networks of up to 8 nodes on each family. A test-only
-scenario checks that the shrinker of the generator keeps the generator's invariants, so a failing
-case shrinks to a valid, smaller network.
+The "for any" scenarios run 150 random networks of up to 8 nodes on each family. Nodes may sit in
+up to two composites, one inside the other; an edge between composites passes through their
+ports (`modules/core/test/src/reactors/RandomNetworks.scala` `genNet`, `RScope`). So the
+properties also cover hierarchy and false loops through composites. The `LevelsAssigned`
+scenario also checks that the shrinker of the generator keeps the generator's invariants, so a
+failing case shrinks to a valid, smaller network.
 
 ## Deviations from upstream
 
@@ -109,6 +134,12 @@ case shrinks to a valid, smaller network.
 - **Ports are graph nodes.** The Scala graph has ports as zero-weight nodes; a connection is one
   edge. The levels equal those of the reaction-only graph of lfc. `Assembly.precedence` gives the
   reaction-only edges.
+- **Data edges between modes.** lfc (`addDownstreamReactions`) also drops a data edge between two
+  reactions of one reactor in different modes. This project keeps it, because its graph has ports
+  as nodes, which a data edge passes through. The extra edge can only add a level, or reject a
+  loop through two exclusive modes of one reactor that lfc accepts (one mode writes `out`, fed back
+  to an input that triggers the other mode, and back). Open: implement on the reaction graph.
+  (Also a comment in the spec.)
 - **Cycle report.** lfc keeps all nodes left after Kahn's algorithm (all cycles) and shows them in
   the diagram; this project reports one cycle, as a path of reaction names.
 - **Level barrier.** As in the C schedulers, the runtime finishes a level before it starts the

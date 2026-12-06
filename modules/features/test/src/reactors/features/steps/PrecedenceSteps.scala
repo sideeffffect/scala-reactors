@@ -67,6 +67,55 @@ object PrecedenceSteps:
     connect(a.out, b.in, Duration.Zero)
     connect(b.out, a.in)
 
+  /** LF `PhysicalConnectionCycle.lf`: `a.out ~> b.in`, `b.out -> a.in`. */
+  final class PhysicalCycle extends Reactor:
+    val a = child(Echo())
+    val b = child(Echo())
+    connectPhysical(a.out, b.in)
+    connect(b.out, a.in)
+
+  /** Two independent pass-through paths: `in1 -> p -> out1`, `in2 -> q -> out2`. */
+  final class TwoPaths extends Reactor:
+    val in1 = input[Int]
+    val in2 = input[Int]
+    val out1 = output[Int]
+    val out2 = output[Int]
+    val p = child(Echo())
+    val q = child(Echo())
+    connect(in1, p.in)
+    connect(p.out, out1)
+    connect(in2, q.in)
+    connect(q.out, out2)
+
+  /** `w -> m.in1`, `m.out1 -> e -> m.in2`: a loop of reactors (m, e, m), not of reactions. */
+  final class FalseLoop extends Reactor:
+    val w = child(Writer())
+    val m = child(TwoPaths())
+    val e = child(Echo())
+    connect(w.out, m.in1)
+    connect(m.out1, e.in)
+    connect(e.out, m.in2)
+
+  /** A composite with one path `in -> p -> out`, fed back from outside: a true loop. */
+  final class OnePath extends Reactor:
+    val in = input[Int]
+    val out = output[Int]
+    val p = child(Echo())
+    connect(in, p.in)
+    connect(p.out, out)
+
+  final class TrueLoop extends Reactor:
+    val m = child(OnePath())
+    connect(m.out, m.in)
+
+  /** One reaction outside modes, then one in each of two modes. */
+  final class TwoModes extends Reactor:
+    val a = initialMode
+    val b = mode
+    reaction(startup)(())
+    inMode(a)(reaction(startup)(()))
+    inMode(b)(reaction(startup)(()))
+
   final class Work(idx: Int) extends Reactor:
     val in = input[Int]
     val out = output[Int]
@@ -122,6 +171,24 @@ trait PrecedenceSteps extends World:
 
   Given("""a writer connected to a reader that only uses the value""") { () =>
     program = Some(() => UsesTop())
+  }
+
+  Given("""two echo reactors in a ring, one connection physical""") { () =>
+    program = Some(() => PhysicalCycle())
+  }
+
+  Given(
+    """a composite with two independent paths, its first output fed back to its second input through a sibling"""
+  ) { () =>
+    program = Some(() => FalseLoop())
+  }
+
+  Given("""a composite with one path, its output connected to its own input""") { () =>
+    program = Some(() => TrueLoop())
+  }
+
+  Given("""a reactor with one reaction on startup outside modes and one in each of two modes""") {
+    () => program = Some(() => TwoModes())
   }
 
   Given("""two echo reactors connected in a ring without delay""") { () =>

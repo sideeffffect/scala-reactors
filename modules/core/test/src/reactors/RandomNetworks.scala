@@ -11,6 +11,12 @@ import scala.collection.mutable
   * three reactions. Each reaction has its own triggers, reads every input, writes the output and
   * may schedule the action. Forward edges (`i < j`) may be undelayed; backward edges always carry a
   * positive delay, so the network has no causality loop and no Zeno cycle.
+  *
+  * Nodes may sit in composite reactors (`groups`, up to two levels deep). An edge between nodes in
+  * different composites passes up and down through pass-through ports `x<edge>` of the composites
+  * (LF `Hierarchy.lf`); its delay is on the connection at the level of the lowest common container.
+  * Pass-through connections do not change the semantics, so the oracles stay flat; a composite can
+  * make a loop at the reactor level that is no loop at the reaction level.
   */
 object RandomNetworks:
 
@@ -36,15 +42,49 @@ object RandomNetworks:
       reactions: Vector[RSpec]
   )
 
-  final case class NetSpec(nodes: Vector[NodeSpec], edges: Vector[Edge]):
+  /** `groups(j)`: the composite of node `j` (-1: top level); `groupParent(g)`: the composite that
+    * contains composite `g` (-1: top level; always `< g`). Both empty: a flat network.
+    */
+  final case class NetSpec(
+      nodes: Vector[NodeSpec],
+      edges: Vector[Edge],
+      groups: Vector[Int] = Vector.empty,
+      groupParent: Vector[Int] = Vector.empty
+  ):
     def inEdges(j: Int): Vector[Edge] = edges.filter(_.to == j)
     def outEdges(i: Int): Vector[Edge] = edges.filter(_.from == i)
+
+    /** The composite of node `j`, -1 at the top level. */
+    def groupOf(j: Int): Int = if groups.isEmpty then -1 else groups(j)
+
+    /** Composites around node `j`, innermost first. */
+    def chain(j: Int): List[Int] =
+      List.unfold(groupOf(j))(g => Option.when(g >= 0)(g -> groupParent(g)))
+
+    /** Path of node `j` below the main reactor: `g0.g1.n3`. */
+    def path(j: Int): String = (chain(j).reverse.map(g => s"g$g") :+ s"n$j").mkString(".")
+
+    /** Edges in the order of their destination inputs (the order connections are declared). */
+    def edgeOrder: Vector[Int] =
+      nodes.indices.toVector.flatMap(j => inEdges(j).map(edges.indexOf))
+
+    /** For edge `k`: the composites it leaves (innermost first), the scope that declares the
+      * delayed connection (-1: main), and the composites it enters (outermost first).
+      */
+    def route(k: Int): (List[Int], Int, List[Int]) =
+      val e = edges(k)
+      val (ca, cb) = (chain(e.from), chain(e.to))
+      val common = ca.toSet.intersect(cb.toSet)
+      val lca = ca.find(common.contains).getOrElse(-1)
+      (ca.takeWhile(_ != lca), lca, cb.takeWhile(_ != lca).reverse)
+
     override def toString: String =
       val ns = nodes.zipWithIndex.flatMap { (s, i) =>
         s"  n$i timer=${s.timer} action=${s.action}" +: s.reactions.map(r => s"    $r")
       }
       val es = edges.map(e => s"  n${e.from} -> n${e.to} after ${e.delay}")
-      (ns ++ es).mkString("NetSpec(\n", "\n", "\n)")
+      val gs = Option.when(groups.nonEmpty)(s"  groups=$groups parents=$groupParent").toVector
+      (ns ++ es ++ gs).mkString("NetSpec(\n", "\n", "\n)")
 
   object NetSpec:
     /** Output of a reaction: depends on node, reaction, fire count, what it sees. */
@@ -70,7 +110,7 @@ object RandomNetworks:
   // ------------------------------------------------------------------ generators
 
   /** With `loops`, backward edges may be undelayed, so causality loops are possible. */
-  def genNet(maxNodes: Int = 8, loops: Boolean = false): Gen[NetSpec] =
+  def genNet(maxNodes: Int = 8, loops: Boolean = false, nested: Boolean = true): Gen[NetSpec] =
     for
       n <- Gen.choose(1, maxNodes)
       fwd <- if n > 1 then Gen.listOf(genForward(n)).map(_.take(3 * n)) else Gen.const(Nil)
@@ -79,7 +119,19 @@ object RandomNetworks:
       nodes <- Gen.sequence[Vector[NodeSpec], NodeSpec](
         (0 until n).map(j => genNode(edges.count(_.to == j)))
       )
-    yield NetSpec(nodes, edges)
+      (groups, parents) <- if nested then genGroups(n) else Gen.const((Vector.empty, Vector.empty))
+    yield NetSpec(nodes, edges, groups, parents)
+
+  /** Zero to two composites; the second may sit inside the first. */
+  private def genGroups(n: Int): Gen[(Vector[Int], Vector[Int])] =
+    Gen.frequency(2 -> Gen.const(0), 2 -> Gen.const(1), 2 -> Gen.const(2)).flatMap { g =>
+      if g == 0 then Gen.const((Vector.empty, Vector.empty))
+      else
+        for
+          parents <- Gen.sequence[Vector[Int], Int]((0 until g).map(i => Gen.choose(-1, i - 1)))
+          groups <- Gen.listOfN(n, Gen.frequency(2 -> Gen.const(-1), g -> Gen.choose(0, g - 1)))
+        yield (groups.toVector, parents)
+    }
 
   private def genNode(width: Int): Gen[NodeSpec] =
     for
@@ -148,7 +200,11 @@ object RandomNetworks:
   /** True when the spec satisfies every invariant that [[genNet]] guarantees. */
   def valid(spec: NetSpec, loops: Boolean = false): Boolean =
     val n = spec.nodes.size
+    val gs = spec.groupParent.size
     n > 0 &&
+    (spec.groups.isEmpty && gs == 0 || spec.groups.size == n && gs > 0) &&
+    spec.groups.forall(g => g >= -1 && g < gs) &&
+    spec.groupParent.zipWithIndex.forall((p, g) => p >= -1 && p < g) &&
     spec.edges.forall(e => e.from >= 0 && e.to >= 0 && e.from < n && e.to < n) &&
     spec.edges.map(e => (e.from, e.to)).distinct.size == spec.edges.size &&
     spec.edges.forall(e => e.from < e.to || loops || e.delay.exists(_ > 0)) &&
@@ -166,14 +222,18 @@ object RandomNetworks:
     )
     val edges = spec.edges.patch(k, Nil, 1)
     val node = normalizeNode(target.copy(reactions = rs), edges.count(_.to == e.to))
-    NetSpec(spec.nodes.updated(e.to, node), edges)
+    spec.copy(nodes = spec.nodes.updated(e.to, node), edges = edges)
 
   /** Removes node `k`, its edges, and renumbers the rest (edge direction is kept). */
   private def dropNode(spec: NetSpec, k: Int): NetSpec =
     val touching = spec.edges.indices.filter(i => spec.edges(i).from == k || spec.edges(i).to == k)
     val s = touching.reverse.foldLeft(spec)(dropEdge)
     def re(i: Int) = if i > k then i - 1 else i
-    NetSpec(s.nodes.patch(k, Nil, 1), s.edges.map(e => Edge(re(e.from), re(e.to), e.delay)))
+    s.copy(
+      nodes = s.nodes.patch(k, Nil, 1),
+      edges = s.edges.map(e => Edge(re(e.from), re(e.to), e.delay)),
+      groups = s.groups.patch(k, Nil, 1)
+    )
 
   /** Shrinks by removing nodes, edges, reactions, timers and actions; each step keeps [[valid]]. */
   given Shrink[NetSpec] = Shrink.withLazyList { spec =>
@@ -182,8 +242,14 @@ object RandomNetworks:
         spec.nodes.updated(j, normalizeNode(f(spec.nodes(j)), spec.inEdges(j).size))
       )
     val n = spec.nodes.size
+    val flat = spec.copy(groups = Vector.empty, groupParent = Vector.empty)
     val steps =
-      LazyList.from(0 until n).filter(_ => n > 1).map(dropNode(spec, _)) #:::
+      LazyList(flat).filter(_ => spec.groups.nonEmpty) #:::
+        LazyList.from(0 until n).filter(_ => n > 1).map(dropNode(spec, _)) #:::
+        LazyList
+          .from(0 until n)
+          .filter(spec.groupOf(_) >= 0)
+          .map(j => spec.copy(groups = spec.groups.updated(j, -1))) #:::
         LazyList.from(spec.edges.indices).map(dropEdge(spec, _)) #:::
         LazyList.from(0 until n).flatMap { j =>
           val s = spec.nodes(j)
@@ -244,18 +310,60 @@ object RandomNetworks:
   object RNode:
     val Late: Int = Int.MinValue
 
-  final class RNet(spec: NetSpec, deadline: Option[Duration] = None) extends Reactor:
-    val nodes: Vector[RNode] = spec.nodes.zipWithIndex.map { (s, j) =>
-      childNamed(s"n$j", RNode(j, s, spec.inEdges(j).size, deadline))
+  /** The reactor of scope `scope` (-1: the whole network; else composite `g<scope>`): its nodes and
+    * composites, the pass-through ports `x<edge>` of a composite, and the connections that the
+    * scope declares.
+    */
+  abstract class RScope(spec: NetSpec, scope: Int, deadline: Option[Duration]) extends Reactor:
+    private val routes = spec.edges.indices.map(spec.route).toVector
+    private val order = spec.edgeOrder
+
+    /** Pass-through ports of this composite, by edge. */
+    val xin: Map[Int, Input[Int]] = order
+      .filter(k => routes(k)._3.contains(scope))
+      .map(k => k -> inputNamed[Int](s"x$k", "Int"))
+      .toMap
+    val xout: Map[Int, Output[Int]] = order
+      .filter(k => routes(k)._1.contains(scope))
+      .map(k => k -> outputNamed[Int](s"x$k", "Int"))
+      .toMap
+
+    val nodes: Map[Int, RNode] = spec.nodes.indices
+      .filter(spec.groupOf(_) == scope)
+      .map(j => j -> childNamed(s"n$j", RNode(j, spec.nodes(j), spec.inEdges(j).size, deadline)))
+      .toMap
+    val subs: Map[Int, RGroup] = spec.groupParent.indices
+      .filter(spec.groupParent(_) == scope)
+      .map(g => g -> childNamed(s"g$g", RGroup(spec, g, deadline)))
+      .toMap
+
+    private def source(k: Int) = nodes(spec.edges(k).from).out
+    private def sink(k: Int) =
+      val e = spec.edges(k)
+      nodes(e.to).ins(spec.inEdges(e.to).indexOf(e))
+
+    order.foreach { k =>
+      val (up, lca, down) = routes(k)
+      if lca == scope then
+        val src = up.lastOption.fold(source(k))(g => subs(g).xout(k))
+        val dst = down.headOption.fold(sink(k))(g => subs(g).xin(k))
+        spec.edges(k).delay match
+          case None    => connect(src, dst)
+          case Some(d) => connect(src, dst, d.ns)
+      val u = up.indexOf(scope)
+      if u >= 0 then connect(if u == 0 then source(k) else subs(up(u - 1)).xout(k), xout(k))
+      val d = down.indexOf(scope)
+      if d >= 0 then
+        connect(xin(k), if d == down.size - 1 then sink(k) else subs(down(d + 1)).xin(k))
     }
-    spec.nodes.indices.foreach { j =>
-      spec.inEdges(j).zipWithIndex.foreach { (e, c) =>
-        val dst = nodes(j).ins(c)
-        e.delay match
-          case None    => connect(nodes(e.from).out, dst)
-          case Some(d) => connect(nodes(e.from).out, dst, d.ns)
-      }
-    }
+
+  /** Composite `g<id>` of a nested network. */
+  final class RGroup(spec: NetSpec, id: Int, deadline: Option[Duration])
+      extends RScope(spec, id, deadline):
+    override def className: String = s"G$id"
+
+  final class RNet(spec: NetSpec, deadline: Option[Duration] = None)
+      extends RScope(spec, -1, deadline)
 
   // ------------------------------------------------------------------ graph oracle
 
@@ -315,14 +423,42 @@ object RandomNetworks:
       (Vector(s"reactor N$j {") ++ ins ++ Vector("  output out: Int") ++ timer ++ action ++
         Vector("  state count: Int = 0") ++ reactions ++ Vector("}")).mkString("\n")
     }
-    val insts = spec.nodes.indices.map(j => s"  n$j = new N$j()")
-    val conns = spec.nodes.indices.flatMap { j =>
-      spec.inEdges(j).zipWithIndex.map { (e, c) =>
-        s"  n${e.from}.out -> n$j.in$c" + e.delay.fold("")(d => s" after ${time(d)}")
+    val routes = spec.edges.indices.map(spec.route).toVector
+    val order = spec.edgeOrder
+    // The members of scope `scope`, as RScope declares them.
+    def members(scope: Int): Vector[String] =
+      val xin = order.filter(k => routes(k)._3.contains(scope)).map(k => s"  input x$k: Int")
+      val xout = order.filter(k => routes(k)._1.contains(scope)).map(k => s"  output x$k: Int")
+      val nodes = spec.nodes.indices.filter(spec.groupOf(_) == scope).map(j => s"  n$j = new N$j()")
+      val subs =
+        spec.groupParent.indices.filter(spec.groupParent(_) == scope).map(g => s"  g$g = new G$g()")
+      def source(k: Int) = s"n${spec.edges(k).from}.out"
+      def sink(k: Int) =
+        val e = spec.edges(k)
+        s"n${e.to}.in${spec.inEdges(e.to).indexOf(e)}"
+      val conns = order.flatMap { k =>
+        val (up, lca, down) = routes(k)
+        val across = Option.when(lca == scope) {
+          val src = up.lastOption.fold(source(k))(g => s"g$g.x$k")
+          val dst = down.headOption.fold(sink(k))(g => s"g$g.x$k")
+          s"  $src -> $dst" + spec.edges(k).delay.fold("")(d => s" after ${time(d)}")
+        }
+        val u = up.indexOf(scope)
+        val leave = Option.when(u >= 0)(
+          s"  ${if u == 0 then source(k) else s"g${up(u - 1)}.x$k"} -> x$k"
+        )
+        val d = down.indexOf(scope)
+        val enter = Option.when(d >= 0)(
+          s"  x$k -> ${if d == down.size - 1 then sink(k) else s"g${down(d + 1)}.x$k"}"
+        )
+        across.toVector ++ leave ++ enter
       }
+      xin ++ xout ++ nodes ++ subs ++ conns
+    val groups = spec.groupParent.indices.map { g =>
+      (Vector(s"reactor G$g {") ++ members(g) ++ Vector("}")).mkString("\n")
     }
-    (Vector("target Scala") ++ classes ++ Vector("main reactor {") ++ insts ++ conns ++ Vector("}"))
-      .mkString("\n")
+    (Vector("target Scala") ++ classes ++ groups ++ Vector("main reactor {") ++ members(-1) ++
+      Vector("}")).mkString("\n")
 
   // ------------------------------------------------------------------ reference model
 
@@ -395,7 +531,7 @@ object RandomNetworks:
   /** Executions of node `j` as lines `tag rN value`, from a trace whose node prefix is `prefix`. */
   def fired(trace: Vector[TraceEntry], prefix: String, spec: NetSpec): Map[Int, String] =
     spec.nodes.indices.map { j =>
-      val p = s"$prefix.n$j."
+      val p = s"$prefix.${spec.path(j)}."
       j -> trace
         .filter(_.reaction.startsWith(p))
         .map { e =>
