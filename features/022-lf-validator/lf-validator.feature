@@ -341,8 +341,12 @@ Feature: LF validator and elaborator
     Then reaction "main.r.reaction_1" does not turn a missed deadline into a fault
 
   @obligation:invariant.LoopVerdictAgreesWithDsl
-  Scenario: invariant LoopVerdictAgreesWithDsl — for any network, the validator finds a loop exactly when the DSL does
-    Then for any random network, the validator reports a causality loop exactly when the Scala DSL assembly does
+  Scenario: invariant LoopVerdictAgreesWithDsl — for any network, the validator finds a loop exactly when the DSL does and the precedence graph has a cycle
+    Then for any random network, the validator reports a causality loop exactly when the Scala DSL assembly does, and exactly when the precedence graph of the network has a cycle
+
+  @obligation:invariant.LevelsFollowDataPath
+  Scenario: invariant LevelsFollowDataPath — for any network, every undelayed data dependency goes to a higher level
+    Then for any random network, every undelayed data dependency of the elaborated LF goes to a higher level
 
   @obligation:invariant.ElaborationAgreesWithDsl
   Scenario: invariant ElaborationAgreesWithDsl — for any network, elaborated LF and the DSL give the same assembly

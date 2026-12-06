@@ -26,6 +26,8 @@ entity Diagram {
     program: AssembledProgram
     format: graphviz | mermaid
     precedence_option: Boolean
+    -- `Diagram.Options.levels`; on by default.
+    levels_option: Boolean
     -- The first word of the text: `digraph` or `flowchart`.
     header: String
     -- Names of the reactors drawn as clusters or subgraphs.
@@ -41,9 +43,32 @@ entity DrawnConnection {
     label: String
 }
 
+-- A reaction drawn in a diagram: `r1 L0`, its label and, with the levels option, its level.
+entity DrawnReaction {
+    diagram: Diagram
+    level: Integer
+    shows_level: Boolean
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    levels_by_default: Boolean = true
+}
+
 ------------------------------------------------------------
 -- Rules
 ------------------------------------------------------------
+
+-- With the levels option (the default), each reaction carries its level (`L<n>`), the length of
+-- the longest precedence chain before it (wiki/reactors/precedence-graph.md).
+rule ReactionLevelIsLabelled {
+    when: reaction: DrawnReaction.created
+    requires: reaction.diagram.levels_option
+    ensures: reaction.shows_level = true
+}
 
 -- Graphviz source starts with `digraph`.
 rule GraphvizDiagramIsDigraph {

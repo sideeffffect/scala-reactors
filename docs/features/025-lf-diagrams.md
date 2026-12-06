@@ -80,12 +80,16 @@ flowchart TB
 - **PrecedenceEdgesAreDrawn**: with the precedence option, each precedence edge of the assembly
   is drawn once.
 - **ConnectionDelayIsLabelled**: a delayed connection carries `after <delay>`; an undelayed one
-  has no label (`~>` marks a physical connection).
+  has no label (`~>` marks a physical connection). Graphviz writes `label=""`; Mermaid draws a
+  plain `-->` (a delayed one is `-. "after 1 ms" .->`). Both formats are checked.
+- **ReactionLevelIsLabelled**: with the levels option (`Diagram.Options.levels`, on by default),
+  each reaction carries its level: `r1 L0`. Without the option there is no level.
 
 Invariants:
 
 - **EveryInstanceIsDrawn**: every reactor instance, each bank member too, appears with its label
-  `name : Class` (`#i` for bank member i).
+  `name : Class` (`#i` for bank member i). Checked on the example program and, in both formats,
+  on 200 random networks (with the level of every reaction).
 - **NoPrecedenceEdgesByDefault**: without the option, no precedence edge is drawn.
 
 ## Deviations from upstream

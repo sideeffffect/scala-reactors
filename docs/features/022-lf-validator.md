@@ -238,9 +238,14 @@ final class Top extends Reactor:
 
 ## Invariants
 
-- **LevelsFollowDataPath**: an undelayed dependency goes to a higher level.
+- **LevelsFollowDataPath**: an undelayed dependency goes to a higher level. For any random
+  network (300 cases per family), a reaction that writes a port has a lower level than every
+  reaction that reads a port reached from it over undelayed connections.
 - **LoopVerdictAgreesWithDsl**: for any random network, the validator finds a causality loop
-  exactly when the Scala DSL assembly of the same network does (300 cases per family).
+  exactly when the Scala DSL assembly of the same network does (300 cases per family). Both
+  sides use the runtime's `Assembly`, so the verdict is also compared with an oracle that does
+  not: a cycle of the precedence graph built from the network spec
+  (`RandomNetworks.expectedLevels`).
 - **ElaborationAgreesWithDsl**: for any random network, the elaborated LF and the Scala DSL give
   the same levels, precedence edges and connections (300 cases per family).
 

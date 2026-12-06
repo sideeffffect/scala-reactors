@@ -702,14 +702,18 @@ rule SuperviseBuildsSupervisor {
 ------------------------------------------------------------
 
 -- Levels follow the data path: an undelayed dependency goes to a higher level (thesis: the
--- level of a reaction is the length of the longest precedence chain before it).
+-- level of a reaction is the length of the longest precedence chain before it). Checked on
+-- random networks: a reaction that writes a port runs at a lower level than every reaction that
+-- reads a port reached from it over undelayed connections.
 invariant LevelsFollowDataPath {
     for d in DataDependencies:
         d.upstream.level < d.downstream.level
 }
 
 -- The validator reports a causality loop exactly when assembling the same network (built with
--- the Scala DSL) fails with a causality loop.
+-- the Scala DSL) fails with a causality loop. Both sides use the runtime's Assembly, so the
+-- verdict is also checked against a graph oracle that does not use it: a cycle of the precedence
+-- graph built from the network spec (RandomNetworks.expectedLevels).
 invariant LoopVerdictAgreesWithDsl {
     for c in DependencyCycles:
         c.delayed or exists Diagnostic{file: c.file, severity: error, subject: "causality loop"}

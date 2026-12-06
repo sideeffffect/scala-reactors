@@ -243,6 +243,11 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   `LfToolsWorld`); the old `ToolsSuite` and `DifferentialPropertySuite` are ported and deleted.
   The three differential properties are scenarios (`LoopVerdictAgreesWithDsl`,
   `ElaborationAgreesWithDsl`, `ExportKeepsLevels`, 300 cases per family).
+  `LoopVerdictAgreesWithDsl` used `Assembly` on both sides; it now also compares with
+  `RandomNetworks.expectedLevels` (a precedence-graph cycle, no `Assembly`).
+  `LevelsFollowDataPath` (022) and `EveryInstanceIsDrawn` (025) are properties over random
+  networks. Gotcha: `ReactionInfo.readPorts` also holds the reaction's own effect ports, so a
+  data dependency is "reads q and does not write q".
   Feature 028 checks that each tool accepts and rejects like the reference.
   Round trips compare whole models in normal form (`examples.Canon`): 024 `ExportRoundTrips`
   reads every exported fixture back and compares it with the exporter's own model (then

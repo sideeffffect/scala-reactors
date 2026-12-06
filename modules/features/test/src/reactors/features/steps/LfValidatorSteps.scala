@@ -230,16 +230,47 @@ trait LfValidatorSteps extends LfToolsWorld:
   }
 
   Then(
-    """for any random network, the validator reports a causality loop exactly when the Scala DSL assembly does"""
+    """for any random network, the validator reports a causality loop exactly when the Scala DSL assembly does, and exactly when the precedence graph of the network has a cycle"""
   ) { () =>
     val prop = Prop.forAll(genNet(loops = true)) { spec =>
       val scalaLoop =
         Try(Assembly.of(RNet(spec))).failed.toOption.exists(_.getMessage.contains("causality loop"))
+      // Independent of Assembly: a cycle of the precedence graph built from the spec.
+      val graphLoop = expectedLevels(spec).isEmpty
       val errs = lfErrors(toLf(spec))
-      errs.exists(_.contains("causality loop")) == scalaLoop &&
-      errs.forall(_.contains("causality loop"))
+      Prop(
+        errs.exists(_.contains("causality loop")) == scalaLoop && scalaLoop == graphLoop &&
+          errs.forall(_.contains("causality loop"))
+      ) :| s"dsl $scalaLoop, graph $graphLoop, LF $errs\n${toLf(spec)}"
     }
     PropertyCheck.run("LoopVerdictAgreesWithDsl", prop, minSuccessfulTests = 300).orThrow
+  }
+
+  Then(
+    """for any random network, every undelayed data dependency of the elaborated LF goes to a higher level"""
+  ) { () =>
+    val prop = Prop.forAll(genNet()) { spec =>
+      Elaborator.assemble(lfProgram(toLf(spec))) match
+        case Left(ds) => Prop.falsified :| ds.mkString("\n")
+        case Right(a) =>
+          val next = a.edges.filterNot(_.isDelayed).groupMap(_.src)(_.dst)
+          def reach(p: Int, seen: Set[Int]): Set[Int] =
+            next
+              .getOrElse(p, Vector.empty)
+              .filterNot(seen)
+              .foldLeft(seen + p)((s, q) => reach(q, s))
+          val bad = for
+            w <- a.reactions
+            p <- w.writePorts
+            q <- reach(p, Set.empty)
+            r <- a.reactions
+            // readPorts also holds the reaction's own effects: those are not data from w.
+            if (r.triggerPorts.contains(q) || r.readPorts(q)) && !r.writePorts(q)
+            if r.rid != w.rid && w.level >= r.level
+          yield s"${w.reaction.fqn} L${w.level} -> ${r.reaction.fqn} L${r.level}"
+          Prop(bad.isEmpty) :| s"${bad.mkString("\n")}\n${toLf(spec)}"
+    }
+    PropertyCheck.run("LevelsFollowDataPath", prop, minSuccessfulTests = 300).orThrow
   }
 
   Then(
