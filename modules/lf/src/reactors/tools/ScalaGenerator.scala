@@ -983,8 +983,11 @@ object ScalaGenerator:
     private def mainObject(m: ast.Model, r: ast.Reactor): Unit =
       val name = className(r)
       val props = m.target.flatMap(_.config).map(_.pairs).getOrElse(Nil)
+      val federated = r.kind == ast.ReactorKind.Federated
       val cfg = props.flatMap { kv =>
         (kv.key, kv.value) match
+          // lfc FedGenerator: a federated program always runs with keepalive = true.
+          case ("keepalive", _) if federated                  => None
           case ("timeout", ast.Element.TimeValue(t))          => Some(s"timeout = Some(${time(t)})")
           case ("fast", ast.Element.Lit(b: ast.Literal.Bool)) =>
             Some(s"fast = ${b.raw.toLowerCase}")
@@ -999,7 +1002,7 @@ object ScalaGenerator:
       // lfc (GeneratorUtils.accommodatePhysicalActionsIfPresent, C/Python/TS targets): a physical
       // action in the program and no `keepalive` property set keepalive, with a warning.
       val auto = Option
-        .unless(props.exists(_.key == "keepalive"))(
+        .unless(federated || props.exists(_.key == "keepalive"))(
           (m +: prog.imported.values.toVector).iterator
             .flatMap(_.reactors)
             .flatMap(r => actions(r.members))
@@ -1009,7 +1012,7 @@ object ScalaGenerator:
       auto.foreach(a =>
         warn(s"Setting keepalive to true because of the physical action ${a.name}.", a.pos)
       )
-      val run = if r.kind == ast.ReactorKind.Federated then "runFederation" else "run"
+      val run = if federated then "runFederation" else "run"
       // Parameters that the command line can set: a type of LfOptions.ParamKind and a default.
       val cli = allParams(r, file).flatMap { p =>
         for
@@ -1024,10 +1027,9 @@ object ScalaGenerator:
       auto.foreach(a =>
         line(1, s"// keepalive = true because of the physical action ${a.name} (as lfc)")
       )
-      line(
-        1,
-        s"val config: RunConfig = RunConfig(${(cfg ++ auto.map(_ => "keepalive = true")).mkString(", ")})"
-      )
+      if federated then line(1, "// keepalive = true for a federated program (as lfc)")
+      val keep = Option.when(federated || auto.isDefined)("keepalive = true")
+      line(1, s"val config: RunConfig = RunConfig(${(cfg ++ keep).mkString(", ")})")
       if cli.isEmpty then
         line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
         line(

@@ -197,6 +197,32 @@ Feature: LF to Scala generator
     And the generated Scala contains "// keepalive = true because of the physical action a (as lfc)"
     And the Scala generator warns "Setting keepalive to true because of the physical action a."
 
+  @obligation:rule-success.FederatedProgramKeepsAlive @obligation:rule-failure.PhysicalActionImpliesKeepalive.3
+  Scenario: rule FederatedProgramKeepsAlive — a federated program runs with keepalive = true; a physical action gives no warning (as lfc FedGenerator)
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Sensor { physical action a: int  output out: int  reaction(a) -> out {= () =} }
+      reactor Dst { input in: int  reaction(in) {= () =} }
+      federated reactor Fed { s = new Sensor()  d = new Dst()  s.out -> d.in }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "val config: RunConfig = RunConfig(keepalive = true)"
+    And the generated Scala contains "// keepalive = true for a federated program (as lfc)"
+    And the Scala generator gives no warning about keepalive
+
+  @obligation:rule-failure.KeepaliveFromTarget.2
+  Scenario: rule FederatedProgramKeepsAlive — keepalive: false in a federated program is overridden (as lfc FedGenerator)
+    Given the LF program for the tools:
+      """
+      target Scala { keepalive: false, timeout: 1 sec }
+      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+      reactor Dst { input in: int  reaction(in) {= () =} }
+      federated reactor Fed { s = new Src()  d = new Dst()  s.out -> d.in }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "val config: RunConfig = RunConfig(timeout = Some(1.sec), keepalive = true)"
+
   @obligation:rule-failure.PhysicalActionImpliesKeepalive.1 @obligation:rule-success.KeepaliveFromTarget
   Scenario: rule KeepaliveFromTarget — an explicit keepalive: false is kept, also with a physical action
     Given the LF program for the tools:
@@ -211,7 +237,7 @@ Feature: LF to Scala generator
     Then the generated Scala contains "val config: RunConfig = RunConfig(keepalive = false)"
     And the Scala generator gives no warning about keepalive
 
-  @obligation:rule-failure.PhysicalActionImpliesKeepalive.2
+  @obligation:rule-failure.PhysicalActionImpliesKeepalive.2 @obligation:rule-failure.FederatedProgramKeepsAlive.1
   Scenario: rule PhysicalActionImpliesKeepalive — without a physical action keepalive stays off
     Given the LF program for the tools:
       """

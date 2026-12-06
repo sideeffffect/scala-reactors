@@ -220,9 +220,10 @@ rule PhysicalLinkTagsAtArrival {
 -- A physical link adds no coordination: the receiver never waits for it to start or run a tag (no
 -- maxwait, no absent_after, no RTI grant; reactor-c skips physical ports, `is_physical`). Its
 -- input is live until the sender has finished, so a receiver whose only input is physical stays
--- alive for it (reactor-c: lfc turns `keepalive` on for the physical network action).
--- Deviation (docs/features/016-federation-decentralized.md): reactor-c with keepalive waits
--- forever; this runtime ends such a receiver once every physical-link sender has finished.
+-- alive for it (reactor-c: lfc turns `keepalive` on for every federate, 023
+-- FederatedProgramKeepsAlive). Deviation (docs/features/016-federation-decentralized.md): without
+-- keepalive (a DSL federation only) this runtime ends such a receiver once every physical-link
+-- sender has finished; reactor-c always has keepalive and waits forever.
 rule PhysicalLinkNeverBlocks {
     when: InputStatusNeeded(link, tag)
     requires: link.physical

@@ -226,7 +226,8 @@ sequenceDiagram
 ```
 
 A receiver whose only input is physical stays alive while the sender may still send. reactor-c
-gets this from `keepalive`, which lfc turns on for the physical network action. Here the sender
+gets this from `keepalive`, which lfc turns on for every federate. Without `keepalive` (a DSL
+federation only), the sender
 sends an end marker on each physical link after its last message, in the same channel, so no
 message is lost.
 
@@ -300,17 +301,21 @@ Invariants:
 - **Default maxwait is forever**, as reactor-c since PR #583 (2026-06-06). Older papers say 0.
 - **No clock synchronization.** All nodes share one host clock in the tests. LF has PTP-like
   synchronization with the RTI.
-- **Physical receivers end when the senders do.** reactor-c with `keepalive` waits forever for
-  physical input. Here a receiver ends once every physical-link sender has finished and its queue
-  is empty. A run with a stop or a timeout is the same.
+- **Federates may starve without `keepalive`.** lfc sets `keepalive = true` for every federate
+  (`FedGenerator`), so a reactor-c federate never starves: without a timeout or a stop it waits
+  for input forever, also for physical input. The generator does the same (023
+  FederatedProgramKeepsAlive), and with `keepalive` this runtime waits forever too. A DSL
+  federation sets `keepalive` itself (`RunConfig`, as for a program without federates). Without
+  it, a federate ends when its queue is empty and no input can come: every upstream federate
+  has finished and every physical-link sender has sent its end marker. This is the starvation
+  analysis that reactor-c's centralized `_lf_next_locked` leaves as a FIXME ("we could allow
+  keepalive to be either true or false and could get the same behavior ... as with unfederated
+  execution"); it lets the scenarios compare a federation without a timeout with its twin. With
+  a timeout or a stop, federates run to the final tag either way, as reactor-c (LF
+  `StopAtShutdown.lf` ends at the timeout, not at the program's last event).
 - **Last known status by queue.** reactor-c bumps a tardy message past the port's
   `last_known_status_tag`. This engine bumps it past queued events of the same port (`pileUp`).
   Links are FIFO and a link's intended tags only grow, so both give the same tag.
-- **Federates without a timeout end on starvation.** reactor-c turns `keepalive` on for every
-  federate (`_lf_next_locked`), so a federate without a timeout or stop waits for input forever.
-  Here a federate ends when its queue is empty and no input can come (every upstream federate has
-  finished). With a timeout or a stop, federates run to the final tag, as reactor-c (LF
-  `StopAtShutdown.lf` ends at the timeout, not at the program's last event).
 - **Intended tag downstream.** A port written by a reaction that ran on a tardy input without a
   handler also reports the intended tag (`intendedTag`). reactor-c sets `intended_tag` only on the
   network input port.

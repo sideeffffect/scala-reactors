@@ -42,6 +42,8 @@ external entity LfFile {
     keepalive: Boolean?
     -- A reactor of the file or of a file it imports declares a physical action.
     has_physical_action: Boolean
+    -- The main reactor is a `federated reactor`.
+    federated: Boolean
 }
 
 ------------------------------------------------------------
@@ -183,6 +185,7 @@ rule PhysicalActionImpliesKeepalive {
     when: source: GeneratedSource.created
     requires: source.request.file.keepalive = null
     requires: source.request.file.has_physical_action
+    requires: not source.request.file.federated
     ensures: source.keepalive = true
     ensures: Diagnostic.created(file: source.request.file, severity: warning, subject: "keepalive")
 }
@@ -191,7 +194,19 @@ rule PhysicalActionImpliesKeepalive {
 rule KeepaliveFromTarget {
     when: source: GeneratedSource.created
     requires: source.request.file.keepalive != null
+    requires: not source.request.file.federated
     ensures: source.keepalive = source.request.file.keepalive
+}
+
+-- lfc (FedGenerator.doGenerate and CExtension.initializeTargetConfig,
+-- raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md) overrides `keepalive` to true for a
+-- federated program, also over an explicit `keepalive: false`, without a warning: "otherwise a
+-- federate could exit simply because it hasn't received any messages". A federate then never
+-- starves; it ends at the timeout or a stop (016, 017). The DSL stays explicit (`RunConfig`).
+rule FederatedProgramKeepsAlive {
+    when: source: GeneratedSource.created
+    requires: source.request.file.federated
+    ensures: source.keepalive = true
 }
 
 -- A federated reactor becomes a `Federation` with the coordination of the target property.

@@ -1,7 +1,7 @@
 # Federation Implementation
 
 > Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018 and 029, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
-> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md); [reactor-c tag helpers and LF physical min delay](../../raw/distributed/2026-12-06-reactor-c-tag-helpers-and-physical-min-delay.md); [reactor-c failed and lost RTI](../../raw/distributed/2026-12-06-reactor-c-failed-and-lost-rti.md)
+> Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md); [reactor-c tag helpers and LF physical min delay](../../raw/distributed/2026-12-06-reactor-c-tag-helpers-and-physical-min-delay.md); [reactor-c failed and lost RTI](../../raw/distributed/2026-12-06-reactor-c-failed-and-lost-rti.md); [lfc federated keepalive](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)
 
 ## Overview
 
@@ -214,8 +214,12 @@ block a tag or a grant. `Coordinator.physIn`/`physOut`/`physOpen`: a physical in
 the sender's end marker (`Known(e, Forever)`, sent after its last message when the federate
 finishes); `noMoreInput` waits for it. Without this, a receiver whose only input was physical
 ended at once (PingPong and CountPhysicalAfterDelay ports failed with no values). reactor-c gets
-it from `keepalive` (lfc turns it on for physical actions, and a physical connection's network
-action is one) and waits forever; ending when the senders finish is a documented deviation.
+it from `keepalive` (lfc `FedGenerator` overrides it to true for every federate) and waits
+forever. Since 2026-12-06 lfs does the same for a federated LF program (023
+`FederatedProgramKeepsAlive`, [raw](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)).
+A DSL federation keeps `RunConfig.keepalive` explicit; without it the engine's starvation
+analysis ends federates when no input can come (reactor-c's centralized FIXME), which keeps
+the twin comparisons bounded. Documented deviation in 016.
 
 ## Tardy messages
 
