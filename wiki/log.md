@@ -627,3 +627,14 @@
 ## [2026-12-06] lint | Feature Review 2026-12
 - Checked 030f3a7. New article Feature Review 2026-12 was an orphan (index and log only): now linked from Allium Features and Actions and Timers.
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] learn | Features 001-004 review fixes
+- Time arithmetic saturates as reactor-c (lf_time_add/subtract, lf_delay_tag); NEVER added; overflow scenarios; generators reach the limits (old code fails 11 of 36).
+- Raw: raw/runtimes/2026-12-06-reactor-c-tag-arithmetic.md, raw/lingua-franca/2026-12-06-lfvalidator-check-expression-is-time.md.
+- 003: ~> scenarios separate physical from logical time (busy sender; fast mode (10 s, 1)); hierarchy pass-through; AfterOverlapped.
+- 002: LastWriteWins restated; ReactionRunsAtMostOncePerTag (DoubleTrigger, DoubleReaction, Microsteps).
+- 004: ~> breaks loops; random networks nested in composites (2 levels); false/true loops through composites; deviation: lfc drops data edges between modes, Assembly keeps them (open).
+- Updated: determinism/logical-time, skills/property-based-testing, reactors/precedence-graph, reactors/lf-advanced-features.
+
+## [2026-12-06] lint | features 001-004 merge
+- Script: `python3 scripts/wiki-lint.py`.
