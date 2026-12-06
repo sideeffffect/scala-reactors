@@ -235,15 +235,16 @@ trait EnclaveSteps extends World:
   }
 
   Then(
-    """a 1 s real-time run of a 100 ms source enclave and an idle sink enclave uses less than 1000 ms of CPU"""
+    """a 1 s real-time run of a 100 ms source enclave and an idle sink enclave uses less than 100 ms of CPU"""
   ) { () =>
-    // Busy-waiting used 2.8 to 7.9 s of CPU; waiting on wakes uses well under 0.5 s. Only
-    // application threads count: JIT and GC threads reached 1.1 s under full-suite load.
+    // Busy-waiting used 2.8 to 7.9 s of CPU; waiting on wakes uses 9 to 13 ms (2026-12-06, both
+    // families). Only application threads count: JIT and GC threads reached 1.1 s under
+    // full-suite load.
     val _ = family.runSync(Waiting(), RunConfig(timeout = Some(200.ms))) // warm-up (JIT)
     val cpu0 = appCpu()
     val _ = family.runSync(Waiting(), RunConfig(timeout = Some(1.sec)))
     val cpuMs = appCpu().map((id, t) => t - cpu0.getOrElse(id, 0L)).sum / 1_000_000
-    Steps.check(cpuMs < 1000, s"$cpuMs ms of CPU in a 1 s run")
+    Steps.check(cpuMs < 100, s"$cpuMs ms of CPU in a 1 s run")
   }
 
   Given(
@@ -265,4 +266,27 @@ trait EnclaveSteps extends World:
 
   Then("""no message is late""") { () =>
     Steps.equal(run.valuesOf("main.r.log"), Vector.empty, "faults of the receiver")
+  }
+
+  Then("""the sink gets the value 0 at a tag of 100 ms or later, after its 1 ms timer ran""") {
+    () =>
+      val got = run.valuesOf("main.sink.checked")
+      Steps.check(got.size == 1, s"inputs of the sink: $got")
+      val (t, checked) = got.head
+      // `~>`: the tag comes from physical time at delivery, after the 100 ms sleep of the sender.
+      Steps.check(t.time >= 100.ms.toNanos && t.time < 1.sec.toNanos, s"tag $t")
+      Steps.equal(checked, true, "the 1 ms timer ran before the input (else LF: stalled)")
+  }
+
+  Then(
+    """every tick of the main enclave from 0 ms to 1000 ms meets its deadline, and the print reactor gets 42 at 500 ms or later"""
+  ) { () =>
+    Steps.equal(
+      run.valuesOf("main.tick"),
+      (0 to 10).toVector.map(k => ms(100L * k) -> true),
+      "ticks (false: deadline violated)"
+    )
+    val got = run.valuesOf("main.print.got")
+    Steps.check(got.nonEmpty && got.forall(_._2 == 42), s"print got $got")
+    Steps.check(got.head._1.time >= 500.ms.toNanos, s"print got $got")
   }

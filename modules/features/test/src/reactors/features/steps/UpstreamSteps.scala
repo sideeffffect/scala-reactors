@@ -11,7 +11,7 @@ import scala.jdk.CollectionConverters.*
   */
 object UpstreamPrograms:
   val all: Map[String, (() => Reactor, RunConfig)] =
-    ModeUpstream.programs ++ BankUpstream.programs
+    ModeUpstream.programs ++ BankUpstream.programs ++ EnclaveUpstream.programs
 
   /** Parses `"0 @ 0 ms; 2 @ 500 ms; 0 @ 500 ms/1"` (value @ time/microstep); `"none"` is empty. */
   def parseTagged(s: String): Vector[(Tag, String)] =

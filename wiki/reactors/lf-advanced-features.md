@@ -1,7 +1,7 @@
 # LF Advanced Features
 
 > Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/lingua-franca grammar, tests and TS generator, commit f98cfbe, 2026-11-25; lf-lang/reactor-c core/threaded/watchdog.c, 2026-11-13; lf-lang/reactor-c core/modal_models/modes.c, commit cce628a, 2026-12-06; lf-lang/reactor-ts src/core/reactor.ts, 2026-10-14
-> Raw: [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md)
+> Raw: [lfc: modes, broadcast, enclave connections and tests](../../raw/lingua-franca/2026-12-06-lfc-modes-broadcast-enclave-sources.md); [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md)
 
 ## Overview
 
@@ -216,7 +216,23 @@ reaction(watch) -> watch {= /* logical reaction at the expiry tag */ =}
   Performance in Lingua Franca", FDL 2024 ([Reactor Papers](../determinism/reactor-papers.md)).
 - `lf_request_stop()` in any enclave stops all enclaves at the max current tag over all
   environments plus one microstep ([raw](../../raw/runtimes/2026-12-02-reactor-c-enclave-stop.md)).
+- A physical connection (`~>`) to or from an enclave is **not in the enclave graph**
+  (`CEnclavedReactorTransformation`: "the runtime does not need to know about it"). The receiver
+  never waits for the sender. `EnclaveBlockingReaction.lf`: the main enclave keeps its 100 ms
+  ticks within a 300 ms deadline while an enclave sleeps 500 ms per reaction.
+- Every enclave connection goes through the library reactor `_EnclaveConnection`
+  (`lib/c/EnclaveConnection.lf`), which declares a physical action. So lfc turns `keepalive` on
+  for every program with an enclave connection (`GeneratorUtils.accommodatePhysicalActionsIfPresent`,
+  with a warning). The Scala project keeps keepalive explicit (feature 015 deviation).
+- Starvation is per environment (reactor-c `_lf_next_locked(env)` checks `env->event_q`;
+  reactor-c commit cce628a, `core/threaded/reactor_threaded.c`). In the Scala port of
+  `ShutdownStarvation2.lf` one enclave shuts down at (0, 1) and the other at (1 s, 1).
 - The Scala runtime implements enclaves; see [Runtime Implementation](../project/runtime-implementation.md#enclaves-2026-12-02).
+  Feature 015 ports `EnclaveRequestStop`, `PhysicalEnclavedConnection`, `EnclaveBlockingReaction`,
+  `ShutdownStarvation1/2` and `ContainedEnclaveToParent`
+  (`modules/features/test/src/reactors/features/steps/EnclaveUpstream.scala`). Its no-spin test
+  allows 100 ms of CPU of application threads in a 1 s run; it uses 9 to 13 ms (busy-waiting
+  used 2.8 to 7.9 s).
 
 ## lf_async and lf_await (C and Python, 2026)
 

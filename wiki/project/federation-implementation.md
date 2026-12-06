@@ -241,6 +241,8 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
 - **CPU-time test under load.** "an enclave that waits for its upstream does not busy-wait"
   failed once in a full `./mill __.test` (1000 and 1210 ms of process CPU, limit 1000); alone it
   uses 60 to 250 ms, and the next full run passed. Load-sensitive, not caused by federation.
+  Since then it counts only application threads (no JIT, GC): 9 to 13 ms alone, and the limit is
+  100 ms (2026-12-06).
 - **munit timeouts do not stop blocking code.** The contract runs each federation on a daemon
   thread with a 20 s limit (`FederationSupport.limited` in the feature steps), so a hang fails the test instead of the build.
 
