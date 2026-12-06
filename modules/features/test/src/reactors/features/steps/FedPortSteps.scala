@@ -39,6 +39,52 @@ trait FedPortSteps extends FederationSteps:
     runFed(RunConfig())
   }
 
+  Then("""federated port {string} has, at any tags, the values {string}""") {
+    (port: String, exp: String) =>
+      Steps.equal(
+        fedMerged.valuesOf(port).map(_._2.toString).mkString(", "),
+        exp,
+        s"values of $port"
+      )
+  }
+
+  Then("""federated port {string} has each value at a time after {duration}""") {
+    (port: String, d: Duration) =>
+      val vs = fedMerged.valuesOf(port)
+      Steps.check(vs.nonEmpty, s"no value on $port")
+      vs.foreach((t, v) => Steps.check(t.time > d.toNanos, s"$v at $t, not after $d"))
+  }
+
+  Then("""federated port {string} has the values 1, 2, 3 and so on, without gaps""") {
+    (port: String) =>
+      val vs = fedMerged.valuesOf(port).map(_._2)
+      Steps.equal(vs, (1 to vs.size).toVector, s"values of $port")
+  }
+
+  Then("""the federation stops without a timeout, every federate at one tag""") { () =>
+    val _ = fedMerged
+    Steps.equal(
+      fedResults.map(_.finalTag).distinct.size,
+      1,
+      s"final tags ${fedResults.map(_.finalTag)}"
+    )
+  }
+
+  Then("""the federate with port {string} ends one microstep after its last value there""") {
+    (port: String) =>
+      val r = fedResults
+        .find(_.valuesOf(port).nonEmpty)
+        .getOrElse(throw AssertionError(s"no federate has a value on $port"))
+      Steps.equal(r.finalTag, r.valuesOf(port).last._1.nextMicrostep, "final tag")
+  }
+
+  Then("""federated port {string} has the values of federated port {string}, at the same tags""") {
+    (a: String, b: String) =>
+      val r = fedMerged
+      Steps.check(r.valuesOf(b).nonEmpty, s"no value on $b")
+      Steps.equal(showValues(r.valuesOf(a)), showValues(r.valuesOf(b)), s"$a vs $b")
+  }
+
   Then("""federated port {string} has no value""") { (port: String) =>
     Steps.equal(showValues(fedMerged.valuesOf(port)), "", s"values of $port")
   }

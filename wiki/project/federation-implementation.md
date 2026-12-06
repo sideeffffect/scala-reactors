@@ -151,6 +151,18 @@ receiver's NET on a `Msg`.
 - The RTI calls `grants()` right after `Start`: NET does not change at start, so no `Net` frame
   would trigger the first grant.
 
+## Physical links
+
+`linkPhysical(from, to, after)` (LF `~>`, `after` since 2026-12-06). The message has no tag;
+`Scheduler.deliverRemote` tags it with the receiver's clock at arrival plus `after` (or current + 1
+microstep). Physical edges are outside `linkIn`/`linkOut` and the RTI's `upstream`, so they never
+block a tag or a grant. `Coordinator.physIn`/`physOut`/`physOpen`: a physical input is live until
+the sender's end marker (`Known(e, Forever)`, sent after its last message when the federate
+finishes); `noMoreInput` waits for it. Without this, a receiver whose only input was physical
+ended at once (PingPong and CountPhysicalAfterDelay ports failed with no values). reactor-c gets
+it from `keepalive` (lfc turns it on for physical actions, and a physical connection's network
+action is one) and waits forever; ending when the senders finish is a documented deviation.
+
 ## Tardy messages
 
 A message for a tag below the current one, or for the current tag after its link was resolved, is

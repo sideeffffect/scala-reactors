@@ -53,11 +53,14 @@ entity Federate {
     maxwait: Duration?
 }
 
--- LF `from -> to after d` between two federates, with a codec for the values.
+-- LF `from -> to after d` (or `from ~> to after d`, physical) between two federates, with a codec
+-- for the values.
 entity Link {
     federation: Federation
     sender: Federate
     receiver: Federate
+    -- LF `~>`: the receiver tags each value with its own physical clock (`linkPhysical`).
+    physical: Boolean
     after: Duration?
     -- LF `@absent_after`. Default 0, as LF (`AttributeUtils.getAbsentAfter`, `findMaxSTAA`); null
     -- means forever (`Duration.Forever` in the API).
@@ -111,6 +114,7 @@ rule PlainRunOfFederationRejected {
 -- A logical link keeps the tag: the receiver sees the value at the sender's tag plus `after`.
 rule LinkKeepsTheTag {
     when: LinkOutputSet(link, tag)
+    requires: not link.physical
     ensures: Message.created(link: link, sent_at: tag, intended: tag, tardy: false, value_round_trips: true)
 }
 
@@ -160,6 +164,35 @@ rule TardyMessageDeliveredLate {
     ensures: message.tardy = true
     ensures: message.delivered_at.time = base.time
     ensures: message.delivered_at.microstep = base.microstep + 1
+}
+
+-- A physical link (LF `~>`) tags a value at the receiver: its physical clock at arrival plus
+-- `after`, or one microstep after the current tag if that is not later (reactor-c: the network
+-- action of a physical connection is a physical action with min delay `after`). Such a message is
+-- never tardy.
+rule PhysicalLinkTagsAtArrival {
+    when: PhysicalMessageArrives(message, physical, current)
+    requires: message.link.physical
+    let at = if message.link.after = null: physical else: physical + message.link.after
+    ensures: message.tardy = false
+    ensures:
+        if current.time < at:
+            message.delivered_at.time = at and message.delivered_at.microstep = 0
+        else:
+            message.delivered_at.time = current.time
+                and message.delivered_at.microstep = current.microstep + 1
+}
+
+-- A physical link adds no coordination: the receiver never waits for it to start or run a tag (no
+-- maxwait, no absent_after, no RTI grant; reactor-c skips physical ports, `is_physical`). Its
+-- input is live until the sender has finished, so a receiver whose only input is physical stays
+-- alive for it (reactor-c: lfc turns `keepalive` on for the physical network action).
+-- Deviation (docs/features/016-federation-decentralized.md): reactor-c with keepalive waits
+-- forever; this runtime ends such a receiver once every physical-link sender has finished.
+rule PhysicalLinkNeverBlocks {
+    when: InputStatusNeeded(link, tag)
+    requires: link.physical
+    ensures: InputAssumedAbsent(link, tag)
 }
 
 -- `--rti` or `--federate <i|name>` selects what one process runs; without them it runs all

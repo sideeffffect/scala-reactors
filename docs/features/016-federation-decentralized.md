@@ -139,6 +139,44 @@ in superdense time; break 40 ms here instead of 400 ms) and `DecentralizedMicros
 zero-delay cycle through four federates, one microstep per round, stop at (0, 5)). Both give the
 trace of the program without federates, in fast mode and in real time.
 
+## Physical links
+
+LF `from ~> to after d` between federates is `linkPhysical(from, to, after = Some(d))`. The
+receiver tags each value with its own physical clock at arrival, plus `after`; if that tag is not
+later than the current one, the value lands one microstep after the current tag. Such a value is
+never tardy. A physical link adds no coordination: the receiver never waits for it (no maxwait, no
+`absent_after`, no RTI grant), in both coordinations.
+
+```scala
+final class CountPhysical extends Federation(Coordination.Decentralized):
+  val c = federate(Count())
+  val p = federate(Print())
+  linkPhysical(c.out(_.out), p.in(_.in), after = Some(40.ms))   // LF: c.out ~> p.in after 40 ms
+```
+
+```mermaid
+sequenceDiagram
+  participant C as c (timer at 20 ms)
+  participant P as p (only a physical input)
+  C->>P: Msg, no tag
+  Note over P: arrives at physical 21 ms:<br/>tag (21 ms + 40 ms, 0) = (61 ms, 0)
+  C-->>P: end of link (c has finished)
+  Note over P: no more input: may end once its queue is empty
+```
+
+A receiver whose only input is physical stays alive while the sender may still send. reactor-c
+gets this from `keepalive`, which lfc turns on for the physical network action. Here the sender
+sends an end marker on each physical link after its last message, in the same channel, so no
+message is lost.
+
+Ported LF tests, in real time and both coordinations: `DistributedCountPhysical.lf` (value after
+its send time plus the latency), `DistributedCountPhysicalAfterDelay.lf` (`after 40 ms`; the
+receiver stops on receipt, one microstep after the value), `PingPongDistributedPhysical.lf` (ten
+round trips, then both stop), `DecentralizedP2PUnbalancedTimeoutPhysical.lf` (a 10 us clock; the
+receiver gets 1, 2, 3, ... without gaps) and `DistributedLoopedPhysicalAction.lf` (a logical link
+fed by a physical action keeps the sender's tags; 2 bursts of 10 values in 100 ms). Times are
+scaled down by 10.
+
 ## Process roles
 
 A generated `main` of a federation runs all federates and the RTI in one process by default.
@@ -151,7 +189,8 @@ needs a value; an unknown name lists the federates.
 - **PlainConnectionBetweenFederatesRejected**: a plain connection between two federates is an
   assembly error.
 - **PlainRunOfFederationRejected**: a federation runs only through the federated runners.
-- **LinkKeepsTheTag**: the receiver sees the value at the sender's tag plus `after`.
+- **LinkKeepsTheTag**: on a logical link the receiver sees the value at the sender's tag plus
+  `after`.
 - **TagStartsAfterMaxwait**: in real time, with a finite maxwait, a federate starts tag g once
   physical time passes g.time + maxwait, whatever its inputs.
 - **UnknownInputAssumedAbsent**: inside the tag, an input still unknown at
@@ -159,6 +198,10 @@ needs a value; an unknown name lists the federates.
 - **TardyMessageDeliveredLate**: a message for a passed tag (tag order), or for the current tag
   after its port is resolved, is delivered one microstep after the later of the current tag and
   the port's last known status, with its intended tag; the `tardy` handler runs.
+- **PhysicalLinkTagsAtArrival**: a value on a physical link gets the receiver's physical clock at
+  arrival plus `after` (or current + 1 microstep); never tardy.
+- **PhysicalLinkNeverBlocks**: a physical link input is never waited for; it is live until its
+  sender finishes.
 - **ProcessRoleFromFlags**, **FederateSelected**: the role flags of a generated `main`.
 
 Invariants:
@@ -189,6 +232,10 @@ Invariants:
   assumed absent and then dropped ("Received message too late"). LF `DecentralizedMicrosteps.lf`
   says so in a comment and checks only "at least 5" rounds. This runtime keeps maxwait +
   absent_after at the stop tag; the stop tag's values are then the same as without federates.
+- **Physical receivers end when the senders do.** reactor-c with `keepalive` waits forever for
+  physical input. Here a receiver ends once every physical-link sender has finished and its queue
+  is empty. A run with a stop or a timeout is the same.
+- **Generator.** `lfs` does not yet emit `after` on `~>` (feature 023 warns that it is ignored).
 - **Last known status by queue.** reactor-c bumps a tardy message past the port's
   `last_known_status_tag`. This engine bumps it past queued events of the same port (`pileUp`).
   Links are FIFO and a link's intended tags only grow, so both give the same tag.

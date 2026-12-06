@@ -153,6 +153,64 @@ Feature: Federation and decentralized coordination
     When the federation runs in memory in real time with timeout 300 ms
     Then some responses are tardy at the counter
 
+  @obligation:rule-success.PhysicalLinkTagsAtArrival @obligation:rule-failure.LinkKeepsTheTag.1
+  Scenario Template: rule PhysicalLinkTagsAtArrival — LF DistributedCountPhysical: the receiver tags the value with its physical clock at arrival (<coordination>)
+    Given the federation DistributedCountPhysical ported from LF, with <coordination> coordination
+    And every link message takes 10 ms on the in-memory transport
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federated port "main.p.got" has, at any tags, the values "0"
+    And federated port "main.p.got" has each value at a time after 30 ms
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:rule-success.PhysicalLinkTagsAtArrival @obligation:rule-success.PhysicalLinkNeverBlocks
+  Scenario Template: rule PhysicalLinkTagsAtArrival — LF DistributedCountPhysicalAfterDelay: `~> after 40 ms` adds the delay to the arrival time; the receiver waits for it and stops on receipt (<coordination>)
+    Given the federation DistributedCountPhysicalAfterDelay ported from LF, with <coordination> coordination
+    When the federation runs in memory in real time until it stops
+    Then federated port "main.p.got" has, at any tags, the values "1"
+    And federated port "main.p.got" has each value at a time after 60 ms
+    And the federate with port "main.p.got" ends one microstep after its last value there
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:rule-success.PhysicalLinkNeverBlocks
+  Scenario Template: rule PhysicalLinkNeverBlocks — LF PingPongDistributedPhysical: ten round trips over two physical links, then both stop (<coordination>)
+    Given the federation PingPongDistributedPhysical ported from LF, with <coordination> coordination
+    And every link message takes 2 ms on the in-memory transport
+    When the federation runs in memory in real time until it stops
+    Then federated port "main.pong.got" has, at any tags, the values "10, 9, 8, 7, 6, 5, 4, 3, 2, 1"
+    And the federation stops without a timeout, every federate at one tag
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:rule-success.PhysicalLinkNeverBlocks
+  Scenario: rule PhysicalLinkNeverBlocks — LF DecentralizedP2PUnbalancedTimeoutPhysical: a 10 us clock over a physical link; the receiver gets a prefix of the values in order
+    Given the federation DecentralizedP2PUnbalancedTimeoutPhysical ported from LF, with decentralized coordination
+    When the federation runs in memory in real time with timeout 1 ms
+    Then federated port "main.d.got" has the values 1, 2, 3 and so on, without gaps
+
+  @obligation:rule-failure.PhysicalLinkTagsAtArrival.1 @obligation:rule-failure.PhysicalLinkNeverBlocks.1
+  Scenario Template: rule PhysicalLinkTagsAtArrival — LF DistributedLoopedPhysicalAction: a logical link keeps the sender's physical-action tags; every value comes, in order (<coordination>)
+    Given the federation DistributedLoopedPhysicalAction ported from LF, with <coordination> coordination
+    And every link message takes 5 ms on the in-memory transport
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federated port "main.receiver.summary" has the values "100 ms: 2 breaks 20 messages"
+    And federated port "main.receiver.got" has the values of federated port "main.sender.log", at the same tags
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
   @obligation:rule-success.PlainConnectionBetweenFederatesRejected
   Scenario: rule PlainConnectionBetweenFederatesRejected — a plain connection between federates is an assembly error
     Given a federation with a plain connection between two federates

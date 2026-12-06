@@ -111,11 +111,15 @@ abstract class Federation(
   )(using c: Codec[T]): Connection =
     addLink(from.port, to.port, after, physical = false, spec(c, absentAfter))
 
-  /** LF `from ~> to` between federates: the receiver tags the value with its physical clock. */
-  protected def linkPhysical[T](from: Federate.Out[T], to: Federate.In[T])(using
-      c: Codec[T]
-  ): Connection =
-    addLink(from.port, to.port, None, physical = true, spec(c, Duration.Zero))
+  /** LF `from ~> to after d` between federates: the receiver tags the value with its physical clock
+    * at arrival plus `after`. It adds no coordination (no maxwait, no grants).
+    */
+  protected def linkPhysical[T](
+      from: Federate.Out[T],
+      to: Federate.In[T],
+      after: Option[Duration] = None
+  )(using c: Codec[T]): Connection =
+    addLink(from.port, to.port, after, physical = true, spec(c, Duration.Zero))
 
   private def spec[T](c: Codec[T], absentAfter: Duration): LinkSpec =
     LinkSpec(c.asInstanceOf[Codec[Any]], absentAfter)

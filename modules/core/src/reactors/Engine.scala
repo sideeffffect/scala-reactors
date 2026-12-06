@@ -241,6 +241,20 @@ object Engine:
       else asm.links.filter(e => !e.physical && enclaveOfPort(e.src) == i)
     }
 
+    /** Physical links (LF `~>`) into each local enclave, and out of it. An input on one stays live
+      * until its sender has finished (reactor-c keeps such a receiver alive: its network action is
+      * physical, so lfc turns `keepalive` on).
+      */
+    private val physIn: Vector[Vector[ChannelEdge]] = Vector.tabulate(n) { i =>
+      if link.isEmpty || !isLocal(i) then Vector.empty
+      else asm.links.filter(e => e.physical && enclaveOfPort(e.dst) == i)
+    }
+    private val physOut: Vector[Vector[ChannelEdge]] = Vector.tabulate(n) { i =>
+      if link.isEmpty || !isLocal(i) then Vector.empty
+      else asm.links.filter(e => e.physical && enclaveOfPort(e.src) == i)
+    }
+    private val physOpen = mutable.Set.from(physIn.flatten.map(_.id))
+
     /** Enclaves that can receive events from outside logical time. */
     private val physicalSources: Array[Boolean] =
       val ids = Coordinator.physicalOwners(asm).map(asm.enclaveOf).toSet ++
@@ -423,7 +437,9 @@ object Engine:
           net(me) = next
           others(wake, me)
           publish(now)
-        linkIn(me).forall(e => known(e.id) == Tag.Forever) && (upstream(me).isEmpty || {
+        linkIn(me).forall(e => known(e.id) == Tag.Forever) && physIn(me).forall(e =>
+          !physOpen(e.id)
+        ) && (upstream(me).isEmpty || {
           val e = eot(now)
           upstream(me).forall((u, _) => done(u) || e(u).isEmpty)
         })
@@ -524,6 +540,8 @@ object Engine:
             l.send(Transport.Rti, Frame.Ltc(l.me, c))
       if !sentDone && locals.nonEmpty && locals.forall(done) then
         sentDone = true
+        // After the last message on each physical link (same channel, so in order).
+        for i <- locals; x <- physOut(i) do l.send(to(x), Frame.Known(x.id, Tag.Forever))
         l.send(Transport.Rti, Frame.Done(l.me))
     }
 
@@ -547,7 +565,8 @@ object Engine:
           }
           wake += d
         case Frame.Known(id, below) =>
-          known(id) = Ordering[Tag].max(known(id), below)
+          if known.contains(id) then known(id) = Ordering[Tag].max(known(id), below)
+          else if below == Tag.Forever then physOpen -= id
           wake += enclaveOfPort(asm.edges(id).dst)
         case Frame.Grant(t, provisional) =>
           if provisional then ptag = Some(ptag.fold(t)(Ordering[Tag].max(_, t)))

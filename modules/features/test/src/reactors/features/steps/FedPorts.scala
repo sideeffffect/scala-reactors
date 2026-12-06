@@ -268,6 +268,132 @@ object FedPorts:
     connect(left.out, right.in)
     connect(right.out, left.in)
 
+  // Physical links (LF `~>`).
+
+  /** lib/Count.lf and DistributedCountPhysical.lf's Count: a timer at `offset`, then every `period`
+    * (None: once).
+    */
+  final class Count(offset: Duration, period: Option[Duration], first: Int) extends Reactor:
+    val out = output[Int]
+    val t = timer(offset, period.getOrElse(Duration.Zero))
+    val n = state(first)
+    reaction(t).effects(out) {
+      out.set(n.get)
+      n.update(_ + 1)
+    }
+
+  final class Print(stopOnReceive: Boolean) extends Reactor:
+    val in = input[Int]
+    val got = output[Int]
+    reaction(in).effects(got) {
+      got.set(in.get)
+      if stopOnReceive then requestStop()
+    }
+
+  // DistributedCountPhysical.lf: timer(200 ms, 1 s), timeout 1 s (here 20 ms, 100 ms).
+  final class DistributedCountPhysical(c: Coordination) extends Federation(c):
+    val c0 = federate(Count(20.ms, Some(1.sec), 0))
+    val p = federate(Print(stopOnReceive = false))
+    linkPhysical(c0.out(_.out), p.in(_.in))
+
+  // DistributedCountPhysicalAfterDelay.lf: one value at 200 ms, `~> after 400 ms`; the receiver
+  // stops on receipt (here 20 ms and 40 ms).
+  final class DistributedCountPhysicalAfterDelay(c: Coordination) extends Federation(c):
+    val c0 = federate(Count(20.ms, None, 1))
+    val p = federate(Print(stopOnReceive = true))
+    linkPhysical(c0.out(_.out), p.in(_.in), after = Some(40.ms))
+
+  final class Ping(count: Int) extends Reactor:
+    val receive = input[Int]
+    val send = output[Int]
+    val serve = logicalAction[Unit]()
+    val left = state(count)
+    reaction(startup, serve).effects(send) {
+      send.set(left.get)
+      left.update(_ - 1)
+    }
+    reaction(receive).effects(serve) {
+      if left.get > 0 then serve.schedule(()) else requestStop()
+    }
+
+  final class Pong(expected: Int) extends Reactor:
+    val receive = input[Int]
+    val send = output[Int]
+    val count = state(0)
+    val got = output[Int]
+    reaction(receive).effects(send, got) {
+      count.update(_ + 1)
+      got.set(receive.get)
+      send.set(receive.get)
+      if count.get == expected then requestStop()
+    }
+
+  // PingPongDistributedPhysical.lf: count 10, both links `~>`.
+  final class PingPongDistributedPhysical(c: Coordination) extends Federation(c):
+    val ping = federate(Ping(10))
+    val pong = federate(Pong(10))
+    linkPhysical(ping.out(_.send), pong.in(_.receive))
+    linkPhysical(pong.out(_.send), ping.in(_.receive))
+
+  final class Clock(period: Duration) extends Reactor:
+    val y = output[Int]
+    val t = timer(Duration.Zero, period)
+    val count = state(0)
+    reaction(t).effects(y) {
+      count.update(_ + 1)
+      y.set(count.get)
+    }
+
+  // DecentralizedP2PUnbalancedTimeoutPhysical.lf: a 10 us clock, timeout 1 ms, `~>`.
+  final class DecentralizedP2PUnbalancedTimeoutPhysical(c: Coordination) extends Federation(c):
+    val c0 = federate(Clock(10.us))
+    val d = federate(Print(stopOnReceive = false))
+    linkPhysical(c0.out(_.y), d.in(_.in))
+
+  // DistributedLoopedPhysicalAction.lf: a logical link fed from a physical action; bursts of 10
+  // values with a 550 ms break, timeout 1 s (here 55 ms, 100 ms).
+  final class PhysicalLoopedSender(breakAfter: Int = 10, breakInterval: Duration = 55.ms)
+      extends Reactor:
+    val out = output[Int]
+    val act = physicalAction[Unit]()
+    val sent = state(0)
+    val log = output[Int]
+    reaction(startup, act).effects(act, out, log) {
+      out.set(sent.get)
+      log.set(sent.get)
+      sent.update(_ + 1)
+      if sent.get < breakAfter then act.schedule(())
+      else
+        sent.set(0)
+        act.schedule((), breakInterval)
+    }
+
+  final class PhysicalLoopedReceiver(breakAfter: Int = 10) extends Reactor:
+    val in = input[Int]
+    val t = timer(Duration.Zero, 10.ms)
+    val received = state(0)
+    val total = state(0)
+    val breaks = state(0)
+    val summary = output[String]
+    val got = output[Int]
+    reaction(in).effects(got) {
+      got.set(in.get)
+      total.update(_ + 1)
+      if in.get != received.get then
+        throw IllegalStateException(s"expected ${received.get}, got ${in.get}")
+      received.update(_ + 1)
+      if received.get == breakAfter then
+        breaks.update(_ + 1)
+        received.set(0)
+    }
+    reaction(t) {}
+    reaction(shutdown).effects(summary)(summary.set(s"${breaks.get} breaks ${total.get} messages"))
+
+  final class DistributedLoopedPhysicalAction(c: Coordination) extends Federation(c):
+    val sender = federate(PhysicalLoopedSender())
+    val receiver = federate(PhysicalLoopedReceiver())
+    link(sender.out(_.out), receiver.in(_.in))
+
   // For the RTI fed by hand: src -> m, and m <-> d without delays (a zero-delay cycle with an
   // upstream outside it).
 
@@ -299,6 +425,14 @@ object FedPorts:
     "DecentralizedMicrosteps" ->
       Port(DecentralizedMicrosteps(_, _), Some(() => DecentralizedMicrostepsTwin())),
     "BusyMicrosteps" -> Port(BusyMicrosteps(_, _), None),
+    "DistributedCountPhysical" -> Port((c, _) => DistributedCountPhysical(c), None),
+    "DistributedCountPhysicalAfterDelay" ->
+      Port((c, _) => DistributedCountPhysicalAfterDelay(c), None),
+    "PingPongDistributedPhysical" -> Port((c, _) => PingPongDistributedPhysical(c), None),
+    "DecentralizedP2PUnbalancedTimeoutPhysical" ->
+      Port((c, _) => DecentralizedP2PUnbalancedTimeoutPhysical(c), None),
+    "DistributedLoopedPhysicalAction" ->
+      Port((c, _) => DistributedLoopedPhysicalAction(c), None),
     "LoopDistributedCentralizedPrecedence" -> plain(
       LoopDistributedCentralizedPrecedence(_),
       () => LoopDistributedCentralizedPrecedenceTwin()
