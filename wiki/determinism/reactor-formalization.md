@@ -186,6 +186,7 @@ ordering between reactions with shared effects, and state variables as implicit 
 
 ## See Also
 
+- [Reactor Theory: Gaps, Inconsistencies and Contradictions](reactor-theory-gaps.md)
 - [Reactor Model](../reactors/reactor-model.md)
 - [Precedence Graph](../reactors/precedence-graph.md)
 - [Actions and Timers](../reactors/actions-and-timers.md)

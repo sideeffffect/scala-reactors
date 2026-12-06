@@ -48,6 +48,7 @@ Deterministic concurrency, logical vs physical time, causality, formal semantics
 | [Formal Verification of Reactors](determinism/formal-verification-of-reactors.md) | Lean semantics with progress and determinism theorems; LF Verifier (UCLID5, Safety MTL) | 2026-12-06 |
 | [CAL Theorem](determinism/cal-theorem.md) | Consistency, availability, latency: A = max(O, max(L − C)) in max-plus form, design method, LF mapping | 2026-12-02 |
 | [Reactor and LF Papers](determinism/reactor-papers.md) | Annotated bibliography of reactor/LF papers by category, reading order, access notes | 2026-12-02 |
+| [Reactor Theory: Gaps, Inconsistencies and Contradictions](determinism/reactor-theory-gaps.md) | [Archived] Where the reactor theory is incomplete (no proof covers deadlines/physical/modes/mutations/federation; observer of determinism), self-inconsistent (min_spacing 0, defer, modes order, maxwait default, keepalive), and where reactor-c/cpp/ts/rs/uc contradict the thesis and each other; this project's choices; open points | 2026-12-06 |
 
 ## concurrency
 

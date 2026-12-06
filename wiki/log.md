@@ -815,3 +815,10 @@
 ## [2026-12-06] lint | federation merge
 - Script: `python3 scripts/wiki-lint.py` clean. Heuristic: the 028-era counts (827/528) in Allium Features were stale, fixed.
 
+
+## [2026-12-06] query | Archived: Reactor Theory: Gaps, Inconsistencies and Contradictions
+- Synthesized from formalization, verification, fixed-point, collision, precedence, federation articles and the "Deviations from upstream" sections of docs/features 001–032.
+- Backlinks: Reactor Formalization, Action Collision Semantics, Feature Review 2026-12.
+## [2026-12-06] lint | reactor theory gaps
+- Script: `python3 scripts/wiki-lint.py`: 63 articles, 0 errors.
+- Heuristic: no new contradictions; the new page cites only wiki claims; one unverified row (absent inputs outside reactor-c) dropped from its runtime table. Orphan check: three backlinks added.

@@ -94,6 +94,7 @@ strictness and bodyless deadlines, mode reset/history arithmetic, watchdog expir
 
 ## See Also
 
+- [Reactor Theory: Gaps, Inconsistencies and Contradictions](../determinism/reactor-theory-gaps.md)
 - [Allium Features](allium-features.md)
 - [Action Collision Semantics](../reactors/action-collision-semantics.md)
 - [Federation Implementation](federation-implementation.md)

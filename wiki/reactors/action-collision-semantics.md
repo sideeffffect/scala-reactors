@@ -136,6 +136,7 @@ and a scenario has an action handler that schedules itself with delay 0 under de
 
 ## See Also
 
+- [Reactor Theory: Gaps, Inconsistencies and Contradictions](../determinism/reactor-theory-gaps.md)
 - [Actions and Timers](actions-and-timers.md)
 - [Logical Time](../determinism/logical-time.md)
 - [Runtime Implementation](../project/runtime-implementation.md)
