@@ -6,14 +6,6 @@ package reactors
 trait Responder[O] extends Reactor:
   def response: Output[O]
 
-/** Collects the responses of the slots of a [[DynamicBank]], in slot order. */
-final class Gather[O](capacity: Int) extends Reactor:
-  val in: MultiPort[O] = multiInput[O](capacity)
-  val out: Output[Vector[(Int, O)]] = output[Vector[(Int, O)]]
-  reaction(in).effects(out) {
-    out.set(in.presentChannels.map(i => i -> in(i).get))
-  }
-
 /** Spawn per request, actor style, with deterministic order: each value on [[in]] creates a reactor
   * `make(request)` in a free slot (at most `capacity` at once; later requests wait in FIFO order).
   * Responses of one tag leave on [[out]] in slot order; a responder is deleted one microstep after
@@ -23,7 +15,7 @@ final class DynamicBank[I, O](capacity: Int, make: I => Responder[O]) extends Re
   require(capacity > 0, "capacity must be positive")
   val in: Input[I] = input[I]
   val out: Output[Vector[O]] = output[Vector[O]]
-  val gather: Gather[O] = child(Gather[O](capacity))
+  val gather: DynamicBank.Gather[O] = child(DynamicBank.Gather[O](capacity))
   private val release = logicalAction[Vector[Int]]()
   private val slots = state(Vector.fill[Option[Responder[O]]](capacity)(None))
   private val pending = state(Vector.empty[I])
@@ -60,3 +52,13 @@ final class DynamicBank[I, O](capacity: Int, make: I => Responder[O]) extends Re
     out.set(rs.map(_._2))
     release.schedule(rs.map(_._1))
   }
+
+object DynamicBank:
+
+  /** Collects the responses of the slots of a [[DynamicBank]], in slot order. */
+  final class Gather[O](capacity: Int) extends Reactor:
+    val in: MultiPort[O] = multiInput[O](capacity)
+    val out: Output[Vector[(Int, O)]] = output[Vector[(Int, O)]]
+    reaction(in).effects(out) {
+      out.set(in.presentChannels.map(i => i -> in(i).get))
+    }

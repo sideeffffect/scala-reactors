@@ -44,7 +44,8 @@ object Examples:
     )
 
   /** The top-level examples with a main reactor of the same name. */
-  val named: Vector[String] = Vector("HelloWorld", "Pipeline", "Modes", "BankMesh", "Spacing")
+  val named: Vector[String] =
+    Vector("HelloWorld", "Pipeline", "Modes", "BankMesh", "Spacing", "Sieve", "ActorCreation")
 
   def example(name: String): (() => Reactor, RunConfig) = mainOf(lfDir.resolve(s"$name.lf"), name)
 
@@ -110,6 +111,20 @@ abstract class ExamplesContract extends munit.FunSuite:
     val r = run("Spacing")
     assertEquals(r.valuesOf("main.out"), Vector(ms(100) -> 1, ms(110) -> 2, ms(120) -> 3))
     assertEquals(r.valuesOf("main.late").map(_._2), Vector("done at 120 ms"))
+
+  test("Sieve: a filter per prime, created at run time"):
+    val r = run("Sieve")
+    val primes = r.valuesOf("main.found.out").map(_._2)
+    assertEquals(primes.take(10), Vector(2, 3, 5, 7, 11, 13, 17, 19, 23, 29))
+    assertEquals(primes.size, 26) // numbers 2..102 at 0..100 ms; 26 primes up to 101
+    assert(r.trace.exists(_.reaction == "main.f97.reaction_1"), "filter for 97 ran")
+
+  test("ActorCreation: one actor per tick, each answers once, then the sink stops"):
+    val r = run("ActorCreation")
+    assertEquals(r.valuesOf("main.sink.total").map(_._2), Vector(45))
+    (0 until 10).foreach { i =>
+      assertEquals(r.valuesOf(s"main.a$i.out").map(_._2), Vector(i))
+    }
 
   test("Scala -> LF round trip: exported LF equals the source LF (normalized)"):
     named.foreach { name =>

@@ -347,4 +347,4 @@ object LfExporter:
         case b          => Some(ast.Code(b.source))
       val dl =
         x.deadline.map(d => ast.Deadline(timeExpr(d.delay), d.handler.map(h => ast.Code(h.source))))
-      ast.Reaction(attrs, false, x.label, triggers, sources, effects, code, None, dl)()
+      ast.Reaction(attrs, x.isMutation, x.label, triggers, sources, effects, code, None, dl)()

@@ -78,15 +78,14 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
       s: Vector[SourceRef],
       e: Vector[EffectRef],
       deadline: Option[Duration],
-      code: String
+      code: String,
+      mutation: Boolean = false
   ): Unit =
-    val r = addReaction(
-      label,
-      t,
-      s,
-      e,
-      if code.isEmpty then Body.Empty else Body.Imperative(_ => (), code)
-    )
+    val body =
+      if mutation then Body.Mutate(_ => Mutation.unit, code)
+      else if code.isEmpty then Body.Empty
+      else Body.Imperative(_ => (), code)
+    val r = addReaction(label, t, s, e, body)
     deadline.foreach(d => r.setDeadline(Deadline(d, None)))
 
   def within(m: Option[Mode])(body: => Unit): Unit = m match
@@ -393,7 +392,7 @@ final class Elaborator(prog: LfProgram):
             None
     }
     val dl = x.deadline.map(d => time(d.delay, env, f, x.pos))
-    r.addReaction(x.name, triggers, sources, effects, dl, x.code.fold("")(_.raw))
+    r.addReaction(x.name, triggers, sources, effects, dl, x.code.fold("")(_.raw), x.mutation)
 
 object Elaborator:
 
