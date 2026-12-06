@@ -25,11 +25,18 @@ Feature: Physical actions
     Then the call fails with "is not a physical action"
 
   @obligation:rule-success.ReactionSchedulesPhysical
-  Scenario: rule ReactionSchedulesPhysical — a reaction schedules a physical action at the physical time after it
+  Scenario: rule ReactionSchedulesPhysical — a reaction schedules a physical action at the physical time of the call
     Given a physical action with min delay 5 ms
     And a startup reaction schedules the physical action with payload 3
     When the program runs under a virtual clock in real time with keepalive and timeout 100 ms
     Then the physical action delivers 3@(5 ms, 0)
+
+  Scenario: rule ReactionSchedulesPhysical — a slow reaction: the tag is the time of the call, not the end of the reaction
+    # reactor-c reads lf_time_physical() in lf_schedule_trigger; a read after the reaction gives 30 ms.
+    Given a physical action with min delay 0 ms
+    And a startup reaction sleeps 10 ms, schedules the physical action with payload 3, then sleeps 20 ms
+    When the program runs under a virtual clock in real time with keepalive and timeout 100 ms
+    Then the physical action delivers 3@(10 ms, 0)
 
   @obligation:rule-success.PhysicalTagNotInPast @obligation:rule-failure.PhysicalTagInFuture.1
   Scenario: rule PhysicalTagNotInPast — a call at the start instant gives (0, 1): the start tag has run

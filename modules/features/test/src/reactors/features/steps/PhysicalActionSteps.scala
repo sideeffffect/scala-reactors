@@ -9,19 +9,27 @@ import reactors.features.{Outside, Steps}
 import scala.collection.mutable
 
 /** A main reactor with a physical action `a` (payload `Int`) and a logical action `l`. The reaction
-  * to `a` writes the payload to `out`. With `atStartup`, a startup reaction schedules `a` with that
-  * payload (the call takes effect after the reaction, at physical time).
+  * to `a` writes the payload to `out`. With `atStartup = Some(v)`, a startup reaction sleeps
+  * `sleeps._1`, schedules `a` with payload v (at the physical time of the call), then sleeps
+  * `sleeps._2` (LF `lf_sleep`).
   */
 final class PhysicalProbe(
     minDelay: Duration,
     spacing: Option[Duration],
     policy: Policy,
-    atStartup: Option[Int]
+    atStartup: Option[Int],
+    sleeps: (Duration, Duration) = (Duration.Zero, Duration.Zero)
 ) extends Reactor:
   val a: Action[Int] = actionNamed[Int]("a", true, minDelay, spacing, policy, "Int")
   val l: Action[Int] = actionNamed[Int]("l", false, Duration.Zero, None, Policy.Defer, "Int")
   val out: Output[Int] = outputNamed[Int]("out", "Int")
-  atStartup.foreach(v => reaction(startup).effects(a)(a.schedule(v)))
+  atStartup.foreach { v =>
+    reaction(startup).effects(a) {
+      sleep(sleeps._1)
+      a.schedule(v)
+      sleep(sleeps._2)
+    }
+  }
   reaction(a).effects(out)(out.set(a.get))
   reaction(l)(())
 
@@ -106,11 +114,12 @@ trait PhysicalActionSteps extends VirtualClockSteps:
   private var physSpacing = Option.empty[Duration]
   private var physPolicy: Policy = Policy.Defer
   private var physAtStartup = Option.empty[Int]
+  private var physSleeps = (Duration.Zero, Duration.Zero)
   private var stopBefore = Option.empty[Duration]
 
   private def usePhysical(): Unit =
-    val p = (physMinDelay, physSpacing, physPolicy, physAtStartup)
-    program = Some(() => PhysicalProbe(p._1, p._2, p._3, p._4))
+    val p = (physMinDelay, physSpacing, physPolicy, physAtStartup, physSleeps)
+    program = Some(() => PhysicalProbe(p._1, p._2, p._3, p._4, p._5))
 
   private def probe(r: Reactor): PhysicalProbe = r.asInstanceOf[PhysicalProbe]
 
@@ -130,6 +139,14 @@ trait PhysicalActionSteps extends VirtualClockSteps:
 
   Given("""a startup reaction schedules the physical action with payload {int}""") { (v: Int) =>
     physAtStartup = Some(v)
+    usePhysical()
+  }
+
+  Given(
+    """a startup reaction sleeps {duration}, schedules the physical action with payload {int}, then sleeps {duration}"""
+  ) { (before: Duration, v: Int, after: Duration) =>
+    physAtStartup = Some(v)
+    physSleeps = (before, after)
     usePhysical()
   }
 

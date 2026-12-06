@@ -36,8 +36,10 @@ reaction(a) -> out {= lf_set(out, a->value); =}
 ```
 
 A reaction can also get a thread-safe handle (`a.handle`, `PhysicalHandle`) for a callback, or
-schedule the physical action itself. The call then takes effect after the reaction, at the
-physical time of that moment.
+schedule the physical action itself. The tag then comes from the physical time **of the call**
+(as reactor-c, which reads `lf_time_physical()` in `lf_schedule_trigger`), not from the end of
+the reaction: a reaction that sleeps 10 ms (`sleep`, LF `lf_sleep`), schedules, then sleeps
+20 ms more gives the tag (10 ms, 0).
 
 ```mermaid
 sequenceDiagram
@@ -105,14 +107,19 @@ outside world is a script of steps (`Outside.Sleep`, `Outside.Schedule`, `Outsid
   clock). `VirtualClock` (features tests) drives the shared engine on one thread with the same
   rules; the seed permutes ready tasks, enclaves and the reactions of a batch.
 
+Reaction bodies run under `BodyTime.Virtual` there: body code takes no virtual time, and
+`sleep(d)` (LF `lf_sleep`) adds d to the body's clock (`physicalNow`); the driver then waits d of
+virtual time after the body (Typelevel: `IO.sleep`; `VirtualClock`: the clock moves on). So a
+slow reaction is exact under a virtual clock.
+
 One scenario also feeds the action from a real thread with the real clock, then stops the run.
 
 ## Rules and invariants
 
 - **OutsideSchedules**: a call from outside proposes physical time + delay; only for physical
   actions.
-- **ReactionSchedulesPhysical**: a reaction's call takes effect at the physical time after the
-  reaction.
+- **ReactionSchedulesPhysical**: a reaction's call proposes the physical time of the call +
+  delay.
 - **PhysicalWithoutSpacing** / **PhysicalWithSpacing**: the spacing rules of logical actions,
   only with min_spacing.
 - **PhysicalTagInFuture** / **PhysicalTagNotInPast**: a tag at or before the current tag moves
@@ -134,6 +141,11 @@ spacing, policy and scheduler seed (200 cases each per family).
   physical actions does not starve; reactor-c's runtime code (`_lf_next_locked`) stops on an
   empty queue whenever keepalive is false. This project follows the runtime code; set
   `keepalive` explicitly. No recorded decision yet (reported).
-- **Fast mode**: reactor-c clamps a physical tag that is behind the current tag only in debug
-  builds; here the rule "next microstep of the current tag" always applies, so fast mode with
-  physical actions is safe but its tags are not meaningful.
+- **Tag at or before the current tag.** Here such a tag always moves to the next microstep of
+  the current tag (PhysicalTagNotInPast; with min_spacing, TagMovedAfterCurrent of 006), in real
+  time and in fast mode. reactor-c revises a time behind the current time only in debug builds
+  (`#ifndef NDEBUG`) and increments the microstep only of a tag equal to the current tag. In real
+  time the rule matters for a call at the start instant ((0, 1)) and for a call from a reaction
+  at the instant of its tag. In fast mode logical time runs ahead of physical time, so most
+  physical tags move to the next microstep: such runs are safe, but their tags are not
+  meaningful.

@@ -37,7 +37,7 @@ object Typelevel extends Family:
   /** `TestControl` seeds are Base64 of a decimal `Long`. */
   def runVirtual(main: Reactor, cfg: RunConfig, seed: Long, outside: Vector[Outside]): VirtualRun =
     val prog = Runtime
-      .start(main, cfg)
+      .start(main, cfg, BodyTime.Virtual)
       .use { run =>
         outside.traverse_ {
           case Outside.Sleep(d)       => IO.sleep(FiniteDuration(d.toNanos, NANOSECONDS))
