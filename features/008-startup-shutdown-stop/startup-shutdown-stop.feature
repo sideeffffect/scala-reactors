@@ -82,6 +82,14 @@ Feature: Startup, shutdown and the end of a run
     And the shutdown reaction runs once, at the tag (20 ms, 1)
     And the run ends at the tag (20 ms, 1)
 
+  @obligation:rule-success.Starvation
+  Scenario: rule Starvation — two reactors without events starve before the timeout (LF ShutdownStarvation1 without enclaves; 015 EnclaveStarves waits)
+    Given the LF test program "ShutdownStarvation1 + timeout 1 s + no enclaves"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port                | values     |
+      | main.e{1,2}.stopped | 0 @ 0 ms/1 |
+
   @obligation:rule-success.KeepaliveWaits @obligation:rule-failure.Starvation.2
   Scenario: rule KeepaliveWaits, Starvation — with keepalive an empty event queue waits until the timeout
     Given a program with a startup reaction and a shutdown reaction

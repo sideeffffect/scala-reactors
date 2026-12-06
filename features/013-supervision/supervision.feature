@@ -5,28 +5,62 @@ Feature: Supervision
   Spec: specs/013-supervision.allium. Document: docs/features/013-supervision.md.
 
   @obligation:rule-success.BodyCrashes @obligation:rule-success.FaultDelivered
-  @obligation:rule-entity-creation.FaultDelivered.1 @obligation:invariant.FaultOneMicrostepLater
-  @obligation:rule-success.ResumeChild @obligation:rule-failure.UnsupervisedFaultFailsRun.1
-  @obligation:rule-failure.StopChildren.1 @obligation:rule-failure.SwitchToFallbackMode.1
-  Scenario: rule BodyCrashes — an exception is a fault one microstep later; the failed reaction has no effects
+  @obligation:rule-entity-creation.FaultDelivered.1
+  Scenario: rule BodyCrashes, FaultDelivered — an exception is a fault one microstep later; the failed reaction has no effects
+    Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one, default resume"
+    And worker "a" of the team throws at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then the team supervisor receives only a crash of worker "a" at "20 ms microstep 1"
+    And the failed reaction of worker "a" at 20 ms recorded only the fault
+
+  @obligation:rule-success.ResumeChild @obligation:invariant.FaultOneMicrostepLater
+  @obligation:rule-failure.StopChildren.1
+  Scenario: rule ResumeChild, StopChildren — resume keeps the failed child running with its state; it is not stopped
+    Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one, default resume"
+    And worker "a" of the team throws at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then the team supervisor receives only a crash of worker "a" at "20 ms microstep 1"
+    And worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms; 3 at 30 ms; 4 at 40 ms"
+
+  @obligation:rule-failure.UnsupervisedFaultFailsRun.1
+  Scenario: rule UnsupervisedFaultFailsRun — the fault of a supervised child does not fail the run
     Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one, default resume"
     And worker "a" of the team throws at 20 ms
     When the program runs in fast mode with timeout 45 ms
     Then the run succeeds
     And the team supervisor receives only a crash of worker "a" at "20 ms microstep 1"
-    And the failed reaction of worker "a" at 20 ms recorded only the fault
-    And worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms; 3 at 30 ms; 4 at 40 ms"
+
+  @obligation:rule-failure.SwitchToFallbackMode.1
+  Scenario: rule SwitchToFallbackMode — a watchdog expiry with directive resume does not switch to the fallback mode
+    Given the same controller whose supervisor resumes the primary on a watchdog expiry
+    When the program runs in fast mode with timeout 70 ms
+    Then the controller supervisor receives only a watchdog expiry of the primary at "45 ms microstep 1"
+    And the controller outputs "1 at 0 ms; 1 at 10 ms; 1 at 20 ms"
 
   @obligation:rule-success.RestartChildren @obligation:rule-entity-creation.RestartChildren.1
-  @obligation:rule-success.ChildStopsReacting @obligation:rule-success.ChildStartsFresh
-  @obligation:config-default.default_restart_delay @obligation:rule-failure.RestartIntensityExceeded.2
-  @obligation:rule-failure.ResumeChild.1
+  @obligation:config-default.default_restart_delay
   Scenario: rule RestartChildren — a restart resets state and timers one microstep after the fault
     Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one"
     And worker "a" of the team throws at 20 ms
     When the program runs in fast mode with timeout 45 ms
     Then worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms; 1 at 20 ms microstep 1; 2 at 30 ms; 3 at 40 ms"
     And worker "b" outputs the values "1, 2, 3, 4, 5"
+
+  @obligation:rule-failure.ResumeChild.1
+  Scenario: rule ResumeChild — with directive restart the failed child does not keep its state
+    Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one"
+    And worker "a" of the team throws at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms; 1 at 20 ms microstep 1; 2 at 30 ms; 3 at 40 ms"
+
+  @obligation:rule-failure.RestartIntensityExceeded.2
+  Scenario: rule RestartIntensityExceeded — a restart within the limit does not escalate
+    # The default strategy allows one restart within 5 s; an escalation from the team would fail the run.
+    Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one"
+    And worker "a" of the team throws at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then the run succeeds
+    And worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms; 1 at 20 ms microstep 1; 2 at 30 ms; 3 at 40 ms"
 
   @obligation:rule-success.RestartChildren
   Scenario: rule RestartChildren — one-for-all restarts all children; siblings restart one microstep after they ran
@@ -55,24 +89,33 @@ Feature: Supervision
     And worker "b" outputs the counts "1 at 0 ms; 2 at 10 ms; 1 at 20 ms microstep 1; 2 at 30 ms; 3 at 40 ms"
     And worker "c" outputs the counts "1 at 0 ms; 2 at 10 ms; 3 at 20 ms; 4 at 30 ms; 5 at 40 ms"
 
-  @obligation:rule-success.RestartChildren
-  Scenario: rule RestartChildren — with a restart delay the child stays stopped until fault time + delay
+  @obligation:rule-success.RestartChildren @obligation:rule-success.ChildStopsReacting
+  @obligation:rule-success.ChildStartsFresh
+  Scenario: rule RestartChildren, ChildStopsReacting, ChildStartsFresh — with a restart delay the child stays stopped until fault time + delay
     Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one, restart after 15 ms"
     And worker "a" of the team throws at 20 ms
     When the program runs in fast mode with timeout 45 ms
     Then worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms; 1 at 35 ms; 2 at 45 ms"
 
   @obligation:rule-success.StopChildren @obligation:rule-failure.RestartChildren.1
-  @obligation:rule-failure.RestartIntensityExceeded.1 @obligation:rule-failure.EscalateFault.1
-  Scenario: rule StopChildren — stop ends a child; the others go on
+  Scenario: rule StopChildren, RestartChildren — stop ends a child for good; the others go on
     Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one, default stop"
     And worker "a" of the team throws at 20 ms
     When the program runs in fast mode with timeout 45 ms
     Then worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms"
     And worker "b" outputs the values "1, 2, 3, 4, 5"
 
+  @obligation:rule-failure.RestartIntensityExceeded.1 @obligation:rule-failure.EscalateFault.1
+  Scenario: rule RestartIntensityExceeded, EscalateFault — with directive stop no fault goes up from the team
+    # The team has no supervisor: a fault raised on it (too many restarts, escalated) would fail the run.
+    Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one, default stop"
+    And worker "a" of the team throws at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then the run succeeds
+    And the team supervisor receives only a crash of worker "a" at "20 ms microstep 1"
+
   @obligation:rule-success.RestartIntensityExceeded @obligation:rule-failure.RestartChildren.2
-  Scenario: rule RestartIntensityExceeded — too many restarts in logical time escalate TooManyRestarts
+  Scenario: rule RestartIntensityExceeded, RestartChildren — too many restarts in logical time escalate TooManyRestarts
     Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one, at most 2 restarts within 100 ms"
     And worker "a" of the team throws at 20 ms, 40 ms, 60 ms
     And the team is supervised by an outer supervisor with strategy "one-for-one"
@@ -99,7 +142,7 @@ Feature: Supervision
     Then the outer supervisor receives only an escalation from the team supervisor at "20 ms microstep 1", of a crash of worker "a"
 
   @obligation:rule-success.UnsupervisedFaultFailsRun @obligation:rule-failure.FaultDelivered.1
-  Scenario: rule UnsupervisedFaultFailsRun — an escalation with no supervisor above fails the run
+  Scenario: rule UnsupervisedFaultFailsRun, FaultDelivered — an escalation with no supervisor above fails the run
     Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one, default escalate"
     And worker "a" of the team throws at 20 ms
     When the program runs in fast mode with timeout 45 ms
@@ -166,12 +209,6 @@ Feature: Supervision
     Given a sender enclave that holds its 50 ms message until the receiver enclave, with maxwait 20 ms, has begun 50 ms; the sink is supervised
     When the program runs in real time with timeout 200 ms
     Then the message of 50 ms is a tardy fault of the sink at the tag of its late delivery, where the sink processes it
-
-  Scenario: a message after the receiver's last tag is dropped without a fault
-    # The sender sends tag 50 ms at physical >= 250 ms; the receiver stops at 120 ms.
-    Given a sender enclave that blocks 200 ms at 50 ms and a receiver enclave with maxwait 20 ms whose sink is supervised
-    When the program runs in real time with timeout 120 ms
-    Then the message of 50 ms was sent after 250 ms and is dropped without a fault
 
   @obligation:rule-failure.TardyMessageIsFault.1
   Scenario: rule TardyMessageIsFault — a late message to an unsupervised sink is no fault and no error

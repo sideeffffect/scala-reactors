@@ -14,16 +14,19 @@ object SupervisionSteps:
     val a = child(SupervisionPrograms.Worker(failAt))
 
   /** Primary and backup as in `Controller`, with or without a supervisor that watches the primary's
-    * watchdog. The primary hangs at 30 ms; its watchdog expires at 45 ms.
+    * watchdog. The primary hangs at 30 ms; its watchdog expires at 45 ms. On the expiry the
+    * supervisor switches to the backup, or with `switch = false` resumes the primary.
     */
-  final class WatchdogHost(supervised: Boolean, watched: Boolean) extends Reactor:
+  final class WatchdogHost(supervised: Boolean, watched: Boolean, switch: Boolean = true)
+      extends Reactor:
     val p = child(Primary(30.ms, 25.ms, recordLag = false))
     val b = child(Backup())
     val normal = initialMode
     val degraded = mode
     val log = output[Vector[Fault]]
     if supervised then
-      val base = Strategy.oneForOne.on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset))
+      val directive = if switch then Directive.Switch(degraded.reset) else Directive.Resume
+      val base = Strategy.oneForOne.on(FaultKind.WatchdogExpired, directive)
       val sup = superviseNamed("sup", Vector(p), if watched then base.watching(p.wd) else base)
       reaction(sup.faults).effects(log)(log.set(sup.faults.get))
     val out = output[Int]
@@ -212,6 +215,10 @@ trait SupervisionSteps extends World:
 
   Given("""the same controller whose primary's watchdog is not watched by the supervisor""") { () =>
     program = Some(() => WatchdogHost(supervised = true, watched = false))
+  }
+
+  Given("""the same controller whose supervisor resumes the primary on a watchdog expiry""") { () =>
+    program = Some(() => WatchdogHost(supervised = true, watched = true, switch = false))
   }
 
   Given("""the same controller without a supervisor""") { () =>

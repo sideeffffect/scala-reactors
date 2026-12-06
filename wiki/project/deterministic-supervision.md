@@ -81,7 +81,8 @@ class Controller extends Reactor:
   `Tardy` for each supervised reactor the value reaches inside the enclave through undelayed
   connections. Unsupervised: no error. A message whose delivery tag would be after the
   receiver's stop or timeout tag is dropped without a fault (`deliverRemote`, `afterStop`), like
-  LF after stop; test "a message after the receiver's last tag is dropped without a fault".
+  LF after stop; scenario "rule MessageCrosses — a message after the receiver's last tag is
+  dropped, without a Tardy fault for a supervised sink" (feature 015, moved from 013 on 2026-12-06).
   Fast mode ignores maxwait. This is decentralized
   coordination for enclaves, the local analogue of LF federates' `@maxwait`
   ([Maxwait Coordination Patterns](../scheduling/maxwait-patterns.md)).
