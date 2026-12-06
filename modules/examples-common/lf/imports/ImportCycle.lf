@@ -1,0 +1,12 @@
+// Feature 032: files that import each other load; their classes resolve.
+target Scala {
+  fast: true
+}
+
+import PingHost from "lib/CycleA.lf"
+import PongHost from "lib/CycleB.lf"
+
+main reactor ImportCycle {
+  a = new PingHost()
+  b = new PongHost()
+}

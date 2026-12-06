@@ -1,0 +1,39 @@
+// Feature 032: ImportComposition with the library classes copied into the file; an import changes
+// nothing, so both runs have one trace.
+target Scala {
+  fast: true
+}
+
+reactor Gain {
+  input x: Int
+  output y: Int
+
+  reaction(x) -> y {= y.set(x.get * 2) =}
+}
+
+reactor ImportedComposition {
+  input x: Int
+  output y: Int
+  g1 = new Gain()
+  g2 = new Gain()
+  x -> g1.x after 10 msec
+  g1.y -> g2.x after 30 msec
+  g2.y -> y after 15 msec
+}
+
+main reactor ImportCompositionLocal {
+  a = new ImportedComposition()
+  state received: Boolean = false
+  output seen: Int
+
+  reaction(startup) -> a.x {= a.x.set(42) =}
+
+  reaction(a.y) -> seen {=
+    if elapsed != 55.ms then throw AssertionError(s"Received at $elapsed, expected 55 ms.")
+    if a.y.get != 42 * 2 * 2 then throw AssertionError(s"Received ${a.y.get}.")
+    received.set(true)
+    seen.set(a.y.get)
+  =}
+
+  reaction(shutdown) {= if !received.get then throw AssertionError("Nothing received.") =}
+}

@@ -1,0 +1,18 @@
+// Feature 032: one class imported under two names, another under a third (upstream
+// test/C/src/ImportRenamed.lf).
+target Scala {
+  fast: true
+}
+
+import Imported as X from "lib/Imported.lf"
+import Imported as Y from "lib/Imported.lf"
+import ImportedAgain as Z from "lib/ImportedAgain.lf"
+
+main reactor ImportRenamed {
+  timer t
+  a = new X()
+  b = new Y()
+  c = new Z()
+
+  reaction(t) -> a.x {= a.x.set(42) =}
+}

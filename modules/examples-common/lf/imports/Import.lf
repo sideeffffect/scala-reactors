@@ -1,0 +1,13 @@
+// Feature 032: import a class that itself imports a class (upstream test/C/src/Import.lf).
+target Scala {
+  fast: true
+}
+
+import Imported from "lib/Imported.lf"
+
+main reactor Import {
+  timer t
+  a = new Imported()
+
+  reaction(t) -> a.x {= a.x.set(42) =}
+}

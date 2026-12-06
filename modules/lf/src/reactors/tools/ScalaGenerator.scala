@@ -11,6 +11,31 @@ import reactors.lf as ast
   */
 object ScalaGenerator:
 
+  private val word = raw"[A-Za-z_][A-Za-z0-9_]*".r
+  private val definition =
+    raw"^(\s*)(?:(?:final|sealed|abstract|case|implicit|lazy|private\[\w+\]|opaque)\s+)*(?:class|object|trait|enum|type|def|val|var)\s+([A-Za-z_][A-Za-z0-9_]*)".r
+
+  /** Top-level names defined by the file-level preambles of `m` (at the least indentation, outside
+    * braces), sorted. Givens and extensions are not found.
+    */
+  private def preambleNames(m: ast.Model): Vector[String] =
+    m.preambles
+      .flatMap { p =>
+        val lines = p.code.raw.linesIterator.toVector
+        val indent = lines.filter(_.trim.nonEmpty).map(_.takeWhile(_.isWhitespace).length)
+        val base = indent.minOption.getOrElse(0)
+        val depths = lines.scanLeft(0)((d, l) => d + l.count(_ == '{') - l.count(_ == '}'))
+        lines.zip(depths).flatMap { (l, d) =>
+          definition
+            .findFirstMatchIn(l)
+            .filter(mm => d == 0 && mm.group(1).length == base)
+            .map(_.group(2))
+        }
+      }
+      .distinct
+      .sorted
+      .toVector
+
   /** `runtime` is the package of the `LfMain` that a generated `main` calls (for example
     * `reactors.typelevel`). `packageOf` maps an LF file path to the Scala package of its classes
     * (default: `pkg`).
@@ -186,6 +211,22 @@ object ScalaGenerator:
           case ast.ImportSource.Package(p) =>
             warn(s"package import <$p>: classes must exist in ${o.pkg}", imp.pos)
           case _ => ()
+      }
+      // File-level preambles of imported files (also transitively) are visible, as in upstream C
+      // (ImportedType.lf): import the names they define that this file uses (no unused import).
+      o.packageOf.foreach { pkgOf =>
+        lazy val used = word.findAllIn(ast.Formatter.format(m.copy(imports = Nil))).toSet
+        prog.imported.toVector
+          .sortBy(_._1)
+          .map((f, im) => (pkgOf(f), preambleNames(im).filter(used)))
+          .filter((p, ns) => p != o.pkg && ns.nonEmpty)
+          .foreach { (p, ns) =>
+            line(
+              0,
+              if ns.sizeIs == 1 then s"import $p.${ns.head}"
+              else ns.mkString(s"import $p.{", ", ", "}")
+            )
+          }
       }
       m.preambles.foreach { p =>
         line(0, "")

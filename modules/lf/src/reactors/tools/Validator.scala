@@ -38,6 +38,23 @@ object Validator:
       if r.name.isEmpty && r.kind == ast.ReactorKind.Plain then
         err("only the main reactor may be unnamed", r.pos)
     )
+    // An imported name may not be the name of a local class or of another import.
+    val localNames = model.reactors.flatMap(_.name).toSet
+    val importedNames =
+      model.imports.flatMap(i => i.reactors.map(ir => ir.alias.getOrElse(ir.name) -> i.pos))
+    importedNames.foreach((n, p) =>
+      if localNames(n) then err(s"imported class $n conflicts with the reactor class $n", p)
+    )
+    importedNames
+      .groupBy(_._1)
+      .foreach((n, xs) => if xs.size > 1 then err(s"two imports under the name $n", xs(1)._2))
+    // Deviation: LF packages (Lingo) are not supported.
+    model.imports.foreach(i =>
+      i.source match
+        case ast.ImportSource.Package(p) =>
+          warn(s"package import <$p> is not supported; its classes are unknown", i.pos)
+        case _ => ()
+    )
 
     val elab = Elaborator(prog)
     model.reactors.foreach(r => checkReactor(prog, elab, ClassRef(r, file), err, warn))

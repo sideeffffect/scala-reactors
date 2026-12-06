@@ -1,0 +1,12 @@
+// Feature 032: a library class that itself imports a class, by a path relative to this file
+// (upstream test/C/src/lib/Imported.lf).
+target Scala
+
+import ImportedAgain from "./ImportedAgain.lf"
+
+reactor Imported {
+  input x: Int
+  a = new ImportedAgain()
+
+  reaction(x) -> a.x {= a.x.set(x.get) =}
+}

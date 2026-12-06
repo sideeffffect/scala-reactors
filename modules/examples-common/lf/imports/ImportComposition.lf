@@ -1,0 +1,24 @@
+// Feature 032: an imported composite keeps its delays: 42 * 2 * 2 arrives at 55 ms (upstream
+// test/C/src/ImportComposition.lf).
+target Scala {
+  fast: true
+}
+
+import ImportedComposition from "lib/ImportedComposition.lf"
+
+main reactor ImportComposition {
+  a = new ImportedComposition()
+  state received: Boolean = false
+  output seen: Int
+
+  reaction(startup) -> a.x {= a.x.set(42) =}
+
+  reaction(a.y) -> seen {=
+    if elapsed != 55.ms then throw AssertionError(s"Received at $elapsed, expected 55 ms.")
+    if a.y.get != 42 * 2 * 2 then throw AssertionError(s"Received ${a.y.get}.")
+    received.set(true)
+    seen.set(a.y.get)
+  =}
+
+  reaction(shutdown) {= if !received.get then throw AssertionError("Nothing received.") =}
+}

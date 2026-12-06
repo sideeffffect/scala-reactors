@@ -15,6 +15,7 @@ trait AllSteps
     with EnclaveSteps
     with ExampleSteps
     with FederationSteps
+    with ImportSteps
     with InheritanceSteps
     with InterplaySteps
     with LfDiagramSteps
