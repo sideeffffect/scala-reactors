@@ -1,0 +1,79 @@
+Feature: Transports
+  A transport moves the frames of the federation protocol between the nodes: the RTI and the
+  federates. The in-memory transport injects latency per frame; the TCP transports of both families
+  share one wire format. Delivery is reliable and in order for each pair of nodes, as on TCP.
+  Spec: specs/018-transports.allium. Document: docs/features/018-transports.md.
+
+  TCP scenarios run on loopback ports that the operating system chooses, so runs of the two families
+  at the same time do not collide.
+
+  @obligation:invariant.Frame.BinaryRoundTrip
+  Scenario: invariant BinaryRoundTrip — for any frame, its binary form reads back as the frame
+    Then for any frame of the protocol, reading its binary form gives the same frame
+
+  Scenario: a frame on a stream is its length, then its binary form
+    Then a NET frame for 20 ms on a stream is a 4-byte length followed by its binary form
+
+  @obligation:invariant.InOrderPerPair
+  Scenario: invariant InOrderPerPair — later frames with less latency do not overtake earlier ones
+    Given an in-memory transport where the frame number k takes (10 - k) × 5 ms
+    When node 0 sends frames number 0 to 9 to node 1, which has joined
+    Then node 1 receives the frames number 0 to 9 in that order
+
+  @obligation:rule-success.EarlyFrameWaitsForJoin
+  Scenario: rule EarlyFrameWaitsForJoin — frames sent before a node joins wait and keep their order
+    Given an in-memory transport without latency
+    When node 0 sends frames number 0 to 9 to node 1, which has not joined
+    And node 1 joins the transport
+    Then node 1 receives the frames number 0 to 9 in that order
+
+  @obligation:rule-failure.EarlyFrameWaitsForJoin.1
+  Scenario: rule EarlyFrameWaitsForJoin — a frame to a joined node is delivered at once
+    Given an in-memory transport without latency
+    When node 0 sends frames number 0 to 2 to node 1, which has joined
+    Then node 1 receives the frames number 0 to 2 in that order
+
+  @obligation:rule-success.AddressesFromPlacement
+  Scenario: rule AddressesFromPlacement — federates at their `at` host, the RTI at the federation's `rti` host
+    Given a federation with its RTI at 127.0.0.1:15999, federate a at 10.0.0.7:15046 and federate b without a host
+    Then the node addresses are "RTI 127.0.0.1:15999, 0 10.0.0.7:15046, 1 localhost:0"
+
+  @obligation:rule-success.NetworkTransportNeedsFixedPorts
+  Scenario: rule NetworkTransportNeedsFixedPorts — port 0 is rejected for a network transport
+    Given a federation with its RTI at 127.0.0.1:15999, federate a at 10.0.0.7:15046 and federate b without a host
+    Then the port check of the node addresses fails with a message containing "fixed port"
+
+  @obligation:rule-failure.NetworkTransportNeedsFixedPorts.1
+  Scenario: rule NetworkTransportNeedsFixedPorts — fixed ports for every node pass the check
+    Given a federation with its RTI at 127.0.0.1:15999, federate a at 10.0.0.7:15046 and federate b at 10.0.0.8:15047
+    Then the port check of the node addresses passes
+
+  @obligation:invariant.TcpEqualsInMemory
+  Scenario Template: invariant TcpEqualsInMemory — a federation over TCP gives the trace of the program without federates (<coordination>, fast)
+    Given the federated pipeline with <coordination> coordination
+    When the federation runs over TCP in fast mode with timeout 100 ms
+    Then the federation trace equals the trace of the program without federates
+    And every federate ends at the final tag of the program without federates
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:invariant.TcpEqualsInMemory
+  Scenario Template: invariant TcpEqualsInMemory — stop consensus over TCP matches the program without federates (<coordination>, real time)
+    Given the federated pipeline with <coordination> coordination
+    And the source federate requests stop when it sends its third value
+    When the federation runs over TCP in real time with timeout 60 ms
+    Then the federation stopped like the program without federates
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:invariant.TcpEqualsInMemory
+  Scenario: invariant TcpEqualsInMemory — a zero-delay cycle over TCP with centralized coordination (PTAG)
+    Given the federated loop with centralized coordination
+    When the federation runs over TCP in fast mode with timeout 100 ms
+    Then the federation trace equals the trace of the program without federates

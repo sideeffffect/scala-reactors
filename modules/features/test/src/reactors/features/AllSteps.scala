@@ -6,9 +6,12 @@ import reactors.features.steps.*
 trait AllSteps
     extends World
     with BankSteps
+    with CentralizedSteps
     with ConnectionSteps
     with DeadlineSteps
     with EnclaveSteps
+    with FederationSteps
+    with InterplaySteps
     with LifecycleSteps
     with LogicalActionSteps
     with LogicalTimeSteps
@@ -19,5 +22,6 @@ trait AllSteps
     with ReactionSteps
     with SupervisionSteps
     with TimerSteps
+    with TransportSteps
     with VirtualClockSteps
     with WatchdogSteps

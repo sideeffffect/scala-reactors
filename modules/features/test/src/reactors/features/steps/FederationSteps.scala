@@ -1,0 +1,272 @@
+package reactors.features.steps
+
+import com.chilipiper.allium.model.syntax.*
+import com.chilipiper.allium.scalacheck.PropertyCheck
+import org.scalacheck.{Arbitrary, Gen, Prop}
+import reactors.*
+import reactors.features.{Steps, World}
+
+import FederationSupport.*
+
+/** Steps of `features/016-federation-decentralized`; also the federation programs and runs that
+  * `017-federation-centralized`, `018-transports` and `019-feature-interplay` share.
+  */
+trait FederationSteps extends World:
+
+  /** The program under test and the same program without federates. */
+  protected enum FedProgram:
+    case Pipeline(
+        c: Coordination,
+        after: Option[Duration],
+        sinkMaxwait: Option[Duration],
+        stopAt: Int
+    )
+    case Loop(c: Coordination, maxwait: Option[Duration], absentAfter: Duration)
+
+  protected var fedProgram: Option[FedProgram] = None
+  protected var transport: () => Transport = () => InMemoryTransport()
+  protected var fedConfig: Option[RunConfig] = None
+  protected var fedResults: Vector[RunResult] = Vector.empty
+  protected var fedError: Option[Throwable] = None
+  private var asmResult: Either[Throwable, Assembly] = Left(AssertionError("not assembled"))
+  private var plainRun: Either[Throwable, RunResult] = Left(AssertionError("not run"))
+  private var badFederation = false
+
+  protected def fedProg: FedProgram = fedProgram.getOrElse(sys.error("no federated program"))
+
+  protected def updatePipeline(f: FedProgram.Pipeline => FedProgram.Pipeline): Unit =
+    fedProg match
+      case p: FedProgram.Pipeline => fedProgram = Some(f(p))
+      case other                  => sys.error(s"not a pipeline: $other")
+
+  protected def updateLoop(f: FedProgram.Loop => FedProgram.Loop): Unit =
+    fedProg match
+      case l: FedProgram.Loop => fedProgram = Some(f(l))
+      case other              => sys.error(s"not a loop: $other")
+
+  /** A federation of another feature's steps; overrides [[fedProgram]] when set. */
+  protected var customFederation: Option[() => Federation] = None
+
+  protected def federation(): Federation = customFederation.fold(build(fedProg))(_())
+
+  private def build(p: FedProgram): Federation = p match
+    case FedProgram.Pipeline(c, a, mw, s) => FedPrograms.Pipeline(c, a, mw, s)
+    case FedProgram.Loop(c, mw, aa)       => FedPrograms.Loop(c, mw, aa)
+
+  protected def twin(): Reactor = fedProg match
+    case FedProgram.Pipeline(_, a, _, s) => FedPrograms.PipelineTwin(a, s)
+    case FedProgram.Loop(_, _, _)        => FedPrograms.LoopTwin()
+
+  protected def cfg: RunConfig = fedConfig.getOrElse(sys.error("the federation has not run"))
+
+  protected def fedMerged: RunResult =
+    fedError.foreach(e => throw AssertionError(s"the federation failed: $e", e))
+    merged(fedResults)
+
+  protected def twinResult: RunResult = family.runSync(twin(), cfg)
+
+  protected def runFed(c: RunConfig): Unit =
+    fedConfig = Some(c)
+    val main = federation()
+    val t = transport()
+    try fedResults = limited(20)(family.runFederation(main, c, t))
+    catch case e: Exception => fedError = Some(e)
+
+  Given("""the federated pipeline with {word} coordination""") { (c: String) =>
+    fedProgram = Some(FedProgram.Pipeline(coordination(c), Some(5.ms), None, 0))
+  }
+
+  Given("""the federated loop with {word} coordination""") { (c: String) =>
+    fedProgram = Some(FedProgram.Loop(coordination(c), None, Duration.Zero))
+  }
+
+  Given("""the relay-to-sink link has no after delay""") { () =>
+    updatePipeline(_.copy(after = None))
+  }
+
+  Given("""the sink federate has maxwait {duration}""") { (d: Duration) =>
+    updatePipeline(_.copy(sinkMaxwait = Some(d)))
+  }
+
+  Given("""the source federate requests stop when it sends its third value""") { () =>
+    updatePipeline(_.copy(stopAt = 3))
+  }
+
+  Given("""the counter federate has maxwait {duration}""") { (d: Duration) =>
+    updateLoop(_.copy(maxwait = Some(d)))
+  }
+
+  Given("""the response link has absent_after forever""") { () =>
+    updateLoop(_.copy(absentAfter = Duration.Forever))
+  }
+
+  Given("""every link message takes {duration} on the in-memory transport""") { (d: Duration) =>
+    transport = () => msgLatency(d)
+  }
+
+  When("""the federation runs in memory in fast mode with timeout {duration}""") { (d: Duration) =>
+    runFed(RunConfig(fast = true, timeout = Some(d)))
+  }
+
+  When("""the federation runs in memory in real time with timeout {duration}""") { (d: Duration) =>
+    runFed(RunConfig(timeout = Some(d)))
+  }
+
+  Then("""the federation trace equals the trace of the program without federates""") { () =>
+    val f = fedMerged
+    Steps.equal(norm(f), norm(twinResult), "federation trace vs the program without federates")
+  }
+
+  Then("""every federate ends at the final tag of the program without federates""") { () =>
+    val _ = fedMerged
+    Steps.equal(fedResults.map(_.finalTag).distinct, Vector(twinResult.finalTag), "final tags")
+  }
+
+  Then("""the sink sees {string}""") { (exp: String) =>
+    Steps.equal(
+      show(ints(fedMerged, "main.sink.seen")),
+      show(tagged(exp)),
+      "values seen by the sink"
+    )
+  }
+
+  Then(
+    """some messages are tardy at the sink, each handled one microstep or more after its intended tag"""
+  ) { () =>
+    val r = fedMerged
+    val late = r.valuesOf("main.sink.late")
+    Steps.check(late.nonEmpty, s"no tardy message:\n${norm(r).mkString("\n")}")
+    late.foreach { (t, intended) =>
+      val i = intended.asInstanceOf[Long] * 1000000L
+      Steps.check(t.time > i || (t.time == i && t.microstep >= 1), s"handled at $t, intended $i ns")
+    }
+  }
+
+  Then("""the sink's reaction body never runs""") { () =>
+    Steps.equal(fedMerged.valuesOf("main.sink.seen"), Vector.empty, "values seen on time")
+  }
+
+  Then("""the sink's reaction body runs {int} times""") { (n: Int) =>
+    Steps.equal(fedMerged.valuesOf("main.sink.seen").size, n, "values seen on time")
+  }
+
+  Then("""no message is tardy at the sink""") { () =>
+    Steps.equal(fedMerged.valuesOf("main.sink.late"), Vector.empty, "tardy messages")
+  }
+
+  Then("""some responses are tardy at the counter""") { () =>
+    val r = fedMerged
+    Steps.check(r.valuesOf("main.cp.late").nonEmpty, norm(r).mkString("\n"))
+  }
+
+  // Assembly and plain runs
+
+  Given("""a federation with a plain connection between two federates""") { () =>
+    badFederation = true
+  }
+
+  When("""the federation is assembled""") { () =>
+    final class Bad extends Federation():
+      val a = federate(FedPrograms.Relay())
+      val b = federate(FedPrograms.Relay())
+      connect(a.reactor.out, b.reactor.in)
+    asmResult =
+      try Right(Assembly.of(if badFederation then Bad() else federation()))
+      catch case e: Exception => Left(e)
+  }
+
+  Then("""the assembly fails with a message containing {string}""") { (text: String) =>
+    asmResult match
+      case Left(e: AssemblyError) =>
+        Steps.check(e.getMessage.contains(text), s"message: ${e.getMessage}")
+      case other => throw AssertionError(s"expected an assembly error, got $other")
+  }
+
+  Then("""the assembly has the federates {string}""") { (names: String) =>
+    val asm = asmResult.fold(e => throw AssertionError(s"assembly failed: $e", e), identity)
+    Steps.equal(asm.federates.map(_.name).mkString(", "), names, "federates")
+  }
+
+  When("""the federation runs as a plain program in fast mode with timeout {duration}""") {
+    (d: Duration) =>
+      plainRun =
+        try Right(family.runSync(federation(), RunConfig(fast = true, timeout = Some(d))))
+        catch case e: Exception => Left(e)
+  }
+
+  When(
+    """the pipeline without federates runs as a plain program in fast mode with timeout {duration}"""
+  ) { (d: Duration) =>
+    plainRun =
+      try Right(family.runSync(twin(), RunConfig(fast = true, timeout = Some(d))))
+      catch case e: Exception => Left(e)
+  }
+
+  Then("""the plain run is rejected""") { () =>
+    plainRun match
+      case Left(_: ReactorError) => ()
+      case other                 => throw AssertionError(s"expected a ReactorError, got $other")
+  }
+
+  Then("""the plain run succeeds""") { () =>
+    plainRun.fold(e => throw AssertionError(s"the run failed: $e", e), _ => ())
+  }
+
+  // Codecs
+
+  private def roundTrips[T](v: T)(using c: Codec[T]): Boolean = c.decode(c.encode(v)) == v
+
+  Then(
+    """for any Int, Long, Double, Boolean, String or Unit value, the link codec decodes the encoded value to the value"""
+  ) { () =>
+    val doubles = Arbitrary.arbitrary[Double].suchThat(!_.isNaN)
+    val prop =
+      Prop.forAll((i: Int) => roundTrips(i)) && Prop.forAll((l: Long) => roundTrips(l)) &&
+        Prop.forAll(doubles)(d => roundTrips(d)) && Prop.forAll((b: Boolean) => roundTrips(b)) &&
+        Prop.forAll((s: String) => roundTrips(s)) && Prop(roundTrips(()))
+    PropertyCheck.run("CodecRoundTrip", prop, minSuccessfulTests = 100).orThrow
+  }
+
+  Then(
+    """for any list of Int values, a codec made with Codec.via through a String decodes the encoded list to the list"""
+  ) { () =>
+    given Codec[Vector[Int]] = Codec.via[String, Vector[Int]](
+      _.mkString(","),
+      s => if s.isEmpty then Vector.empty else s.split(',').toVector.map(_.toInt)
+    )
+    val prop = Prop.forAll(Gen.listOf(Arbitrary.arbitrary[Int]).map(_.toVector))(roundTrips(_))
+    PropertyCheck.run("CodecVia", prop, minSuccessfulTests = 100).orThrow
+  }
+
+  // Process roles
+
+  private def flags(s: String): List[String] = s.split(" ").toList.filter(_.nonEmpty)
+
+  Then("""the flags {string} give the process role {string} and leave the flags {string}""") {
+    (in: String, role: String, rest: String) =>
+      import LfOptions.FederationRole
+      val exp = role.split(" ").toList match
+        case List("all")         => FederationRole.All
+        case List("rti")         => FederationRole.Rti
+        case List("federate", w) => FederationRole.Federate(w)
+        case _                   => throw AssertionError(s"bad role $role")
+      Steps.equal(LfOptions.federationRole(flags(in)), Right(exp -> flags(rest)), s"flags $in")
+  }
+
+  Then("""the flags {string} are rejected with a message containing {string}""") {
+    (in: String, text: String) =>
+      LfOptions.federationRole(flags(in)) match
+        case Left(m)  => Steps.check(m.contains(text), s"message: $m")
+        case Right(r) => throw AssertionError(s"accepted as $r")
+  }
+
+  Then("""selecting federate {string} gives index {int}""") { (w: String, i: Int) =>
+    Steps.equal(LfOptions.federateIndex(Assembly.of(federation()), w), Right(i), s"federate $w")
+  }
+
+  Then("""selecting federate {string} fails with a message containing {string}""") {
+    (w: String, text: String) =>
+      LfOptions.federateIndex(Assembly.of(federation()), w) match
+        case Left(m)  => Steps.check(m.contains(text), s"message: $m")
+        case Right(i) => throw AssertionError(s"selected $i")
+  }

@@ -1,6 +1,6 @@
 # Federation Implementation
 
-> Sources: First-hand implementation and tests, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
+> Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
 > Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md)
 
 ## Overview
@@ -89,9 +89,10 @@ form one federation (test `crosscheck/CrossFederationSuite`: RTI and federate 0 
 - **Deployment.** One process per node: `TcpTransport.resource(Transport.addresses(asm), Set(i))`
   and `Runtime.runFederate(asm, i, cfg, t)`; the RTI process uses `Set(Transport.Rti)` and
   `Runtime.rti` / `Runtime.startRti`. Every process builds the same `Assembly`.
-- Tests: `TcpFederationContract` (6 tests: both coordinations fast and real-time stop consensus
-  over loopback sockets, centralized zero-delay cycle, addresses and port check), run by
-  `TypelevelTcpFederationSuite` and `ZioTcpFederationSuite`; free ports from `ServerSocket(0)`.
+- Tests: `features/018-transports/` (both coordinations fast and real-time stop consensus
+  over loopback sockets, centralized zero-delay cycle, addresses and port check), on both
+  families; free ports from `ServerSocket(0)`, so the two families' suites, which Mill runs in
+  parallel JVMs, never share a port.
 
 ## LF mapping
 
@@ -166,7 +167,7 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   enclaves do not have (they have no network latency to wait for inside a tag).
 - **Tardy.** Both deliver a tardy message at the next microstep with the intended tag. Since the
   merge, `drainRemote` also raises `Fault.Tardy` for each supervised receiver (tested in
-  `InterplayContract`). The `.tardy` handler stays: LF has it, and it is local handling.
+  `features/019-feature-interplay/`). The `.tardy` handler stays: LF has it, and it is local handling.
 - **Mutations and faults in federates** (2026-12-06, [Feature Interplay](feature-interplay.md)):
   mutations run inside federates; links stay static (a cross-federate connect is rejected). A
   fault without a supervisor in a federate requests a stop at the next microstep; all federates
@@ -217,7 +218,7 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   message reached it then overwrote the lower value. The RTI over-estimated that federate's EOT
   and granted its downstream too early: a tardy message in centralized mode (seen once over TCP,
   fast mode). Now `Rti` keeps the tags of forwarded messages per federate until its `Ltc` passes
-  them, and EOT uses min(NET, in-transit). Unit test `RtiSuite` feeds the frames by hand (an
+  them, and EOT uses min(NET, in-transit). Scenario "a message in transit is not hidden by an older NET" (`features/017-federation-centralized/`) feeds the frames by hand (an
   end-to-end test with injected latency did not reproduce the race).
 - **A federate ends at the final tag.** A federate without timers (a relay) got `Known(Forever)`
   when its upstream finished and ended at its own last tag + 1 microstep, so its shutdown ran
@@ -241,21 +242,31 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   failed once in a full `./mill __.test` (1000 and 1210 ms of process CPU, limit 1000); alone it
   uses 60 to 250 ms, and the next full run passed. Load-sensitive, not caused by federation.
 - **munit timeouts do not stop blocking code.** The contract runs each federation on a daemon
-  thread with a 20 s limit (`federationSync`), so a hang fails the test instead of the build.
+  thread with a 20 s limit (`FederationSupport.limited` in the feature steps), so a hang fails the test instead of the build.
 
 ## Tests
 
-`modules/core/test/src/reactors/FederationContract.scala` (abstract), extended by
-`TypelevelFederationSuite` and `ZioFederationSuite`. 21 tests each, per coordination where it
-applies: same trace as the unfederated twin (fast, no-after, real time), stop consensus (one final
-tag, equal to the twin's; also with 30 ms per frame), centralized zero-delay cycle (PTAG), after-delay values, maxwait forever
-with 15 ms latency (no tardy), maxwait 0 with latency (tardy, handler sees the intended tag),
-maxwait 200 ms vs 10 ms latency (no tardy; 40 ms was too tight under full-suite load), zero-delay loop with maxwait 0 + absentAfter forever
-(exact) and with absentAfter 0 (tardy), plain connect rejected, plain run rejected.
+Since 2026-12-06 the federation tests are Gherkin scenarios, run on both families
+([Allium Features](allium-features.md)): `features/016-federation-decentralized/` (links, codecs,
+maxwait, absent_after, tardy, process roles), `features/017-federation-centralized/` (twin
+equality, stop consensus, the RTI fed by hand through a `CaptureTransport`: start time, in-transit
+tags, TAG/PTAG once per tag, stop rounds), `features/018-transports/` (frame round trip, per-pair
+order, early frames, addresses, TCP equals in-memory). Steps:
+`modules/features/test/src/reactors/features/steps/FederationSteps.scala`, `CentralizedSteps.scala`,
+`TransportSteps.scala`; programs in `modules/core/test/src/reactors/FedPrograms.scala`. They
+replace `FederationContract`, `TcpFederationContract`, `RtiSuite` and `LfOptionsSuite` (deleted),
+each old case mapped to a scenario.
 
-Command: `./mill runtime-typelevel.test.testOnly reactors.TypelevelFederationSuite` (21/21, about
-3.2 s on 2026-12-06 after the TCP merge; 19/19 before) and `./mill runtime-zio.test.testOnly reactors.zio.ZioFederationSuite` (21/21, about 3.0 s; 19/19 before),
-2026-12-06.
+- **Timing margins (2026-12-06).** Under 16 CPU burners, the old "maxwait 0 + absent_after 0 makes
+  loop responses tardy" (5 ms latency) once saw no tardy response: an overloaded counter lagged
+  physical time by more than the round trip, so the response was on time. The scenarios now use
+  50 ms (loop) and 100 ms (pipeline) latency with a 300 ms timeout; 6 stressed runs of both
+  families were clean.
+- **New scenario:** in fast mode, maxwait 0 with 15 ms latency gives no tardy message (fast mode
+  ignores maxwait); it passes on both families.
+
+Command: `./mill features.test + features-typelevel.test + features-zio.test` (note the `+`:
+without it Mill passes the other module names as test arguments to the first and runs nothing).
 
 ## Open questions
 

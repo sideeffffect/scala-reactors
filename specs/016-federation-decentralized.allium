@@ -1,0 +1,179 @@
+-- allium: 3
+-- Federation and decentralized coordination: federates exchange tagged messages directly, wait for
+-- their inputs up to `maxwait`, and handle tardy messages.
+-- Sources: LF handbook "Distributed Execution" (raw/distributed/lf-handbook-distributed-execution.md);
+-- Bateni et al. 2022 (Xronos, STP offset); Paladino, Li, Lee 2026 (maxwait, absent_after);
+-- reactor-c `federate.c` (`lf_wait_until_time`, `handle_message_now`, STAA thread;
+-- raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md);
+-- reactor-c PR #583 (default maxwait forever).
+-- Implementation: modules/core/src/reactors/Federation.scala `Federation`, `Federate`, `Codec`,
+-- `link`; FederateLink.scala; Engine.scala `Coordinator`; LfOptions.scala `federationRole`,
+-- `federateIndex`; drivers `runFederation`/`runFederate` in runtime-typelevel and runtime-zio.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A run of a reactor program (see 008-startup-shutdown-stop).
+external entity Program {
+    fast: Boolean
+}
+
+-- A tag (see 001-logical-time).
+external entity Tag {
+    time: Duration
+    microstep: Integer
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- LF `federated reactor`. Its top-level instances are the federates; it has no reactions, ports
+-- or state of its own.
+entity Federation {
+    program: Program
+    coordination: decentralized | centralized
+    federates: Federate with federation = this
+    links: Link with federation = this
+    processes: Process with federation = this
+    -- Plain connections declared between ports of two different federates.
+    cross_connections: Integer
+}
+
+-- One top-level instance; it runs as its own program at its host.
+entity Federate {
+    federation: Federation
+    name: String
+    index: Integer
+    -- LF `@maxwait`. Null means forever (reactor-c PR #583: the default).
+    maxwait: Duration?
+}
+
+-- LF `from -> to after d` between two federates, with a codec for the values.
+entity Link {
+    federation: Federation
+    sender: Federate
+    receiver: Federate
+    after: Duration?
+    -- LF `@absent_after`; null means forever.
+    absent_after: Duration?
+}
+
+-- A value on a link.
+entity Message {
+    link: Link
+    sent_at: Tag
+    intended: Tag
+    delivered_at: Tag?
+    tardy: Boolean
+    -- The value the receiver reads equals the value the sender wrote (the codec round trip).
+    value_round_trips: Boolean
+
+    invariant CodecRoundTrip {
+        value_round_trips
+    }
+}
+
+-- One process of a generated federated program, chosen by command-line flags.
+entity Process {
+    federation: Federation
+    rti_flag: Boolean
+    federate_flags: Integer
+    federate_value: String?
+    role: all | rti | one_federate | rejected
+    selected: Federate?
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Values cross federates only through links: a plain connection between federates is rejected
+-- when the program is assembled ("use `link`").
+rule PlainConnectionBetweenFederatesRejected {
+    when: FederationAssembled(federation)
+    requires: federation.cross_connections > 0
+    ensures: FederationRejected(federation)
+}
+
+-- A federation runs only through the federated runners; a plain run is an error.
+rule PlainRunOfFederationRejected {
+    when: PlainRunRequested(program, federation)
+    requires: federation.program = program
+    ensures: RunRejected(program)
+}
+
+-- A logical link keeps the tag: the receiver sees the value at the sender's tag plus `after`.
+rule LinkKeepsTheTag {
+    when: LinkOutputSet(link, tag)
+    ensures: Message.created(link: link, sent_at: tag, intended: tag, tardy: false, value_round_trips: true)
+}
+
+-- Decentralized advance (reactor-c `lf_wait_until_time`, STAA thread): a federate starts a tag
+-- when its inputs are known there, or, in real time, once physical time passes
+-- tag.time + maxwait (+ max(0, absent_after - after) inside the tag). Then unknown inputs are
+-- assumed absent; a message that comes later is tardy.
+-- Deviation (argued in docs/features/016-federation-decentralized.md): fast mode never reads the
+-- physical clock, so maxwait acts as forever there (requires 1); upstream defines maxwait only
+-- against the physical clock. Decentralized federates also publish horizons (null messages) at the
+-- end of each tag and on a 5 ms heartbeat; reactor-c relies on maxwait expiry and PORT_ABSENT.
+-- Same tags and values, more traffic.
+rule UnknownInputAssumedAbsent {
+    when: PhysicalTimePasses(federate, link, tag, physical)
+    requires: not federate.federation.program.fast
+    requires: federate.maxwait != null
+    requires: link.absent_after != null and physical >= tag.time + federate.maxwait + link.absent_after
+    ensures: InputAssumedAbsent(link, tag)
+}
+
+-- A message for a tag the receiver has already passed (or resolved) is tardy: it is delivered one
+-- microstep after the current tag, with its intended tag. A `tardy` handler runs instead of the
+-- reaction body (reactor-c `handle_message_now`).
+rule TardyMessageDeliveredLate {
+    when: MessageArrives(message, current)
+    requires: message.intended.time < current.time or message.intended = current
+    ensures: message.tardy = true
+    ensures: message.delivered_at = current
+}
+
+-- `--rti` or `--federate <i|name>` selects what one process runs; without them it runs all
+-- federates and the RTI. Other flags stay for the run.
+rule ProcessRoleFromFlags {
+    when: ProcessStarts(process)
+    requires: not (process.rti_flag and process.federate_flags > 0)
+    requires: process.federate_flags = 0 or process.federate_value != null
+    ensures:
+        if process.rti_flag:
+            process.role = rti
+        else if process.federate_flags = 1:
+            process.role = one_federate
+        else:
+            process.role = all
+}
+
+-- `--federate` takes an index or an instance name.
+rule FederateSelected {
+    when: FederateRequested(process, which)
+    requires: exists f in process.federation.federates where f.name = which or f.index = which
+    ensures: process.role = one_federate
+    ensures: process.selected.name = which or process.selected.index = which
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- With maxwait forever (or in fast mode), a decentralized federation behaves as the same program
+-- without federates: the same trace and every federate ends at the twin's final tag.
+invariant DecentralizedEqualsTwin {
+    for m in Messages:
+        m.link.federation.coordination = decentralized and m.link.receiver.maxwait = null
+            implies not m.tardy
+}
+
+-- A tardy message never goes back in time: it is delivered at or after its intended tag.
+invariant TardyNotBeforeIntended {
+    for m in Messages:
+        m.tardy implies m.delivered_at.time >= m.intended.time
+}
