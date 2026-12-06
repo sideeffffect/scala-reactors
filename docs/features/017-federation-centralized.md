@@ -192,7 +192,8 @@ Invariants:
   program without federates, also in real time and for zero-delay cycles. Ported LF tests:
   `DistributedLoopedAction.lf` (ten values per time in superdense time cross the RTI with their
   microsteps) and `DisconnectedInput.lf` (a federate loop where one input has no reaction), fast
-  and real time.
+  and real time. Also with deadline priority: in the receiving federate a reaction with a
+  deadline at level 1 runs before an independent one at level 0 (20 ms per link message).
 - **FederatesStopAtOneTag**: after a stop request every federate ends at one tag, never before
   the twin's. Centralized, or without `after` delays: exactly the twin's. Ported LF tests:
   `DistributedStop(Decentralized).lf` ends both federates at (1 us, 1),

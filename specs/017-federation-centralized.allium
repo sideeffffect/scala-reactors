@@ -223,7 +223,8 @@ rule StopGrantedAtLargestReply {
 ------------------------------------------------------------
 
 -- A centralized federation behaves as the same program without federates: same trace, and every
--- federate ends at the twin's final tag (also for zero-delay cycles, through PTAG).
+-- federate ends at the twin's final tag (also for zero-delay cycles, through PTAG, and with deadline
+-- priority across levels).
 invariant CentralizedEqualsTwin {
     for r in FederateRuns:
         r.rti.federation.coordination = centralized implies r.final_tag = r.twin_final_tag

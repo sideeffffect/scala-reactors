@@ -667,6 +667,52 @@ object FedPorts:
     connect(a.out, b.in)
     connect(b.out, a.in)
 
+  // Federation × deadline priority (Engine `ready`, `headLevel`): in federate `r`, `b.r` (level 1,
+  // deadline 100 s, reads the link) runs before the independent `a.r` (level 0, no deadline), as
+  // LF DeadlineInherited.lf; it sees the shared counter at 0 only then. It must also wait for the
+  // link, read at its level, before it runs: `got` is the sender's value at every tag.
+  final class PrioSender extends Reactor:
+    val out = output[Int]
+    val t = timer(Duration.Zero, 100.ms)
+    val n = state(0)
+    reaction(t).effects(out) {
+      n.update(_ + 1)
+      out.set(n.get)
+    }
+
+  final class PrioReceiver extends Reactor:
+    val in = input[Int]
+    private var shared = 0
+    final class NoDeadline extends Reactor:
+      val t = timer(Duration.Zero, 100.ms)
+      reaction(t)(shared += 1)
+    final class WithDeadline extends Reactor:
+      val in = input[Int]
+      val t = timer(Duration.Zero, 100.ms)
+      val seen = output[Int]
+      val got = output[Int]
+      reaction(t)(())
+      reaction(t, in)
+        .effects(seen, got) {
+          seen.set(shared)
+          shared -= 1
+          got.set(in.get)
+        }
+        .deadline(100.sec)(())
+    val a = child(NoDeadline())
+    val b = child(WithDeadline())
+    connect(in, b.in)
+
+  final class DeadlinePriorityFederation(c: Coordination) extends Federation(c):
+    val s = federate(PrioSender())
+    val r = federate(PrioReceiver())
+    link(s.out(_.out), r.in(_.in))
+
+  final class DeadlinePriorityFederationTwin extends Reactor:
+    val s = child(PrioSender())
+    val r = child(PrioReceiver())
+    connect(s.out, r.in)
+
   // For the RTI fed by hand: src -> m, and m <-> d without delays (a zero-delay cycle with an
   // upstream outside it).
 
@@ -729,6 +775,8 @@ object FedPorts:
     "PhysicalActionToOutput" -> Port((c, _) => PhysicalNet(c, toOutput = true), None),
     "PhysicalActionWithoutOutput" -> Port((c, _) => PhysicalNet(c, toOutput = false), None),
     "WatchdogNet" -> Port((c, _) => WatchdogNet(c), None),
+    "DeadlinePriorityFederation" ->
+      plain(DeadlinePriorityFederation(_), () => DeadlinePriorityFederationTwin()),
     "SlowAtRequestedStop" ->
       plain(SlowStop(_, 1L, stop = true), () => SlowStopTwin(1L, stop = true)),
     "SlowAtTimeout" -> plain(SlowStop(_, 0L, stop = false), () => SlowStopTwin(0L, stop = false)),

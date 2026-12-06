@@ -368,3 +368,17 @@ Feature: Federation and decentralized coordination
   Scenario: rule FederateSelected — an unknown federate is an error that lists the federates
     Given the federated pipeline with decentralized coordination
     Then selecting federate "nope" fails with a message containing "src, relay, sink"
+
+  @obligation:invariant.DecentralizedEqualsTwin
+  Scenario Template: invariant DecentralizedEqualsTwin — federation and deadline priority: in the receiving federate a reaction with a deadline at level 1 runs before an independent one at level 0, and first waits for the link it reads (<mode>, 20 ms per link message)
+    Given the federation DeadlinePriorityFederation with decentralized coordination
+    And every link message takes 20 ms on the in-memory transport
+    When the federation runs in memory in <mode> with timeout 300 ms
+    Then federated port "main.r.b.seen" has the values "0: 0, 100 ms: 0, 200 ms: 0, 300 ms: 0"
+    And federated port "main.r.b.got" has the values "0: 1, 100 ms: 2, 200 ms: 3, 300 ms: 4"
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |

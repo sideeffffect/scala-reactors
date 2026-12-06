@@ -418,3 +418,17 @@ Feature: Centralized coordination, the RTI and stop consensus
     And federate 0 replies to the stop query with 20 ms
     And federate 1 replies to the stop query with 30 ms
     Then the RTI grants stop at 30 ms to federates 0 and 1
+
+  @obligation:invariant.CentralizedEqualsTwin
+  Scenario Template: invariant CentralizedEqualsTwin — federation and deadline priority: in the receiving federate a reaction with a deadline at level 1 runs before an independent one at level 0, and first waits for the link it reads (<mode>, 20 ms per link message)
+    Given the federation DeadlinePriorityFederation with centralized coordination
+    And every link message takes 20 ms on the in-memory transport
+    When the federation runs in memory in <mode> with timeout 300 ms
+    Then federated port "main.r.b.seen" has the values "0: 0, 100 ms: 0, 200 ms: 0, 300 ms: 0"
+    And federated port "main.r.b.got" has the values "0: 1, 100 ms: 2, 200 ms: 3, 300 ms: 4"
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |

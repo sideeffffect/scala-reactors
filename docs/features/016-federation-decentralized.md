@@ -277,7 +277,11 @@ Invariants:
 - **DecentralizedEqualsTwin**: with maxwait forever or in fast mode, the federation gives the
   trace of the program without federates, and every federate ends at the twin's final tag. In
   real time, the inputs at a stop tag from a stop request may be absent (the rule above): there
-  the federation runs a subsequence of the twin's reactions.
+  the federation runs a subsequence of the twin's reactions. With deadline priority, a reaction
+  with a deadline at level 1 runs before an independent one at level 0, and waits for the link it
+  reads first: before a batch, every link read at or below the level of the highest-priority
+  reaction must be known (`Scheduler.ready`, `headLevel`); with only the lowest triggered level it
+  ran without its input.
 - **TardyNotBeforeIntended**: a tardy message is handled after its intended tag (tag order).
 
 ## Deviations from upstream

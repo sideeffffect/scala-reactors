@@ -259,7 +259,9 @@ rule FederateSelected {
 -- With maxwait forever, or in fast mode (maxwait acts as forever there), a decentralized
 -- federation behaves as the same program without federates: the same trace and every federate
 -- ends at the twin's final tag. In real time a message for a stop tag from a stop request may be
--- lost (rule InputAbsentAtRequestedStopTag); the trace before that tag is the twin's.
+-- lost (rule InputAbsentAtRequestedStopTag); the trace before that tag is the twin's. Also with
+-- deadline priority: a reaction with a deadline at a later level runs first, after the links read
+-- up to its level are known.
 invariant DecentralizedEqualsTwin {
     for m in Messages:
         m.link.federation.coordination = decentralized

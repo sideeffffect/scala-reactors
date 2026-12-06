@@ -30,6 +30,7 @@ Related features: [012 Mutations](012-mutations.md), [013 Supervision](013-super
 | Mutation × federation | Mutations and supervision inside federates give the trace without federates (in memory and TCP, both coordinations) | federated supervised bank |
 | … cross-federate connect | A fault; the federation stops | thief federation |
 | Supervision × federation | A tardy link message is a `Tardy` fault of a supervised receiver; an escalation beyond a federate stops the federation | guarded pipeline, escalating federation |
+| Deadline × federation | A reaction with a deadline runs before an independent one of a lower level in a federate, after the links read up to its level are known; both coordinations (scenarios in 016 and 017) | DeadlinePriorityFederation |
 | All together | ResilientFederation example | ResilientFederation |
 
 ## Restart restores the declared structure

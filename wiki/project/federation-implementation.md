@@ -134,6 +134,12 @@ Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
    scenario (recorded link frames: both federates send only at (0, 0) within 300 ms). With
    `@maxwait(10 ms)` it reaches the timeout with the twin's trace. Steps: `limitedMillis`,
    `Recording.linkTags`.
+   With deadline priority the next batch can be above the lowest triggered level; `ready` then
+   needs every link read at or below `headLevel` (level of `Priority.head`) known. Scenario
+   "federation and deadline priority" (016, 017; port `FedPorts.DeadlinePriorityFederation`,
+   20 ms per link message): mutating `headLevel` to the lowest triggered level fails the
+   decentralized rows (the deadline reaction ran without its input); centralized passes either
+   way, as its TAG makes the link known before the tag.
 3. **Outputs per level.** A link output is sent as soon as its last writer level
    (`linkFinalLevel`) has run: `Msg` if present, else `Known(e, t.nextMicrostep)` (absent). This is
    what lets a zero-delay cycle between federates make progress inside one tag. The flush bound is
