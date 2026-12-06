@@ -233,6 +233,7 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 
 - [Property-Based Testing](../skills/property-based-testing.md)
 - [Runtime Implementation](runtime-implementation.md)
+- [Allium Features](allium-features.md): Gherkin scenarios for the LF tools features (020–026)
 - [Deterministic Supervision](deterministic-supervision.md)
 - [LF Advanced Features](../reactors/lf-advanced-features.md)
 - [Precedence Graph](../reactors/precedence-graph.md)

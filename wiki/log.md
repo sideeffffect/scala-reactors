@@ -592,3 +592,9 @@
 
 ## [2026-12-06] lint | Allium features
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: new article linked from index; no contradiction with runtime-implementation.
+
+## [2026-12-06] lint | Allium Features
+- Checked e2e0eff. New article Allium Features was an orphan (linked only from index and log): now linked from Runtime Implementation, LF Tools and Scala Project Setup.
+- Scala Project Setup: module table lacked `features`, `features-typelevel`, `features-zio` (added from `build.mill`); versions gained cucumber-scala 9.3.0 and scala-allium 0.1.0.
+- Note: Allium Features has `> Raw: none` although it cites the scala-allium README and the Allium language reference; owner decision plus first-hand setup, so left as is.
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
