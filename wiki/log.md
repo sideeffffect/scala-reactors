@@ -638,3 +638,15 @@
 
 ## [2026-12-06] lint | features 001-004 merge
 - Script: `python3 scripts/wiki-lint.py`.
+
+## [2026-12-06] learn | Review fixes 005-009, 023 (timers, actions, deadlines, keepalive)
+- Defer/replace clamp max((L.t+s,0), L+(0,1)) in specs 006/007 and the property model (edge cases first).
+- A physical schedule in a reaction reads physical time at the call; BodyTime.Virtual: bodies take exact virtual time (sleep).
+- Deadline 0 is always violated (engine fix); checkDeadline/updateDeadline API; DeadlinePriority tests not ported (deviation).
+- Keepalive decided: the DSL stays explicit (reactor-cpp/rs); the LF->Scala generator follows lfc (warning).
+- A timer offset after the timeout queues no event (engine fix, reactor-c _lf_initialize_timer); period 0 is one-shot.
+- Ports: TimerIsPresent, ActionIsPresent, TimeoutZero, StopZero, DeadlineZero, DeadlineAnytime, DeadlineUpdateDecrease.
+- Updated: actions-and-timers, action-collision-semantics, lf-advanced-features, runtime-implementation, lf-tools, allium-features, feature-review-2026-12.
+
+## [2026-12-06] lint | features 005-009 merge
+- Script: `python3 scripts/wiki-lint.py`.
