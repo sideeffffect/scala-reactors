@@ -77,7 +77,8 @@ languages". Rebeca and Timed Rebeca keep nondeterministic choices.
 
 ## Where actors still win
 
-- Dynamic topologies (spawn per request, location transparency, supervision trees).
+- Dynamic topologies (spawn per request, location transparency, supervision trees). Why reactors
+  limit these and what they offer instead: [Dynamism, Location Transparency and Supervision](dynamism-location-supervision.md).
 - No coordination overhead; availability under partitions.
 - Throughput in benchmarks where order does not matter. (LF performance comparisons:
   [LF performance](../scheduling/lf-performance.md).)
@@ -95,6 +96,7 @@ actors, while keeping timestamps and `tardy` handlers (Maxwait paper).
 ## See Also
 
 - [Models of computation](models-of-computation.md)
+- [Dynamism, location transparency and supervision](dynamism-location-supervision.md)
 - [Determinate vs deterministic](../determinism/determinate-vs-deterministic.md) (Hewitt's indeterminacy = arbitration of arrival order)
 - [Reactor model](../reactors/reactor-model.md)
 - [Deterministic concurrency](../determinism/deterministic-concurrency.md)

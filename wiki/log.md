@@ -451,3 +451,13 @@
 - Verified with `gh`: zio-blocks latest release `v0.0.57`; #2064 open, #2065 open draft, #2057 open; dotty-cps-async #143 closed, PR #146 merged 2026-11-11 (`5474f3c7`), not in tags 1.4.0 or next-1.1.2 (compare: diverged). Added "#143 closed" and the tag check.
 - Sources-jar path example 0.0.56 → 0.0.57; Sources line gained the 2026-12-05 upstream items.
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
+## [2026-12-06] ingest | Actor dynamism, location transparency, supervision; LF mutations and fault handling
+- Raw: 9 actor-side sources in `raw/concurrency/` (Pekko location transparency, supervision, typed fault tolerance, actor systems, what is an actor; OTP supervisor and design principles; Armstrong 2003 excerpts; Hewitt arXiv 1008.1459 excerpts).
+- Raw: 10 reactor-side sources (LF/reactor-ts mutation issues, federate-failure and reactor-cpp epics, reactor-ts `canConnect`, reactor-cpp `mutations-dev`, Jerad & Lee 2025 and 2026, Bateni 2023, Asch watchdogs, Lee & Li 2026, Modal Reactors 2023).
+- New article: Dynamism, Location Transparency and Supervision. Linked from Actors vs Reactors.
+
+## [2026-12-06] query | Why can't reactors have dynamism, location transparency, supervision?
+- Answer filed as the new article above.
+
+## [2026-12-06] lint | new article
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: quotes spot-checked against raw files (Lee & Li "node failure is a timing property", Bateni cycle-weight condition, Jerad & Lee serialization, Modal Reactors "statically present"); ICFP mutation remark marked as paraphrase.

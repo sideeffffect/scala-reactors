@@ -219,6 +219,8 @@ reaction(watch) -> watch {= /* logical reaction at the expiry tag */ =}
   creates it (`MUTATION_CAUSALITY_LOOP`).
 - Other targets have no runtime topology change. Open issue lf-lang/lingua-franca#259 ("Combinators
   and Mutations", open since 2021).
+  Status in reactor-cpp/reactor-ts and why mutations are hard: [Dynamism, Location Transparency
+  and Supervision](../concurrency/dynamism-location-supervision.md).
 
 ## Other annotations and keywords
 

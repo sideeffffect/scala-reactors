@@ -52,6 +52,7 @@ Actors, CSP, Kahn process networks, other models and their comparison.
 | [Models of Computation Compared with Reactors](concurrency/models-of-computation.md) | Table of 13 models vs reactors; reactors are DE across tags and SR within a tag | 2026-12-02 |
 | [Kahn Process Networks](concurrency/kahn-process-networks.md) | KPN rules (blocking read, no test for empty), continuous history functions, least fixed point, determinacy, boundedness, Brock–Ackerman limit, comparison with reactors | 2026-12-02 |
 | [Actors vs Reactors](concurrency/actors-vs-reactors.md) | Hewitt/Agha actors, Pekko and Erlang guarantees, Rebeca/Timed Rebeca vs LF, concept mapping | 2026-12-02 |
+| [Dynamism, Location Transparency and Supervision](concurrency/dynamism-location-supervision.md) | Why reactors limit actor-style spawning, location transparency and let-it-crash (static precedence graph, static upstream sets, failure as timing); mutation status in reactor-ts/cpp/c; substitutes: banks, modes, transient federates, watchdogs, tardy handlers | 2026-12-06 |
 | [Synchronous Languages](concurrency/synchronous-languages.md) | Esterel, Lustre, Signal semantics and relation to reactors | 2026-12-02 |
 | [Logical Execution Time (LET) and Giotto](concurrency/logical-execution-time.md) | Giotto, the LET principle, and how LF generalizes LET | 2026-12-02 |
 | [Tagged Signal Model](concurrency/tagged-signal-model.md) | Lee/Sangiovanni-Vincentelli meta model, origin of the LF term "tag" | 2026-12-02 |
