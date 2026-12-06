@@ -203,10 +203,10 @@ Feature: Supervision
 
   @obligation:rule-success.TardyMessageIsFault
   Scenario: rule TardyMessageIsFault — with maxwait a late message is a Tardy fault at the tag of its late delivery
-    # The sender waits on a latch at 50 ms that the receiver opens when maxwait lets it begin
-    # 50 ms (at about 70 ms). So the message of 50 ms is late on any machine, as the gate of the
-    # blocked watchdog timer thread in 014.
-    Given a sender enclave that holds its 50 ms message until the receiver enclave, with maxwait 20 ms, has begun 50 ms; the sink is supervised
+    # The sender sends only at 50 ms. It waits on a latch that the receiver opens when maxwait lets
+    # it begin 50 ms (at about 70 ms): the message is late on any machine. The receiver waits at
+    # 100 ms until the message is in its queue: it is delivered by then, not dropped after 200 ms.
+    Given a sender enclave that holds its only message, at 50 ms, until the receiver enclave, with maxwait 20 ms, has begun 50 ms; the sink is supervised
     When the program runs in real time with timeout 200 ms
     Then the message of 50 ms is a tardy fault of the sink at the tag of its late delivery, where the sink processes it
 

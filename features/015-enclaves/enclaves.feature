@@ -137,7 +137,8 @@ Feature: Enclaves
 
   @obligation:rule-success.MessageCrosses
   Scenario: rule MessageCrosses — a message after the receiver's last tag is dropped, without a Tardy fault for a supervised sink
-    # The sender sends tag 50 ms at physical >= 250 ms; the receiver stops at 120 ms.
-    Given a sender enclave that blocks 200 ms at 50 ms and a receiver enclave with maxwait 20 ms whose sink is supervised
+    # The sender waits on a latch that the receiver opens in its shutdown reaction (120 ms, reached
+    # by maxwait): the message comes after the receiver's last tag on any machine.
+    Given a sender enclave that holds its only message, at 50 ms, until the receiver enclave, with maxwait 20 ms, has shut down; the sink is supervised
     When the program runs in real time with timeout 120 ms
-    Then the message of 50 ms was sent after 250 ms and is dropped without a fault
+    Then the message of 50 ms was sent after the receiver's last tag and is dropped without a fault

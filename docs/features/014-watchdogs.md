@@ -98,6 +98,17 @@ So a lagging handler thread neither loses an expiry nor moves it to a later tag.
 hang of the loop itself (a reaction that blocks) lets the handler thread decide alone; then the
 expiry is still at (expiration, 0) when that tag is in the future.
 
+A start whose arming runs after its expiration (the loop lags) fires at once, on a handler
+thread, without the timer thread. So whether a real-time watchdog that is restarted every period
+expires early depends on the lag of the restarts; the real-time scenarios give the restarts
+190 ms of slack (200 ms watchdog, 10 ms period), also the one with the blocked timer thread.
+
+The scenario "a slow reaction elsewhere delays the restart" forces that hang without a time
+margin: a reaction at 50 ms blocks until the watchdog handler has run (a latch), so the restart at
+100 ms comes after physical time passed the expiration at 150 ms on any machine. An earlier version
+slept 400 ms at 250 ms and needed the restarts at 100 and 200 ms to be less than 50 ms late; under
+CPU load the first expiry came at 150 ms instead of 350 ms (1 of 30 runs with 64 busy processes).
+
 ## Rules
 
 - **WatchdogStarts**: expiration = current logical time + timeout + extra. A new start replaces

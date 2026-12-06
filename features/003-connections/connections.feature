@@ -84,15 +84,19 @@ Feature: Connections
 
   @obligation:rule-success.PhysicalConnectionDelivers @obligation:rule-entity-creation.PhysicalConnectionDelivers.1
   Scenario: rule PhysicalConnectionDelivers — a physical connection delivers at the physical time of sending, not at the logical tag
+    # No keepalive: the run ends when the value is delivered; the timeout only guards a hang (a
+    # 300 ms timeout dropped the value when a cold, loaded JVM sent it after 300 ms).
     Given a source that is busy for 30 ms at startup, then sends 42 over a physical connection
-    When the program runs in real time with timeout 300 ms
+    When the program runs in real time with timeout 5 s
     Then the source sent at a physical time of at least 30 ms after the start
     And the linked receiver gets 42 at a tag no earlier than the physical time of sending plus 0 ms
 
   @obligation:rule-success.PhysicalConnectionDelivers
   Scenario: rule PhysicalConnectionDelivers — a physical connection after d delivers at the physical time of sending plus d
+    # No keepalive: the run ends when the value is delivered; the timeout only guards a hang (a
+    # 300 ms timeout dropped the value when a cold, loaded JVM sent it after 300 ms).
     Given a source that is busy for 30 ms at startup, then sends 42 over a physical connection after 5 ms
-    When the program runs in real time with timeout 300 ms
+    When the program runs in real time with timeout 5 s
     Then the source sent at a physical time of at least 30 ms after the start
     And the linked receiver gets 42 at a tag no earlier than the physical time of sending plus 5 ms
 

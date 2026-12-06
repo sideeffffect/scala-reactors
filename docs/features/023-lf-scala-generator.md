@@ -127,18 +127,21 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  s["s: Slow<br/>sends at tag 0<br/>after 50 ms"]
-  w["w: Waits<br/>@maxwait(0)<br/>reaction(in) STP(500 ms)"]
+  s["s: Slow<br/>sends at tag 0<br/>after 300 ms"]
+  w["w: Waits<br/>@maxwait(0)<br/>reaction(in) STP(2 s)"]
   n["n: NoWait<br/>@maxwait(0)<br/>reaction(in) STAA(0)"]
-  s -- "link(absentAfter = 500 ms)<br/>value on time" --> w
+  s -- "link(absentAfter = 2 s)<br/>value on time" --> w
   s -- "link(absentAfter = 0)<br/>value tardy: handler runs" --> n
 ```
 
 The scenarios also run generated programs: `modules/examples-common/lf/generator/*.lf` are built
 by each family's examples module, like the programs of [Examples](027-examples.md).
-`PhysicalLinkAfter.lf` checks that the value of a physical link arrives at 100 ms to 300 ms of
-logical time; `StpFallback.lf` is the program in the chart: `w` waits for the slow sender, `n`
-does not and runs its STAA handler.
+`PhysicalLinkAfter.lf` checks that the value of a physical link gets the tag of its arrival plus
+100 ms (at least 100 ms, before the 1 s timeout); `StpFallback.lf` is the program in the chart:
+`w` waits for the slow sender, `n` does not and runs its STAA handler. Both depend on physical
+time by nature. Their margins (900 ms for the arrival, 300 ms for `n` to pass tag 0, 1.7 s for
+`w`) are wide because a cold JVM under CPU load lagged more than the first margins (200 ms and
+50 ms) on 2026-12-06.
 
 The generated `main` calls `LfMain.runFederation`: without flags all federates run in one process
 (in memory); `--rti` or `--federate <i|name>` runs one node over TCP at the `at` addresses.

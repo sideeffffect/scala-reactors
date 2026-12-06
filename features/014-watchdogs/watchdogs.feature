@@ -74,29 +74,38 @@ Feature: Watchdogs
 
   @obligation:rule-failure.WatchdogExpires.1
   Scenario: rule WatchdogExpires — in real time a watchdog restarted in time never expires
+    # Physical by nature: each restart must take effect less than 300 - 20 = 280 ms late.
     Given a watcher that restarts a 300 ms watchdog every 20 ms for 100 ticks
     When the watchdog program runs in real time with timeout 400 ms
     Then the watchdog never fires
 
   @obligation:invariant.ExpiryAtLogicalExpiration
   Scenario: invariant ExpiryAtLogicalExpiration — a slow reaction elsewhere delays the restart; the expiry tag is logical
-    Given a watcher that restarts a 150 ms watchdog every 100 ms, and a reaction elsewhere that blocks 400 ms at 250 ms
-    When the watchdog program runs in real time with timeout 1000 ms
-    Then the nested watcher first fires at 350 ms, after 1 or 2 handler runs
+    # The reaction elsewhere waits for the handler, so the restart at 100 ms is late on any machine
+    # (a 400 ms sleep at 250 ms needed timely restarts at 100 and 200 ms: 50 ms of slack).
+    Given a watcher that restarts a 150 ms watchdog every 100 ms, and a reaction elsewhere that blocks at 50 ms until the watchdog handler has run
+    When the watchdog program runs in real time with timeout 400 ms
+    Then the nested watcher first fires at 150 ms, after 1 or 2 handler runs
 
   @obligation:invariant.ExpiryAtLogicalExpiration
   Scenario: invariant ExpiryAtLogicalExpiration — a blocked watchdog timer thread neither loses nor moves the expiry
-    # No handler thread fires: the loop claims the expiry before it begins a later tag.
-    Given a watcher that restarts a 25 ms watchdog every 10 ms for 3 ticks
+    # No handler thread fires: the loop claims the expiry before it begins a later tag. A start
+    # whose arming runs after its expiration fires at once, without the timer thread; so the
+    # restarts at 10 and 20 ms must be less than 200 - 10 = 190 ms late (a 25 ms watchdog left
+    # 15 ms: it fired at 35 ms under CPU load).
+    Given a watcher that restarts a 200 ms watchdog every 10 ms for 3 ticks
     And the watchdog timer thread is blocked during the run
-    When the watchdog program runs in real time with timeout 200 ms
-    Then the watchdog fires only at "45 ms" with 1 handler run before
+    When the watchdog program runs in real time with timeout 400 ms
+    Then the watchdog fires only at "220 ms" with 1 handler run before
 
   @obligation:invariant.ExpiryAtLogicalExpiration
   Scenario: invariant ExpiryAtLogicalExpiration — in real time the expiry is at the tag of fast mode
-    Given a watcher that restarts a 25 ms watchdog every 10 ms for 3 ticks
-    When the watchdog program runs in real time with timeout 200 ms
-    Then the watchdog fires only at "45 ms" with 1 handler run before
+    # Physical by nature: a restart at 10 or 20 ms must take effect before the previous start
+    # expires, so the loop may lag at most 200 - 10 = 190 ms (a 25 ms watchdog left 15 ms: too
+    # little under CPU load). The blocked-timer scenario above is the logical check.
+    Given a watcher that restarts a 200 ms watchdog every 10 ms for 3 ticks
+    When the watchdog program runs in real time with timeout 400 ms
+    Then the watchdog fires only at "220 ms" with 1 handler run before
 
   @obligation:invariant.HandlerExcludesOwnerReactions
   Scenario: invariant HandlerExcludesOwnerReactions — in real time the handler waits for the owner's running reaction

@@ -34,19 +34,22 @@ object SupervisionPrograms:
     reaction(sup.faults).effects(log)(log.set(sup.faults.get))
 
   /** Kicks a watchdog on each tick until `hangAt`, then stops kicking and outputting. With
-    * `recordLag` (real time only), `lag` is the physical lag (ns) of each kick behind its tag.
+    * `recordLag` (real time only), `lag` is the physical lag (ns) of each kick behind its tag, read
+    * with `physicalNow` by a second reaction: a real-time start takes effect when the body returns,
+    * so `physicalTime` (read before the body) would understate the lag.
     */
   final class Primary(hangAt: Duration, timeout: Duration, recordLag: Boolean) extends Reactor:
     val t = timer(Duration.Zero, 10.ms)
     val wd = watchdog(timeout)(())
     val out = output[Int]
     val lag = output[Long]
-    reaction(t).effects(out, wd, lag) {
+    reaction(t).effects(out, wd) {
       if elapsed < hangAt then
         wd.start()
         out.set(1)
-        if recordLag then lag.set(physicalTime - tag.time)
     }
+    if recordLag then
+      reaction(t).effects(lag)(if elapsed < hangAt then lag.set(physicalNow - tag.time))
 
   final class Backup extends Reactor:
     val t = timer(Duration.Zero, 10.ms)
