@@ -194,7 +194,8 @@ Ported LF tests about tardy messages and maxwait:
 
 ## Physical links
 
-LF `from ~> to after d` between federates is `linkPhysical(from, to, after = Some(d))`. The
+LF `from ~> to after d` between federates is `linkPhysical(from, to, after = Some(d))`; `lfs`
+generates it so (feature 023 rule PhysicalLinkKeepsAfter). The
 receiver tags each value with its own physical clock at arrival, plus `after`; if that tag is not
 later than the current one, the value lands one microstep after the current tag. Such a value is
 never tardy. A physical link adds no coordination: the receiver never waits for it (no maxwait, no
@@ -291,7 +292,6 @@ Invariants:
 - **Physical receivers end when the senders do.** reactor-c with `keepalive` waits forever for
   physical input. Here a receiver ends once every physical-link sender has finished and its queue
   is empty. A run with a stop or a timeout is the same.
-- **Generator.** `lfs` does not yet emit `after` on `~>` (feature 023 warns that it is ignored).
 - **Last known status by queue.** reactor-c bumps a tardy message past the port's
   `last_known_status_tag`. This engine bumps it past queued events of the same port (`pileUp`).
   Links are FIFO and a link's intended tags only grow, so both give the same tag.
