@@ -1,6 +1,6 @@
 # Skill: Deflake Real-Time Scenarios
 
-> Sources: first-hand, deflaking features 013, 014 and 015, 2026-12-06
+> Sources: first-hand, deflaking features 003, 007, 013, 014, 015 and 023, 2026-12-06
 > Raw: none (first-hand procedure)
 
 ## Overview
@@ -51,6 +51,10 @@ property is about physical time by nature; then derive it in a comment. Applied 
 | 014 a slow reaction elsewhere delays the restart | Restarts at 100 and 200 ms had 50 ms of slack; a loop lag above it fired at 150 ms (1 of 30 runs, 64 burners, Typelevel) | The reaction elsewhere blocks at 50 ms until the handler ran (latch); expiry at 150 ms on any machine |
 | 014 in real time the expiry is at the tag of fast mode | 25 ms watchdog, 10 ms kicks: 15 ms slack | Physical by nature: 200 ms watchdog, 190 ms slack, derived in a comment |
 | 015 MessageCrosses (dropped after the last tag) | Receiver had to end (140 ms) before the sender's message (250 ms): 110 ms slack | Sender holds its only message until the receiver's shutdown reaction opens a latch |
+| 014 blocked watchdog timer thread | A start whose arming (`platform.submit`) runs after its expiration fires at once, without the timer thread: 15 ms slack again (fired at 35 ms) | 200 ms watchdog, 190 ms slack |
+| 007 OutsideRequestsStop (another thread) | An outside stop ends one microstep after the loop's *current* tag; a loop lagging more than 60 ms dropped both payloads | The thread waits on a semaphore that the reaction releases before it schedules the next payload and before it stops |
+| 003 physical connection | Timeout 300 ms: a cold, loaded JVM sent after 300 ms, so the value was dropped | Timeout 5 s: without keepalive the run ends when the queue is empty, so it costs nothing |
+| 023 PhysicalLinkAfter, StpFallback (LF examples) | Arrival bound 300 ms (seen 315); STAA(0) receiver had 50 ms to pass tag 0 (got "on time") | Physical by nature: timeout 1 s (900 ms slack); busy-wait 300 ms, STP 2 s; golden hashes regenerated (`CONFORMANCE_REFERENCE_UPDATE=1 ./mill features-typelevel.test`) |
 | 013 SwitchToFallbackMode (lag oracle) | The kick lag was read in the kicking body; a real-time `wd.start()` runs in `buf.after`, after the body, so the oracle understated the lag | Lag read with `physicalNow` in a second reaction of the same timer |
 
 ## Gotchas
@@ -62,6 +66,10 @@ property is about physical time by nature; then derive it in a comment. Applied 
 - An oracle that infers the outcome from a proxy (a measured lag) must measure the proxy after the
   event it stands for. See the Tardy gotcha in
   [Deterministic Supervision](../project/deterministic-supervision.md).
+- The first iteration of a loop runs in a cold JVM (class loading, JIT): it is the slowest run.
+  The 003 and 023 races showed only there. Count it; do not drop it as warm-up.
+- Two Mill commands in one checkout wait for each other, but a loop started in the background
+  and a test run then add their load: keep one Mill command at a time when you measure.
 - `pkill -f <pattern>` matches the shell that runs it if the pattern is in its command line.
 - After editing a nested `class Worker` next to a top-level `class Worker`, incremental compile
   can fail with "Reference to constructor proxy ... shadows outer reference"; `./mill clean

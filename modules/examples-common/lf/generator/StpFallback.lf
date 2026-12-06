@@ -7,19 +7,20 @@ target Scala {
   coordination: decentralized
 }
 
-// Sends at tag 0 after 50 ms of physical time.
+// Sends at tag 0 after 300 ms of physical time: `n` must pass tag 0 before (50 ms was too little
+// for a cold JVM under CPU load).
 reactor Slow {
   output out: Int
 
   reaction(startup) -> out {=
     val t0 = System.nanoTime()
-    while System.nanoTime() - t0 < 50000000L do ()
+    while System.nanoTime() - t0 < 300000000L do ()
     out.set(1)
   =}
 }
 
-// STP(500 ms): the link waits up to 500 ms, so the value is on time.
-reactor Waits(stp: time = 500 ms) {
+// STP(2 s): the link waits up to 2 s, so the value is on time.
+reactor Waits(stp: time = 2 sec) {
   input in: Int
   output got: String
 

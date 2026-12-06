@@ -134,7 +134,10 @@ One scenario also feeds the action from a real thread with the real clock, then 
 - **PhysicalTagInFuture** / **PhysicalTagNotInPast**: a tag at or before the current tag moves
   to the next microstep.
 - **PhysicalEventQueued**: pile-up; an event after the final tag is discarded.
-- **OutsideRequestsStop**: the final tag is one microstep after the current tag.
+- **OutsideRequestsStop**: the final tag is one microstep after the current tag. So a stop
+  from another thread drops events that the loop has not reached yet; the real-time scenario
+  waits until each payload was handled before it stops (a loop lagging under CPU load once
+  dropped both payloads).
 - **TagNotBeforeCall** (invariant): an event is never before call time + min_delay.
 - **SameInstantKeepsCallOrder** (invariant): calls at one instant keep their order in superdense
   time.

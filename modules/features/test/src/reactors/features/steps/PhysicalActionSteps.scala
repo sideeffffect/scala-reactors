@@ -11,7 +11,8 @@ import scala.collection.mutable
 /** A main reactor with a physical action `a` (payload `Int`) and a logical action `l`. The reaction
   * to `a` writes the payload to `out`. With `atStartup = Some(v)`, a startup reaction sleeps
   * `sleeps._1`, schedules `a` with payload v (at the physical time of the call), then sleeps
-  * `sleeps._2` (LF `lf_sleep`).
+  * `sleeps._2` (LF `lf_sleep`). Each run of the reaction to `a` releases `handled` (for a driver
+  * thread that must not outrun the loop).
   */
 final class PhysicalProbe(
     minDelay: Duration,
@@ -23,6 +24,7 @@ final class PhysicalProbe(
   val a: Action[Int] = actionNamed[Int]("a", true, minDelay, spacing, policy, "Int")
   val l: Action[Int] = actionNamed[Int]("l", false, Duration.Zero, None, Policy.Defer, "Int")
   val out: Output[Int] = outputNamed[Int]("out", "Int")
+  val handled: java.util.concurrent.Semaphore = java.util.concurrent.Semaphore(0)
   atStartup.foreach { v =>
     reaction(startup).effects(a) {
       sleep(sleeps._1)
@@ -30,7 +32,10 @@ final class PhysicalProbe(
       sleep(sleeps._2)
     }
   }
-  reaction(a).effects(out)(out.set(a.get))
+  reaction(a).effects(out) {
+    out.set(a.get)
+    handled.release()
+  }
   reaction(l)(())
 
 object PhysicalActionSteps:
@@ -167,7 +172,7 @@ trait PhysicalActionSteps extends VirtualClockSteps:
   }
 
   When(
-    """the program runs in real time with keepalive and timeout {duration}, while another thread schedules the physical action with payloads {string} {duration} apart and then requests stop"""
+    """the program runs in real time with keepalive and timeout {duration}, while another thread schedules the physical action with payloads {string} {duration} apart, each after the last was handled, and then requests stop"""
   ) { (timeout: Duration, payloads: String, gap: Duration) =>
     val main = probe(program.getOrElse(sys.error("no program"))())
     stopBefore = Some(timeout)
@@ -175,11 +180,13 @@ trait PhysicalActionSteps extends VirtualClockSteps:
       result = Some(
         family.startSync(main, RunConfig(keepalive = true, timeout = Some(timeout))) {
           (schedule, stop) =>
+            // An outside stop ends one microstep after the loop's current tag: wait until the loop
+            // handled each payload, else a loop lagging more than the gaps drops them.
             payloads.split(", ").foreach { v =>
               Thread.sleep(gap.toNanos / 1000000L)
               schedule(main.a.asInstanceOf[Action[Any]], v.toInt)
+              val _ = main.handled.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)
             }
-            Thread.sleep(gap.toNanos / 1000000L)
             stop()
         }
       )

@@ -417,13 +417,15 @@ Feature: LF to Scala generator
   @obligation:rule-success.PhysicalLinkKeepsAfter
   Scenario: rule PhysicalLinkKeepsAfter — run: a physical link after 100 ms tags the value 100 ms after its arrival; a native link carries its value
     When the example "generator/PhysicalLinkAfter" runs
-    Then the example port "main.d.got" carries one value from 100 to 300
+    # Physical by nature: the tag is the arrival time (any time before 900 ms) plus 100 ms.
+    Then the example port "main.d.got" carries one value from 100 to 1000
     And the example port "main.d.got2" carries the values:
       | 2 |
 
   @obligation:rule-success.StpValueIsAbsentAfterFallback @obligation:rule-success.StpHandlerIsTardy
-  Scenario: rule StpValueIsAbsentAfterFallback — run: STP(500 ms) waits for a slow federate; STAA(0) does not, and its handler runs
-    Then the links of the example "generator/StpFallback" have absent_after 500 ms, 0 ms
+  Scenario: rule StpValueIsAbsentAfterFallback — run: STP(2 s) waits for a slow federate; STAA(0) does not, and its handler runs
+    # Physical by nature: n must pass tag 0 within the 300 ms busy-wait of s; w waits 2 s for it.
+    Then the links of the example "generator/StpFallback" have absent_after 2 s, 0 ms
     When the example "generator/StpFallback" runs
     Then the example port "main.w.got" carries the values:
       | on time |

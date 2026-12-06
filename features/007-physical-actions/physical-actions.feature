@@ -106,7 +106,9 @@ Feature: Physical actions
   @obligation:rule-success.OutsideRequestsStop
   Scenario: rule OutsideRequestsStop — another thread feeds the physical action, then stops the run
     Given a physical action with min delay 0 ms
-    When the program runs in real time with keepalive and timeout 5 sec, while another thread schedules the physical action with payloads "1, 2" 20 ms apart and then requests stop
+    # The thread waits until the reaction read each payload: a stop ends one microstep after the
+    # loop's current tag, so a stop that outran a loop lagging under CPU load dropped them.
+    When the program runs in real time with keepalive and timeout 5 sec, while another thread schedules the physical action with payloads "1, 2" 20 ms apart, each after the last was handled, and then requests stop
     Then the reaction to the physical action reads the payloads "1, 2"
     And the run ends before the timeout
 

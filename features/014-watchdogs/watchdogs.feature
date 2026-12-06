@@ -89,11 +89,14 @@ Feature: Watchdogs
 
   @obligation:invariant.ExpiryAtLogicalExpiration
   Scenario: invariant ExpiryAtLogicalExpiration — a blocked watchdog timer thread neither loses nor moves the expiry
-    # No handler thread fires: the loop claims the expiry before it begins a later tag.
-    Given a watcher that restarts a 25 ms watchdog every 10 ms for 3 ticks
+    # No handler thread fires: the loop claims the expiry before it begins a later tag. A start
+    # whose arming runs after its expiration fires at once, without the timer thread; so the
+    # restarts at 10 and 20 ms must be less than 200 - 10 = 190 ms late (a 25 ms watchdog left
+    # 15 ms: it fired at 35 ms under CPU load).
+    Given a watcher that restarts a 200 ms watchdog every 10 ms for 3 ticks
     And the watchdog timer thread is blocked during the run
-    When the watchdog program runs in real time with timeout 200 ms
-    Then the watchdog fires only at "45 ms" with 1 handler run before
+    When the watchdog program runs in real time with timeout 400 ms
+    Then the watchdog fires only at "220 ms" with 1 handler run before
 
   @obligation:invariant.ExpiryAtLogicalExpiration
   Scenario: invariant ExpiryAtLogicalExpiration — in real time the expiry is at the tag of fast mode
