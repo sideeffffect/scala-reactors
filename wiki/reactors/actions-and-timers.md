@@ -96,10 +96,14 @@ main reactor {
 - The tag of a physical action event is a measurement of when the external event happened. This
   is the bridge from the physical world into logical time.
 - A program with physical actions needs `keepalive: true`, otherwise it stops on an empty event
-  queue (starvation). Note: the handbook's Termination page says starvation needs "no physical
-  actions"; reactor-c's `_lf_next_locked` reads only the queue and `keepalive`. This project
-  follows the runtime code (keepalive must be set); no decision recorded (open question,
-  2026-12-06, feature 007/008 documents).
+  queue (starvation). The handbook's Termination page says starvation needs "no physical
+  actions". That is done by lfc, not by the runtime: `GeneratorUtils.
+  accommodatePhysicalActionsIfPresent` sets `keepalive` when the property is not set (warning
+  "Setting keepalive to true because of the physical action a."), for C, Python and TS only
+  (`Target.setsKeepAliveOptionAutomatically`); reactor-c's `_lf_next_locked` reads only the queue
+  and `keepalive` ([lfc keepalive source](../../raw/lingua-franca/2026-12-06-lfc-keepalive-physical-actions.md)). Decision (2026-12-06): the Scala DSL is
+  explicit (as reactor-cpp/rs); the LF to Scala generator (`ScalaGenerator.mainObject`) follows
+  lfc (features 007, 008, 023).
 
 ```lf
 target C { keepalive: true }

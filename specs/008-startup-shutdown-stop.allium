@@ -9,10 +9,12 @@
 -- `finalTag`, `afterStop`, `beginTag`, `Coordinator.requestStop`; the driver loops in
 -- runtime-typelevel / runtime-zio `Runtime.Driver` (`waitUntil`).
 --
--- Deviation (reported, no recorded decision): the handbook says that a program with physical
--- actions does not starve. reactor-c's runtime code stops on an empty event queue whenever
--- `keepalive` is false. This project follows the runtime code: a program with a physical action
--- needs `keepalive = true` (RunConfig or the LF target property) to wait for outside events.
+-- Deviation: the handbook says that a program with physical actions does not starve. That is
+-- an lfc rule (GeneratorUtils.accommodatePhysicalActionsIfPresent, C/Python/TS targets): it sets
+-- `keepalive` when the property is not set. The reactor-c runtime stops on an empty event queue
+-- whenever `keepalive` is false. The runtime DSL is explicit, as reactor-cpp and reactor-rs: a
+-- program with a physical action needs `keepalive = true` to wait for outside events. The LF to
+-- Scala generator follows lfc (023-lf-scala-generator, PhysicalActionImpliesKeepalive).
 
 ------------------------------------------------------------
 -- Entities and Variants

@@ -180,3 +180,48 @@ Feature: LF to Scala generator
       """
     When the Scala generator generates the program
     Then the Scala generator fails with an error that mentions "unknown scope"
+
+  @obligation:rule-success.PhysicalActionImpliesKeepalive @obligation:rule-entity-creation.PhysicalActionImpliesKeepalive.1 @obligation:rule-failure.KeepaliveFromTarget.1
+  Scenario: rule PhysicalActionImpliesKeepalive — a physical action without the keepalive property sets keepalive, with a warning (as lfc)
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Sensor {
+        physical action a: Int
+        reaction(a) {= () =}
+      }
+      main reactor Main { s = new Sensor() }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "val config: RunConfig = RunConfig(keepalive = true)"
+    And the generated Scala contains "// keepalive = true because of the physical action a (as lfc)"
+    And the Scala generator warns "Setting keepalive to true because of the physical action a."
+
+  @obligation:rule-failure.PhysicalActionImpliesKeepalive.1 @obligation:rule-success.KeepaliveFromTarget
+  Scenario: rule KeepaliveFromTarget — an explicit keepalive: false is kept, also with a physical action
+    Given the LF program for the tools:
+      """
+      target Scala { keepalive: false }
+      main reactor Main {
+        physical action a: Int
+        reaction(a) {= () =}
+      }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "val config: RunConfig = RunConfig(keepalive = false)"
+    And the Scala generator gives no warning about keepalive
+
+  @obligation:rule-failure.PhysicalActionImpliesKeepalive.2
+  Scenario: rule PhysicalActionImpliesKeepalive — without a physical action keepalive stays off
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor Main {
+        logical action a: Int
+        reaction(startup) -> a {= a.schedule(1) =}
+        reaction(a) {= () =}
+      }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "val config: RunConfig = RunConfig()"
+    And the Scala generator gives no warning about keepalive

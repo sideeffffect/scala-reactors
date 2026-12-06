@@ -29,6 +29,10 @@ external entity LfFile {
     target: String
     -- The target property `coordination`; null when absent.
     coordination: String?
+    -- The target property `keepalive`; null when absent.
+    keepalive: Boolean?
+    -- A reactor of the file or of a file it imports declares a physical action.
+    has_physical_action: Boolean
 }
 
 ------------------------------------------------------------
@@ -61,6 +65,8 @@ entity Diagnostic {
 entity GeneratedSource {
     request: GenerationRequest
     package: String
+    -- `keepalive` in the `RunConfig` of the main object.
+    keepalive: Boolean
 }
 
 -- A `federated reactor X at host { ... }`.
@@ -130,6 +136,25 @@ rule ScalaSourceIsEmitted {
     requires: request.file.target = "Scala"
     requires: request.error_count = 0
     ensures: GeneratedSource.created(request: request, package: request.package)
+}
+
+-- lfc (GeneratorUtils.accommodatePhysicalActionsIfPresent, for the C, Python and TypeScript
+-- targets, not Cpp or Rust; raw/lingua-franca/2026-12-06-lfc-keepalive-physical-actions.md): a
+-- program with a physical action and no `keepalive` property runs with keepalive = true, and a
+-- warning says so. Without it the run would starve before any outside event (008, Starvation).
+rule PhysicalActionImpliesKeepalive {
+    when: source: GeneratedSource.created
+    requires: source.request.file.keepalive = null
+    requires: source.request.file.has_physical_action
+    ensures: source.keepalive = true
+    ensures: Diagnostic.created(file: source.request.file, severity: warning, subject: "keepalive")
+}
+
+-- An explicit `keepalive` property is kept, also `keepalive: false` with a physical action.
+rule KeepaliveFromTarget {
+    when: source: GeneratedSource.created
+    requires: source.request.file.keepalive != null
+    ensures: source.keepalive = source.request.file.keepalive
 }
 
 -- A federated reactor becomes a `Federation` with the coordination of the target property.

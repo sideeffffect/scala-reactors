@@ -6,16 +6,30 @@ import reactors.tools.*
 /** Steps of `features/023-lf-scala-generator`. */
 trait LfScalaGeneratorSteps extends LfToolsWorld:
 
-  private var generated: Option[Either[Vector[Diagnostic], String]] = None
+  private var generatedWith: Option[Either[Vector[Diagnostic], (String, Vector[Diagnostic])]] =
+    None
+  private def generated: Option[Either[Vector[Diagnostic], String]] =
+    generatedWith.map(_.map(_._1))
 
   private def source: String =
     generated
       .getOrElse(sys.error("not generated"))
       .fold(ds => throw AssertionError(s"generation failed:\n${ds.mkString("\n")}"), identity)
 
+  private def warnings: Vector[String] =
+    generatedWith
+      .getOrElse(sys.error("not generated"))
+      .toOption
+      .toVector
+      .flatMap(_._2)
+      .map(_.message)
+
   private def generate(pkg: String): Unit =
-    generated = Some(
-      ScalaGenerator.generate(lfProgram(toolsLfSource), ScalaGenerator.Options("my.runtime", pkg))
+    generatedWith = Some(
+      ScalaGenerator.generateWithWarnings(
+        lfProgram(toolsLfSource),
+        ScalaGenerator.Options("my.runtime", pkg)
+      )
     )
 
   When("""the Scala generator generates the program""") { () => generate("generated") }
@@ -39,6 +53,14 @@ trait LfScalaGeneratorSteps extends LfToolsWorld:
     doc.linesIterator.map(_.trim).filter(_.nonEmpty).foreach { s =>
       Steps.check(source.contains(s), s"missing '$s' in:\n$source")
     }
+  }
+
+  Then("""the Scala generator warns {string}""") { (w: String) =>
+    Steps.check(warnings.contains(w), s"no warning '$w' in: ${warnings.mkString("; ")}")
+  }
+
+  Then("""the Scala generator gives no warning about keepalive""") { () =>
+    Steps.equal(warnings.filter(_.contains("keepalive")), Vector.empty, "keepalive warnings")
   }
 
   Then("""the Scala generator reports no errors""") { () =>

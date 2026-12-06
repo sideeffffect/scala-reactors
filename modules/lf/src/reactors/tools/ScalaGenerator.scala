@@ -128,6 +128,13 @@ object ScalaGenerator:
 
   /** Generates one Scala file for one LF file. */
   def generate(prog: LfProgram, o: Options): Either[Vector[Diagnostic], String] =
+    generateWithWarnings(prog, o).map(_._1)
+
+  /** As [[generate]], with the warnings of a successful generation. */
+  def generateWithWarnings(
+      prog: LfProgram,
+      o: Options
+  ): Either[Vector[Diagnostic], (String, Vector[Diagnostic])] =
     Gen(prog, o).run()
 
   private final class Gen(prog: LfProgram, o: Options):
@@ -141,7 +148,7 @@ object ScalaGenerator:
     private def block(indent: Int, code: String): Unit =
       reactors.Code.dedent(code).split("\n", -1).foreach(l => line(indent, l))
 
-    def run(): Either[Vector[Diagnostic], String] =
+    def run(): Either[Vector[Diagnostic], (String, Vector[Diagnostic])] =
       val m = prog.model
       m.target match
         case Some(t) if t.name == "Scala" => ()
@@ -155,7 +162,7 @@ object ScalaGenerator:
         m.reactors.foreach(reactor)
         m.reactors.find(_.kind != ast.ReactorKind.Plain).foreach(mainObject(m, _))
         val all = diags.result()
-        if all.exists(_.isError) then Left(all) else Right(out.result())
+        if all.exists(_.isError) then Left(all) else Right(out.result() -> all)
 
     private def fileClassName: String =
       java.nio.file.Path.of(file).getFileName.toString.stripSuffix(".lf")
@@ -834,6 +841,12 @@ object ScalaGenerator:
               block(ind + 1, h.raw)
               line(ind, "}")
 
+    private def actions(ms: List[ast.Member]): List[ast.Action] = ms.flatMap {
+      case a: ast.Action => List(a)
+      case m: ast.Mode   => actions(m.members)
+      case _             => Nil
+    }
+
     private def mainObject(m: ast.Model, r: ast.Reactor): Unit =
       val name = className(r)
       val props = m.target.flatMap(_.config).map(_.pairs).getOrElse(Nil)
@@ -850,10 +863,29 @@ object ScalaGenerator:
             warn(s"target property $k is ignored", m.target.get.pos)
             None
       }
+      // lfc (GeneratorUtils.accommodatePhysicalActionsIfPresent, C/Python/TS targets): a physical
+      // action in the program and no `keepalive` property set keepalive, with a warning.
+      val auto = Option
+        .unless(props.exists(_.key == "keepalive"))(
+          (m +: prog.imported.values.toVector).iterator
+            .flatMap(_.reactors)
+            .flatMap(r => actions(r.members))
+            .find(_.origin.contains(ast.ActionOrigin.Physical))
+        )
+        .flatten
+      auto.foreach(a =>
+        warn(s"Setting keepalive to true because of the physical action ${a.name}.", a.pos)
+      )
       val run = if r.kind == ast.ReactorKind.Federated then "runFederation" else "run"
       line(0, "")
       line(0, s"object ${name}Main:")
-      line(1, s"val config: RunConfig = RunConfig(${cfg.mkString(", ")})")
+      auto.foreach(a =>
+        line(1, s"// keepalive = true because of the physical action ${a.name} (as lfc)")
+      )
+      line(
+        1,
+        s"val config: RunConfig = RunConfig(${(cfg ++ auto.map(_ => "keepalive = true")).mkString(", ")})"
+      )
       line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
       line(
         1,

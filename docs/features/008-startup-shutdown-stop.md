@@ -110,9 +110,11 @@ it too.
 ## Deviations from upstream
 
 - **Keepalive with physical actions.** The handbook says that a program with physical actions
-  does not starve. reactor-c's runtime stops on an empty queue whenever keepalive is false. This
-  project follows the runtime code: `keepalive` must be set explicitly. No recorded decision yet
-  (reported to the project log).
+  does not starve. lfc makes this true for C, Python and TS: it sets `keepalive` when the
+  property is not set and the program has a physical action, with a warning. The reactor-c
+  runtime itself stops on an empty queue whenever keepalive is false. Here the runtime DSL is
+  explicit (as reactor-cpp and reactor-rs): set `RunConfig(keepalive = true)`. The LF to Scala
+  generator follows lfc ([023](023-lf-scala-generator.md), PhysicalActionImpliesKeepalive).
 - **Stop from outside** uses the same rule as `lf_request_stop` called outside a reaction: the
   next microstep of the last tag, even if physical time has moved on.
 - Federations negotiate the stop tag (see 017-federation-centralized); not covered here.

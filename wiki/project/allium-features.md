@@ -104,10 +104,11 @@ Found while specifying (each with a scenario):
 - The precedence graph has an edge from each reaction to every later reaction of its reactor
   (lfc: only to the next one); order and levels are the same ([Precedence Graph](../reactors/precedence-graph.md)).
 
-Open question (no decision recorded): keepalive with physical actions. The LF handbook says a
-program with a physical action does not starve; reactor-c `_lf_next_locked` and this runtime stop
-on an empty queue unless `keepalive`. Documented in `docs/features/007-physical-actions.md` and
-[Actions and Timers](../reactors/actions-and-timers.md).
+Decided (2026-12-06): keepalive with physical actions. The handbook's "does not starve" is an
+lfc rule, not a runtime rule: lfc sets `keepalive` (with a warning) when the property is not set
+and the program has a physical action, for C, Python and TS ([lfc keepalive source](../../raw/lingua-franca/2026-12-06-lfc-keepalive-physical-actions.md)). The runtime DSL stays
+explicit, as reactor-cpp and reactor-rs. The LF to Scala generator follows lfc (feature 023,
+rule PhysicalActionImpliesKeepalive). See [Actions and Timers](../reactors/actions-and-timers.md).
 
 ## How the specs were written (skill)
 

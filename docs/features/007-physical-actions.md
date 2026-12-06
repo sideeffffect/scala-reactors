@@ -95,6 +95,15 @@ A program that waits for physical events needs `keepalive = true`. Without it, a
 queue ends the run (starvation), see
 [Startup, shutdown and stop](008-startup-shutdown-stop.md).
 
+- **Scala DSL**: set `RunConfig(keepalive = true)` yourself. A physical action does not imply
+  it. reactor-cpp and reactor-rs do the same; the reactor-c runtime also stops on an empty
+  queue when keepalive is false (`_lf_next_locked`).
+- **LF file** (`lfs gen-scala`): as lfc for the C, Python and TS targets, a physical action and
+  no `keepalive` target property give `keepalive = true` with the warning
+  `Setting keepalive to true because of the physical action a.`
+  (see [LF to Scala generator](023-lf-scala-generator.md)). An explicit `keepalive: false` is
+  kept.
+
 ## Testing under a virtual clock
 
 Physical tags depend on the clock, so most scenarios run under a **virtual clock**
@@ -137,10 +146,12 @@ spacing, policy and scheduler seed (200 cases each per family).
 
 - **Pile-up with min_spacing**: as for [logical actions](006-logical-actions.md) (thesis
   Algorithm 2, not reactor-c's merge).
-- **Keepalive is not implied by a physical action.** The handbook says that a program with
-  physical actions does not starve; reactor-c's runtime code (`_lf_next_locked`) stops on an
-  empty queue whenever keepalive is false. This project follows the runtime code; set
-  `keepalive` explicitly. No recorded decision yet (reported).
+- **Keepalive in the Scala DSL is explicit.** The handbook says that a program with physical
+  actions does not starve. That is a code-generator rule, not a runtime rule: lfc sets
+  `keepalive` when it is not set and the program has a physical action (C, Python, TS), and
+  the reactor-c runtime (`_lf_next_locked`) stops on an empty queue whenever keepalive is
+  false. The Scala DSL has no generator step, so it is explicit, as in reactor-cpp and
+  reactor-rs (lfc does not set it for them). The LF to Scala generator follows lfc.
 - **Tag at or before the current tag.** Here such a tag always moves to the next microstep of
   the current tag (PhysicalTagNotInPast; with min_spacing, TagMovedAfterCurrent of 006), in real
   time and in fast mode. reactor-c revises a time behind the current time only in debug builds

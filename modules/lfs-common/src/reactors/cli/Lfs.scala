@@ -188,14 +188,17 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
         .load(f)
         .flatMap { prog =>
           val o = ScalaGenerator.Options(runtime, packageOf(prog.file), Some(packageOf))
-          ScalaGenerator.generate(prog, o)
+          ScalaGenerator.generateWithWarnings(prog, o)
         }
         .map(root.relativize(f) -> _)
     }
-    val errs = results.collect { case Left(ds) => ds }.flatten
+    val errs = results.collect {
+      case Left(ds)            => ds
+      case Right((_, (_, ws))) => ws
+    }.flatten
     if errs.exists(_.isError) then Outcome(1, "", show(errs))
     else
-      val written = results.collect { case Right((rel, src)) =>
+      val written = results.collect { case Right((rel, (src, _))) =>
         val target = out.resolve(rel.toString.stripSuffix(".lf") + ".scala")
         Files.createDirectories(target.getParent)
         Files.writeString(target, src)
@@ -209,23 +212,31 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
         val o = ScalaGenerator.Options(runtime, opt(rest, "--package").getOrElse("generated"))
         val files = (prog.file +: prog.imported.keys.toVector).map { f =>
           val sub = if f == prog.file then prog else LfProgram(f, prog.imported(f), prog.imported)
-          f -> ScalaGenerator.generate(sub, o)
+          f -> ScalaGenerator.generateWithWarnings(sub, o)
         }
-        val errs = files.collect { case (_, Left(ds)) => ds }.flatten
+        val errs = files.collect {
+          case (_, Left(ds))       => ds
+          case (_, Right((_, ws))) => ws
+        }.flatten
         if errs.exists(_.isError) then Outcome(1, "", show(errs))
         else
           opt(rest, "--out") match
             case Some(dir) =>
               val d = Path.of(dir)
               Files.createDirectories(d)
-              val written = files.collect { case (f, Right(src)) =>
+              val written = files.collect { case (f, Right((src, _))) =>
                 val target =
                   d.resolve(Path.of(f).getFileName.toString.stripSuffix(".lf") + ".scala")
                 Files.writeString(target, src)
                 target.toString
               }
               Outcome(0, written.mkString("", "\n", "\n"), show(errs).trim)
-            case None => Outcome(0, files.collect { case (_, Right(s)) => s }.mkString("\n"), "")
+            case None =>
+              Outcome(
+                0,
+                files.collect { case (_, Right((s, _))) => s }.mkString("\n"),
+                show(errs).trim
+              )
       }
     }
 
