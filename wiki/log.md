@@ -740,3 +740,15 @@
 
 ## [2026-12-06] lint | enclave starvation merge
 - Script: `python3 scripts/wiki-lint.py`; precedence-graph claim "edges omitted between modes" corrected (data edges only).
+
+## [2026-12-06] learn | federation review fixes 016-019
+- Exact stop tags (DistributedStop, DistributedStopZero); specs compare whole tags; tardy at max(current, last known) + 1 microstep; absent_after default 0, no link-delay subtraction (findMaxSTAA), no wait at the start tag.
+- PTAG only in a zero-delay cycle with strict EIMT > NET (eimt_strict); merged with 029's lf_delay_strict grant rule in `Rti.grants`.
+- Physical federated links: spec, doc, 4 LF ports. Tardy pass-down (schedule_output_reactions).
+- Engine races fixed: physical events never below a claimed NET (StpViolation hang); centralized unread links resolve before the tag ends (DisconnectedInput hang). 9 more LF ports.
+- Lost connections: Frame.Lost, spec 018 LostConnectionResigns. Raw: raw/distributed/2026-12-06-reactor-c-lost-connection.md.
+- Specs: start = max(clocks) + delay, stop = largest reply; 019 rules use event triggers.
+- Flaky after merge: 019 UnhandledFederateFaultStopsFederation (real time, decentralized, in memory) ended outside (20 ms,1)..(30 ms,1) once in about 6 runs under load; open.
+
+## [2026-12-06] lint | federation merge
+- Script: `python3 scripts/wiki-lint.py`.

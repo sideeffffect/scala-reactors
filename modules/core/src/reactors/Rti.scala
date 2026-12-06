@@ -67,7 +67,6 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   private def all(f: Frame): Unit = (0 until n).foreach(i => if !done(i) then endpoint.send(i, f))
   private def plus(t: Tag, d: Option[Duration]): Tag = d.fold(t)(t.delay)
   private def lt(a: Tag, b: Tag): Boolean = Ordering[Tag].lt(a, b)
-  private def lteq(a: Tag, b: Tag): Boolean = Ordering[Tag].lteq(a, b)
 
   private def receive(from: Int, f: Frame): Unit =
     val end = synchronized {
