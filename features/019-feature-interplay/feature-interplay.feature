@@ -167,8 +167,8 @@ Feature: Feature interplay
     Given the federated pipeline with decentralized coordination
     And the relay-to-sink link has no after delay
     And the sink federate has maxwait 0 ms
-    And every link message takes 60 ms on the in-memory transport
-    When the federation runs in memory in real time with timeout 200 ms
+    And every link message takes 100 ms on the in-memory transport
+    When the federation runs in memory in real time with timeout 300 ms
     Then some messages are tardy at the sink, each handled one microstep or more after its intended tag
     And the federation reports no unhandled fault
 

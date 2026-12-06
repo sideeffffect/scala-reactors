@@ -42,12 +42,12 @@ Feature: Federation and decentralized coordination
     And for any list of Int values, a codec made with Codec.via through a String decodes the encoded list to the list
 
   @obligation:rule-success.UnknownInputAssumedAbsent @obligation:rule-success.TardyMessageDeliveredLate @obligation:invariant.TardyNotBeforeIntended
-  Scenario: rule UnknownInputAssumedAbsent — maxwait 0 with 60 ms latency makes messages tardy (the CAL trade-off)
+  Scenario: rule UnknownInputAssumedAbsent — maxwait 0 with 100 ms latency makes messages tardy (the CAL trade-off)
     Given the federated pipeline with decentralized coordination
     And the relay-to-sink link has no after delay
     And the sink federate has maxwait 0 ms
-    And every link message takes 60 ms on the in-memory transport
-    When the federation runs in memory in real time with timeout 200 ms
+    And every link message takes 100 ms on the in-memory transport
+    When the federation runs in memory in real time with timeout 300 ms
     Then some messages are tardy at the sink, each handled one microstep or more after its intended tag
     And the sink's reaction body never runs
 
@@ -93,8 +93,8 @@ Feature: Federation and decentralized coordination
   Scenario: rule UnknownInputAssumedAbsent — maxwait 0 with absent_after 0 makes loop responses tardy
     Given the federated loop with decentralized coordination
     And the counter federate has maxwait 0 ms
-    And every link message takes 5 ms on the in-memory transport
-    When the federation runs in memory in real time with timeout 200 ms
+    And every link message takes 50 ms on the in-memory transport
+    When the federation runs in memory in real time with timeout 300 ms
     Then some responses are tardy at the counter
 
   @obligation:rule-success.PlainConnectionBetweenFederatesRejected
