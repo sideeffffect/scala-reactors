@@ -261,7 +261,10 @@ object LfExporter:
                   ast.WidthSpec.Terms(List(ast.WidthTerm.Param(p)))
                 case _ => ast.WidthSpec.Terms(List(ast.WidthTerm.Width(ms.size)))
             )
-            val attrs = if c.isEnclave then List(ast.Attribute("enclave", Nil)) else Nil
+            val attrs = (if c.isEnclave then List(ast.Attribute("enclave", Nil)) else Nil) ++
+              c.maxwait.map(d =>
+                ast.Attribute("maxwait", List(ast.AttrParam(None, Some(SupervisionLf.time(d)))))
+              )
             put(m, ast.Instantiation(attrs, n, w, c.className, Nil, args.toList, None)())
           }
         case Decl.ConnectionDecl(c) =>

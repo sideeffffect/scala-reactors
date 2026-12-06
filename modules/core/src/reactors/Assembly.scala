@@ -121,8 +121,9 @@ final class Assembly private (
     * child that contains the reactor).
     */
   val cover: Vector[Option[(Int, Int)]] = reactors.map { r =>
+    // Within the reactor's enclave: an enclave root ends the walk.
     Iterator
-      .iterate(Option(r))(_.flatMap(_.parent))
+      .iterate(Option(r))(x => x.filterNot(y => y.isEnclave && (y ne main)).flatMap(_.parent))
       .takeWhile(_.isDefined)
       .flatten
       .map(reactorId)
@@ -294,6 +295,8 @@ object Assembly:
           errors += s"supervisor $s: $c is not a child of ${s.owner}"
         else if enclaveIds(reactorIds(c)) != enclaveIds(reactorIds(s.owner)) then
           errors += s"supervisor $s: $c is an enclave; supervise inside the enclave"
+        else if rs.exists(x => x.isEnclave && (x ne c) && inside(x, c)) then
+          errors += s"supervisor $s: $c contains an enclave; supervise inside the enclave"
         supervisedOnce.get(c) match
           case Some(o) => errors += s"$c has two supervisors: $o and $s"
           case None    => supervisedOnce(c) = s

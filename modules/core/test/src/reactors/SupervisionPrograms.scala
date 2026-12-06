@@ -118,6 +118,32 @@ object SupervisionPrograms:
     val log = output[Vector[Fault]]
     reaction(sup.faults).effects(log)(log.set(sup.faults.get))
 
+  final class Sink extends Reactor:
+    val in = input[Int]
+    val n = state(0)
+    val out = output[Int]
+    reaction(in).effects(out) {
+      n.update(_ + 1)
+      out.set(n.get)
+    }
+
+  /** An enclave with its own 50 ms timer; its supervised child consumes the input. */
+  final class TardyReceiver extends Reactor:
+    val in = input[Int]
+    val t = timer(Duration.Zero, 50.ms)
+    val k = child(Sink())
+    connect(in, k.in)
+    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), k)
+    val log = output[Vector[Fault]]
+    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+    reaction(t)(())
+
+  /** A sender enclave that blocks at 50 ms; the receiver enclave may wait at most `maxwait`. */
+  final class TardyHost(block: Long, maxwait: Option[Duration]) extends Reactor:
+    val s = enclaveNamed("s", Slow(block))
+    val r = enclaveNamed("r", TardyReceiver(), maxwait)
+    connect(s.out, r.in)
+
   /** Fast-mode programs whose traces must not depend on the runtime or the worker count. */
   val deterministic: Vector[(String, () => Reactor)] = Vector(
     "resume" -> (() => Team(Strategy.oneForOne.otherwise(Directive.Resume), Set(20.ms), Set.empty)),

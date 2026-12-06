@@ -137,6 +137,34 @@ abstract class SupervisionContract extends munit.FunSuite:
     assertEquals(outs.map(_._2), (1 to outs.size).toVector) // a miss leaves the state as it was
     assertEquals(outs.size + faults.size, 4)
 
+  test("supervision: with maxwait a late message is a Tardy fault at the next microstep"):
+    // The sender blocks 80 ms at 50 ms; the receiver goes on at 70 ms. On a cold JVM other
+    // messages may be late too.
+    val r = runSync(TardyHost(80, Some(20.ms)), RunConfig(timeout = Some(200.ms)))
+    val log = r.valuesOf("main.r.log")
+    val faults = log.flatMap(_._2.asInstanceOf[Vector[Fault]])
+    assert(faults.forall(_.kind == FaultKind.Tardy), faults)
+    val late = faults.collect { case t: Fault.Tardy if t.intended == at(50) => t }
+    assertEquals(late.map(t => (t.reactor, t.port)), Vector(("main.r.k", "main.r.k.in")), faults)
+    val actual = late.head.actual
+    assert(Ordering[Tag].lt(at(50), actual), actual)
+    // Faults come one microstep after the receiver's tag, with the first late message (late
+    // messages of one drain pile up at later microsteps).
+    assert(
+      log.exists((t, fs) => t == actual && fs.asInstanceOf[Vector[Fault]].contains(late.head)),
+      log
+    )
+    // The late value is processed at `actual`.
+    assert(r.valuesOf("main.r.k.out").exists(_._1 == actual), r.valuesOf("main.r.k.out"))
+
+  test("supervision: without maxwait the receiver waits; nothing is tardy"):
+    val r = runSync(TardyHost(80, None), RunConfig(timeout = Some(160.ms)))
+    assertEquals(r.valuesOf("main.r.log"), Vector.empty)
+    assertEquals(r.valuesOf("main.r.k.out").map(_._1), Vector(at(0), at(50), at(100), at(150)))
+    // Fast mode ignores maxwait.
+    val f = runSync(TardyHost(80, Some(5.ms)), RunConfig(fast = true, timeout = Some(160.ms)))
+    assertEquals(f.valuesOf("main.r.log"), Vector.empty)
+
   test("supervision: traces do not depend on the worker count"):
     deterministic.foreach { (name, make) =>
       val one = runSync(make(), fast.copy(timeout = Some(75.ms)))

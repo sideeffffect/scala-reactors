@@ -414,6 +414,7 @@ abstract class Reactor:
   private var parentModeRef: Option[Mode] = None
   private var bankIdx: Option[Int] = None
   private var enclaveFlag = false
+  private var maxwaitOpt: Option[Duration] = None
   private var currentMode: Option[Mode] = None
   private var sealedFlag = false
   private val declBuf = ArrayBuffer.empty[Decl]
@@ -435,6 +436,12 @@ abstract class Reactor:
 
   /** True if this instance runs as an enclave: its own event queue and logical clock. */
   def isEnclave: Boolean = enclaveFlag
+
+  /** LF `@maxwait`: an enclave may start a tag `t` once physical time passes `t + maxwait`, even if
+    * an upstream enclave has not finished `t` (decentralized coordination, real time only).
+    * Messages that arrive for a tag it has passed are tardy.
+    */
+  def maxwait: Option[Duration] = maxwaitOpt
   def fqn: String = parentRef.fold(instName)(p => s"${p.fqn}.$instName")
   def decls: Vector[Decl] = declBuf.toVector
   override def toString: String = fqn
@@ -617,15 +624,29 @@ abstract class Reactor:
   /** LF `@enclave c = new R()`: the child runs in its own enclave. */
   protected def enclave[R <: Reactor](r: R)(using n: ValName): R = enclaveNamed(n.value, r)
 
-  protected def enclaveNamed[R <: Reactor](name: String, r: R): R =
+  /** LF `@enclave @maxwait(d) c = new R()`. */
+  protected def enclave[R <: Reactor](r: R, maxwait: Duration)(using n: ValName): R =
+    enclaveNamed(n.value, r, Some(maxwait))
+
+  protected def enclaveNamed[R <: Reactor](
+      name: String,
+      r: R,
+      maxwait: Option[Duration] = None
+  ): R =
     r.enclaveFlag = true
+    r.maxwaitOpt = maxwait
     childNamed(name, r)
 
   /** LF `@enclave b = new[n] R()`: every member is an enclave. */
-  protected def enclaveBankNamed[R <: Reactor](name: String, width: Int)(make: Int => R): Bank[R] =
+  protected def enclaveBankNamed[R <: Reactor](
+      name: String,
+      width: Int,
+      maxwait: Option[Duration] = None
+  )(make: Int => R): Bank[R] =
     bankNamed(name, width) { i =>
       val r = make(i)
       r.enclaveFlag = true
+      r.maxwaitOpt = maxwait
       r
     }
 

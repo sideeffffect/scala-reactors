@@ -58,12 +58,20 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
 
   def addMode(name: String, initial: Boolean): Unit = modes(name) = modeNamed(name, initial)
 
-  def addChild(name: String, r: DynReactor, enclave: Boolean): Unit =
-    children(name) = Left(if enclave then enclaveNamed(name, r) else childNamed(name, r))
+  def addChild(
+      name: String,
+      r: DynReactor,
+      enclave: Boolean,
+      maxwait: Option[Duration] = None
+  ): Unit =
+    children(name) = Left(if enclave then enclaveNamed(name, r, maxwait) else childNamed(name, r))
 
-  def addBank(name: String, width: Int, enclave: Boolean)(make: Int => DynReactor): Unit =
+  def addBank(name: String, width: Int, enclave: Boolean, maxwait: Option[Duration] = None)(
+      make: Int => DynReactor
+  ): Unit =
     children(name) = Right(
-      if enclave then enclaveBankNamed(name, width)(make) else bankNamed(name, width)(make)
+      if enclave then enclaveBankNamed(name, width, maxwait)(make)
+      else bankNamed(name, width)(make)
     )
 
   def addConnection(
@@ -335,11 +343,17 @@ final class Elaborator(prog: LfProgram):
       case Some(cls) =>
         val args = i.args.map(a => a.param -> initValue(a.init, env)).toMap
         val enclave = i.attributes.exists(_.name == "enclave")
+        val maxwait = Elaborator.maxwaitOf(i).flatMap {
+          case Right(d) => Some(d)
+          case Left(e)  =>
+            err(e, k.file, i.pos)
+            None
+        }
         i.width match
-          case None    => r.addChild(i.name, instantiate(cls, args, None), enclave)
+          case None    => r.addChild(i.name, instantiate(cls, args, None), enclave, maxwait)
           case Some(w) =>
             val n = width(w, r, env, k.file, i.pos)
-            r.addBank(i.name, n, enclave)(j => instantiate(cls, args, Some(j)))
+            r.addBank(i.name, n, enclave, maxwait)(j => instantiate(cls, args, Some(j)))
 
   /** Resolves a port reference. */
   def portSet(r: DynReactor, ref: ast.VarRef, file: String): Option[PortSet[?]] =
@@ -464,6 +478,19 @@ final class Elaborator(prog: LfProgram):
         Some(children -> st)
 
 object Elaborator:
+
+  /** `@maxwait(d)` of an instance: only on an `@enclave` (no federation here). */
+  def maxwaitOf(i: ast.Instantiation): Option[Either[String, Duration]] =
+    i.attributes.find(_.name == "maxwait").map { a =>
+      val enclave = i.attributes.exists(_.name == "enclave")
+      a.params match
+        case List(ast.AttrParam(_, Some(t: ast.Time))) if enclave =>
+          SupervisionLf.duration(t).toRight(s"@maxwait: invalid time $t")
+        case List(ast.AttrParam(_, Some(ast.Literal.Int(z)))) if enclave && z == 0 =>
+          Right(Duration.Zero)
+        case _ if !enclave => Left("@maxwait needs @enclave (federation is not supported)")
+        case _             => Left("@maxwait needs one time, e.g. @maxwait(10 ms)")
+    }
 
   /** Elaborates the main reactor (or the named class) and assembles it. */
   def assemble(prog: LfProgram, cls: Option[String] = None): Either[Vector[Diagnostic], Assembly] =

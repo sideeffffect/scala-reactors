@@ -567,12 +567,18 @@ object ScalaGenerator:
         s"arg:$p" -> Some(e)
       }
       val enclave = i.attributes.exists(_.name == "enclave")
+      val maxwait = Elaborator.maxwaitOf(i) match
+        case Some(Right(d)) => s", Some(Duration.nanos(${d.toNanos}L))"
+        case Some(Left(e))  =>
+          err(e, i.pos)
+          ""
+        case None => ""
       i.width match
         case None =>
           val make = if enclave then "enclaveNamed" else "childNamed"
           line(
             ind,
-            s"val ${ident(i.name)} = $make(${lit(i.name)}, ${ident(i.reactorClass)}$targs(${args.mkString(", ")}))"
+            s"val ${ident(i.name)} = $make(${lit(i.name)}, ${ident(i.reactorClass)}$targs(${args.mkString(", ")})$maxwait)"
           )
           sources(ind, ident(i.name), argSources*)
         case Some(w) =>
@@ -587,7 +593,7 @@ object ScalaGenerator:
           val make = if enclave then "enclaveBankNamed" else "bankNamed"
           line(
             ind,
-            s"val ${ident(i.name)} = $make(${lit(i.name)}, $e)($param => ${ident(i.reactorClass)}$targs(${all.mkString(", ")}))"
+            s"val ${ident(i.name)} = $make(${lit(i.name)}, $e$maxwait)($param => ${ident(i.reactorClass)}$targs(${all.mkString(", ")}))"
           )
           val widthSrc = w match
             case ast.WidthSpec.Terms(List(ast.WidthTerm.Width(_))) => None

@@ -221,3 +221,31 @@ abstract class ToolsSuite extends FunSuite:
       .assemble(prog(text.replace("target Scala", "")))
       .fold(ds => fail(ds.mkString), identity)
     assert(asm.reactions.exists(_.reaction.deadlineIsFault))
+
+  test("@maxwait: on an enclave it elaborates, generates and exports; without one it is an error"):
+    val src =
+      """reactor A { timer t(0, 10 ms)  reaction(t) {= () =} }
+        |main reactor { @enclave @maxwait(20 ms) a = new A()  @enclave @maxwait(5 ms) b = new[2] A() }
+        |""".stripMargin
+    assertEquals(errors(src), Vector.empty)
+    val asm = Elaborator.assemble(prog(src)).fold(ds => fail(ds.mkString), identity)
+    assertEquals(
+      asm.reactors.map(r => r.fqn -> r.maxwait).filter(_._2.isDefined).toMap,
+      Map("main.a" -> Some(20.ms), "main.b[0]" -> Some(5.ms), "main.b[1]" -> Some(5.ms))
+    )
+    val gen = ScalaGenerator
+      .generate(prog(src), ScalaGenerator.Options("my.runtime"))
+      .fold(ds => fail(ds.mkString("\n")), identity)
+    assert(gen.contains("enclaveNamed(\"a\", A(), Some(Duration.nanos(20000000L)))"), gen)
+    assert(gen.contains("enclaveBankNamed(\"b\", 2, Some(Duration.nanos(5000000L)))"), gen)
+    final class A extends Reactor:
+      val t = timer()
+      reaction(t)(())
+    final class Top extends Reactor:
+      val a = enclave(A(), 20.ms)
+    val text = LfExporter.toLf(Top(), None).fold(es => fail(es.mkString("\n")), identity)
+    assert(text.contains("@maxwait(20 ms)"), text)
+    assertError(
+      "reactor A { }\nmain reactor { @maxwait(20 ms) a = new A() }",
+      "@maxwait needs @enclave"
+    )

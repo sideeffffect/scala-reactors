@@ -137,6 +137,35 @@ object Engine:
         asm.crossEdges.collect { case (_, d, e) if e.physical => d }
       Vector.tabulate(n)(ids.contains)
 
+    /** `@maxwait` of each enclave (real time only). */
+    private val maxwait: Vector[Option[Duration]] =
+      val m = Array.fill[Option[Duration]](n)(None)
+      asm.reactors.foreach(r =>
+        if r.isEnclave && (r ne asm.main) then m(asm.enclaveOf(r)) = r.maxwait
+      )
+      m.toVector
+
+    /** Tag for which a maxwait wake is already scheduled, per enclave. */
+    private val maxwaitArmed = Array.fill[Option[Tag]](n)(None)
+
+    /** Real time with `@maxwait`: `me` may start `t` once physical time passes `t + maxwait`.
+      * Otherwise a wake at that moment is scheduled (once per tag).
+      */
+    private def maxwaitPassed(me: Int, t: Tag, now: Long): Boolean =
+      !cfg.fast && maxwait(me).exists { d =>
+        val at = t.time + d.toNanos
+        if now >= at then true
+        else
+          if !maxwaitArmed(me).contains(t) then
+            maxwaitArmed(me) = Some(t)
+            val _ = Engine.watchdogTimer.schedule(
+              (() => runs(me).wakeUnsafe()): Runnable,
+              at - now,
+              TimeUnit.NANOSECONDS
+            )
+          false
+      }
+
     // Every enclave starts at the start tag (startup) until it publishes its own next tag.
     private val net = Array.fill[Option[Tag]](n)(Some(Tag(startTime, 0)))
     private val ltc = Array.fill[Option[Tag]](n)(None)
@@ -197,7 +226,7 @@ object Engine:
             done(u) || ltc(u).exists(l => Ordering[Tag].lteq(t, plus(l, d))) ||
             e(u).forall(x => Ordering[Tag].lt(t, plus(x, d)))
           }
-        }
+        } || maxwaitPassed(me, t, now)
       }
     }
 
@@ -490,7 +519,9 @@ object Engine:
         val t0 = m.tag.getOrElse(Tag(now + e.delay.getOrElse(Duration.Zero).toNanos, 0))
         val late = Ordering[Tag].lt(t0, current) || (begun && t0 == current)
         val t = pileUp(if late then current.nextMicrostep else t0, key)
-        if !afterStop(t) then insert(t, key, m.value)
+        if !afterStop(t) then
+          insert(t, key, m.value)
+          if late && m.tag.isDefined then tardy(e.dst, t0, t)
         m = remote.poll()
       var p = inbox.poll()
       while p != null do
@@ -937,6 +968,35 @@ object Engine:
         case Some((si, child)) => raiseTo(si, child, f)
         case None              =>
           throw ReactorError(s"unsupervised fault at ${current.relativeTo(startTime)}: $f")
+
+    /** A message for port `pid` meant for `intended` arrives at `actual` (only with `@maxwait`): a
+      * [[Fault.Tardy]] for each supervised reactor that the value reaches within this enclave
+      * through undelayed connections, once per supervised child. Unsupervised: delivered late.
+      */
+    private def tardy(pid: Int, intended: Tag, actual: Tag): Unit =
+      val reached = mutable.LinkedHashSet(pid)
+      var frontier = Vector(pid)
+      while frontier.nonEmpty do
+        frontier = frontier.flatMap(asm.outEdges(_)).collect {
+          case e if !e.isDelayed && mine(asm.ports(e.dst).owner) && reached.add(e.dst) => e.dst
+        }
+      val seen = mutable.Set.empty[(Int, Int)]
+      reached.foreach { q =>
+        val p = asm.ports(q)
+        asm.cover(asm.reactorId(p.owner)).foreach { c =>
+          if seen.add(c) then
+            raiseTo(
+              c._1,
+              c._2,
+              Fault.Tardy(
+                p.owner.fqn,
+                p.fqn,
+                intended.relativeTo(startTime),
+                actual.relativeTo(startTime)
+              )
+            )
+        }
+      }
 
     /** Supervisor `si` handles fault `f` of its child `child` (a reactor id) at the current tag:
       * the fault is delivered one microstep later, the directive is planned at defined tags.
