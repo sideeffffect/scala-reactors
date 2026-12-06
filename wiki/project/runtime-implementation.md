@@ -12,10 +12,10 @@ Module `core` (package `reactors`, no dependencies) holds the DSL, assembly and 
 **engine**; two runtime modules drive the engine (see Engine and drivers below):
 `runtime-typelevel` (`reactors.typelevel.Runtime`, cats-effect + fs2) and `runtime-zio`
 (`reactors.zio.Runtime`, zio-blocks; on `main` since commit `03355f9`).
-Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `StructureSuite.scala`
-(10) and the property suites `NetworkPropertySuite.scala` and
-`modules/core/test/src/reactors/TimePropertySuite.scala`
-([Property-Based Testing](../skills/property-based-testing.md)).
+Tests: since 2026-12-06 Gherkin scenarios of features 001–019 and 027–028 on both families
+([Allium Features](allium-features.md), [Property-Based Testing](../skills/property-based-testing.md));
+the munit suites (`RuntimeSuite`, `StructureSuite`, `NetworkPropertySuite`, `TimePropertySuite`, …)
+are ported and deleted.
 
 ## Engine and drivers
 
@@ -57,11 +57,10 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   a seed that permutes ready tasks, enclaves and the reactions of a batch (`workers > 1`). It
   needs only the public `Engine.Program`/`Scheduler` API; federates and real-time watchdogs are
   not supported (2026-12-06).
-- **Shared tests**: `modules/core/test/src/reactors/RuntimeContract.scala`, an abstract suite
-  both runtimes run (`TypelevelContractSuite`, `ZioContractSuite`): random networks vs the
-  reference simulator, workers, real time = fast mode, error propagation, physical actions from
-  outside. Since 2026-12-06 the enclave stress test (100 runs, 8 in parallel, with timeouts)
-  and the busy-wait test are scenarios of `features/015-enclaves`, on both families.
+- **Shared tests**: until 2026-12-06 the abstract `RuntimeContract` (deleted); its cases are
+  scenarios on both families: random networks vs the reference simulator and workers (004),
+  error propagation (002), real time = fast mode (008), physical actions from outside (007), the
+  enclave stress test (100 runs, 8 in parallel, with timeouts) and the busy-wait test (015).
 - **Cross-check** (feature 028, `docs/features/028-cross-family-conformance.md`; was
   `crosscheck/CrossRuntimeSuite`, deleted 2026-12-06): each family runs the 86 conformance
   programs, the 8 examples, and the deterministic supervision and interplay programs in fast mode

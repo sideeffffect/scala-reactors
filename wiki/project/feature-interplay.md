@@ -29,7 +29,7 @@ static. Code: `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `res
 | … restart of a subtree | Declared structure restored: dynamic children dropped without shutdown, deleted declared children back, connections as declared | "restart restores the declared structure"; `restart-restores` |
 | … rest-for-one | Order = start order: declared children, then dynamic ones in `supervise` order | "rest-for-one follows start order…"; `rest-for-one-dynamic` |
 | … DynamicBank | A crashing responder restarts the bank empty | "a dynamic bank under a supervisor restarts empty…"; `supervised-bank` |
-| Mutation × federation | Mutations inside federates (in memory, TCP, mixed runtimes) | "(c): mutations and supervision inside federates give the twin's trace" (+ tcp); CrossFederationSuite "mutations and supervision in federates on both runtimes" |
+| Mutation × federation | Mutations inside federates (in memory, TCP, mixed runtimes) | "(c): mutations and supervision inside federates give the twin's trace" (+ tcp); `@cross` scenario of feature 028 (bank federation split over both runtimes; was `CrossFederationSuite`) |
 | … cross-federate connect | Rejected: "crosses federates (A, B)"; the federation stops | "a connection across federates is rejected; the federation stops" |
 | Supervision × federation: tardy | A tardy link message is `Fault.Tardy` of the supervised receiver | "(real time): a tardy link message is a Tardy fault of the receiver" |
 | … local handling | Faults handled inside the federate; trace equals the twin | FedBank tests above |
@@ -52,8 +52,8 @@ static. Code: `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `res
 Tests (feature 027, `features/027-examples/`, on both families; was `ExamplesContract`): behaviour; the Scala DSL twin
 `modules/examples-common/test/src/examples/ResilientDsl.scala` (library `DynamicBank`, same
 names and reaction order) gives the same trace; LF → Scala → LF and formatter round trips;
-validator. `crosscheck/CrossFederationSuite` "federated example on both runtimes (in memory):
-ResilientFederation" compares the two families.
+validator. The `@cross` scenario "each federated example gives one trace on both families in memory"
+(feature 028, run by `crosscheck`; was `CrossFederationSuite`) compares the two families.
 
 Since 2026-12-06 the interplay tests are the scenarios of `features/019-feature-interplay/`
 (spec `specs/019-feature-interplay.allium`, steps `InterplaySteps.scala`), which also run
@@ -130,6 +130,8 @@ fault. The old enclave-bank test compared only milliseconds; the scenario pins t
 Each iteration runs, in order:
 `./mill runtime-zio.test.testOnly reactors.zio.ZioTcpFederationSuite reactors.zio.ZioFederationSuite reactors.zio.ZioInterplaySuite reactors.zio.ZioSupervisionSuite`,
 the same four `reactors.Typelevel*Suite` in `runtime-typelevel`, then `./mill crosscheck.test`.
+(These suites are scenarios of features 013–019 now; today run `./mill features-typelevel.test +
+features-zio.test + crosscheck.test`.)
 
 - 5 iterations in a row: 63 + 63 + 125 tests each, 0 failed.
 - `./mill __.test` (all 45 suites in parallel, the load that showed the watchdog flake) 5 times

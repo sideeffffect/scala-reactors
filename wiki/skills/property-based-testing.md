@@ -14,24 +14,24 @@ first run they found three real bugs (self-loop causality, two formatter bugs). 
 failure was a wrong assumption in a test model (pile-up, `update`/`replace`, start tag); each is
 listed below, because the next agent will make the same assumption.
 
-## Libraries (Mill, all test modules, `build.mill` `CommonTests`)
+## Libraries (Mill, `build.mill` `CommonTests` and `features`)
 
 | Library | Version | Use |
 |---------|---------|-----|
-| `org.scalameta::munit-scalacheck` | 1.3.1 | `ScalaCheckSuite`, `property(...)`, `Prop.forAll` |
-| `org.typelevel::scalacheck-effect-munit` | 2.1.0 | `ScalaCheckEffectSuite`, `PropF.forAllF` for `IO` properties |
-| `org.typelevel::cats-effect-testkit` | 3.7.1 | `TestControl` virtual clock |
+| `org.scalameta::munit-scalacheck` | 1.3.1 | ScalaCheck `Gen`, `Prop.forAll`, `Shrink` |
+| `com.chilipiper::allium-scalacheck` | 0.1.0 | `PropertyCheck.run` inside a Gherkin step |
+| `org.typelevel::cats-effect-testkit` | 3.7.1 | `TestControl` virtual clock (`features-typelevel`) |
 
-Mix: `class S extends CatsEffectSuite with ScalaCheckEffectSuite`, then
-`test("..."): PropF.forAllF(gen)(x => io.map(assert...))`.
+Since 2026-12-06 the properties are "for any" scenarios; `scalacheck-effect-munit` is removed.
+Effectful properties run the program synchronously (`Family.runSync`, `Family.runVirtual`).
 
 ## Test inventory
 
 | Suite | Strategy | What it checks |
 |-------|----------|----------------|
-| `modules/core/test/src/reactors/TimePropertySuite.scala` | algebraic laws | `Tag` order = lexicographic `(time, microstep)`, total, transitive; `delay` strictly increasing and monotone in tag and duration; `delay(0)` = next microstep; `Duration.show` ↔ `Duration.of` round trip, largest unit; literals; unit aliases; `Forever` absorbs `+` |
-| `modules/runtime-typelevel/test/src/reactors/NetworkPropertySuite.scala` | model-based | runtime output of a random network = `RandomNetworks.simulate` (reference simulator written from LF semantics) |
-| same | metamorphic | `workers = 1` vs `2/4/8` give equal traces; real-time mode under a virtual clock with a random scheduler seed and 1/2/4 workers = fast mode (now feature 008); with a deadline on every reaction and a virtual clock, no handler runs and the trace equals the plain one (now feature 009) |
+| `features/001-logical-time` (was `TimePropertySuite`) | algebraic laws | `Tag` order = lexicographic `(time, microstep)`, total, transitive; `delay` strictly increasing and monotone in tag and duration; `delay(0)` = next microstep; `Duration.show` ↔ `Duration.of` round trip, largest unit; literals; unit aliases; `Forever` absorbs `+` |
+| `features/004-precedence-and-levels` (was `NetworkPropertySuite`) | model-based | runtime output of a random network = `RandomNetworks.simulate` (reference simulator written from LF semantics) |
+| same, `features/008-startup-shutdown-stop`, `features/009-deadlines` | metamorphic | `workers = 1` vs `2/4/8` give equal traces (004); real-time mode under a virtual clock (`Family.runVirtual`) with a random scheduler seed and 1/2/4 workers = fast mode (008); with a deadline on every reaction and a virtual clock, no handler runs and the trace equals the plain one (009) |
 | same | graph oracle | causality loop iff the reaction graph has a cycle; levels = longest path; precedence = declaration order inside a reactor + every reaction of the source before every reaction of the target of an undelayed edge |
 | same | shrinker | `Shrink[NetSpec]` keeps every generator invariant (`RandomNetworks.valid`) |
 | `features/010-modes`, `features/011-banks-and-multiports` (Gherkin "for any" scenarios, both families; were in `NetworkPropertySuite` until 2026-12-06) | metamorphic | each member of a bank of 1–3 copies = the network alone; modes: a copy in the initial mode stops at the switch, a copy in the reset target starts fresh at `(switch, 1)`; after a `history` return the old copy continues, shifted by the time away |
@@ -64,7 +64,7 @@ the reference simulator, the graph oracle and the LF printer. `lf.test` depends 
 
 1. **Bug, fixed**: `Assembly` skipped every precedence self edge (`r != p.order`), so a reaction
    whose output reaches its own trigger through a parent connection was accepted. Now only a
-   direct read of the written port is exempt. Regression test in `RuntimeSuite`. Mutation check:
+   direct read of the written port is exempt. Regression scenario in `features/004-precedence-and-levels`. Mutation check:
    reverting the fix makes 2 properties fail.
 2. **Reference model was wrong, runtime right**: two `after 10 ms` events from `(14 ms, 0)` and
    `(14 ms, 1)` both map to `(24 ms, 0)` (positive delay resets the microstep). The runtime moves
@@ -121,16 +121,16 @@ constraint has a comment in `AstGen.scala`. Never add one without such a reason.
 ## How to run
 
 ```sh
-./mill runtime-typelevel.test.testOnly reactors.NetworkPropertySuite
-./mill features-typelevel.test + features-zio.test   # "for any" scenarios of the features
-./mill features-typelevel.test + features-zio.test   # LF parser and formatter properties, as scenarios
+./mill features-typelevel.test + features-zio.test   # every "for any" scenario, both families
+./mill features-typelevel.test.testOnly reactors.features.typelevel.TypelevelFeaturesSuite -- '*004*'
 ```
 
-The LF parser, formatter and differential properties are "for any" scenarios that run on both
-families (`PropertyCheck.run` in a step).
+Every property is a "for any" scenario that runs on both families (`PropertyCheck.run` in a
+step, allium-scalacheck); the munit property suites are deleted (2026-12-06).
 
-A failure prints `Failing seed: ...`. To replay it, temporarily add
-`override def scalaCheckInitialSeed = "<seed>"` to the suite.
+A failure returns `PropertyFailed` with the shrunk counterexample; the step fails with it.
+`PropertyCheck.run(name, prop, minSuccessfulTests)` (allium-scalacheck 0.1.0) takes no seed, so to
+replay a failure, copy the counterexample into a fixed-input scenario (a regression scenario).
 
 ## See Also
 

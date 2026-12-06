@@ -67,8 +67,8 @@ reaction(in).effects(out)(out.set(in.get))
 ## TCP transports
 
 Both families have a `TcpTransport` with one wire protocol, so nodes of different families can
-form one federation (test `crosscheck/CrossFederationSuite`: RTI and federate 0 on fs2, federates
-1 and 2 on zio-blocks; trace and final tags equal the twin's).
+form one federation (the `@cross` scenarios of feature 028, rule `MixedFederationMatchesTwin`, run by `crosscheck`:
+RTI and federate 0 on fs2, federates 1 and 2 on zio-blocks; trace and final tags equal the twin's).
 
 - **Addresses.** `Transport.addresses(asm)`: federates at their `at` host, the RTI at the
   federation's `rti` host. A network transport needs fixed ports (`Transport.checkPorts`); the

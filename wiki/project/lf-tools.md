@@ -161,7 +161,7 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - Examples: `modules/examples-common/lf/FederatedPipeline.lf` and
   `ResilientFederation.lf` (federated + `mutation` + `@supervise` + `@maxwait` + watchdog +
   modes; see [Feature Interplay](feature-interplay.md)), run by both `examples-*` suites and
-  across runtimes in `crosscheck/CrossFederationSuite`.
+  across runtimes in the `@cross` scenarios of feature 028.
 
 ## Scala → LF (`LfExporter.toLf`)
 

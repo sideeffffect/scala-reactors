@@ -598,3 +598,15 @@
 - Scala Project Setup: module table lacked `features`, `features-typelevel`, `features-zio` (added from `build.mill`); versions gained cucumber-scala 9.3.0 and scala-allium 0.1.0.
 - Note: Allium Features has `> Raw: none` although it cites the scala-allium README and the Allium language reference; owner decision plus first-hand setup, so left as is.
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] learn | All 28 features in Allium + Gherkin
+- 28 features (001–028): 827 obligations, 528 scenarios per family, all munit suites ported and deleted; `@cross` scenarios of 028 run in `crosscheck` (was `CrossFederationSuite`).
+- Bugs fixed on the way: mode reset reaction now runs on the first reset entry; shutdown runs in every mode ever active; four `lfs` CLI fixes.
+- Finding: the assembly adds precedence edges to all later reactions of a reactor, lfc only to the next one (same order, more edges).
+- Open question: should physical actions keep a program alive without `keepalive`? LF handbook and reactor-c disagree.
+- Gotchas: `./mill a.test + b.test` (without `+` Mill passes `b.test` as an argument); Cucumber passes with 0 scenarios (runner now fails); a step text shared by features must live once in `World` (ambiguous step otherwise).
+- Updated: project/allium-features.md, project/runtime-implementation.md, project/feature-interplay.md, project/federation-implementation.md, project/lf-tools.md, skills/property-based-testing.md, reactors/mutations.md, scala/project-setup.md
+
+## [2026-12-06] lint | stale suite names
+- Rewrote every live reference to deleted munit suites to point at feature scenarios; historical mentions keep a "(was …)" note.
+- Script: `python3 scripts/wiki-lint.py`.

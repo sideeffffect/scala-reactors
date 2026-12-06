@@ -70,6 +70,7 @@ flowchart LR
   feat --> zio["features-zio.test<br/>Glue extends AllSteps"]
   steps["steps/*Steps.scala<br/>(traits over Family)"] --> tl
   steps --> zio
+  feat -->|"@cross only"| cross["crosscheck.test<br/>CrossGlue: both families"]
 ```
 
 - `modules/features/test/src/reactors/features/`: `Family` (runtime, parser, `lfs` of one
@@ -82,6 +83,44 @@ flowchart LR
 - The gate downloads the pinned `allium` CLI (3.7.2, `Release.latest` of scala-allium 0.1.0) to
   `out/allium-cli`. The local `allium` may be older; use `out/allium-cli/3.7.2/allium` for the
   same diagnostics as CI.
+
+## Status (2026-12-06)
+
+All 28 features exist 1:1:1. `allium plan` gives 827 obligations: 196 `rule_success`, 208
+`rule_failure`, 46 `rule_entity_creation`, 95 `invariant`, 15 `config_default`, 8 `derived`,
+3 `projection` (all covered by scenarios) and 256 shape obligations (`entity_fields`,
+`entity_optional`, `entity_relationship`; out of scope). 528 scenarios run per family
+(Scenario Outline rows counted), plus 5 `@cross` scenarios. Every old munit suite is ported and
+deleted; `./mill __.test` runs only `CoverageGateSuite`, the two family runners and
+`CrossFeaturesSuite` (about 45 s per family).
+
+Found while specifying (each with a scenario):
+
+- Modes (reactor-c `modes.c`): `reaction(reset)` did not run on the first reset entry; shutdown
+  ran only in the active mode (now: every mode that was ever active). Fixed in `Engine.scala`.
+- `lfs`: missing file/directory threw (now code 1 with a message); `fmt --check` printed an empty
+  stderr line; `gen-lf` took a generated class's companion for a `Main` object; `gen-lf` of a
+  non-`Reactor` class threw `ClassCastException`. Fixed in `Lfs.scala`.
+- The precedence graph has an edge from each reaction to every later reaction of its reactor
+  (lfc: only to the next one); order and levels are the same ([Precedence Graph](../reactors/precedence-graph.md)).
+
+Open question (no decision recorded): keepalive with physical actions. The LF handbook says a
+program with a physical action does not starve; reactor-c `_lf_next_locked` and this runtime stop
+on an empty queue unless `keepalive`. Documented in `docs/features/007-physical-actions.md` and
+[Actions and Timers](../reactors/actions-and-timers.md).
+
+## How the specs were written (skill)
+
+1. Infrastructure and one pilot feature first (005-timers): it fixed the file shapes, the step
+   conventions and the gate.
+2. Then one agent per group of 3–4 related features, each in its own git worktree, with one brief:
+   read the wiki and raw sources, write spec → `allium plan` → scenarios → steps, port the old
+   tests named in the brief, delete them, run all checks, commit, report.
+3. Merge the branches one by one. Conflicts were only in shared files: `AllSteps.scala`
+   (regenerate the `with` list from `trait *Steps` in `steps/`), old suites that two agents cut
+   (both sides deleted cases: drop both sides), wiki articles (combine by hand).
+4. After merging: compile (trait member clashes between step traits: rename), run both family
+   runners (cross-feature ambiguous step texts: keep one shared step in `World`), then the gate.
 
 ## Gotchas
 
@@ -102,6 +141,12 @@ flowchart LR
 - Cucumber expressions: `worker(s)` is optional text; `{durations}` takes a bare list, not a
   quoted string.
 
+- Two step traits that define the same step text (or member name) work alone and fail once
+  mixed into `AllSteps`: Cucumber reports "matches more than one step definition"; Scala reports
+  an override clash. Shared steps (`the run ends at the tag (d, m)`) live in `World`.
+- `@cross` scenarios need both families in one JVM; `FeatureRunner.tags` is `not @cross` and
+  `crosscheck.CrossFeaturesSuite` runs only `@cross` (glue `CrossGlue extends CrossSteps`).
+- `./mill a.test b.test` runs only `a.test` (b is an argument); use `./mill a.test + b.test`.
 - Cucumber passes with 0 scenarios (wrong glue package or path): `FeatureRunner` fails on
   `0 scenarios`.
 - `ZIO`: `Resource.use` returning `RunResult` needs `given Unscoped[RunResult]` from package

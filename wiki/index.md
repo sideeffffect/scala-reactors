@@ -13,7 +13,7 @@ Research plan, decisions, open questions and status.
 | [LF Tools](project/lf-tools.md) | Two LF parsers (cats-parse, hand-written; differential on 1304-file corpus), formatter (full grammar), validator, LF→Scala and Scala→LF generators, diagrams, `lfs` CLI, Scala target conventions (traits for inheritance, generics, banks), conformance suite, mutations | 2026-12-06 |
 | [Deterministic Supervision](project/deterministic-supervision.md) | Faults (crash, deadline miss, watchdog expiry, tardy) as logical events; OTP-style restart/stop/escalate, one-for-one/all/rest, intensity in logical time, fallback mode; `@supervise`, `@deadline_fault`, `@maxwait`; Primary/Backup example; decisions, gotchas | 2026-12-06 |
 | [Federation Implementation](project/federation-implementation.md) | Scala federations: `Federation`/`federate`/`link` (Codec, after, absentAfter, maxwait), frames and transports, decentralized and centralized (RTI, TAG/PTAG) coordination, tardy, stop consensus; PR #4 alignment; decisions, gotchas | 2026-12-06 |
-| [Allium Features: Spec, Document, Scenarios](project/allium-features.md) | Every feature 1:1:1 as Allium spec, Markdown doc, Gherkin scenarios on both families; feature list, owner answers, build (Family, AllSteps, FeatureRunner, CoverageGateSuite), gotchas | 2026-12-06 |
+| [Allium Features: Spec, Document, Scenarios](project/allium-features.md) | Every feature 1:1:1 as Allium spec, Markdown doc, Gherkin scenarios on both families; 28 features, 827 obligations, 528 scenarios per family; owner answers, build (Family, AllSteps, FeatureRunner, CoverageGateSuite, @cross), bugs found, keepalive open question, multi-agent skill, gotchas | 2026-12-06 |
 | [Feature Interplay](project/feature-interplay.md) | How mutations, supervision, enclaves, watchdogs and federation compose: interaction matrix with tests, restart restores declared structure, static enclave/federate edges, federate faults stop the federation, concurrency design (StructureLog, RW lock), ResilientFederation example (all features in LF and DSL), bugs, gotchas | 2026-12-06 |
 
 ## reactors
@@ -22,12 +22,12 @@ The Reactor model, Lingua Franca, reactions, ports, actions, timers.
 
 | Article | Summary | Updated |
 |---------|---------|---------|
-| [Reactor Model](reactors/reactor-model.md) | Core model: components, reaction triggers/sources/effects, tags, one-tag execution, ports, startup/shutdown/termination | 2026-12-02 |
-| [Actions and Timers](reactors/actions-and-timers.md) | Timers, logical and physical actions, exact tag rules: min_delay, min_spacing, defer/drop/replace/update policies | 2026-12-02 |
-| [Action Collision Semantics](reactors/action-collision-semantics.md) | Two events of one action at one tag: thesis Algorithm 2 vs handbook vs reactor-c/uc/cpp/ts/rs code; cross-target experiment; decision: pile-up | 2026-12-02 |
+| [Reactor Model](reactors/reactor-model.md) | Core model: components, reaction triggers/sources/effects, tags, one-tag execution, ports, startup/shutdown/termination | 2026-12-06 |
+| [Actions and Timers](reactors/actions-and-timers.md) | Timers, logical and physical actions, exact tag rules: min_delay, min_spacing, defer/drop/replace/update policies | 2026-12-06 |
+| [Action Collision Semantics](reactors/action-collision-semantics.md) | Two events of one action at one tag: thesis Algorithm 2 vs handbook vs reactor-c/uc/cpp/ts/rs code; cross-target experiment; decision: pile-up | 2026-12-06 |
 | [Precedence Graph](reactors/precedence-graph.md) | Reaction precedence edges, levels (Kahn), causality-loop detection and fixes, deadline inference; Scala port DAG | 2026-12-06 |
 | [Lingua Franca](reactors/lingua-franca.md) | LF language and tools: grammar, target status (no JVM target), lfc/lfd/lff, VS Code, examples | 2026-12-02 |
-| [LF Advanced Features](reactors/lf-advanced-features.md) | after/physical connections, deadlines, modes, multiports/banks, generics, maxwait/tardy, watchdogs, enclaves, lf_async/lf_await, mutations | 2026-12-02 |
+| [LF Advanced Features](reactors/lf-advanced-features.md) | after/physical connections, deadlines, modes, multiports/banks, generics, maxwait/tardy, watchdogs, enclaves, lf_async/lf_await, mutations | 2026-12-06 |
 | [Reactors as a Deterministic Coordination Layer](reactors/deterministic-coordination-layer.md) | Lohstroh 2020 dissertation talk: semantics, deadlines/EDF, level + chain ID, Savina vs Akka, federation, mutations | 2026-12-02 |
 | [Mutations in the Scala Runtime](reactors/mutations.md) | Pure `Mutation` values (create/delete/connect/disconnect), thesis priorities (L7), apply after the level, reassemble and remap by identity, incremental levels on a reaction+port DAG with property tests, declaration rule, DynamicBank, LF `mutation` syntax, Sieve/ActorCreation, gotchas, rejected alternatives | 2026-12-06 |
 
@@ -41,7 +41,7 @@ Deterministic concurrency, logical vs physical time, causality, formal semantics
 | [Determinate vs Deterministic](determinism/determinate-vs-deterministic.md) | Two notions (I/O determinacy vs unique internal execution), Lu & Scott degrees, who uses which word, Lee's one-word view, Hewitt's indeterminacy, meaning for a reactor runtime | 2026-12-02 |
 | [Classic Determinacy Theory](determinism/classic-determinacy-theory.md) | Karp–Miller, Van Horn, Patil, Kahn, Kahn–MacQueen, Brock–Ackerman, Milner confluence, CSP refusals; composition lessons | 2026-12-02 |
 | [Determinism as a Property of Models](determinism/determinism-as-model-property.md) | Lee ICFP 2026 talk: determinism is a model property; Reflex Game demo; performance claims; CAL/Spanner Q&A | 2026-12-02 |
-| [Logical Time, Tags and Superdense Time](determinism/logical-time.md) | Logical vs physical time, tags (t, m), microsteps, multiple timelines, LET generalization, Zeno | 2026-12-02 |
+| [Logical Time, Tags and Superdense Time](determinism/logical-time.md) | Logical vs physical time, tags (t, m), microsteps, multiple timelines, LET generalization, Zeno | 2026-12-06 |
 | [Fixed-Point Semantics of Reactors](determinism/fixed-point-semantics.md) | Reactor network as one function on signals; Cantor metric, generalized ultrametric, causality-loop rejection | 2026-12-02 |
 | [Reactor Formalization](determinism/reactor-formalization.md) | Formal reactor/reaction/action tuples, set/schedule/next algorithms; CyPhy 2019 vs thesis vs Lean | 2026-12-02 |
 | [Formal Verification of Reactors](determinism/formal-verification-of-reactors.md) | Lean semantics with progress and determinism theorems; LF Verifier (UCLID5, Safety MTL) | 2026-12-02 |
@@ -91,8 +91,8 @@ Scala 3 skills, library APIs, idioms and gotchas.
 
 | Article | Summary | Updated |
 |---------|---------|---------|
-| [Scala Project Setup](scala/project-setup.md) | Mill modules under modules/ (shared core/lfsyntax, typelevel and zio-blocks runtimes and parsers, crosscheck), versions, flags, commands, CI, Mill gotchas | 2026-12-05 |
-| [cats-parse Gotchas](scala/cats-parse-gotchas.md) | Backtracking, `~` vs `*>` precedence, error offsets, LF time ambiguity, corpus testing skill | 2026-12-02 |
+| [Scala Project Setup](scala/project-setup.md) | Mill modules under modules/ (shared core/lfsyntax, typelevel and zio-blocks runtimes and parsers, crosscheck), versions, flags, commands, CI, Mill gotchas | 2026-12-06 |
+| [cats-parse Gotchas](scala/cats-parse-gotchas.md) | Backtracking, `~` vs `*>` precedence, error offsets, LF time ambiguity, corpus testing skill | 2026-12-06 |
 | [Scala Implementation Gotchas](scala/implementation-gotchas.md) | Macros (val names, source capture of closures/constants), name clashes, trait initialization order, unused context bounds, eager IO, blocking reactions vs IO.sleep timers, race hunting | 2026-12-05 |
 | [ZIO Blocks](scala/zio-blocks.md) | zio-blocks (0.0.57; snapshots repo) async/scope/streams: next- artifacts and -experimental, eager Async, inline nested wake on commonPool (starvation, swallowed StackOverflowError; upstream issue #2039, PRs #2041 (NonFatal, merged), #2040 (stacked fix, merged; in 0.0.57, `later` hop removed) and #2057 (fatal swallowed by outer catch-all, open)), eager `ensuring` finalizer (no bug), 3.10.1 `Catching Throwable` from inline methods (#2064, #2065), DCA unused param, Unscoped, macro warnings, parser options (no parser module; zio-parser needs ZIO core) | 2026-12-05 |
 | [JVM Reactor Landscape](scala/jvm-reactor-landscape.md) | No JVM LF runtime/target exists; Akka/Pekko, cats-effect, fs2, ZIO, Gears and their test kits | 2026-12-02 |
@@ -106,5 +106,5 @@ Repeatable procedures.
 | Article | Summary | Updated |
 |---------|---------|---------|
 | [Skill: Ingest a YouTube Talk](skills/ingest-youtube-talk.md) | yt-dlp json3 procedure and scripts to get a clean timestamped transcript; gotchas | 2026-12-02 |
-| [Skill: Property-Based Testing](skills/property-based-testing.md) | Model-based, metamorphic, differential and fuzz tests (ScalaCheck): random multi-reaction networks vs reference simulator, actions and min_spacing model, banks, modes, scheduler seeds, shrinking, AST round trip; 3 bugs found, test-model errors, gotchas | 2026-12-02 |
+| [Skill: Property-Based Testing](skills/property-based-testing.md) | Model-based, metamorphic, differential and fuzz tests (ScalaCheck): random multi-reaction networks vs reference simulator, actions and min_spacing model, banks, modes, scheduler seeds, shrinking, AST round trip; 3 bugs found, test-model errors, gotchas | 2026-12-06 |
 | [Skill: Share a Scala Reproducer](skills/share-scala-repro.md) | scala-cli repro plus Scastie snippet via the REST API (`/api/save` JSON shape, checking the run, 30 s limit, sys.exit trap, Scala-CLI timeout) | 2026-12-02 |

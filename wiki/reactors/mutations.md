@@ -114,8 +114,8 @@ Code: `modules/core/src/reactors/Dag.scala` (`Dag`, `DagDelta`),
   undelayed connections, plus priority edges and L7 edges.
   `level(v) = max over predecessors p of level(p) + weight(p)`. These are exactly the levels of
   the old reaction-only graph, and `precedence` contracts the ports away again. The existing
-  property tests (`NetworkPropertySuite`, precedence equals the model; differential suite against
-  the LF validator) pass unchanged.
+  property tests (`NetworkPropertySuite`, precedence equals the model, now feature 004; differential
+  suite against the LF validator, now feature 022) pass unchanged.
 - Each reactor contributes its own nodes and edges (`Contribution`). A connection is one edge
   and a deletion removes nodes, so a mutation changes only the contributions of the reactors it
   touches. reactor-ts instead adds the edge to the global graph and searches it for a cycle;
