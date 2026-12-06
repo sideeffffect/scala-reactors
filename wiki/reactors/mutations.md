@@ -1,0 +1,183 @@
+# Mutations in the Scala Runtime: Design and Decisions
+
+> Sources: Lohstroh, 2020-12-21; lf-lang GitHub issues and branches, collected 2026-12-06; own implementation and experiments, 2026-12-06
+> Raw: [Lohstroh thesis](../../raw/papers/2020-12-21-lohstroh-phd-thesis-reactors.md); [reactor-ts canConnect](../../raw/runtimes/2026-12-06-reactor-ts-mutation-sandbox-canconnect-source.md); [reactor-cpp mutations branch](../../raw/runtimes/2026-12-06-reactor-cpp-mutations-branch-source.md); [LF mutation issues](../../raw/lingua-franca/2026-12-06-lf-github-mutations-dynamic-creation-issues.md)
+
+## Overview
+
+The Scala runtime supports **mutations**: reactions that create and delete child reactors and
+add or remove connections at run time. A mutation returns a pure `Mutation[A]` value. The engine
+applies it at the tag of the mutation, after the mutation's level. It then reassembles the
+program and moves all run-time state to the new element ids. Levels are recomputed
+incrementally: only downstream of the change, on a DAG of reactions and ports. Created reactors
+run startup at the same tag. Deleted reactors run shutdown at that tag and vanish after it.
+Both runtimes and any worker count give the same trace.
+
+## API
+
+Code: `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`),
+`modules/core/src/reactors/Model.scala` (`Reactor.mutation`, `MutationBuilder`, `Body.Mutate`).
+
+```scala
+final class Spawner extends Reactor:
+  val t = timer(Duration.Zero, 10.ms)
+  val n = state(0)
+  val sink = child(Sink())
+  mutation(t) { v =>
+    for
+      w <- Mutation.create(s"w${v(n)}", Worker(v(n)))   // typed handle: the Worker itself
+      _ <- Mutation.connect(w.out, sink.in)
+      _ <- Mutation.effects(n := v(n) + 1)              // ordinary effects
+    yield ()
+  }
+```
+
+- `mutation(triggers*)` has the same `uses`, `effects` and `named` as `reaction`. The body is
+  `View => Mutation[Any]`: pure, like `reaction(...).pure`.
+- `Mutation[A](value, changes, effects)` is a writer monad. `create(name, r)` returns `r`, so a
+  created reactor is its own typed handle (no `getReactor` lookup as in reactor-ts). Other
+  constructors: `delete`, `connect` (also `after`, `connectPhysical`), `disconnect`, `effects`,
+  `traverse`, `unit`, `pure`; `*>` and `<*` sequence.
+- Capability scoping comes from the type: a normal reaction returns `Effects`, which cannot
+  carry a `Change`. Only a mutation body may return a `Mutation`.
+
+## Semantics
+
+- **When.** The engine collects the `Change`s of all mutations of one level. It applies them in
+  reaction order after the level commits, then reassembles. Batch membership does not depend on
+  the worker count, so the result does not either.
+- **Priority** (thesis Remark 4 and Algorithm 9). In each reactor, mutations come before its
+  reactions, in declaration order. Each reaction of a reactor depends on the last mutation of its
+  nearest ancestor that has mutations (L7). So a mutation runs before every reaction of every
+  reactor it contains, including reactors it creates. These edges exist only when a mutation
+  exists; programs without mutations keep their old levels.
+- **Create.** `Change.Create(name, r)` adopts `r` as a child of the mutation's reactor (in the
+  mutation's mode). Startup reactions, initial modes and zero-offset timers of the subtree fire at
+  the current tag. Other timers start at the current time plus their offset.
+- **Delete.** Only a child outside a bank can be deleted. Its subtree runs shutdown at this tag.
+  At the end of the tag the subtree disappears with every connection of the parent that touches
+  it. Events of its timers and actions, and values in flight on its delayed connections, are
+  dropped.
+- **Connect / disconnect.** Changes are local to the mutation's reactor, with the containment
+  rules of a static `connect`. A new connection carries a value that its source already has at
+  this tag (thesis Algorithm 7, line 26). A delayed one schedules that value.
+- **Declaration rule** (deviation from the thesis). The thesis allows connecting only ports in
+  the mutation's sources/effects or of reactors it created. Here an **own output** as a
+  destination must be a declared effect. Its readers are outside, and only that declaration
+  orders them after the mutation. Ports of contained reactors need no declaration, because L7
+  already orders all their reactions after the mutation. Reason: with L7, declaring a child
+  output as a source is always a causality loop (child reaction → mutation → child reaction), so
+  the thesis rule would forbid wiring static children at all.
+- **Rejection.** A change that breaks assembly (causality loop, two sources, bad containment,
+  undeclared own output, duplicate child name, reusing a reactor) fails the run with a
+  `ReactorError` that names the mutation and the tag. The check is global acyclicity of the new
+  graph, not the thesis's "causality interface unchanged" check. Global acyclicity is enough
+  because the whole program is reanalysed.
+- **Safety net.** In programs with mutations the engine records which reactions ran at the
+  current tag. Triggering one of them again throws. The priorities make this unreachable; the
+  check guards the engine.
+
+## Engine implementation
+
+Code: `modules/core/src/reactors/Engine.scala`, `Scheduler.mutate`, `start`, `propagate`,
+`removeDying`, `remap`.
+
+- `Buffer.changes` carries the changes from `runOne` to `commit`. `commit` calls `mutate` after
+  the normal effects of the batch.
+- `Assembly.reassemble(old, touched)` rebuilds the id tables (linear). It recomputes the DAG
+  contributions only of `touched` reactors (and new ones) and calls `Dag.update`.
+- `remap` moves port values and epochs, action values, last tags, timer epochs, states (new ones
+  get `init()`), triggered/ran bits, `startupDone`, queued events, mode stashes and pending
+  delayed outputs. It matches elements by identity: ports, timers, actions, states, reactions, and
+  edges by (source, destination) port.
+- A physical event names its `Action`, not an id (`Phys(action, ...)`), so an event raised on a
+  foreign thread during a reassembly still finds its action. `Program.schedule` with a single
+  enclave goes to enclave 0, so physical actions of created reactors work.
+- Restrictions (assembly error): no mutations together with enclaves or watchdogs. Both keep
+  per-element state on other threads (coordinator upstream sets; watchdog generations read by
+  timer threads), and `remap` does not handle that state yet. Created reactors cannot be
+  enclaves.
+
+## Incremental levels
+
+Code: `modules/core/src/reactors/Dag.scala` (`Dag`, `DagDelta`),
+`modules/core/src/reactors/Assembly.scala` (`Assembly.contribution`, `contract`,
+`inferDeadlines`).
+
+- The precedence graph is a node-weighted DAG over reactions (weight 1) and ports (weight 0):
+  port → reaction for triggers and sources, reaction → port for effects, port → port for
+  undelayed connections, plus priority edges and L7 edges.
+  `level(v) = max over predecessors p of level(p) + weight(p)`. These are exactly the levels of
+  the old reaction-only graph, and `precedence` contracts the ports away again. The existing
+  property tests (`NetworkPropertySuite`, precedence equals the model; differential suite against
+  the LF validator) pass unchanged.
+- Each reactor contributes its own nodes and edges (`Contribution`). A connection is one edge
+  and a deletion removes nodes, so a mutation changes only the contributions of the reactors it
+  touches. reactor-ts instead adds the edge to the global graph and searches it for a cycle;
+  reactor-cpp clears and rebuilds the whole graph.
+- `Dag.update` applies a delta. It finds the nodes reachable from the change (new nodes, targets
+  of added or removed edges, successors of removed nodes). It runs Kahn's algorithm only on them,
+  with predecessor levels outside the set fixed. Nodes outside the set keep their level, because
+  their predecessor sets and predecessor levels did not change. A cycle introduced by the change
+  must pass through an added edge, so it lies inside the set, and Kahn leaves its nodes over.
+- The old global `reach` closure per writer (superlinear) is gone. Inferred deadlines are an
+  iterative post-order pass over the DAG (linear; long chains of created reactors would overflow
+  a recursive one).
+- Tests (`modules/core/test/src/reactors/IncrementalLevelsSuite.scala`): `Dag.update` equals
+  `Dag.build` on random graphs and deltas (300 cases, including cycle-closing edges and
+  re-weighted nodes). `Assembly.reassemble` equals `Assembly.of` after random sequences of
+  create / connect (delayed or not) / disconnect / delete. Both checks fail when a seed of the
+  update (targets of removed edges) is removed on purpose.
+- Remaining cost: the id tables, arrays and validation are still rebuilt in O(program size) per
+  tag that mutates. Only levels and the cycle check are incremental.
+
+## Patterns and gotchas
+
+- **A mutation cannot react to its own children in the same tag.** `mutation(child.out)` is a
+  causality loop by L7. Put a reaction in between that schedules a logical action, and trigger
+  the mutation with the action. It runs one microstep later. Sieve example: the collector's
+  `found` output → reaction → `prime` action → mutation appends a filter
+  (`MutationContract.scala`, `Sieve`).
+- **Replace a source in one tag:** `disconnect` the old one first. Deletion removes connections
+  only at the end of the tag, so connecting a new reactor to a port the deleted one still feeds
+  is "two sources".
+- **A deleted child's name stays taken until the end of the tag**, so you cannot create a new
+  child with the same name in the same tag.
+- A program with a timeout ends at `(last event, +1 microstep)` when the queue runs empty
+  before the timeout. Live created reactors run shutdown there.
+
+## Tests
+
+- `modules/core/test/src/reactors/MutationContract.scala`: abstract suite. Both runtimes extend
+  it (`TypelevelMutationSuite`, `ZioMutationSuite`): startup at the creation tag; shutdown at the
+  deletion tag, then the reactor is gone; a new connection carries a present value; connect
+  then disconnect; causality-loop rejection; undeclared own output; L7 loop at assembly;
+  `workers` 2/4/8 give the trace of 1 (property).
+
+## Alternatives rejected
+
+- **Imperative mutation sandbox (reactor-ts `MutationSandbox`).** Changes happen during the
+  body, so with `workers > 1` their order would depend on thread timing, unless the engine
+  serializes mutations. A pure description is interpreted at one deterministic point.
+- **Free monad / deferred construction with handles resolved later.** Not needed: a Scala
+  reactor is a plain object that declares its elements in its constructor, so the created
+  instance is the handle. A writer (value + changes + effects) is enough.
+- **Context-function capability (`Mutator ?=> ...`) for `create`/`connect`.** Descriptions are
+  inert values, so a capability would protect nothing that the result type does not already
+  protect.
+- **Apply changes at the end of the tag; start created reactors at the next microstep.**
+  Simpler, but it breaks the thesis: created reactors start at the creation tag, and every
+  contained reactor reacts to events present at that tag.
+- **Global re-check per change (reactor-ts) or full rebuild (reactor-cpp).** Correct but does not
+  scale (reactor-ts #137). Replaced by per-reactor contributions plus `Dag.update`.
+- **Casting ports to writable in a mutation (reactor-ts #223).** Not possible: a mutation writes
+  ports only through declared effects, and every connection becomes a graph edge that is checked.
+
+## See Also
+
+- [Dynamism, Location Transparency and Supervision](../concurrency/dynamism-location-supervision.md)
+- [Precedence Graph](precedence-graph.md)
+- [LF Advanced Features](lf-advanced-features.md) (Mutations)
+- [Runtime Implementation](../project/runtime-implementation.md)
+- [reactor-ts Runtime](../scheduling/reactor-ts-runtime.md)
+- [Reactor Formalization](../determinism/reactor-formalization.md)

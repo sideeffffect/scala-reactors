@@ -92,7 +92,16 @@ Design observations, not LF facts.
 - Level-based execution is a simple first scheduler. A later version can use per-reaction
   dependency counters for finer parallelism.
 
+## Scala implementation
+
+- `Assembly` builds the graph with ports as zero-weight nodes, so a connection is one edge and
+  levels are the same as on the reaction-only graph. Mutations add the thesis edges "mutations
+  first" and "nearest ancestor mutation before contained reactions", and recompute levels only
+  downstream of a change. See [Mutations](mutations.md).
+
 ## See Also
+
+- [Mutations in the Scala Runtime](mutations.md)
 
 - [Runtime Implementation](../project/runtime-implementation.md): levels and loop detection in the Scala runtime
 - [Reactor Model](reactor-model.md)

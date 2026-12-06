@@ -267,10 +267,14 @@ enum Body:
   /** Declared without a body (LF reaction declaration). Does nothing. */
   case Empty
 
+  /** Body of a mutation: a pure function from a view to a [[reactors.Mutation]]. */
+  case Mutate(run: View => reactors.Mutation[Any], code: String)
+
   def source: String = this match
     case Imperative(_, s) => s
     case Pure(_, s)       => s
     case Empty            => ""
+    case Mutate(_, s)     => s
 
 final case class Deadline(delay: Duration, handler: Option[Body])
 
@@ -323,6 +327,13 @@ final class Reaction private[reactors] (
     dl = Some(d)
     this
 
+  /** True for a mutation: it may change the structure and runs before the other reactions of its
+    * reactor and before all reactions of the reactors it contains.
+    */
+  def isMutation: Boolean = body match
+    case Body.Mutate(_, _) => true
+    case _                 => false
+
   def fqn: String = s"${owner.fqn}.${label.getOrElse(s"reaction_${index + 1}")}"
   override def toString: String = fqn
 
@@ -351,6 +362,28 @@ final class ReactionBuilder private[reactors] (
 
   /** Reaction declaration without a body. */
   def declared: Reaction = register(Body.Empty)
+
+  def register(body: Body): Reaction =
+    owner.addReaction(label, triggers, sources, effectRefs, body)
+
+/** Builder returned by `mutation(triggers*)`. */
+final class MutationBuilder private[reactors] (
+    owner: Reactor,
+    triggers: Vector[TriggerRef],
+    sources: Vector[SourceRef],
+    effectRefs: Vector[EffectRef],
+    label: Option[String]
+):
+  def uses(s: SourceRef*): MutationBuilder =
+    MutationBuilder(owner, triggers, sources ++ s, effectRefs, label)
+  def effects(e: EffectRef*): MutationBuilder =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ e, label)
+  def named(n: String): MutationBuilder =
+    MutationBuilder(owner, triggers, sources, effectRefs, Some(n))
+
+  /** The body: a pure function from a read-only view to a [[Mutation]]. */
+  inline def apply(inline f: View => Mutation[Any]): Reaction =
+    register(Body.Mutate(f, SourceText.of(f)))
 
   def register(body: Body): Reaction =
     owner.addReaction(label, triggers, sources, effectRefs, body)
@@ -454,6 +487,7 @@ abstract class Reactor:
     if sealedFlag then throw ReactorError(s"$fqn is already assembled; it cannot change")
 
   private[reactors] def seal(): Unit = sealedFlag = true
+  private[reactors] def isSealed: Boolean = sealedFlag
 
   private def add[A](d: Decl, a: A): A =
     checkOpen()
@@ -650,6 +684,32 @@ abstract class Reactor:
       r
     }
 
+  // Structural changes made by mutations at run time (the reactor is sealed by then).
+
+  private[reactors] def adoptDynamic(r: Reactor, name: String, m: Option[Mode]): Unit =
+    r.adopt(this, name, m, None)
+    declBuf += Decl.ChildDecl(name, m, Vector(r), bank = false)
+
+  private[reactors] def removeChild(r: Reactor): Unit =
+    val i = declBuf.indexWhere {
+      case Decl.ChildDecl(_, _, Vector(c), false) => c eq r
+      case _                                      => false
+    }
+    if i >= 0 then
+      val _ = declBuf.remove(i)
+      r.parentRef = None
+
+  private[reactors] def addConnectionDynamic(c: Connection): Unit =
+    declBuf += Decl.ConnectionDecl(c)
+
+  private[reactors] def removeConnections(p: Connection => Boolean): Vector[Connection] =
+    val gone = declBuf.collect { case Decl.ConnectionDecl(c) if p(c) => c }.toVector
+    declBuf.filterInPlace {
+      case Decl.ConnectionDecl(c) => !gone.exists(_ eq c)
+      case _                      => true
+    }
+    gone
+
   private def adopt(p: Reactor, n: String, m: Option[Mode], idx: Option[Int]): Unit =
     if parentRef.isDefined then throw ReactorError(s"$fqn already has a parent")
     parentRef = Some(p)
@@ -705,6 +765,10 @@ abstract class Reactor:
 
   protected def reaction(triggers: TriggerRef*): ReactionBuilder =
     ReactionBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None)
+
+  /** LF `mutation(triggers)`: a reaction that may create, delete, connect and disconnect. */
+  protected def mutation(triggers: TriggerRef*): MutationBuilder =
+    MutationBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None)
 
   private[reactors] def addReaction(
       label: Option[String],

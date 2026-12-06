@@ -477,3 +477,10 @@
 
 ## [2026-12-06] lint | 0 issues
 - Script: `python3 scripts/wiki-lint.py` clean. Heuristic: no article still says the Scala runtime lacks supervision; new article linked from four articles; API example checked against `Model.scala` (`supervise`, `1.sec`, `mode.reset`).
+
+## [2026-12-06] learn | Mutations in the Scala runtime
+- New article: Mutations in the Scala Runtime (design, thesis priorities, declaration-rule deviation, incremental levels, gotchas, rejected alternatives).
+- Updated: Precedence Graph (Scala port DAG), Runtime Implementation (levels, open questions), LF Advanced Features (link), Dynamism, Location Transparency and Supervision (status).
+
+## [2026-12-06] lint | mutations article
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: "No mutations" claims in Runtime Implementation and Dynamism updated; thesis Algorithm 7/9 and Remark 4 checked against the raw thesis; new article linked from four articles.
