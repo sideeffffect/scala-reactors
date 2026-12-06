@@ -1,7 +1,7 @@
 # Logical Time, Tags and Superdense Time
 
-> Sources: Lohstroh, Lee, Edwards, Broman, 2023-05-09; Lohstroh et al. (TECS), 2024-08; Lohstroh, PhD thesis, 2020-12-21; Lohstroh et al. (CyPhy), 2019-10-17; Lohstroh et al. (TECS), 2021-05; Lee & Zheng, 2005-03-09; Lee & Lohstroh, "Generalizing LET", 2023
-> Raw: [Logical Time for Reactive Software](../../raw/papers/2023-05-09-lohstroh-lee-edwards-broman-logical-time-reactive-software.md); [Multiple Timelines (TECS)](../../raw/papers/2024-08-01-lohstroh-deterministic-coordination-multiple-timelines-tecs.md); [PhD thesis](../../raw/papers/2020-12-21-lohstroh-phd-thesis-reactors.md); [CyPhy 2019](../../raw/papers/2019-10-17-lohstroh-reactors-deterministic-model-cyphy.md); [Toward a Lingua Franca](../../raw/papers/2021-05-01-lohstroh-toward-lingua-franca-deterministic-concurrent-systems-tecs.md); [Lee & Zheng 2005](../../raw/papers/2005-03-09-lee-zheng-operational-semantics-hybrid-systems.md); [Generalizing LET](../../raw/papers/lee-lohstroh-generalizing-logical-execution-time.md)
+> Sources: Lohstroh, Lee, Edwards, Broman, 2023-05-09; Lohstroh et al. (TECS), 2024-08; Lohstroh, PhD thesis, 2020-12-21; Lohstroh et al. (CyPhy), 2019-10-17; Lohstroh et al. (TECS), 2021-05; Lee & Zheng, 2005-03-09; Lee & Lohstroh, "Generalizing LET", 2023; reactor-c core/tag.c, 2026-08-07
+> Raw: [Logical Time for Reactive Software](../../raw/papers/2023-05-09-lohstroh-lee-edwards-broman-logical-time-reactive-software.md); [Multiple Timelines (TECS)](../../raw/papers/2024-08-01-lohstroh-deterministic-coordination-multiple-timelines-tecs.md); [PhD thesis](../../raw/papers/2020-12-21-lohstroh-phd-thesis-reactors.md); [CyPhy 2019](../../raw/papers/2019-10-17-lohstroh-reactors-deterministic-model-cyphy.md); [Toward a Lingua Franca](../../raw/papers/2021-05-01-lohstroh-toward-lingua-franca-deterministic-concurrent-systems-tecs.md); [Lee & Zheng 2005](../../raw/papers/2005-03-09-lee-zheng-operational-semantics-hybrid-systems.md); [Generalizing LET](../../raw/papers/lee-lohstroh-generalizing-logical-execution-time.md); [reactor-c tag arithmetic](../../raw/runtimes/2026-12-06-reactor-c-tag-arithmetic.md)
 
 ## Overview
 
@@ -152,10 +152,20 @@ From [Generalizing LET](../../raw/papers/lee-lohstroh-generalizing-logical-execu
   deterministic simulation testing for free.)
 - As built (`modules/core/src/reactors/Time.scala`): `Tag(time: Long, microstep: Long)` is a case
   class (not opaque); `Tag.delay` maps a delay `<= 0` to the next microstep (an LF program cannot
-  write a negative delay), `forever` to `Tag.Forever`. `Duration` is an opaque `Long` with
-  `Forever`-saturating `+`, the LF units with all aliases, and `show` with the largest unit that
-  divides the value. Specified and tested as feature 001
+  write a negative delay), `forever` or an overflow past `Long.MaxValue` to `Tag.Forever`; a delay
+  keeps `Tag.Forever` and `Tag.Never` (`Long.MinValue`, microstep 0). `Duration` is an opaque
+  `Long`; `+` and `-` saturate like reactor-c `lf_time_add` / `lf_time_subtract` (`never` wins
+  over `forever`, overflow gives `forever`, underflow `never`)
+  ([raw](../../raw/runtimes/2026-12-06-reactor-c-tag-arithmetic.md)). LF units with all aliases,
+  and `show` with the largest unit that divides the value. Specified and tested as feature 001
   ([docs/features/001-logical-time.md](../../docs/features/001-logical-time.md)).
+- Until 2026-12-06 `+` and `Tag.delay` wrapped on overflow (a tag near `Long.MaxValue` plus a
+  delay became a tag in the past). The property generators stayed far from the limits, so no test
+  could see it. Lesson: a property generator must reach the boundaries of the domain (limits,
+  `forever`, `never`), or the property proves nothing there.
+- Saturating addition is commutative, but associative only without mixed signs:
+  `(max − 1 + 5) − 10` is `forever`, `max − 1 + (5 − 10)` is finite. Feature 001 states
+  associativity for non-negative values and `never`.
 
 ## Open questions
 

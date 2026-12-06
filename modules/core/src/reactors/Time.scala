@@ -51,9 +51,26 @@ object Duration:
 
   extension (d: Duration)
     def toNanos: Long = d
+
+    /** reactor-c `lf_time_add`: saturates; `never` wins over `forever`. */
     def +(o: Duration): Duration =
-      if d == Forever || o == Forever then Forever else d + o
-    def -(o: Duration): Duration = d - o
+      if d == Never || o == Never then Never
+      else if d == Forever || o == Forever then Forever
+      else
+        val r = d + o
+        if o > 0 && r < d then Forever
+        else if o < 0 && r > d then Never
+        else r
+
+    /** reactor-c `lf_time_subtract`: saturates. */
+    def -(o: Duration): Duration =
+      if d == Never || o == Forever then Never
+      else if d == Forever || o == Never then Forever
+      else
+        val r = d - o
+        if o < 0 && r < d then Forever
+        else if o > 0 && r > d then Never
+        else r
     def *(k: Long): Duration = d * k
     def isZero: Boolean = d == 0L
     def isPositive: Boolean = d > 0L
@@ -109,10 +126,15 @@ extension (n: Int)
 /** A superdense tag: absolute time in ns plus microstep. Ordered lexicographically. */
 final case class Tag(time: Long, microstep: Long):
 
-  /** LF `lf_delay_tag`: delay 0 gives the next microstep; d > 0 gives (t + d, 0). */
+  /** reactor-c `lf_delay_tag`: delay 0 gives the next microstep; d > 0 gives (t + d, 0). Saturates:
+    * `never` stays `never`; `forever` or an overflow gives `forever`.
+    */
   def delay(d: Duration): Tag =
-    if d.toNanos <= 0L then Tag(time, microstep + 1)
-    else if d == Duration.Forever then Tag.Forever
+    if time == Long.MinValue then this
+    else if time == Long.MaxValue then Tag.Forever
+    else if d.toNanos <= 0L then
+      if microstep == Long.MaxValue then Tag.Forever else Tag(time, microstep + 1)
+    else if d == Duration.Forever || time >= Long.MaxValue - d.toNanos then Tag.Forever
     else Tag(time + d.toNanos, 0L)
 
   def nextMicrostep: Tag = Tag(time, microstep + 1)
@@ -123,6 +145,9 @@ final case class Tag(time: Long, microstep: Long):
 
 object Tag:
   val Forever: Tag = Tag(Long.MaxValue, Long.MaxValue)
+
+  /** reactor-c `NEVER_TAG`: earlier than every tag. */
+  val Never: Tag = Tag(Long.MinValue, 0L)
 
   given Ordering[Tag] with
     def compare(a: Tag, b: Tag): Int =
