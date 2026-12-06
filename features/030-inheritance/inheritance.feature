@@ -145,7 +145,7 @@ Feature: Inheritance
       main reactor { b = new B() }
       """
     When the LF validator checks the program
-    Then the validator reports an error that mentions "duplicate name x"
+    Then the validator reports an error that mentions "Cannot extend A due to the following conflicts: x."
 
   @obligation:rule-success.NameConflictRejected
   Scenario: rule NameConflictRejected — a subclass cannot redeclare a state variable or a timer of its base
@@ -157,8 +157,8 @@ Feature: Inheritance
       main reactor { b = new B() }
       """
     When the LF validator checks the program
-    Then the validator reports an error that mentions "duplicate name n"
-    And the validator reports an error that mentions "duplicate name t"
+    Then the validator reports an error that mentions "Cannot extend A due to the following conflicts: n."
+    And the validator reports an error that mentions "Cannot extend A due to the following conflicts: t."
 
   @obligation:rule-success.RedeclaredParameterOverrides @obligation:rule-failure.RedeclaredParameterOverrides.1
   Scenario: rule RedeclaredParameterOverrides — a redeclared parameter takes the subclass's default; an inherited one keeps the base's

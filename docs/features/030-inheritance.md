@@ -8,7 +8,7 @@ classes come in a fixed order, the **chain**; reactions run in chain order.
 |---|---|
 | Spec | [`specs/030-inheritance.allium`](../../specs/030-inheritance.allium) |
 | Scenarios | [`features/030-inheritance/`](../../features/030-inheritance/) |
-| Code | `modules/lf/src/reactors/tools/Elaborator.scala` (`linearize`), `ScalaGenerator.scala` (`reactor`, `allParams`, `directBases`), `Validator.scala` (`checkReactor`: duplicate names over the chain); programs `modules/examples-common/lf/inheritance/`, `conformance/*Inherit*.lf` |
+| Code | `modules/lf/src/reactors/tools/Elaborator.scala` (`linearize`), `ScalaGenerator.scala` (`reactor`, `allParams`, `directBases`), `Validator.scala` (`checkReactor`: name conflicts over the chain); programs `modules/examples-common/lf/inheritance/`, `conformance/*Inherit*.lf` |
 | Wiki | [Lingua Franca](../../wiki/reactors/lingua-franca.md), [LF Tools](../../wiki/project/lf-tools.md) |
 
 ## The chain
@@ -58,8 +58,9 @@ Parameters become class parameters of every class in the chain; a trait declares
   (`DiamondOrder.lf` gives `DBCA`; `RepeatedInheritance.lf`).
 - **InheritedDeadlineHolds**: a base reaction's deadline and handler apply to the subclass
   (`InheritedDeadline.lf`: 1 ms deadline after 5 ms of work runs the handler; 10 s runs the body).
-- **NameConflictRejected**: a port, state variable, timer, action or instance declared in the
-  chain twice is "duplicate name x".
+- **NameConflictRejected**: a port, state variable, timer, action or instance of a base that the
+  subclass declares again is an error: `Cannot extend A due to the following conflicts: x.`
+  (upstream message).
 - **RedeclaredParameterOverrides**: see the deviations.
 
 ```mermaid
@@ -88,11 +89,10 @@ sequenceDiagram
   struct fields of one name. A Scala class cannot have two parameters of one name, and an override
   is the natural reading.
 - **Conflict check.** Upstream checks conflicts between a base and a subclass only for ports,
-  actions and timers ("Cannot extend X due to the following conflicts"); this project checks all
-  named members of the chain (also state and instances), as a repeated state variable does not
-  compile in any target.
+  actions and timers ("Cannot extend X due to the following conflicts"), and lets a subclass timer
+  of a base timer's name pass. This project checks all named members of the chain (also state,
+  instances and a repeated timer name), with the same message: a repeated state variable or timer
+  gives two struct fields of one name, which no C compiler accepts, and a Scala class cannot have
+  two members of one name.
 - **Messages.** Upstream reports one message for both causes ("Problem with superclasses: Either
   they form a cycle or are not defined"); this project names the cause.
-- **Inherited deadline priority** (`DeadlineInherited.lf`) is a property of the GEDF scheduler
-  (a reaction with a deadline goes first among independent reactions). This engine runs a level in
-  reaction order; see 029 "Not covered".

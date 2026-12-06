@@ -12,7 +12,7 @@
 -- Implementation: Elaborator.linearize (structure, validation); ScalaGenerator: each class is a
 -- trait `X.Body` that mixes in the traits of its bases, so Scala's trait linearization initialises
 -- the bases first and a repeated base once (`reactor` and `allParams`); Validator.checkReactor
--- (duplicate names over the whole chain).
+-- ("Cannot extend X due to the following conflicts" over the whole chain).
 
 ------------------------------------------------------------
 -- External Entities
@@ -97,8 +97,8 @@ rule RepeatedBaseOnce {
 
 -- A deadline of an inherited reaction holds in the subclass: if the lag is larger than the
 -- deadline when the reaction starts, its handler runs instead of its body; otherwise the body runs.
--- (Upstream DeadlineInherited.lf tests the inherited deadline *priority* of the GEDF scheduler;
--- see 029 "Not covered".)
+-- (Upstream DeadlineInherited.lf is about a deadline inferred upstream, not class inheritance;
+-- 009 DeadlinePriority covers it.)
 rule InheritedDeadlineHolds {
     when: InheritedReactionStarts(instance, reaction, lag)
     requires: lag > reaction.deadline
@@ -106,13 +106,14 @@ rule InheritedDeadlineHolds {
 }
 
 -- Two members of one name in a chain are an error: a subclass cannot redeclare a port, state,
--- timer, action or instance of a base (upstream: "Cannot extend X due to the following
--- conflicts"; it checks ports, actions and timers; a C compiler rejects repeated state). A
--- repeated base in a diamond is not a conflict.
+-- timer, action or instance of a base: "Cannot extend X due to the following conflicts: n."
+-- (upstream message). Deviation: upstream checks only ports, actions and timers, and lets a
+-- subclass timer of a base timer's name pass; a C compiler then rejects the repeated struct
+-- field. A repeated base in a diamond is not a conflict.
 rule NameConflictRejected {
     when: ClassResolved(cls)
     requires: duplicate_member_name(chain_of(cls))
-    ensures: Diagnostic.created(cls: cls, severity: error, subject: "duplicate name")
+    ensures: Diagnostic.created(cls: cls, severity: error, subject: "Cannot extend")
 }
 
 -- Deviation: a parameter redeclared in a subclass is one parameter; it keeps its position and
