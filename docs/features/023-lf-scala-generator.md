@@ -1,0 +1,102 @@
+# LF to Scala Generator
+
+`lfs gen-scala` turns an LF file with `target Scala` into Scala source. The source uses the
+runtime DSL of this project. Each LF reactor class becomes a Scala class; the main reactor gets a
+`<Name>Main` object with a `main` method. Federations, enclaves and supervisors have their own
+forms. LF has no Scala target upstream: this generator and its conventions are own work.
+
+| Artefact | Path |
+|---|---|
+| Spec | [`specs/023-lf-scala-generator.allium`](../../specs/023-lf-scala-generator.allium) |
+| Scenarios | [`features/023-lf-scala-generator/`](../../features/023-lf-scala-generator/) |
+| Code | `modules/lf/src/reactors/tools/ScalaGenerator.scala` (`ScalaGenerator.generate`, `Options`), `SupervisionLf.scala` |
+| Wiki | [LF Tools](../../wiki/project/lf-tools.md), [Federation Implementation](../../wiki/project/federation-implementation.md), [Deterministic Supervision](../../wiki/project/deterministic-supervision.md) |
+
+## What is generated
+
+```mermaid
+flowchart LR
+  lf["Pipeline.lf<br/>target Scala"] --> gen["ScalaGenerator.generate<br/>(Options: runtime, package)"]
+  gen -->|errors| diags["Diagnostics"]
+  gen -->|no errors| src["package p<br/>class Src, class Dst<br/>class Pipeline<br/>object PipelineMain"]
+  src --> main["PipelineMain.main →<br/>runtime.LfMain.run(program(), config, args)"]
+```
+
+```lf
+target Scala
+reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+reactor Dst { input in: int  reaction(in) {= () =} }
+main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
+```
+
+```scala
+package my.pkg
+class Src() extends Reactor, Src.Body
+object Src:
+  trait Body extends Reactor:
+    val out = outputNamed[Int]("out", "int")
+    // reactions ...
+class Pipeline() extends Reactor, Pipeline.Body
+object PipelineMain:
+  def program(): Pipeline = Pipeline()
+  def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args)
+```
+
+## Rules
+
+- **NonScalaTargetIsRejected**: only `target Scala` is generated. `target C` is an error.
+- **ScalaSourceIsEmitted**: with `target Scala` and no errors, the source has the package of the
+  request, one class per reactor class and the main object. With any error there is no source.
+- **FederatedReactorBecomesFederation**: `federated reactor X at host { }` becomes
+  `class X() extends Federation(Coordination.Y, Host(...))`. The target property `coordination`
+  gives `Y`; it is not written again as a target property.
+- **CoordinationDefaultsToDecentralized**: without the property, `Y` is `Decentralized`.
+- **FederateKeepsHostAndMaxwait**: `@maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;`
+  becomes `federateNamed("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))`. The user part is
+  ignored. `@maxwait(forever)` and no `@maxwait` give `None`; no `at` gives `Host.local`.
+- **TardyHandlerIsGenerated**: `tardy {= =}` after a reaction body becomes `.tardy { }`.
+- **FederationHoldsOnlyFederates**: a federated reactor holds federates, connections, preambles
+  and methods. A reaction, port, state, timer or action there is an error.
+- **BankOfFederatesIsError**: `a = new[2] A()` in a federated reactor is an error.
+- **EnclaveMaxwaitIsGenerated**: `@enclave @maxwait(20 ms) a = new A()` becomes
+  `enclaveNamed("a", A(), Some(Duration.nanos(20000000L)))`; a bank becomes `enclaveBankNamed`.
+- **SuperviseIsGenerated**: `@supervise(...)` on a logical action becomes
+  `superviseNamed("sup", Vector(a) ++ b.members, Strategy(...))`. A bad attribute is an error.
+
+Invariant **SourceUsesRequestedPackage**: the source declares the package of the request.
+
+## Federations
+
+```lf
+federated reactor Fed at 10.0.0.1:15100 {
+  @maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;
+  @maxwait(forever) d = new Dst() at [::1]:15102;
+  @absent_after(forever) s.out -> d.in after 5 ms
+}
+```
+
+```mermaid
+flowchart LR
+  subgraph Fed["Fed: Federation(Decentralized, Host(10.0.0.1, 15100))"]
+    s["s: Src<br/>Host(10.0.0.2, 15101)<br/>maxwait 10 ms"]
+    d["d: Dst<br/>Host(::1, 15102)<br/>maxwait None"]
+  end
+  s -- "link(after 5 ms,<br/>absentAfter = Forever)" --> d
+```
+
+The generated `main` calls `LfMain.runFederation`: without flags all federates run in one process
+(in memory); `--rti` or `--federate <i|name>` runs one node over TCP at the `at` addresses.
+
+## Deviations from upstream
+
+- `coordination` defaults to decentralized. Upstream LF defaults to centralized. The Scala runtime
+  is decentralized first (safe-to-process after PTIDES). The exporter always writes the key, so a
+  file means the same for both tools (see [LF Exporter](024-lf-exporter.md)).
+- A bank of federates is an error. Upstream allows it (test `C/federated/DistributedBank.lf`).
+- A federated reactor holds only federates and connections. Upstream
+  (`FedValidator.validateFederatedReactor`) also allows top-level reactions that touch the ports
+  of one federate. A Scala `Federation` has no reactions, so they are an error.
+- Multiports and banks on a link between federates are errors; upstream allows them.
+- `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions.
+- In-memory programs without a file name (`LfProgram.fromString` with its default name) give an
+  unnamed main reactor the class name `<input>`, which is not valid Scala. Real files have a name.

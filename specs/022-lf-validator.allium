@@ -1,0 +1,286 @@
+-- allium: 3
+-- LF validator and elaborator: the semantic checks of an LF program, and the elaboration of its
+-- classes into reactor instances that the runtime assembles (levels, enclaves, supervisors).
+-- Sources: upstream lingua-franca `LFValidator.java` (commit f98cfbe;
+-- raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md): checkConnection, checkReaction, checkTimer,
+-- checkInitialMode, checkAttributes; the LF handbook (raw/lingua-franca/lf-handbook-*.md) on
+-- causality loops, modes, enclaves and watchdogs; Lohstroh 2020 thesis on levels.
+-- Implementation: modules/lf/src/reactors/tools/Validator.scala `Validator.validate`,
+-- Elaborator.scala `Elaborator.assemble` / `Elaborator.maxwaitOf`, SupervisionLf.scala
+-- `SupervisionLf.parse`; levels and causality loops come from the runtime's
+-- modules/core/src/reactors/Assembly.scala `Assembly.of` (the same code that runs programs).
+--
+-- Deviations from upstream (see docs/features/022-lf-validator.md):
+-- * Causality loops are found by assembling the elaborated program (the runtime's precedence
+--   graph), not by a separate topology pass; the message names the loop ("causality loop").
+-- * `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions for
+--   deterministic supervision; upstream LF has no such attributes (upstream `@maxwait` exists
+--   only on federates). The validator checks them as LF attributes.
+-- * A watchdog handler may only have actions as effects (upstream also allows outputs and modes;
+--   the Scala runtime runs a handler outside a tag, where only scheduling an action is safe).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A parsed LF file (see 020-lf-parser).
+external entity LfFile {
+    target: String
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- The LF time units (seconds and below, and the long units); others are invalid.
+    time_units: Set<String> = { "nsec", "nsecs", "ns", "usec", "usecs", "us", "msec", "msecs", "ms", "sec", "secs", "s", "second", "seconds", "min", "mins", "minute", "minutes", "hour", "hours", "h", "day", "days", "d", "week", "weeks" }
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- One finding of the validator.
+entity Diagnostic {
+    file: LfFile
+    severity: error | warning
+    -- Text that names the problem (a port, a unit, an attribute).
+    subject: String
+}
+
+-- A reference to a port on one side of a connection statement.
+entity ConnectionEnd {
+    file: LfFile
+    name: String
+    side: left | right
+    -- What the name resolves to; `unresolved` when nothing has that name.
+    resolves_to: input | output | child_input | child_output | timer | action | unresolved
+}
+
+-- A time value written in the program (timer offset or period, `after`, deadline, min_delay).
+entity TimeLiteral {
+    file: LfFile
+    unit: String
+}
+
+-- A reactor class with modes.
+entity ReactorClass {
+    file: LfFile
+    mode_count: Integer
+    initial_mode_count: Integer
+}
+
+-- A dependency cycle among reactions and ports of the elaborated program. `delayed` is true when
+-- a connection with `after` (or a logical action) is on the cycle.
+entity DependencyCycle {
+    file: LfFile
+    delayed: Boolean
+}
+
+-- An effect of a watchdog handler.
+entity WatchdogEffect {
+    file: LfFile
+    name: String
+    kind: action | output | mode
+}
+
+-- An `@supervise(...)` attribute on a logical action.
+entity SuperviseAttribute {
+    file: LfFile
+    action_name: String
+    -- Names as written: `children = "a, b"`, `watch = "a.wd, b.wd"`.
+    children: List<String>
+    watch: List<String>
+    -- Problems found: unknown child, unknown directive, unknown scope, unknown mode, missing
+    -- children, bad max_restarts.
+    problems: Set<String>
+}
+
+-- An instance (`x = new X()` or a bank `x = new[n] X()`) in an elaborated program.
+entity Instance {
+    file: LfFile
+    name: String
+    width: Integer?
+    enclave_attribute: Boolean
+    in_federated_reactor: Boolean
+    maxwait_attribute: Duration?
+    members: ReactorInstance with instance = this
+}
+
+-- A reactor of the elaborated program: one per instance, one per bank member.
+entity ReactorInstance {
+    instance: Instance
+    -- `main.a`, or `main.b[i]` for bank member i.
+    fqn: String
+    is_enclave: Boolean
+    maxwait: Duration?
+}
+
+-- A reaction of the elaborated program with its level.
+entity ReactionInstance {
+    file: LfFile
+    fqn: String
+    level: Integer
+    deadline_fault_attribute: Boolean
+    deadline_is_fault: Boolean
+}
+
+-- An undelayed dependency: `upstream` writes a port (or a chain of connections) that triggers or
+-- is read by `downstream`.
+entity DataDependency {
+    upstream: ReactionInstance
+    downstream: ReactionInstance
+}
+
+-- A supervisor built from `@supervise`.
+entity Supervisor {
+    file: LfFile
+    action_name: String
+    -- Children in order; a bank contributes each member.
+    children: List<String>
+    watched: List<String>
+}
+
+------------------------------------------------------------
+-- Validation rules
+------------------------------------------------------------
+
+-- A connection end must name a port of this reactor or of a contained instance.
+rule UnknownPortIsError {
+    when: end: ConnectionEnd.created
+    requires: end.resolves_to = unresolved
+    ensures: Diagnostic.created(file: end.file, severity: error, subject: end.name)
+}
+
+-- Upstream checkConnection and the LF grammar: data flows from the left (an input of this reactor
+-- or an output of a child) to the right (an output of this reactor or an input of a child).
+rule ConnectionDirectionIsChecked {
+    when: end: ConnectionEnd.created
+    requires: end.resolves_to != unresolved
+    requires:
+        (end.side = left and end.resolves_to not in { input, child_output })
+        or (end.side = right and end.resolves_to not in { output, child_input })
+    ensures: Diagnostic.created(file: end.file, severity: error, subject: end.name)
+}
+
+-- Upstream checkConnection: a cycle without delay is a causality loop. An `after` delay on the
+-- cycle breaks it (the handbook, "Causality Loops").
+rule CausalityLoopIsError {
+    when: cycle: DependencyCycle.created
+    requires: not cycle.delayed
+    ensures: Diagnostic.created(file: cycle.file, severity: error, subject: "causality loop")
+}
+
+-- Upstream checkTimer / checkExpressionIsTime: a time needs a known unit.
+rule BadTimeUnitIsError {
+    when: time: TimeLiteral.created
+    requires: time.unit not in config.time_units
+    ensures: Diagnostic.created(file: time.file, severity: error, subject: time.unit)
+}
+
+-- Upstream checkInitialMode: a modal reactor has exactly one initial mode.
+rule InitialModeCountIsChecked {
+    when: cls: ReactorClass.created
+    requires: cls.mode_count > 0
+    requires: cls.initial_mode_count != 1
+    ensures: Diagnostic.created(file: cls.file, severity: error, subject: "initial")
+}
+
+-- A watchdog handler may only schedule actions (deviation, see header).
+rule WatchdogEffectMustBeAction {
+    when: effect: WatchdogEffect.created
+    requires: effect.kind != action
+    ensures: Diagnostic.created(file: effect.file, severity: error, subject: "must be an action")
+}
+
+-- Each problem of an `@supervise` attribute is an error.
+rule BadSuperviseAttributeIsError {
+    when: attr: SuperviseAttribute.created
+    requires: attr.problems.count > 0
+    ensures:
+        for p in attr.problems:
+            Diagnostic.created(file: attr.file, severity: error, subject: p)
+}
+
+-- `@maxwait` bounds the wait of an enclave or a federate; elsewhere it is an error.
+rule MaxwaitNeedsEnclaveOrFederate {
+    when: inst: Instance.created
+    requires: inst.maxwait_attribute != null
+    requires: not inst.enclave_attribute
+    requires: not inst.in_federated_reactor
+    ensures: Diagnostic.created(file: inst.file, severity: error, subject: "@maxwait needs @enclave")
+}
+
+------------------------------------------------------------
+-- Elaboration rules
+------------------------------------------------------------
+
+-- An instance becomes one reactor; a bank of width n becomes n members `name[0]` .. `name[n-1]`.
+-- `@enclave` marks every reactor of the instance as an enclave.
+rule InstanceElaborates {
+    when: inst: Instance.created
+    requires: inst.width = null
+    ensures:
+        ReactorInstance.created(
+            instance: inst,
+            fqn: inst.name,
+            is_enclave: inst.enclave_attribute,
+            maxwait: if inst.enclave_attribute: inst.maxwait_attribute else: null
+        )
+}
+
+rule BankElaborates {
+    when: inst: Instance.created
+    requires: inst.width != null
+    ensures: inst.members.count = inst.width
+    ensures:
+        for m in inst.members:
+            m.is_enclave = inst.enclave_attribute
+}
+
+-- `@deadline_fault` on a reaction makes a missed deadline a fault for the supervisor.
+rule DeadlineFaultMarksReaction {
+    when: reaction: ReactionInstance.created
+    requires: reaction.deadline_fault_attribute
+    ensures: reaction.deadline_is_fault = true
+}
+
+-- A valid `@supervise` attribute builds a supervisor over the named children, bank members
+-- expanded in order, with the strategy of the attribute.
+rule SuperviseBuildsSupervisor {
+    when: attr: SuperviseAttribute.created
+    requires: attr.problems.count = 0
+    ensures:
+        Supervisor.created(
+            file: attr.file,
+            action_name: attr.action_name,
+            children: expand_banks(attr.children),
+            watched: expand_banks(attr.watch)
+        )
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Levels follow the data path: an undelayed dependency goes to a higher level (thesis: the
+-- level of a reaction is the length of the longest precedence chain before it).
+invariant LevelsFollowDataPath {
+    for d in DataDependencies:
+        d.upstream.level < d.downstream.level
+}
+
+-- The validator reports a causality loop exactly when assembling the same network (built with
+-- the Scala DSL) fails with a causality loop.
+invariant LoopVerdictAgreesWithDsl {
+    for c in DependencyCycles:
+        c.delayed or exists Diagnostic{file: c.file, severity: error, subject: "causality loop"}
+}
+
+-- The elaborated LF program and the same network built with the Scala DSL have the same levels,
+-- precedence edges and connections.
+invariant ElaborationAgreesWithDsl {
+    for r in ReactionInstances:
+        r.level = dsl_level(r.fqn)
+}

@@ -1,7 +1,7 @@
 # LF Tools
 
 > Sources: First-hand implementation and tests, 2026-12-03; Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02
-> Raw: none (first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`)
+> Raw: [LFValidator.java checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md) (upstream validator excerpts); otherwise first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`
 
 ## Overview
 
@@ -183,9 +183,23 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   `--runtime` flag: `reactors.cli.Lfs(name, parser, runtime)` in `modules/lfs-common/src/reactors/cli/Lfs.scala`
   holds the commands, and `lfs-typelevel` / `lfs-zio` each have a `Main` with their parser and
   runtime package (the generated `main` calls `<runtime>.LfMain`; `ScalaGenerator.Options.runtime`).
-- Tests: `CliContract` (`modules/lfs-common/test`), `ToolsSuite` and `DifferentialPropertySuite`
-  (`modules/lf/test`) are abstract; `modules/lfs-*/test` run them with their parser.
+- Tests: `CliContract` (`modules/lfs-common/test`) is abstract; `modules/lfs-*/test` run it with
+  their parser. The validator, elaborator, generator, exporter and diagram tests are Gherkin
+  features since 2026-12-06 (see [Allium Features](allium-features.md)):
+  `features/022-lf-validator` … `features/025-lf-diagrams`, steps
+  `modules/features/test/src/reactors/features/steps/Lf*Steps.scala` (shared state in
+  `LfToolsWorld`); the old `ToolsSuite` and `DifferentialPropertySuite` are ported and deleted.
+  The three differential properties are scenarios (`LoopVerdictAgreesWithDsl`,
+  `ElaborationAgreesWithDsl`, `ExportKeepsLevels`, 300 cases per family).
   `crosscheck.CrossParserSuite` checks that both tools accept and reject the same input.
+- Upstream reference for the validator: `LFValidator.java` and `FedValidator.java` at f98cfbe
+  ([raw](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md)). Differences: a watchdog
+  handler may only schedule actions (upstream grammar: outputs and modes too); upstream rejects
+  enclaves in federated C programs, this validator does not; upstream allows banks of federates
+  and top-level reactions that touch one federate (`FedValidator`), the Scala generator rejects
+  both.
+- Gotcha: `LfProgram.fromString` names the file `<input>.lf`, so an unnamed main reactor becomes
+  class `<input>` in generated Scala (not valid Scala). Name the main reactor in tests.
 
 ## Open questions
 

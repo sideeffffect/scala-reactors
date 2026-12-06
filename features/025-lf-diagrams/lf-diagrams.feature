@@ -1,0 +1,73 @@
+Feature: LF diagrams
+  `lfs diagram` draws an elaborated LF program as Graphviz `dot` or as a Mermaid `flowchart`:
+  reactors as clusters, ports, timers, actions, reactions with their levels, connections, and
+  optional precedence edges.
+  Spec: specs/025-lf-diagrams.allium. Document: docs/features/025-lf-diagrams.md.
+
+  Background:
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src { output out: int  timer t(0, 10 ms)  reaction(t) -> out {= out.set(1) =} }
+      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Echo { input in: int  output out: int  reaction(in) -> out {= out.set(in.get) =} }
+      main reactor {
+        s = new Src()
+        e = new[2] Echo()
+        d = new Dst()
+        s.out -> e.in after 1 ms
+        e.out -> d.in
+      }
+      """
+    And the elaborator assembles the program
+
+  @obligation:rule-success.GraphvizDiagramIsDigraph @obligation:rule-failure.MermaidDiagramIsFlowchart.1 @obligation:invariant.EveryInstanceIsDrawn
+  Scenario: rule GraphvizDiagramIsDigraph — Graphviz source mentions every instance
+    When the diagram tool draws the program as Graphviz
+    Then the diagram starts with "digraph"
+    And the diagram mentions every reactor instance, each bank member too
+
+  @obligation:rule-success.MermaidDiagramIsFlowchart @obligation:rule-failure.GraphvizDiagramIsDigraph.1
+  Scenario: rule MermaidDiagramIsFlowchart — Mermaid source mentions every instance
+    When the diagram tool draws the program as Mermaid
+    Then the diagram starts with "flowchart"
+    And the diagram mentions every reactor instance, each bank member too
+
+  @obligation:rule-success.PrecedenceEdgesAreDrawn
+  Scenario Outline: rule PrecedenceEdgesAreDrawn — with the precedence option, every precedence edge is drawn
+    When the diagram tool draws the program as <format> with precedence edges
+    Then the diagram draws one precedence edge per precedence edge of the assembly
+
+    Examples:
+      | format   |
+      | Graphviz |
+      | Mermaid  |
+
+  @obligation:rule-failure.PrecedenceEdgesAreDrawn.1 @obligation:invariant.NoPrecedenceEdgesByDefault
+  Scenario Outline: invariant NoPrecedenceEdgesByDefault — without the option, no precedence edge is drawn
+    When the diagram tool draws the program as <format>
+    Then the diagram draws no precedence edge
+
+    Examples:
+      | format   |
+      | Graphviz |
+      | Mermaid  |
+
+  @obligation:rule-success.ConnectionDelayIsLabelled
+  Scenario Outline: rule ConnectionDelayIsLabelled — a delayed connection carries its after delay
+    When the diagram tool draws the program as <format>
+    Then the diagram labels a connection "after 1 ms"
+
+    Examples:
+      | format   |
+      | Graphviz |
+      | Mermaid  |
+
+  @obligation:rule-failure.ConnectionDelayIsLabelled.1
+  Scenario: rule ConnectionDelayIsLabelled — an undelayed connection has no label
+    When the diagram tool draws the program as Graphviz
+    Then the diagram draws every undelayed connection without a label
+
+  Scenario: reactions carry their levels
+    When the diagram tool draws the program as Graphviz
+    Then the diagram labels each reaction with its level

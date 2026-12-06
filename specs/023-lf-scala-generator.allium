@@ -1,0 +1,203 @@
+-- allium: 3
+-- LF to Scala generator (`lfs gen-scala`): turns an LF file with `target Scala` into Scala source
+-- on top of the runtime DSL of this project.
+-- Upstream: none. LF has no Scala target; this generator and its conventions are own work
+-- (wiki/project/lf-tools.md). The LF constructs it accepts keep their upstream meaning (LF
+-- handbook, raw/lingua-franca/lf-handbook-distributed-execution.md for federations, `at`,
+-- `@maxwait`, `tardy`, `coordination`).
+-- Implementation: modules/lf/src/reactors/tools/ScalaGenerator.scala `ScalaGenerator.generate`,
+-- SupervisionLf.scala for `@supervise`.
+--
+-- Deviations from upstream (see docs/features/023-lf-scala-generator.md):
+-- * `coordination` defaults to decentralized; upstream LF defaults to centralized. The Scala
+--   runtime is decentralized first (PTIDES-style safe-to-process, wiki federation articles).
+-- * A bank of federates is an error; upstream LF allows it (`new[n]` in a federated reactor,
+--   test C/federated/DistributedBank.lf).
+-- * A federated reactor holds only federates, connections, preambles and methods. Upstream
+--   (FedValidator.validateFederatedReactor) also allows reactions of the top level that touch the
+--   ports of one federate; the Scala runtime has no place to run them (a Federation has no
+--   reactions), so they are an error.
+-- * Multiports and banks on a link between federates are errors (upstream allows them).
+-- * `@supervise` and `@maxwait` on an enclave are own extensions (no upstream equivalent).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A parsed LF file (see 020-lf-parser).
+external entity LfFile {
+    target: String
+    -- The target property `coordination`; null when absent.
+    coordination: String?
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    default_coordination: String = "decentralized"
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- One `gen-scala` call.
+entity GenerationRequest {
+    file: LfFile
+    package: String
+    -- Errors found while generating (federation constraints, bad attributes, ...).
+    error_count: Integer
+}
+
+entity Diagnostic {
+    file: LfFile
+    severity: error | warning
+    subject: String
+}
+
+-- The Scala source of one LF file.
+entity GeneratedSource {
+    request: GenerationRequest
+    package: String
+}
+
+-- A `federated reactor X at host { ... }`.
+entity FederatedReactor {
+    file: LfFile
+    coordination: String?
+}
+
+-- A member of a federated reactor body.
+entity FederatedMember {
+    reactor: FederatedReactor
+    kind: federate | connection | preamble | method | reaction | port | state | timer | action
+    -- For a federate: the width of a bank, null for a single instance.
+    width: Integer?
+}
+
+-- An instance in a federated reactor: one federate.
+entity Federate {
+    reactor: FederatedReactor
+    name: String
+    -- `at user@addr:port`; null when absent.
+    host: String?
+    maxwait: Duration?
+    maxwait_forever: Boolean
+    -- The host and bound in the generated `federateNamed(...)`; null is `None`.
+    generated_host: String?
+    generated_maxwait: Duration?
+}
+
+-- A reaction with a `tardy {= =}` handler (decentralized coordination: an input arrived late).
+entity TardyReaction {
+    file: LfFile
+    generates_tardy: Boolean
+}
+
+-- An `@enclave` instance; `maxwait` from `@maxwait(d)`.
+entity EnclaveInstance {
+    file: LfFile
+    name: String
+    maxwait: Duration?
+    -- The bound in the generated `enclaveNamed(...)`; null is no bound.
+    generated_maxwait: Duration?
+}
+
+-- A logical action with `@supervise(...)`.
+entity SuperviseAction {
+    file: LfFile
+    name: String
+    problems: Set<String>
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Only `target Scala` is generated.
+rule NonScalaTargetIsRejected {
+    when: request: GenerationRequest.created
+    requires: request.file.target != "Scala"
+    ensures: Diagnostic.created(file: request.file, severity: error, subject: "only `target Scala`")
+}
+
+-- A Scala file: the package, one class per LF reactor class and a `<Main>Main` object that runs
+-- the main or federated reactor.
+rule ScalaSourceIsEmitted {
+    when: request: GenerationRequest.created
+    requires: request.file.target = "Scala"
+    requires: request.error_count = 0
+    ensures: GeneratedSource.created(request: request, package: request.package)
+}
+
+-- A federated reactor becomes a `Federation` with the coordination of the target property.
+rule FederatedReactorBecomesFederation {
+    when: fed: FederatedReactor.created
+    requires: fed.file.coordination != null
+    ensures: fed.coordination = fed.file.coordination
+}
+
+-- Without the property, coordination is decentralized (deviation, see header).
+rule CoordinationDefaultsToDecentralized {
+    when: fed: FederatedReactor.created
+    requires: fed.file.coordination = null
+    ensures: fed.coordination = config.default_coordination
+}
+
+-- `@maxwait(d) a = new A() at host;` → a federate at the host with maxwait d; `forever` is no
+-- bound.
+rule FederateKeepsHostAndMaxwait {
+    when: federate: Federate.created
+    requires: not federate.maxwait_forever
+    requires: federate.maxwait != null
+    ensures: federate.generated_host = federate.host
+    ensures: federate.generated_maxwait = federate.maxwait
+}
+
+-- A `tardy` handler is generated after the body.
+rule TardyHandlerIsGenerated {
+    when: reaction: TardyReaction.created
+    ensures: reaction.generates_tardy = true
+}
+
+-- A federated reactor holds only federates, connections, preambles and methods (deviation, see
+-- header). Reactions, ports, state, timers and actions are errors.
+rule FederationHoldsOnlyFederates {
+    when: member: FederatedMember.created
+    requires: member.kind not in { federate, connection, preamble, method }
+    ensures: Diagnostic.created(file: member.reactor.file, severity: error, subject: "only federates")
+}
+
+-- A bank of federates is not supported (deviation, see header).
+rule BankOfFederatesIsError {
+    when: member: FederatedMember.created
+    requires: member.kind = federate
+    requires: member.width != null
+    ensures: Diagnostic.created(file: member.reactor.file, severity: error, subject: "bank of federates")
+}
+
+-- `@enclave @maxwait(d)` → `enclaveNamed(name, R(), Some(d))`.
+rule EnclaveMaxwaitIsGenerated {
+    when: enclave: EnclaveInstance.created
+    requires: enclave.maxwait != null
+    ensures: enclave.generated_maxwait = enclave.maxwait
+}
+
+-- `@supervise(...)` on a logical action → `superviseNamed(name, children, Strategy(...))`.
+rule SuperviseIsGenerated {
+    when: action: SuperviseAction.created
+    requires: action.problems.count = 0
+    ensures: SupervisorDeclared(action.file, action.name)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- The source declares the package of the request.
+invariant SourceUsesRequestedPackage {
+    for s in GeneratedSources:
+        s.package = s.request.package
+}

@@ -1,0 +1,152 @@
+-- allium: 3
+-- Scala to LF exporter (`lfs gen-lf`): writes an assembled Scala reactor program as an LF file
+-- with `target Scala`, which the parser, validator and generator accept again.
+-- Upstream: none. LF has no exporter from a host language; the LF it writes follows the LF
+-- grammar and handbook (raw/lingua-franca/lf-grammar-xtext.md,
+-- raw/lingua-franca/lf-handbook-distributed-execution.md).
+-- Implementation: modules/lf/src/reactors/tools/LfExporter.scala `LfExporter.toLf`,
+-- SupervisionLf.scala `SupervisionLf.specOf` / `attribute`.
+--
+-- Deviations from upstream (see docs/features/024-lf-exporter.md):
+-- * `coordination` is always written for a federation, `decentralized` too: this project defaults
+--   to decentralized and upstream LF to centralized, so an omitted key would change the meaning
+--   for `lfc`. Alignment: the exported file means the same under both defaults.
+-- * `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- An assembled Scala reactor program (see 002-reactions); `is_federation` when its main is a
+-- `Federation`.
+external entity ScalaProgram {
+    is_federation: Boolean
+    coordination: String
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- The LF text of one export.
+entity ExportedLf {
+    program: ScalaProgram
+    main_kind: main | federated
+    -- The target property `coordination`; null when not written.
+    coordination: String?
+    parses: Boolean
+    validation_errors: Integer
+    generates_back: Boolean
+}
+
+-- A watchdog of the Scala program, exported as `watchdog w(t) -> effects {= handler =}`.
+entity ExportedWatchdog {
+    program: ScalaProgram
+    written: Boolean
+}
+
+-- A child created with `enclave(...)`.
+entity ExportedEnclave {
+    program: ScalaProgram
+    maxwait: Duration?
+    enclave_attribute: Boolean
+    maxwait_attribute: Duration?
+}
+
+-- A reaction with a deadline.
+entity ExportedDeadline {
+    program: ScalaProgram
+    is_fault: Boolean
+    fault_attribute: Boolean
+}
+
+-- A supervisor of the Scala program, exported as `@supervise(...)` on its fault action.
+entity ExportedSupervisor {
+    program: ScalaProgram
+    children: List<String>
+    attribute_children: List<String>
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- A `Federation` exports as a `federated reactor` with `at`, `@maxwait`, `@absent_after`,
+-- `after` and `tardy`; a plain reactor as a `main reactor`.
+rule FederationExportsAsFederatedReactor {
+    when: program: ScalaProgram.created
+    requires: program.is_federation
+    ensures:
+        ExportedLf.created(
+            program: program,
+            main_kind: federated,
+            coordination: program.coordination,
+            parses: true,
+            validation_errors: 0,
+            generates_back: true
+        )
+}
+
+-- A plain reactor exports as a `main reactor`; there is no coordination.
+rule ReactorExportsAsMainReactor {
+    when: program: ScalaProgram.created
+    requires: not program.is_federation
+    ensures:
+        ExportedLf.created(
+            program: program,
+            main_kind: main,
+            coordination: null,
+            parses: true,
+            validation_errors: 0,
+            generates_back: true
+        )
+}
+
+-- Every watchdog is written with its timeout, effects and handler.
+rule WatchdogIsExported {
+    when: watchdog: ExportedWatchdog.created
+    ensures: watchdog.written = true
+}
+
+-- `enclave(r)` exports as `@enclave`; a maxwait adds `@maxwait(d)`.
+rule EnclaveIsExported {
+    when: enclave: ExportedEnclave.created
+    ensures: enclave.enclave_attribute = true
+    ensures: enclave.maxwait_attribute = enclave.maxwait
+}
+
+-- `.deadlineFault(d)` exports as `@deadline_fault` on the reaction.
+rule DeadlineFaultIsExported {
+    when: deadline: ExportedDeadline.created
+    requires: deadline.is_fault
+    ensures: deadline.fault_attribute = true
+}
+
+-- A supervisor exports as `@supervise(children = "...")` with its strategy; parameters with
+-- default values are left out.
+rule SupervisorIsExported {
+    when: supervisor: ExportedSupervisor.created
+    ensures: supervisor.attribute_children = supervisor.children
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Coordination is explicit in every exported federation (deviation, see header).
+invariant CoordinationIsExplicit {
+    for e in ExportedLfs:
+        e.main_kind = federated implies e.coordination != null
+}
+
+-- The exported LF parses, validates without errors, and the Scala generator accepts it.
+invariant ExportRoundTrips {
+    for e in ExportedLfs:
+        e.parses and e.validation_errors = 0 and e.generates_back
+}
+
+-- LF exported from a Scala network elaborates to the same levels as the Scala network.
+invariant ExportKeepsLevels {
+    for e in ExportedLfs:
+        exported_levels(e) = scala_levels(e.program)
+}
