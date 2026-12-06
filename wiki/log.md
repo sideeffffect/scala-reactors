@@ -650,3 +650,16 @@
 
 ## [2026-12-06] lint | features 005-009 merge
 - Script: `python3 scripts/wiki-lint.py`.
+
+## [2026-12-06] learn | Review fixes 010–015
+- Modes: one source per port per mode, as LFValidator.checkConnection; 7 LF modal tests ported. Updated: reactors/lf-advanced-features.md.
+- Banks: a broadcast whose width is not a multiple warns and repeats partially (lfc ReactorInstance.establishPortConnections); 13 multiport tests ported. Updated: reactors/lf-advanced-features.md.
+- Mutations: delete shuts down the whole subtree (thesis Alg. 6); WorkersDoNotChangeTrace over random scripts; the first injected bug is invisible by rule L7. Updated: reactors/mutations.md.
+- Supervision: tardy forced with a latch, because a virtual clock cannot make a reaction take time. Updated: project/allium-features.md.
+- Enclaves: `~>` is not in the enclave graph; lfc turns keepalive on for every enclave connection; starvation is per enclave; no-spin limit 100 ms. Updated: reactors/lf-advanced-features.md, project/federation-implementation.md.
+
+## [2026-12-06] ingest | lfc sources: modes, broadcast, enclave connections, enclave tests
+- Raw: raw/lingua-franca/2026-12-06-lfc-modes-broadcast-enclave-sources.md
+
+## [2026-12-06] lint | features 010-015 merge
+- Script: `python3 scripts/wiki-lint.py`.
