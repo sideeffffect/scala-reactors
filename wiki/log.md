@@ -479,3 +479,9 @@
 
 ## [2026-12-06] lint | federation gotcha
 - Script: `python3 scripts/wiki-lint.py`: clean.
+
+## [2026-12-06] learn | TCP transports for federations (branch feat/federation-tcp)
+- Updated project/federation-implementation.md: TCP transports (fs2-io; zio-blocks + java.net on virtual threads), one wire protocol, cross-family test.
+
+## [2026-12-06] lint | TCP section
+- Script: `python3 scripts/wiki-lint.py`: clean. Heuristic: zio-blocks claim limited to the modules used (async, scope, streams).

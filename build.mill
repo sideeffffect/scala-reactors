@@ -48,7 +48,8 @@ object `runtime-typelevel` extends Common:
   def moduleDeps = Seq(core)
   def mvnDeps = Seq(
     mvn"org.typelevel::cats-effect:${Versions.catsEffect}",
-    mvn"co.fs2::fs2-core:${Versions.fs2}"
+    mvn"co.fs2::fs2-core:${Versions.fs2}",
+    mvn"co.fs2::fs2-io:${Versions.fs2}"
   )
   object test extends TypelevelTests:
     def moduleDeps = super.moduleDeps ++ Seq(core.test)
@@ -170,6 +171,7 @@ object crosscheck extends Common:
     def moduleDeps = super.moduleDeps ++ Seq(
       `examples-typelevel`,
       `examples-common`.test,
+      core.test,
       `runtime-zio`,
       `lfs-typelevel`,
       `lfs-zio`,

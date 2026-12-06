@@ -124,6 +124,28 @@ object Transport:
   /** Node id of the RTI. Federates are 0 until n, in instance order. */
   val Rti: Int = -1
 
+  /** Where each node of `asm` listens: federates at their `at` host, the RTI at the federation's
+    * `rti` host. A network transport needs fixed ports (not [[Host.local]]).
+    */
+  def addresses(asm: Assembly): Map[Int, Host] =
+    val fed = asm.federation.getOrElse(throw ReactorError(s"${asm.main} is no federation"))
+    asm.federates.indices.map(i => i -> asm.federates(i).federateSpec.get.host).toMap +
+      (Rti -> fed.rti)
+
+  /** Checks that every node has a fixed port. */
+  def checkPorts(addresses: Map[Int, Host]): Unit =
+    addresses.foreach((n, h) =>
+      if h.port <= 0 then
+        throw ReactorError(s"node $n at $h: a network transport needs a fixed port, not 0")
+    )
+
+  /** Wire form on a stream: `Int` length, then [[Frame.toBytes]]. A connection starts with the
+    * sender's node id (`Int`).
+    */
+  def framed(f: Frame): Array[Byte] =
+    val b = Frame.toBytes(f)
+    java.nio.ByteBuffer.allocate(4 + b.length).putInt(b.length).put(b).array
+
 /** Frames between nodes of one JVM, with injected latency `latency(from, to, frame)` (physical
   * time, real clock). Order per pair is kept even when latencies differ. `serialize` sends each
   * frame through its binary form.

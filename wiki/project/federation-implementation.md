@@ -63,6 +63,35 @@ reaction(in).effects(out)(out.set(in.get))
   messages arrive on e below that tag. It grows from `Msg` (tag⁺), `Known`, and grants. Initial:
   `e.shift(startTag)` (an `after` link is known up to start + delay).
 
+## TCP transports
+
+Both families have a `TcpTransport` with one wire protocol, so nodes of different families can
+form one federation (test `crosscheck/CrossFederationSuite`: RTI and federate 0 on fs2, federates
+1 and 2 on zio-blocks; trace and final tags equal the twin's).
+
+- **Addresses.** `Transport.addresses(asm)`: federates at their `at` host, the RTI at the
+  federation's `rti` host. A network transport needs fixed ports (`Transport.checkPorts`); the
+  default `Host.local` (port 0) is for the in-memory transport. No address discovery (reactor-c
+  has `ADDRESS_ADVERTISEMENT`/`ADDRESS_QUERY` via the RTI).
+- **Protocol.** Each local node listens. A node opens one connection per peer on its first send
+  and retries for `connectFor` (default 30 s), because peers start at different times. A
+  connection carries one direction: the sender's node id (`Int`), then frames as `Int` length +
+  `Frame.toBytes` (`Transport.framed`). One delivery loop per local node keeps arrival order and
+  buffers frames that come before `join`.
+- **Typelevel** (`modules/runtime-typelevel/src/reactors/typelevel/TcpTransport.scala`): fs2-io
+  `Network[IO].bind`/`connect` (fs2 3.16 API: `bind(address, options)`, `server.accept`),
+  `Queue.unsafeUnbounded` so that `send` (called from engine threads, outside `IO`) is a plain
+  `unsafeOffer`. `TcpTransport.resource(addresses, local): Resource[IO, Transport]`.
+- **ZIO** (`modules/runtime-zio/src/reactors/zio/TcpTransport.scala`): the zio-blocks modules this
+  project uses (`async`, `scope`, `streams`, 0.0.57) have no TCP socket API, so blocking `java.net` sockets on JDK 21 virtual threads; lifecycle through a
+  zio-blocks `Resource`. Writers flush only when their queue is empty (one write per burst).
+- **Deployment.** One process per node: `TcpTransport.resource(Transport.addresses(asm), Set(i))`
+  and `Runtime.runFederate(asm, i, cfg, t)`; the RTI process uses `Set(Transport.Rti)` and
+  `Runtime.rti` / `Runtime.startRti`. Every process builds the same `Assembly`.
+- Tests: `TcpFederationContract` (6 tests: both coordinations fast and real-time stop consensus
+  over loopback sockets, centralized zero-delay cycle, addresses and port check), run by
+  `TypelevelTcpFederationSuite` and `ZioTcpFederationSuite`; free ports from `ServerSocket(0)`.
+
 ## Decentralized coordination
 
 Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
