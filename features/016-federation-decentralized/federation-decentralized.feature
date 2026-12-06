@@ -60,6 +60,25 @@ Feature: Federation and decentralized coordination
     Then federated port "main.sink.late" has the values "10 ms microstep 2: 7 intended 10 ms microstep 0"
     And federated port "main.sink.got" has no value
 
+  @obligation:rule-success.TardyHandledOrPassedDown
+  Scenario: rule TardyHandledOrPassedDown — an outer reaction with a tardy handler handles the message; the inner reaction it feeds runs its body (LF DistributedLoopedActionDecentralized)
+    Given the federation OuterHandlesTardy with decentralized coordination
+    And its receiving federate has maxwait 0 ms
+    And every link message takes 50 ms on the in-memory transport
+    When the federation runs in memory in real time with timeout 200 ms
+    Then federated port "main.sink.late" has the values "10 ms microstep 1: 7 intended 10 ms microstep 0"
+    And federated port "main.sink.receiver.got" has the values "10 ms microstep 1: 7"
+    And federated port "main.sink.receiver.late" has no value
+
+  @obligation:rule-success.TardyHandledOrPassedDown
+  Scenario: rule TardyHandledOrPassedDown — an outer reaction without a tardy handler runs its body and passes the violation down: the inner reaction runs its tardy handler
+    Given the federation OuterWithoutTardyHandler with decentralized coordination
+    And its receiving federate has maxwait 0 ms
+    And every link message takes 50 ms on the in-memory transport
+    When the federation runs in memory in real time with timeout 200 ms
+    Then federated port "main.sink.receiver.late" has the values "10 ms microstep 1: 7 passed down"
+    And federated port "main.sink.receiver.got" has no value
+
   @obligation:rule-failure.TardyMessageDeliveredLate.1
   Scenario: rule TardyMessageDeliveredLate — maxwait 0 and no latency, but absent_after 50 ms: a message for the current tag that comes while its port is unknown is on time
     Given the federated pipeline with decentralized coordination
@@ -210,6 +229,52 @@ Feature: Federation and decentralized coordination
       | coordination  |
       | decentralized |
       | centralized   |
+
+  @obligation:rule-success.UnknownInputAssumedAbsent @obligation:rule-success.TardyMessageDeliveredLate @obligation:rule-success.TardyHandledOrPassedDown
+  Scenario: rule UnknownInputAssumedAbsent — LF DecentralizedP2PSTPViolation: with maxwait 0 every reply of a slow peer is tardy, delivered one microstep after the platform's tag; the tardy handler sees the sequence in order
+    Given the federation DecentralizedP2PSTPViolation ported from LF, with decentralized coordination
+    When the federation runs in memory in real time with timeout 300 ms
+    Then federated port "main.a.late" has the values "50 ms microstep 1: 0 intended 50 ms microstep 0, 100 ms microstep 1: 1 intended 100 ms microstep 0, 150 ms microstep 1: 2 intended 150 ms microstep 0, 200 ms microstep 1: 3 intended 200 ms microstep 0, 250 ms microstep 1: 4 intended 250 ms microstep 0"
+    And federated port "main.a.got" has no value
+
+  # LF DecentralizedLagging.lf: `@maxwait(0)` is "needed to react to the logical action despite
+  # unknown inputs". Real time only: fast mode treats maxwait as forever (see the deviations), and
+  # then the zero-delay cycle g <-> pi has no null message past g's tag; upstream has no fast mode.
+  @obligation:rule-success.TagStartsAfterMaxwait
+  Scenario: rule TagStartsAfterMaxwait — LF DecentralizedLagging: Gather with maxwait 0 starts each round of a zero-delay cycle with its inputs unknown; absent_after forever makes no message tardy
+    Given the federation DecentralizedLagging ported from LF, with decentralized coordination
+    When the federation runs in memory in real time with timeout 40 ns
+    Then federated port "main.g.rounds" has the values "0: 1, 10 ns: 2, 20 ns: 3, 30 ns: 4, 40 ns: 5"
+    And the federation trace equals the trace of the program without federates
+    And every federate ends at the final tag of the program without federates
+
+  @obligation:invariant.DecentralizedEqualsTwin
+  Scenario Template: invariant DecentralizedEqualsTwin — LF DistributedLoopedActionDecentralized: an outer reaction with a tardy handler and an inner one get every value on time (<mode>)
+    Given the federation DistributedLoopedActionDecentralized ported from LF, with decentralized coordination
+    When the federation runs in memory in <mode> with timeout 100 ms
+    Then federated port "main.stpReceiver.receiver.got" has the values "0: 0, 0 microstep 1: 1, 0 microstep 2: 2, 0 microstep 3: 3, 0 microstep 4: 4, 0 microstep 5: 5, 0 microstep 6: 6, 0 microstep 7: 7, 0 microstep 8: 8, 0 microstep 9: 9, 40 ms: 0, 40 ms microstep 1: 1, 40 ms microstep 2: 2, 40 ms microstep 3: 3, 40 ms microstep 4: 4, 40 ms microstep 5: 5, 40 ms microstep 6: 6, 40 ms microstep 7: 7, 40 ms microstep 8: 8, 40 ms microstep 9: 9, 80 ms: 0, 80 ms microstep 1: 1, 80 ms microstep 2: 2, 80 ms microstep 3: 3, 80 ms microstep 4: 4, 80 ms microstep 5: 5, 80 ms microstep 6: 6, 80 ms microstep 7: 7, 80 ms microstep 8: 8, 80 ms microstep 9: 9"
+    And federated port "main.stpReceiver.late" has no value
+    And federated port "main.stpReceiver.receiver.late" has no value
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |
+
+  @obligation:invariant.DecentralizedEqualsTwin
+  Scenario: invariant DecentralizedEqualsTwin — LF MultipleSTP: one output linked to two inputs, each with absent_after 20 ms and a tardy handler
+    Given the federation MultipleSTP ported from LF, with decentralized coordination
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federated port "main.p.gotX" has the values "0: 42"
+    And federated port "main.p.gotZ" has the values "0: 42"
+    And federated port "main.p.late" has no value
+
+  @obligation:rule-failure.TagStartsAfterMaxwait.3
+  Scenario: rule TagStartsAfterMaxwait — LF STPParameter: a receiver with maxwait 50 ms and its own timer gets every count on time
+    Given the federation STPParameter ported from LF, with decentralized coordination
+    When the federation runs in memory in real time with timeout 50 ms
+    Then federated port "main.p.got" has the values "0: 1, 10 ms: 2, 20 ms: 3, 30 ms: 4, 40 ms: 5, 50 ms: 6"
 
   @obligation:rule-success.PlainConnectionBetweenFederatesRejected
   Scenario: rule PlainConnectionBetweenFederatesRejected — a plain connection between federates is an assembly error

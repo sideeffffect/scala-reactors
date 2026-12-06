@@ -328,6 +328,23 @@ object Engine:
     private var sentDone = false
     private val armed = mutable.Map.empty[Int, Long]
 
+    // Per enclave: the latest physical time claimed as a floor (in a horizon or a NET). A physical
+    // event that comes later gets a tag at or above it (reactor-c reads the clock for
+    // `lf_schedule` under the mutex that `bounded_NET` holds).
+    private val claimed = Array.fill(n)(Long.MinValue)
+
+    private def physFloor(i: Int, now: Long): Long =
+      val f = runs.get(i).fold(now)(_.inboxFloor(now))
+      claimed(i) = math.max(claimed(i), f)
+      f
+
+    /** Adds a physical event of enclave `me` at `at`, or at the floor claimed for it if later. */
+    private[reactors] def stampPhysical(me: Int, at: Long)(add: Long => Unit): Unit =
+      synchronized(add(math.max(at, claimed(me))))
+
+    /** Runs `f` under the lock (a scheduler drains its physical inbox so). */
+    private[reactors] def underLock[A](f: => A): A = synchronized(f)
+
     def attach(rs: Map[Int, Scheduler]): Unit = runs = rs
 
     private def plus(t: Tag, d: Option[Duration]): Tag = d.fold(t)(t.delay)
@@ -366,7 +383,7 @@ object Engine:
         if done(i) then None
         else
           val floor =
-            Option.when(!cfg.fast && physicalSources(i))(runs.get(i).fold(now)(_.inboxFloor(now)))
+            Option.when(!cfg.fast && physicalSources(i))(physFloor(i, now))
           val links = linkIn(i).map(x => known(x.id)).filter(_ != Tag.Forever).minOption
           minT(minT(net(i), floor.map(Tag(_, 0))), links)
       }
@@ -405,6 +422,7 @@ object Engine:
     def canProcess(me: Int, t: Tag, now: Long): Boolean = locked { wake =>
       // An undrained message may be earlier than `t`: publishing `t` would overstate `net(me)`.
       runs(me).remote.isEmpty && {
+        runs(me).settle()
         if net(me) != Some(t) then
           net(me) = Some(t)
           others(wake, me)
@@ -433,6 +451,7 @@ object Engine:
     def noMoreInput(me: Int, next: Option[Tag], now: Long): Boolean = locked { wake =>
       // An undrained message is input; `send` holds this lock, so the check is atomic.
       runs(me).remote.isEmpty && {
+        runs(me).settle()
         if net(me) != next then
           net(me) = next
           others(wake, me)
@@ -527,7 +546,9 @@ object Engine:
             l.send(to(x), Frame.Known(x.id, h))
       val locals = runs.keys.toVector
       if centralized then
-        val floor = Option.when(!cfg.fast && locals.exists(physicalSources))(Tag(now, 0))
+        val floor =
+          if cfg.fast then None
+          else locals.filter(physicalSources).map(physFloor(_, now)).minOption.map(Tag(_, 0))
         val nx = cap(minT(locals.flatMap(net(_)).minOption, floor)).getOrElse(Tag.Forever)
         if !sentNet.contains(nx) then
           sentNet = Some(nx)
@@ -630,6 +651,11 @@ object Engine:
     private[reactors] val schedules = mutable.ArrayBuffer.empty[(Int, Any, Duration)]
     private[reactors] var mode: Option[ModeTransition] = None
     private[reactors] var stop = false
+
+    /** A tardy input without a handler: the ports it writes pass the violation down (reactor-c
+      * `schedule_output_reactions`), with this intended tag.
+      */
+    private[reactors] var tardyDown: Option[Tag] = None
 
     /** Structural changes of a mutation. */
     private[reactors] var changes: Vector[Change] = Vector.empty
@@ -856,7 +882,7 @@ object Engine:
     /** Schedules a physical action at physical time `now` and wakes the loop. Any thread. */
     def enqueuePhysical[T](a: Action[T], v: T, extra: Duration, now: Long): Unit =
       if !a.physical then throw ReactorError(s"$a is not a physical action")
-      inbox.add(Phys(a, v, now + extra.max(Duration.Zero).toNanos))
+      coord.stampPhysical(me, now + extra.max(Duration.Zero).toNanos)(t => inbox.add(Phys(a, v, t)))
       wakeUnsafe()
 
     /** As `enqueuePhysical`, at the physical time of a later moment on another thread. */
@@ -913,11 +939,19 @@ object Engine:
 
     private def drainInbox(now: Long): Unit =
       drainRemote(now, midTag = false)
-      var p = inbox.poll()
-      while p != null do
-        // The action is gone if a mutation deleted its reactor.
+      val ps = coord.underLock {
+        val b = mutable.ArrayBuffer.empty[Phys]
+        var p = inbox.poll()
+        while p != null do
+          drained = math.min(drained, p.time)
+          b += p
+          p = inbox.poll()
+        b
+      }
+      // The action is gone if a mutation deleted its reactor.
+      ps.foreach(p =>
         asm.findAction(p.action).foreach(scheduleAction(_, p.value, Duration.Zero, Some(p.time)))
-        p = inbox.poll()
+      )
       var w = wdInbox.poll()
       while w != null do
         asm.findWatchdog(w._1).foreach(insertWatchdog(_, w._2, WdFire(-1L, w._3)))
@@ -1274,6 +1308,7 @@ object Engine:
               s"reactors: tardy message for $r at ${current.relativeTo(startTime)} " +
                 s"(intended ${t.relativeTo(startTime)}); add a `tardy` handler"
             )
+            buf.tardyDown = Some(t)
             body0
           case _ => body0
         def run(): Unit =
@@ -1341,7 +1376,9 @@ object Engine:
           ri.reaction.fqn,
           buf.ports.toVector.map((p, v) => asm.ports(p).fqn -> v)
         )
+      tardyNow = buf.tardyDown
       buf.ports.foreach((p, v) => setPort(p, v, physNow))
+      tardyNow = None
       buf.schedules.foreach((a, v, d) => scheduleAction(a, v, d, None))
       buf.mode.foreach(t => modeRequests(ri.reaction.owner) = t)
       if buf.stop then coord.requestStop(current.nextMicrostep)
@@ -2018,6 +2055,14 @@ object Engine:
       if cfg.fast || centralized || aa == Duration.Forever then Long.MaxValue
       else coord.after(coord.after(current.time, maxwait), aa)
 
+    /** The level from which link `e` must be resolved in a tag. Centralized: a link with no reader
+      * still must be resolved before the tag ends (reactor-c: its network input reaction holds the
+      * tag), else the federate completes a tag that a message is still on its way to, and the RTI
+      * keeps that message in transit for good (LF `DisconnectedInput.lf` hung).
+      */
+    private def readLevel(e: ChannelEdge): Option[Int] =
+      asm.linkReadLevel.get(e.id).orElse(Option.when(centralized)(Int.MaxValue))
+
     /** Inside tag `current`, before the next batch: true if every link read at or below that
       * batch's level is known at this tag or assumed absent. Sends link outputs that are final.
       * Else the driver waits for a wake (a message or the deadline).
@@ -2029,7 +2074,7 @@ object Engine:
         // An unresolved link may still trigger writers from its read level on.
         val open = linksIn
           .filterNot(e => resolvedAt.get(e.id).contains(current))
-          .flatMap(e => asm.linkReadLevel.get(e.id))
+          .flatMap(readLevel)
           .minOption
           .getOrElse(Int.MaxValue)
         flushLinks(math.min(level, open))
@@ -2040,7 +2085,7 @@ object Engine:
         linksIn.foreach { e =>
           if !resolvedAt
               .get(e.id)
-              .contains(current) && asm.linkReadLevel.get(e.id).exists(_ <= level)
+              .contains(current) && readLevel(e).exists(_ <= level)
           then
             val dl = linkDeadline(e)
             if Ordering[Tag].lt(current, knownNow(e.id)) || now >= dl then
@@ -2052,7 +2097,7 @@ object Engine:
         else if wait == Long.MaxValue && linksIn.forall(e =>
             resolvedAt
               .get(e.id)
-              .contains(current) || !asm.linkReadLevel.get(e.id).exists(_ <= level)
+              .contains(current) || !readLevel(e).exists(_ <= level)
           )
         then true
         else
@@ -2066,8 +2111,18 @@ object Engine:
       }
 
     /** Earliest physical time of a physical event not yet drained, or `now`. */
+    // Least time of the physical events drained from the inbox since the coordinator last took
+    // this enclave's next tag (Long.MaxValue: none). Guarded by the coordinator's lock: a floor
+    // published in between must not pass them.
+    private var drained = Long.MaxValue
+
+    /** The coordinator took this enclave's next tag, computed after the last drain, so at or below
+      * every drained event (under its lock).
+      */
+    private[reactors] def settle(): Unit = drained = Long.MaxValue
+
     private[reactors] def inboxFloor(now: Long): Long =
-      var t = now
+      var t = math.min(now, drained)
       inbox.forEach(p => t = math.min(t, p.time))
       t
 

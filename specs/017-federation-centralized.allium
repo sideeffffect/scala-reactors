@@ -68,6 +68,8 @@ entity FederateState {
     granted: Tag?
     provisionally_granted: Tag?
     done: Boolean
+    -- The latest physical time the federate claimed as a bound of its NET (null: none).
+    claimed_floor: Duration?
 }
 
 -- The end of the run of one federate.
@@ -134,6 +136,20 @@ rule RtiGrantsProvisionalTag {
     requires: state.eimt_strict = null or g.precedes(state.eimt_strict)
     requires: state.provisionally_granted = null or state.provisionally_granted.precedes(g)
     ensures: state.provisionally_granted = g
+}
+
+-- A federate with a physical action claims as NET at most its physical clock (reactor-c
+-- `bounded_NET`): the action may still produce an output then. A physical event scheduled later gets
+-- a tag at or above every bound already claimed (reactor-c reads the clock for `lf_schedule` under
+-- the mutex that `bounded_NET` holds). So the NET never goes back, and a PTAG granted on it stays
+-- safe. Without this, LF `StpViolation.lf` hung: an event read its clock, a NET above that time
+-- went out, and then the event came below it.
+-- Deviation (docs/features/017-federation-centralized.md): the bound is the physical clock;
+-- reactor-c adds the least delay from a physical action to an output, minus 1 ns.
+rule PhysicalEventNotBelowClaimedNet {
+    when: PhysicalEventScheduled(state, physical)
+    let at = if state.claimed_floor != null and physical < state.claimed_floor: state.claimed_floor else: physical
+    ensures: PhysicalEventQueued(state, at)
 }
 
 -- Stop consensus, both coordinations: a stop request opens one round; the RTI queries every live

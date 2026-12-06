@@ -160,6 +160,55 @@ Feature: Centralized coordination, the RTI and stop consensus
       | decentralized | real time |
       | centralized   | real time |
 
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — LF StopAtShutdown: federates keep alive to the timeout (reactor-c forces keepalive for federates); stop requests in shutdown reactions do not extend the run (<coordination>, <mode>)
+    Given the federation StopAtShutdown ported from LF, with <coordination> coordination
+    When the federation runs in memory in <mode> with timeout 20 ms
+    Then every federate ends at (20 ms, 0)
+    And federated port "main.a.got" has the values "10 ms: 1"
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | centralized   | fast mode |
+      | decentralized | real time |
+      | centralized   | real time |
+
+  @obligation:invariant.FederatesStopAtOneTag
+  Scenario Template: invariant FederatesStopAtOneTag — LF PingPongDistributed: ten round trips in superdense time, then both federates stop at (0, 10) (<coordination>, <mode>)
+    Given the federation PingPongDistributed ported from LF, with <coordination> coordination
+    When the federation runs in memory in <mode> until it stops
+    Then every federate ends at (0 ms, 10)
+    And federated port "main.pong.got" has the values "0: 10, 0 microstep 1: 9, 0 microstep 2: 8, 0 microstep 3: 7, 0 microstep 4: 6, 0 microstep 5: 5, 0 microstep 6: 4, 0 microstep 7: 3, 0 microstep 8: 2, 0 microstep 9: 1"
+    And the federation trace equals the trace of the program without federates
+
+    Examples:
+      | coordination  | mode      |
+      | decentralized | fast mode |
+      | centralized   | fast mode |
+      | decentralized | real time |
+      | centralized   | real time |
+
+  @obligation:invariant.CentralizedEqualsTwin
+  Scenario Template: invariant CentralizedEqualsTwin — LF DisconnectedInput: a federate loop where one input has no reaction (<mode>)
+    Given the federation DisconnectedInput ported from LF, with centralized coordination
+    When the federation runs in memory in <mode> with timeout 100 ms
+    Then federated port "main.b.got" has the values "0: 42, 25 ms: 42, 50 ms: 42, 75 ms: 42, 100 ms: 42"
+    And the federation trace equals the trace of the program without federates
+    And every federate ends at the final tag of the program without federates
+
+    Examples:
+      | mode      |
+      | fast mode |
+      | real time |
+
+  @obligation:rule-success.RtiGrantsTag @obligation:rule-success.PhysicalEventNotBelowClaimedNet
+  Scenario: rule PhysicalEventNotBelowClaimedNet — LF StpViolation: physical actions in two federates of a zero-delay cycle drive messages through the RTI; no NET goes back, and each receiver gets all 10
+    Given the federation StpViolation ported from LF, with centralized coordination
+    When the federation runs in memory in real time with timeout 200 ms
+    Then federated port "main.r0.r.count" has the values "200 ms: 10"
+    And federated port "main.r1.r.count" has the values "200 ms: 10"
+
   @obligation:rule-success.RtiFixesStartTime
   Scenario: rule RtiFixesStartTime — the start time is the latest clock, sent to every federate
     Given the RTI of the federated pipeline with centralized coordination, fed by hand

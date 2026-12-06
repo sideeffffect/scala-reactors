@@ -28,6 +28,11 @@ external entity Tag {
     precedes(other): time < other.time or (time = other.time and microstep < other.microstep)
 }
 
+-- A reaction (see 002-reactions); `tardy` is LF's STP handler.
+external entity Reaction {
+    has_tardy_handler: Boolean
+}
+
 ------------------------------------------------------------
 -- Entities
 ------------------------------------------------------------
@@ -164,6 +169,22 @@ rule TardyMessageDeliveredLate {
     ensures: message.tardy = true
     ensures: message.delivered_at.time = base.time
     ensures: message.delivered_at.microstep = base.microstep + 1
+}
+
+-- A reaction triggered by a tardy input runs its `tardy` handler instead of its body; the ports
+-- the handler writes are on time downstream (reactor-c resets `is_STP_violated` before it schedules
+-- the outputs). A reaction without a handler runs its body and reports the tardy message on
+-- stderr; the ports it writes pass the violation down, so a downstream reaction with a handler
+-- runs that handler (reactor-c `schedule_output_reactions`,
+-- `_lf_worker_handle_STP_violation_for_reaction`).
+rule TardyHandledOrPassedDown {
+    when: TardyReactionRuns(reaction)
+    ensures:
+        if reaction.has_tardy_handler:
+            TardyHandlerRan(reaction)
+        else:
+            BodyRan(reaction)
+            TardyPassedDown(reaction)
 }
 
 -- A physical link (LF `~>`) tags a value at the receiver: its physical clock at arrival plus

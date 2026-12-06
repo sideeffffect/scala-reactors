@@ -150,6 +150,15 @@ receiver's NET on a `Msg`.
 - TAG grants the NET; reactor-c grants `lf_tag_latest_earlier(EIMT)` (documented deviation).
 - The RTI calls `grants()` right after `Start`: NET does not change at start, so no `Net` frame
   would trigger the first grant.
+- **Physical floor.** A federate with physical sources sends NET ≤ its clock (reactor-c
+  `bounded_NET`). `Coordinator.claimed`/`physFloor` record the floor claimed per enclave;
+  `stampPhysical` tags a new physical event at max(its clock reading, claimed floor), under the
+  coordinator lock; `Scheduler.drained`/`settle` keep events polled from the inbox in the floor
+  until the coordinator has taken the next tag. Before (2026-12-06) the NET could go back: LF
+  `StpViolation.lf` hung (spec 017 rule `PhysicalEventNotBelowClaimedNet`).
+- **Unread links resolve before the tag ends.** `Scheduler.readLevel`: centralized, a link with no
+  reader still holds the tag at level `Int.MaxValue`. Else the federate sent LTC past a message
+  on its way, the RTI kept it in transit for good, and LF `DisconnectedInput.lf` hung.
 
 ## Physical links
 
@@ -178,6 +187,12 @@ bumps past the port's `last_known_status_tag`; `Engine.Scheduler.deliverRemote` 
 events of the same port (`pileUp`), which gives the same tag on FIFO links. Specs 016/017 compared
 `.time` until 2026-12-06 (review finding 6); the code was right. Scenario: `BusyMicrosteps` in
 `modules/features/test/src/reactors/features/steps/FedPorts.scala`.
+
+**Pass-down** (spec 016 rule `TardyHandledOrPassedDown`, 2026-12-06). A reaction without a
+handler that runs on a tardy input sets `Buffer.tardyDown`; `commitOne` writes its ports with
+`tardyNow`, so they carry the intended tag and a downstream reaction with a handler runs it
+(reactor-c `schedule_output_reactions`). A handler's own outputs are on time. Scenarios
+`OuterHandlesTardy` and `OuterWithoutTardyHandler` (`FedPorts.TwoLevelTardy`).
 
 ## Start and stop
 
@@ -295,6 +310,17 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
 - **CPU-time test under load.** "an enclave that waits for its upstream does not busy-wait"
   failed once in a full `./mill __.test` (1000 and 1210 ms of process CPU, limit 1000); alone it
   uses 60 to 250 ms, and the next full run passed. Load-sensitive, not caused by federation.
+- **A physical event below a NET already sent.** The action thread read the clock (794 us), the
+  heartbeat then sent NET 835 us, and only then did the event reach the inbox; or the loop had
+  polled the event but not yet published it as the next tag. The RTI had granted the peer a PTAG
+  on the higher NET, and the event's message came tardy; the run hung about every second full
+  suite run. Found with a temporary `System.err` trace of every RTI frame and grant (filter the
+  runs with no `Done`). Fix: the physical floor above.
+- **Decentralized zero-delay cycle in fast mode.** LF `DecentralizedLagging.lf` (Gather with a
+  10 ns action and `@maxwait(0)`) cannot run in fast mode here: maxwait acts as forever, and the
+  null messages of the cycle never pass Gather's tag (they start from the known tags, a least
+  fixed point). Upstream has no fast mode; it needs maxwait 0 "to react to the logical action
+  despite unknown inputs". The scenario runs in real time only.
 - **munit timeouts do not stop blocking code.** The contract runs each federation on a daemon
   thread with a 20 s limit (`FederationSupport.limited` in the feature steps), so a hang fails the test instead of the build.
 

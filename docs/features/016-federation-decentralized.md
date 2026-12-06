@@ -139,6 +139,41 @@ in superdense time; break 40 ms here instead of 400 ms) and `DecentralizedMicros
 zero-delay cycle through four federates, one microstep per round, stop at (0, 5)). Both give the
 trace of the program without federates, in fast mode and in real time.
 
+### Handled or passed down
+
+A reaction triggered by a tardy input runs its `tardy` handler, if it has one. The ports the
+handler writes are on time downstream: reactor-c resets `is_STP_violated` before it schedules the
+outputs. A reaction without a handler runs its body and reports the tardy message on stderr. The
+ports it writes pass the violation down, so a downstream reaction with a handler runs that handler
+(reactor-c `schedule_output_reactions`, only in decentralized coordination).
+
+```mermaid
+flowchart LR
+  M[tardy message] --> R{reaction has<br/>a tardy handler?}
+  R -- yes --> H[handler runs] --> O1[outputs on time]
+  R -- no --> B[body runs,<br/>stderr report] --> O2[outputs tardy] --> D{downstream<br/>has a handler?}
+  D -- yes --> DH[downstream handler runs]
+  D -- no --> DB[downstream body runs]
+```
+
+Two scenarios check both branches with an outer reactor around an inner one: the outer handler
+runs and the inner reaction gets an on-time value, or the outer body runs and the inner handler
+runs.
+
+Ported LF tests about tardy messages and maxwait:
+
+- `DistributedLoopedActionDecentralized.lf`: an outer reaction with a handler and an inner one get
+  every value on time (twin trace, fast mode and real time).
+- `MultipleSTP.lf`: one output linked to two inputs with `absent_after(20 ms)`; no handler runs.
+- `STPParameter.lf`: a receiver with maxwait 50 ms and its own timer gets 1, 2, 3 and so on,
+  without gaps.
+- `DecentralizedP2PSTPViolation.lf`: a `@maxwait(0)` federate gets every reply late, in order,
+  each at (t, 1) with intended (t, 0); its handler checks the sequence.
+- `DecentralizedLagging.lf`: Gather with maxwait 0 and `absent_after(forever)` starts each round
+  with its inputs unknown; no message is tardy. Real time only: upstream has no fast mode, and
+  in fast mode (maxwait forever, see the deviations) the zero-delay cycle has no null message
+  past Gather's tag.
+
 ## Physical links
 
 LF `from ~> to after d` between federates is `linkPhysical(from, to, after = Some(d))`. The
@@ -198,6 +233,8 @@ needs a value; an unknown name lists the federates.
 - **TardyMessageDeliveredLate**: a message for a passed tag (tag order), or for the current tag
   after its port is resolved, is delivered one microstep after the later of the current tag and
   the port's last known status, with its intended tag; the `tardy` handler runs.
+- **TardyHandledOrPassedDown**: a reaction with a `tardy` handler runs it and its outputs are on
+  time; one without runs its body, and its outputs pass the violation down.
 - **PhysicalLinkTagsAtArrival**: a value on a physical link gets the receiver's physical clock at
   arrival plus `after` (or current + 1 microstep); never tardy.
 - **PhysicalLinkNeverBlocks**: a physical link input is never waited for; it is live until its
@@ -239,5 +276,17 @@ Invariants:
 - **Last known status by queue.** reactor-c bumps a tardy message past the port's
   `last_known_status_tag`. This engine bumps it past queued events of the same port (`pileUp`).
   Links are FIFO and a link's intended tags only grow, so both give the same tag.
+- **Federates without a timeout end on starvation.** reactor-c turns `keepalive` on for every
+  federate (`_lf_next_locked`), so a federate without a timeout or stop waits for input forever.
+  Here a federate ends when its queue is empty and no input can come (every upstream federate has
+  finished). With a timeout or a stop, federates run to the final tag, as reactor-c (LF
+  `StopAtShutdown.lf` ends at the timeout, not at the program's last event).
+- **Intended tag downstream.** A port written by a reaction that ran on a tardy input without a
+  handler also reports the intended tag (`intendedTag`). reactor-c sets `intended_tag` only on the
+  network input port.
+- **`DistributedNetworkOrder.lf` not ported.** It sends two messages at one tag through
+  `lf_send_tagged_message` in a reaction body, into one port. This API has no such call, and two
+  links into one port are an assembly error. Same-tag collisions of tardy messages are covered by
+  `pileUp` (the scenario with two tardy messages in one tag).
 - **Codec at compile time.** LF serializes by the target type (C structs, protobufs); here a
   link needs a `Codec[T]` given, so a missing codec is a compile error.

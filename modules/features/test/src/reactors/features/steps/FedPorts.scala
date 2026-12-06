@@ -160,26 +160,32 @@ object FedPorts:
   final class Pi extends Reactor:
     val trigger = input[Boolean]
     val out = output[Int]
-    reaction(trigger).effects(out)(out.set(42))
+    reaction(trigger)
+      .effects(out)(out.set(42))
+      .tardy(throw IllegalStateException(s"STP violation at Pi at $tag"))
 
-  final class Gather extends Reactor:
+  /** `stopAfter`: requests stop after that many rounds (None: never). */
+  final class Gather(minDelay: Duration = Duration.Zero, stopAfter: Option[Int] = Some(5))
+      extends Reactor:
     val in0 = input[Int]
     val in1 = input[Int]
     val in2 = input[Int]
     val in3 = input[Int]
     val next = output[Boolean]
-    val a = logicalAction[Unit]()
+    val a = logicalAction[Unit](minDelay)
     val count = state(0)
     val rounds = output[Int]
     reaction(startup, a).effects(next)(next.set(true))
-    reaction(in0, in1, in2, in3).effects(a, rounds) {
-      if !(in0.isPresent && in1.isPresent && in2.isPresent && in3.isPresent) then
-        throw IllegalStateException(s"missing input at $tag")
-      count.update(_ + 1)
-      rounds.set(count.get)
-      if count.get >= 5 then requestStop()
-      a.schedule(())
-    }
+    reaction(in0, in1, in2, in3)
+      .effects(a, rounds) {
+        if !(in0.isPresent && in1.isPresent && in2.isPresent && in3.isPresent) then
+          throw IllegalStateException(s"missing input at $tag")
+        count.update(_ + 1)
+        rounds.set(count.get)
+        if stopAfter.exists(count.get >= _) then requestStop()
+        a.schedule(())
+      }
+      .tardy(throw IllegalStateException(s"STP violation at Gather at $tag"))
 
   final class DecentralizedMicrosteps(c: Coordination, k: Knobs) extends Federation(c):
     val p0 = federate(Pi())
@@ -267,6 +273,30 @@ object FedPorts:
     val right = child(Looper(-1))
     connect(left.out, right.in)
     connect(right.out, left.in)
+
+  // Tardy handlers at two levels (reactor-c `_lf_worker_handle_STP_violation_for_reaction`,
+  // `schedule_output_reactions`): a one-shot message for (10 ms, 0) that comes 50 ms late to a
+  // federate with maxwait 0 is tardy there; the outer reaction forwards it to an inner reactor.
+
+  /** Forwards its input to an inner [[InnerReceiver]]; with or without its own tardy handler. */
+  final class Outer(handler: Boolean) extends Reactor:
+    val in = input[Int]
+    val receiver = child(InnerReceiver())
+    val late = output[String]
+    private val r = reaction(in).effects(receiver.in, late)(receiver.in.set(in.get))
+    if handler then
+      r.tardy {
+        receiver.in.set(in.get)
+        late.set(s"${in.get} intended ${intended(in)}")
+      }
+    // Brings the federate to (10 ms, 0) (upstream: "force advancement of logical time").
+    val t = timer(10.ms)
+    reaction(t) {}
+
+  final class TwoLevelTardy(c: Coordination, k: Knobs, handler: Boolean) extends Federation(c):
+    val src = federate(OneShot())
+    val sink = federate(Outer(handler), maxwait = k.maxwait)
+    link(src.out(_.out), sink.in(_.in))
 
   // Physical links (LF `~>`).
 
@@ -394,6 +424,217 @@ object FedPorts:
     val receiver = federate(PhysicalLoopedReceiver())
     link(sender.out(_.out), receiver.in(_.in))
 
+  // DecentralizedLagging.lf: as DecentralizedMicrosteps, but Gather has maxwait 0, a 10 ns
+  // logical action and absent_after forever on its inputs; timeout 40 ns.
+  final class DecentralizedLagging(c: Coordination) extends Federation(c):
+    val p0 = federate(Pi())
+    val p1 = federate(Pi())
+    val p2 = federate(Pi())
+    val p3 = federate(Pi())
+    val g = federate(Gather(10.ns, None), maxwait = Some(Duration.Zero))
+    link(p0.out(_.out), g.in(_.in0), absentAfter = Duration.Forever)
+    link(p1.out(_.out), g.in(_.in1), absentAfter = Duration.Forever)
+    link(p2.out(_.out), g.in(_.in2), absentAfter = Duration.Forever)
+    link(p3.out(_.out), g.in(_.in3), absentAfter = Duration.Forever)
+    Vector(p0, p1, p2, p3).foreach(p => link(g.out(_.next), p.in(_.trigger)))
+
+  final class DecentralizedLaggingTwin extends Reactor:
+    val p0 = child(Pi())
+    val p1 = child(Pi())
+    val p2 = child(Pi())
+    val p3 = child(Pi())
+    val g = child(Gather(10.ns, None))
+    connect(p0.out, g.in0)
+    connect(p1.out, g.in1)
+    connect(p2.out, g.in2)
+    connect(p3.out, g.in3)
+    Vector(p0, p1, p2, p3).foreach(p => connect(g.next, p.trigger))
+
+  // MultipleSTP.lf: one output linked to two inputs, each with `absent_after(20 ms)` and a tardy
+  // handler; timeout 1 s (here 100 ms).
+  final class Sensor extends Reactor:
+    val y = output[Int]
+    reaction(startup).effects(y)(y.set(42))
+
+  final class TwoInputPrint extends Reactor:
+    val x = input[Int]
+    val z = input[Int]
+    val gotX = output[Int]
+    val gotZ = output[Int]
+    val late = output[String]
+    reaction(x).effects(gotX, late)(gotX.set(x.get)).tardy(late.set("x"))
+    reaction(z).effects(gotZ, late)(gotZ.set(z.get)).tardy(late.set("z"))
+
+  final class MultipleSTP(c: Coordination) extends Federation(c):
+    val s0 = federate(Sensor())
+    val p = federate(TwoInputPrint())
+    link(s0.out(_.y), p.in(_.x), absentAfter = 20.ms)
+    link(s0.out(_.y), p.in(_.z), absentAfter = 20.ms)
+
+  // STPParameter.lf: Count (1 s period) into a receiver with STA 500 ms and a 1 s timer;
+  // TestCount expects 1..6 by the 5 s timeout (here 10 ms, 50 ms, 50 ms).
+  final class PrintTimer extends Reactor:
+    val in = input[Int]
+    val t = timer(Duration.Zero, 10.ms)
+    val got = output[Int]
+    reaction(t) {}
+    reaction(in).effects(got)(got.set(in.get))
+
+  final class STPParameter(c: Coordination) extends Federation(c):
+    val c0 = federate(Count(Duration.Zero, Some(10.ms), 1))
+    val p = federate(PrintTimer(), maxwait = Some(50.ms))
+    link(c0.out(_.out), p.in(_.in))
+
+  // DecentralizedP2PSTPViolation.lf: `@maxwait(0)` Platform a <-> Delay d (sleeps 250 ms, maxwait
+  // forever); every reply comes late to a and its tardy handler checks the sequence (here a
+  // 50 ms period and a 25 ms sleep).
+  final class Platform(period: Duration) extends Reactor:
+    val in = input[Int]
+    val out = output[Int]
+    val t = timer(period, period)
+    val count = state(0)
+    val expected = state(0)
+    val got = output[Int]
+    val late = output[String]
+    reaction(t).effects(out) {
+      out.set(count.get)
+      count.update(_ + 1)
+    }
+    private def check(v: Int)(using ReactionContext): Unit =
+      if v != expected.get then throw IllegalStateException(s"expected ${expected.get}, got $v")
+      expected.update(_ + 1)
+    reaction(in)
+      .effects(got, late) {
+        check(in.get)
+        got.set(in.get)
+      }
+      .tardy {
+        check(in.get)
+        late.set(s"${in.get} intended ${intended(in)}")
+      }
+
+  final class Delay(sleep: Duration) extends Reactor:
+    val in = input[Int]
+    val out = output[Int]
+    reaction(in)
+      .effects(out) {
+        Thread.sleep(sleep.toNanos / 1000000L)
+        out.set(in.get)
+      }
+      .tardy {
+        Thread.sleep(sleep.toNanos / 1000000L)
+        out.set(in.get)
+      }
+
+  final class DecentralizedP2PSTPViolation(c: Coordination) extends Federation(c):
+    val a = federate(Platform(50.ms), maxwait = Some(Duration.Zero))
+    val d = federate(Delay(25.ms))
+    link(a.out(_.out), d.in(_.in))
+    link(d.out(_.out), a.in(_.in))
+
+  // StpViolation.lf: two federates, each a Wrapper around R, whose physical action fires from a
+  // thread every 100 ms, 10 times; R's output goes to the other federate, whose Wrapper forwards
+  // it into its R; timeout 2 s (here 10 ms and 200 ms). Centralized.
+  final class R extends Reactor:
+    val out = output[Int]
+    val in = input[Int]
+    val a = physicalAction[Int]()
+    val t = timer(Duration.Zero, 10.ms)
+    val received = state(0)
+    val count = output[Int]
+    reaction(startup) {
+      val h = a.handle
+      val th = Thread(() =>
+        for i <- 0 until 10 do
+          Thread.sleep(10)
+          h.schedule(i)
+      )
+      th.setDaemon(true)
+      th.start()
+    }
+    reaction(a).effects(out)(out.set(a.get))
+    reaction(t) {}
+    reaction(in)(received.update(_ + 1))
+    reaction(shutdown).effects(count)(count.set(received.get))
+
+  final class Wrapper extends Reactor:
+    val out = output[Int]
+    val in = input[Int]
+    val r = child(R())
+    connect(r.out, out)
+    reaction(in).effects(r.in)(r.in.set(0))
+
+  final class StpViolation(c: Coordination) extends Federation(c):
+    val r0 = federate(Wrapper())
+    val r1 = federate(Wrapper())
+    link(r0.out(_.out), r1.in(_.in))
+    link(r1.out(_.out), r0.in(_.in))
+
+  // StopAtShutdown.lf: both federates request stop in their shutdown reactions; the run still
+  // ends at the timeout (2 s; here 20 ms, the timer at 10 ms).
+  final class StopA extends Reactor:
+    val in = input[Int]
+    val got = output[Int]
+    reaction(in).effects(got)(got.set(in.get))
+    reaction(shutdown)(requestStop())
+
+  final class StopB extends Reactor:
+    val out = output[Int]
+    val t = timer(10.ms)
+    reaction(t).effects(out)(out.set(1))
+    reaction(shutdown)(requestStop())
+
+  final class StopAtShutdown(c: Coordination) extends Federation(c):
+    val a = federate(StopA())
+    val b = federate(StopB())
+    link(b.out(_.out), a.in(_.in))
+
+  final class StopAtShutdownTwin extends Reactor:
+    val a = child(StopA())
+    val b = child(StopB())
+    connect(b.out, a.in)
+
+  // PingPongDistributed.lf: PingPongDistributedPhysical with logical links.
+  final class PingPongDistributed(c: Coordination) extends Federation(c):
+    val ping = federate(Ping(10))
+    val pong = federate(Pong(10))
+    link(ping.out(_.send), pong.in(_.receive))
+    link(pong.out(_.send), ping.in(_.receive))
+
+  final class PingPongDistributedTwin extends Reactor:
+    val ping = child(Ping(10))
+    val pong = child(Pong(10))
+    connect(ping.send, pong.receive)
+    connect(pong.send, ping.receive)
+
+  // DisconnectedInput.lf: a <-> b, but a has no reaction to its input; timeout 100 ms.
+  final class DisA extends Reactor:
+    val in = input[Int]
+    val out = output[Int]
+    val t = timer(Duration.Zero, 25.ms)
+    reaction(t).effects(out)(out.set(42))
+
+  final class DisB extends Reactor:
+    val in = input[Int]
+    val out = output[Int]
+    val got = output[Int]
+    reaction(in).effects(out, got) {
+      got.set(in.get)
+      out.set(in.get)
+    }
+
+  final class DisconnectedInput(c: Coordination) extends Federation(c):
+    val a = federate(DisA())
+    val b = federate(DisB())
+    link(a.out(_.out), b.in(_.in))
+    link(b.out(_.out), a.in(_.in))
+
+  final class DisconnectedInputTwin extends Reactor:
+    val a = child(DisA())
+    val b = child(DisB())
+    connect(a.out, b.in)
+    connect(b.out, a.in)
+
   // For the RTI fed by hand: src -> m, and m <-> d without delays (a zero-delay cycle with an
   // upstream outside it).
 
@@ -425,6 +666,17 @@ object FedPorts:
     "DecentralizedMicrosteps" ->
       Port(DecentralizedMicrosteps(_, _), Some(() => DecentralizedMicrostepsTwin())),
     "BusyMicrosteps" -> Port(BusyMicrosteps(_, _), None),
+    "DecentralizedLagging" ->
+      plain(DecentralizedLagging(_), () => DecentralizedLaggingTwin()),
+    "MultipleSTP" -> Port((c, _) => MultipleSTP(c), None),
+    "STPParameter" -> Port((c, _) => STPParameter(c), None),
+    "DecentralizedP2PSTPViolation" -> Port((c, _) => DecentralizedP2PSTPViolation(c), None),
+    "StpViolation" -> Port((c, _) => StpViolation(c), None),
+    "StopAtShutdown" -> plain(StopAtShutdown(_), () => StopAtShutdownTwin()),
+    "PingPongDistributed" -> plain(PingPongDistributed(_), () => PingPongDistributedTwin()),
+    "DisconnectedInput" -> plain(DisconnectedInput(_), () => DisconnectedInputTwin()),
+    "OuterHandlesTardy" -> Port(TwoLevelTardy(_, _, handler = true), None),
+    "OuterWithoutTardyHandler" -> Port(TwoLevelTardy(_, _, handler = false), None),
     "DistributedCountPhysical" -> Port((c, _) => DistributedCountPhysical(c), None),
     "DistributedCountPhysicalAfterDelay" ->
       Port((c, _) => DistributedCountPhysicalAfterDelay(c), None),
