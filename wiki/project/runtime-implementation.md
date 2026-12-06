@@ -60,7 +60,8 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
 - **Shared tests**: `modules/core/test/src/reactors/RuntimeContract.scala`, an abstract suite
   both runtimes run (`TypelevelContractSuite`, `ZioContractSuite`): random networks vs the
   reference simulator, workers, real time = fast mode, error propagation, physical actions from
-  outside, and an enclave stress test (100 runs, 8 in parallel, with timeouts).
+  outside. Since 2026-12-06 the enclave stress test (100 runs, 8 in parallel, with timeouts)
+  and the busy-wait test are scenarios of `features/015-enclaves`, on both families.
 - **Cross-check** (`modules/crosscheck/test/src/crosscheck/CrossRuntimeSuite.scala`): all 86
   conformance programs and the 5 examples run on both runtimes; in fast mode the traces and final
   tags are equal, except for programs with `@enclave` or physical actions, whose fast-mode trace
@@ -163,8 +164,9 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
     empty for starvation; fast and real-time mode then end at the same tag.
   - The handler may read and write its reactor's state, schedule actions in its effects (logical
     ones relative to the expiry tag) and request stop; ports and modes are refused.
-  - Tests: `modules/runtime-typelevel/test/src/reactors/WatchdogSuite.scala`; LF ports `Watchdog*.lf` in the
-    conformance suite. Removing the lock makes the mutual-exclusion test fail.
+  - Tests: scenarios of `features/014-watchdogs` (both families, since 2026-12-06; the old
+    Typelevel-only `WatchdogSuite` is gone); LF ports `Watchdog*.lf` in the conformance suite.
+    Removing the lock makes the mutual-exclusion scenario fail.
 - `RunResult.valuesOf("main.x.out")` gives `(elapsed tag, value)` pairs from the trace.
 
 ## Enclaves (2026-12-02)
@@ -212,14 +214,15 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
   enclave never slept. Measured (2 enclaves, timer 100 ms, 1 s real time): 2.8 to 7.9 s CPU on
   both runtimes, now 40 to 360 ms (no enclaves: 30 to 50 ms). Side effects: EnclaveSuite 5.3 s
   to 1.0 s, cross-check 12.3 s to 2.0 s. This busy-wait was the root of the zio-blocks livelock.
-  Test: "an enclave that waits for its upstream does not busy-wait" in `RuntimeContract` (fails on
-  the old engine in both runtimes). Flaky under load: it measures the CPU time of the whole test
-  JVM (`getProcessCpuTime`, limit 1000 ms), and other suites of the module run in parallel in that
-  JVM. 2026-12-03: 1240 ms once in a full `./mill __.test`; 3 of 3 passes when run alone.
+  Test: scenario "invariant WaitingEnclaveDoesNotSpin" in `features/015-enclaves` (was in
+  `RuntimeContract`; fails on the old engine in both runtimes). It counts the CPU time of
+  application threads only (limit 1000 ms): the whole-JVM CPU time (`getProcessCpuTime`) counted
+  JIT and GC threads and reached 1240 ms once in a full `./mill __.test` (2026-12-03).
 - LF: `@enclave` on an instance or a bank ([LF Tools](lf-tools.md)); 13 C enclave tests are in
   the conformance suite.
-- Tests: `modules/runtime-typelevel/test/src/reactors/EnclaveSuite.scala` (same tags as without enclaves, delays,
-  cycle with delay, rejected zero-delay cycle, port access, real-time stop, 100 parallel repeats).
+- Tests: scenarios of `features/015-enclaves`, on both families since 2026-12-06 (same tags as
+  without enclaves, delays, cycle with delay, rejected zero-delay cycle, port access, real-time
+  stop, 100 parallel repeats, no busy-wait); spec `specs/015-enclaves.allium`.
 
 ## Supervision and maxwait (2026-12-06)
 

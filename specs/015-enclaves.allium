@@ -1,0 +1,177 @@
+-- allium: 3
+-- Enclaves: parts of one program that run in parallel, each with its own event queue and
+-- scheduler, coordinated so that the result is the result without enclaves.
+-- Sources: LF `@enclave` (wiki/reactors/lf-advanced-features.md, "Enclaves"); "Timing Enclaves
+-- for Performance in Lingua Franca", FDL 2024 (wiki/determinism/reactor-papers.md); reactor-c
+-- environments, local RTI and `lf_request_stop` (raw/runtimes/2026-12-02-reactor-c-enclave-stop.md,
+-- wiki/scheduling/reactor-c-runtime.md); federated coordination with NET/LTC/EOT
+-- (wiki/scheduling/federated-execution.md); `@maxwait` (wiki/scheduling/maxwait-patterns.md).
+-- Implementation: modules/core/src/reactors/Model.scala `Reactor.enclave`, `enclaveNamed`,
+-- `enclaveBankNamed`, `maxwait`; Assembly.scala (enclave ids, cross edges, checks);
+-- Engine.scala `Coordinator` (`canProcess`, `begin`, `noMoreInput`, `completed`, `eot`,
+-- `maxwaitPassed`, `send`), `Scheduler` (`deliverRemote`, `flushRemote`, wake signal).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A running program (see 008-startup-shutdown-stop).
+external entity Program {
+    fast: Boolean
+    -- The tag at which all enclaves stop; null until a stop is requested or the timeout is set.
+    stop_time: Duration?
+    stop_microstep: Integer?
+}
+
+-- A reactor instance (see 002-reactions).
+external entity Reactor {
+    enclave: Enclave
+}
+
+-- A reaction (see 002-reactions) and the ports it reads or writes.
+external entity Reaction {
+    owner: Reactor
+    ports: Set<Reactor>
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- `enclave(r)` / LF `@enclave`: a reactor subtree with its own event queue, logical clock and
+-- scheduler, run on its own thread or fiber. The main enclave holds everything else.
+entity Enclave {
+    program: Program
+    -- LF `@maxwait`: in real time the enclave may start tag t once physical time passes
+    -- t + maxwait, even if a message for t may still come.
+    maxwait: Duration?
+    -- The tag it processes or last processed.
+    current_time: Duration
+    current_microstep: Integer
+    done: Boolean
+    -- True while it sleeps until a wake (a message, a completed upstream tag, a timer).
+    waiting: Boolean
+    -- True while it uses the CPU without progress (polling).
+    spinning: Boolean
+    inputs: CrossConnection with target = this
+}
+
+-- A connection from a port in one enclave to a port in another. `delay` null: no `after` (same
+-- tag); `after 0`: one microstep later; `after d`: (t + d, 0).
+entity CrossConnection {
+    source: Enclave
+    target: Enclave
+    delay: Duration?
+}
+
+-- A value sent on a cross connection at the end of the sender's tag.
+entity Message {
+    connection: CrossConnection
+    sent_time: Duration
+    sent_microstep: Integer
+    intended_time: Duration
+    intended_microstep: Integer
+    delivered_time: Duration
+    delivered_microstep: Integer
+}
+
+-- One run of a program without physical inputs and without `requestStop()`, for the determinism
+-- invariant. Runs differ in whether reactors are enclaves, fast or real-time mode, and in how
+-- many runs execute at the same time.
+entity EnclaveRun {
+    program_text: String
+    trace: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- An enclave starts its next tag t only when no upstream enclave can still send a message for a
+-- tag at or before t: for each input connection from u with delay d, u is done, or the last tag
+-- u completed plus d is at or after t, or t is before EOT(u) + d (EOT: earliest tag at which u
+-- can still send, a fixed point over the upstream graph; in real time an enclave with physical
+-- sources has the floor (now, 0)). This is the local RTI of reactor-c, with NET/LTC as in
+-- centralized federated execution. With `@maxwait` (real time only) the enclave may also start t
+-- once physical time passes t + maxwait (decentralized coordination).
+rule EnclaveStartsTag {
+    when: EnclaveReadyFor(enclave, time, microstep)
+    requires: upstream_allows(enclave, time, microstep) or maxwait_passed(enclave, time)
+    ensures: enclave.current_time = time
+    ensures: enclave.current_microstep = microstep
+}
+
+-- A value crosses at the end of the sender's tag. Its intended tag follows the connection
+-- delay. It is delivered at the intended tag if the receiver has not passed it (always without
+-- maxwait), else one microstep after the receiver's current tag: a late message (Tardy for a
+-- supervised receiver, 013-supervision). A message whose delivery would be after the receiver's
+-- last tag is dropped, as LF drops events after stop.
+rule MessageCrosses {
+    when: SenderCompletesTag(connection, time, microstep)
+    let c = connection
+    let it = if c.delay = null: time else: time + c.delay
+    let im = if c.delay = null: microstep else if c.delay = 0.seconds: microstep + 1 else: 0
+    let late = passed(c.target, it, im)
+    ensures:
+        if late:
+            Message.created(
+                connection: c, sent_time: time, sent_microstep: microstep,
+                intended_time: it, intended_microstep: im,
+                delivered_time: c.target.current_time,
+                delivered_microstep: c.target.current_microstep + 1
+            )
+            MessageDeliveredLate(c.target, c.target.current_time, c.target.current_microstep + 1)
+        else:
+            Message.created(
+                connection: c, sent_time: time, sent_microstep: microstep,
+                intended_time: it, intended_microstep: im,
+                delivered_time: it, delivered_microstep: im
+            )
+}
+
+-- `requestStop()` in any enclave stops all enclaves at one tag: the maximum tag that any
+-- enclave started, plus one microstep, and not earlier than the requested tag (reactor-c
+-- `lf_request_stop`).
+rule StopAllEnclaves {
+    when: StopRequested(program, time, microstep)
+    ensures: program.stop_time = max_started_time(program, time, microstep)
+    ensures: program.stop_microstep = max_started_microstep(program, time, microstep) + 1
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Without maxwait a message is never late: it is delivered at its intended tag.
+invariant NoLateMessageWithoutMaxwait {
+    for m in Messages:
+        m.connection.target.maxwait = null
+            implies m.delivered_time = m.intended_time
+                and m.delivered_microstep = m.intended_microstep
+}
+
+-- Determinism: a program gives one trace with or without enclaves, in fast and real-time mode,
+-- and in repeated runs in parallel.
+invariant OneTracePerProgram {
+    for a in EnclaveRuns:
+        for b in EnclaveRuns:
+            a.program_text = b.program_text implies a.trace = b.trace
+}
+
+-- An enclave that waits for its upstream sleeps until a wake; it does not poll.
+invariant WaitingEnclaveDoesNotSpin {
+    for e in Enclaves:
+        e.waiting implies not e.spinning
+}
+
+-- A reaction uses only ports of its own enclave; values cross enclaves only by connections.
+invariant ReactionsStayInOwnEnclave {
+    for r in Reactions:
+        r.ports.all(p => p.enclave = r.owner.enclave)
+}
+
+-- Connections between enclaves have no cycle without delay (`after 0` is a delay).
+invariant NoZeroDelayCycleBetweenEnclaves {
+    for c in CrossConnections:
+        not zero_delay_cycle_through(c)
+}

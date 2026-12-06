@@ -144,6 +144,10 @@ reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
   fault event is purged with the subtree (like a dying OTP supervisor's mailbox). Test
   "restart intensity" expects only two inner fault events.
 - Siblings already ran at the fault tag; with OneForAll they restart one microstep later.
+- Tests: the scenarios of `features/013-supervision` (both families; spec
+  `specs/013-supervision.allium`, document `docs/features/013-supervision.md`). They replaced
+  `SupervisionContract` on 2026-12-06. Programs stay in `SupervisionPrograms` (shared with
+  `crosscheck`).
 - Real-time tests need wide margins (80 ms watchdog with 10 ms kicks; maxwait 20 ms with an
   80 ms block): under `./mill __.test` CPU load and on a cold JVM 5–15 ms margins failed.
 - A real-time test must not infer the outcome from a proxy. The Tardy test used to read "the

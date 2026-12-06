@@ -8,6 +8,7 @@ trait AllSteps
     with BankSteps
     with ConnectionSteps
     with DeadlineSteps
+    with EnclaveSteps
     with LifecycleSteps
     with LogicalActionSteps
     with LogicalTimeSteps
@@ -16,5 +17,7 @@ trait AllSteps
     with PhysicalActionSteps
     with PrecedenceSteps
     with ReactionSteps
+    with SupervisionSteps
     with TimerSteps
     with VirtualClockSteps
+    with WatchdogSteps

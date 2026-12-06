@@ -1,0 +1,442 @@
+package reactors.features.steps
+
+import reactors.*
+import reactors.SupervisionPrograms.*
+import reactors.features.{Steps, World}
+
+/** Programs of `features/013-supervision` that `SupervisionPrograms` does not have. */
+object SupervisionSteps:
+
+  /** A counting worker without a supervisor. */
+  final class Lone(failAt: Set[Duration]) extends Reactor:
+    val a = child(SupervisionPrograms.Worker(failAt))
+
+  /** Primary and backup as in `Controller`, with or without a supervisor that watches the primary's
+    * watchdog. The primary hangs at 30 ms; its watchdog expires at 45 ms.
+    */
+  final class WatchdogHost(supervised: Boolean, watched: Boolean) extends Reactor:
+    val p = child(Primary(30.ms, 25.ms, recordLag = false))
+    val b = child(Backup())
+    val normal = initialMode
+    val degraded = mode
+    val log = output[Vector[Fault]]
+    if supervised then
+      val base = Strategy.oneForOne.on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset))
+      val sup = superviseNamed("sup", Vector(p), if watched then base.watching(p.wd) else base)
+      reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+    val out = output[Int]
+    inMode(normal) {
+      reaction(p.out).effects(out)(out.set(p.out.get))
+    }
+    inMode(degraded) {
+      reaction(b.out).effects(out)(out.set(b.out.get))
+    }
+
+  /** A receiver with a plain 10 ms deadline: on a miss its handler outputs -1. */
+  final class PlainReceiver extends Reactor:
+    val in = input[Int]
+    val out = output[Int]
+    reaction(in).effects(out)(out.set(in.get)).deadline(10.ms)(out.set(-1))
+
+  /** `DeadlineHost` with a plain deadline; the receiver is supervised (resume). */
+  final class PlainDeadlineHost(block: Long) extends Reactor:
+    val s = child(Slow(block))
+    val r = child(PlainReceiver())
+    connect(s.out, r.in)
+    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), r)
+    val log = output[Vector[Fault]]
+    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+
+  /** `TardyReceiver` without a supervisor. */
+  final class BareReceiver extends Reactor:
+    val in = input[Int]
+    val t = timer(Duration.Zero, 50.ms)
+    val k = child(TardySink())
+    connect(in, k.in)
+    reaction(t)(())
+
+  /** `TardyHost` whose receiver has no supervisor. */
+  final class BareTardyHost(block: Long, maxwait: Duration) extends Reactor:
+    val s = enclaveNamed("s", Slow(block))
+    val r = enclaveNamed("r", BareReceiver(), Some(maxwait))
+    connect(s.out, r.in)
+
+  /** Supervises `a` twice and a grandchild. */
+  final class Bad extends Reactor:
+    val a = child(SupervisionPrograms.Worker(Set.empty))
+    val x = child(Team(Strategy.oneForOne, Set.empty, Set.empty))
+    val s1 = supervise(a)
+    val s2 = supervise(a, x.a)
+
+  private val ScopeR = """(one-for-one|one-for-all|rest-for-one)""".r
+  private val DefaultR = """default (resume|restart|stop|escalate)""".r
+  private val AfterR = """restart after (\d+ \w+)""".r
+  private val IntensityR = """at most (\d+) restarts? within (\d+ \w+)""".r
+
+  /** `"one-for-one, default resume, restart after 15 ms, at most 2 restarts within 100 ms"`. */
+  def strategy(s: String): Strategy =
+    s.split(",").map(_.trim).filter(_.nonEmpty).foldLeft(Strategy()) { (st, part) =>
+      part match
+        case ScopeR("one-for-one") => st.copy(scope = RestartScope.OneForOne)
+        case ScopeR("one-for-all") => st.copy(scope = RestartScope.OneForAll)
+        case ScopeR(_)             => st.copy(scope = RestartScope.RestForOne)
+        case DefaultR(d)           => st.otherwise(directive(d))
+        case AfterR(d)             => st.restartAfter(Steps.duration(d))
+        case IntensityR(n, d)      => st.intensity(n.toInt, Steps.duration(d))
+        case other                 => sys.error(s"unknown strategy part: $other")
+    }
+
+  private def directive(d: String): Directive = d match
+    case "resume"  => Directive.Resume
+    case "restart" => Directive.Restart
+    case "stop"    => Directive.Stop
+    case _         => Directive.Escalate
+
+  private val TagR = """(\d+) ms(?: microstep (\d+))?""".r
+
+  /** `"20 ms"` or `"20 ms microstep 1"` as a relative tag. */
+  def tag(s: String): Tag = s.trim match
+    case TagR(ms, m) => Tag(ms.toLong * 1000000L, Option(m).fold(0)(_.toInt))
+    case other       => sys.error(s"bad tag $other")
+
+  /** `"1 at 0 ms; 2 at 20 ms microstep 1"` as (tag, value) pairs. */
+  def counts(s: String): Vector[(Tag, Int)] =
+    s.split(";").toVector.map(_.trim).filter(_.nonEmpty).map { p =>
+      p.split(" at ", 2) match
+        case Array(v, t) => tag(t) -> v.trim.toInt
+        case _           => sys.error(s"bad count $p")
+    }
+
+  def crash(r: String): Fault =
+    Fault.Crashed(r, s"$r.reaction_1", "java.lang.IllegalStateException: boom")
+
+  def errorText(t: Throwable): String =
+    Iterator.iterate(t)(_.getCause).takeWhile(_ != null).map(_.toString).mkString(" / ")
+
+/** Steps of `features/013-supervision`. */
+trait SupervisionSteps extends World:
+  import SupervisionSteps.*
+
+  private var teamStrategy = Strategy()
+  private var failA = Set.empty[Duration]
+  private var failB = Set.empty[Duration]
+  private var outer = Option.empty[Strategy]
+
+  private def useTeam(): Unit =
+    program = Some { () =>
+      outer match
+        case None    => Team(teamStrategy, failA, failB)
+        case Some(o) =>
+          Steps.check(failB.isEmpty, "a nested team fails only worker a")
+          Nested(teamStrategy, o, failA)
+    }
+
+  /** The team's fqn prefix: `main` or `main.team` when nested. */
+  private def team: String = if outer.isDefined then "main.team" else "main"
+
+  private def ints(port: String): Vector[(Tag, Int)] =
+    run.valuesOf(port).map((t, v) => t -> v.asInstanceOf[Int])
+
+  private def faultsOf(port: String): Vector[(Tag, Vector[Fault])] =
+    run.valuesOf(port).map((t, v) => t -> v.asInstanceOf[Vector[Fault]])
+
+  // Given
+
+  Given("""a team of counting workers "a", "b", "c" under a supervisor with strategy {string}""") {
+    (s: String) =>
+      teamStrategy = strategy(s)
+      useTeam()
+  }
+
+  Given("""worker {string} of the team throws at {durations}""") {
+    (w: String, ds: Vector[Duration]) =>
+      w match
+        case "a" => failA = ds.toSet
+        case "b" => failB = ds.toSet
+        case _   => sys.error(s"only workers a and b can fail, not $w")
+      useTeam()
+  }
+
+  Given("""the team is supervised by an outer supervisor with strategy {string}""") { (s: String) =>
+    outer = Some(strategy(s))
+    useTeam()
+  }
+
+  Given("""a counting worker "a" without a supervisor that throws at {duration}""") {
+    (d: Duration) => program = Some(() => Lone(Set(d)))
+  }
+
+  Given(
+    """a controller whose primary kicks a watched {duration} watchdog every 10 ms until {duration}, with a backup as fallback mode"""
+  ) { (wd: Duration, hang: Duration) => program = Some(() => Controller(hang, wd)) }
+
+  Given(
+    """a controller whose primary kicks a watched {duration} watchdog every 10 ms until {duration} and records its lag, with a backup as fallback mode"""
+  ) { (wd: Duration, hang: Duration) =>
+    program = Some(() => Controller(hang, wd, recordLag = true))
+  }
+
+  Given("""the same controller whose primary's watchdog is not watched by the supervisor""") { () =>
+    program = Some(() => WatchdogHost(supervised = true, watched = false))
+  }
+
+  Given("""the same controller without a supervisor""") { () =>
+    program = Some(() => WatchdogHost(supervised = false, watched = false))
+  }
+
+  Given("""a supervised reactor whose watchdog handler writes state, then throws""") { () =>
+    program = Some(() => HandlerHost())
+  }
+
+  Given(
+    """a sender that blocks {int} ms at 50 ms and a supervised receiver with a 10 ms deadline fault"""
+  ) { (block: Int) => program = Some(() => DeadlineHost(block.toLong)) }
+
+  Given(
+    """a sender that blocks {int} ms at 50 ms and a supervised receiver with a plain 10 ms deadline"""
+  ) { (block: Int) => program = Some(() => PlainDeadlineHost(block.toLong)) }
+
+  Given(
+    """a sender enclave that blocks {int} ms at 50 ms and a receiver enclave with maxwait {duration} whose sink is supervised"""
+  ) { (block: Int, mw: Duration) => program = Some(() => TardyHost(block.toLong, Some(mw))) }
+
+  Given(
+    """a sender enclave that blocks {int} ms at 50 ms and a receiver enclave with maxwait {duration} whose sink is not supervised"""
+  ) { (block: Int, mw: Duration) => program = Some(() => BareTardyHost(block.toLong, mw)) }
+
+  Given(
+    """a pool that creates a worker every 10 ms, deletes its declared child at 10 ms and throws at {duration}"""
+  ) { (d: Duration) =>
+    program = Some(() => InterplayPrograms.PoolHost(d))
+  }
+
+  Given("""a reactor that supervises one child twice and supervises a grandchild""") { () =>
+    program = Some(() => Bad())
+  }
+
+  // Then: faults
+
+  Then("""the team supervisor receives only a crash of worker {string} at {string}""") {
+    (w: String, t: String) =>
+      Steps.equal(faultsOf(s"$team.log"), Vector(tag(t) -> Vector(crash(s"$team.$w"))), "faults")
+  }
+
+  Then("""the failed reaction of worker {string} at {duration} recorded only the fault""") {
+    (w: String, d: Duration) =>
+      val r = s"$team.$w"
+      val failed =
+        run.trace.filter(e => e.reaction == s"$r.reaction_1" && e.tag == Tag(d.toNanos, 0))
+      Steps.equal(failed.map(_.writes), Vector(Vector("!" -> crash(r))), s"trace of $r at $d")
+  }
+
+  Then("""the team supervisor receives faults at the tags {string}""") { (ts: String) =>
+    val exp = ts.split(";").toVector.map(_.trim).filter(_.nonEmpty).map(tag)
+    Steps.equal(faultsOf(s"$team.log").map(_._1), exp, "tags of the team's faults")
+  }
+
+  Then(
+    """the outer supervisor receives only "too many restarts" of the team at {string}, with limit {int} within {duration}, after a crash of worker {string}"""
+  ) { (t: String, n: Int, d: Duration, w: String) =>
+    val f = Fault.TooManyRestarts("main.team", "main.team.sup", n, d, crash(s"main.team.$w"))
+    Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "outer faults")
+  }
+
+  Then(
+    """the outer supervisor receives only an escalation from the team supervisor at {string}, of a crash of worker {string}"""
+  ) { (t: String, w: String) =>
+    val f = Fault.Escalated("main.team", "main.team.sup", crash(s"main.team.$w"))
+    Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "outer faults")
+  }
+
+  Then("""the run fails because of an unhandled fault that mentions {string}""") { (s: String) =>
+    Steps.check(result.isEmpty, s"the run succeeded: ${result.map(_.finalTag)}")
+    val text = failure.fold("")(errorText)
+    Steps.check(text.contains(s), s"error does not mention '$s': $text")
+  }
+
+  // Then: outputs
+
+  Then("""worker {string} outputs the counts {string}""") { (w: String, cs: String) =>
+    Steps.equal(ints(s"$team.$w.out"), counts(cs), s"outputs of worker $w")
+  }
+
+  Then("""worker {string} outputs the values {string}""") { (w: String, vs: String) =>
+    val exp = vs.split(",").toVector.map(_.trim.toInt)
+    Steps.equal(ints(s"$team.$w.out").map(_._2), exp, s"values of worker $w")
+  }
+
+  Then("""the last counts of worker {string} are {string}""") { (w: String, cs: String) =>
+    val exp = counts(cs)
+    Steps.equal(ints(s"$team.$w.out").takeRight(exp.size), exp, s"last outputs of worker $w")
+  }
+
+  // Then: watchdogs
+
+  Then("""the controller supervisor receives only a watchdog expiry of the primary at {string}""") {
+    (t: String) =>
+      val f = Fault.WatchdogExpired("main.p", "main.p.wd")
+      Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "controller faults")
+  }
+
+  Then("""the controller outputs {string}""") { (cs: String) =>
+    Steps.equal(ints("main.out"), counts(cs), "controller outputs")
+  }
+
+  Then(
+    """the controller supervisor receives only watchdog expiries of the primary, exactly one unless a kick lagged more than 70 ms"""
+  ) { () =>
+    val faults = faultsOf("main.log").flatMap(_._2)
+    val expired = Fault.WatchdogExpired("main.p", "main.p.wd")
+    // A kick more than 70 ms (80 - 10) behind its tag lets the previous kick expire: correct
+    // watchdog behaviour on a stalled machine, not an engine bug.
+    val lags = run.valuesOf("main.p.lag").map(_._2.asInstanceOf[Long])
+    if lags.forall(_ < 70.ms.toNanos) then
+      Steps.equal(faults, Vector(expired), s"faults, lags $lags")
+    else Steps.check(faults.nonEmpty && faults.forall(_ == expired), s"$faults, lags $lags")
+  }
+
+  Then("""the controller ends on the backup""") { () =>
+    Steps.equal(ints("main.out").lastOption.map(_._2), Some(2), "last controller output")
+  }
+
+  Then("""no fault is reported and the controller never switches to the backup""") { () =>
+    Steps.equal(faultsOf("main.log"), Vector.empty, "faults")
+    Steps.check(ints("main.out").nonEmpty, "the controller output nothing")
+    Steps.check(ints("main.out").forall(_._2 == 1), s"outputs: ${ints("main.out")}")
+  }
+
+  Then("""the supervisor receives only a crash of the watchdog handler at {string}""") {
+    (t: String) =>
+      val f = Fault.Crashed("main.h", "main.h.wd", "java.lang.IllegalStateException: handler")
+      Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "faults")
+  }
+
+  Then("""the watchdog's reaction outputs {string}""") { (cs: String) =>
+    Steps.equal(ints("main.h.out"), counts(cs), "outputs of the watchdog reaction")
+  }
+
+  // Then: deadlines
+
+  Then(
+    """the miss at 50 ms is a deadline fault at 50 ms microstep 1, the body did not run then, and each tick either ran or missed"""
+  ) { () =>
+    // Real time: the tick at 50 ms is 25 ms late. Under CPU load other ticks may miss too.
+    val log = faultsOf("main.log")
+    val faults = log.flatMap(_._2)
+    Steps.check(log.map(_._1).contains(Tag(50000000L, 1)), s"log: $log")
+    Steps.check(
+      faults.forall(_ == Fault.DeadlineMissed("main.r", "main.r.reaction_1")),
+      s"faults: $faults"
+    )
+    val outs = ints("main.r.out")
+    Steps.check(!outs.map(_._1).contains(Tag(50000000L, 0)), s"outputs: $outs")
+    // A miss leaves the state as it was.
+    Steps.equal(outs.map(_._2), (1 to outs.size).toVector, "counts of the receiver")
+    Steps.equal(outs.size + faults.size, 4, s"ticks that ran or missed: $outs, $faults")
+  }
+
+  Then("""the deadline handler ran at 50 ms and no fault is reported""") { () =>
+    Steps.check(ints("main.r.out").contains(Tag(50000000L, 0) -> -1), s"${ints("main.r.out")}")
+    Steps.equal(faultsOf("main.log"), Vector.empty, "faults")
+  }
+
+  // Then: tardy
+
+  private def sentAt50: Option[Long] =
+    run.valuesOf("main.s.sent").collectFirst { case (t, l: Long) if t == Tag(50000000L, 0) => l }
+
+  Then(
+    """a message of 50 ms is either a tardy fault of the sink, on time, or after the receiver's last tag"""
+  ) { () =>
+    val log = faultsOf("main.r.log")
+    val faults = log.flatMap(_._2)
+    Steps.check(faults.forall(_.kind == FaultKind.Tardy), s"faults: $faults")
+    val at50 = Tag(50000000L, 0)
+    val late = faults.collect { case t: Fault.Tardy if t.intended == at50 => t }
+    val outs = run.valuesOf("main.r.k.out").map(_._1)
+    val lag50 = run.valuesOf("main.r.lag").collectFirst { case (t, l: Long) if t == at50 => l }
+    val clue = (log, outs, sentAt50, lag50)
+    // Each outcome is checked from the run itself; real time decides which one happens.
+    if late.nonEmpty then
+      Steps.equal(late.map(t => (t.reactor, t.port)), Vector(("main.r.k", "main.r.k.in")), s"$clue")
+      val actual = late.head.actual
+      Steps.check(Ordering[Tag].lt(at50, actual), s"actual $actual")
+      // The fault comes with the first late message, at the tag of its late delivery.
+      Steps.check(log.exists((t, fs) => t == actual && fs.contains(late.head)), s"log $log")
+      Steps.check(outs.contains(actual), s"the late value is not processed at $actual: $clue")
+    else if !outs.contains(at50) then
+      // After the receiver's last tag (200 ms): dropped, as LF drops messages after stop.
+      Steps.check(sentAt50.exists(_ >= 199.ms.toNanos), s"$clue")
+    else
+      // On time: the receiver began 50 ms only after the message came.
+      Steps.check(sentAt50.zip(lag50).exists((s, l) => s <= 51.ms.toNanos + l), s"$clue")
+  }
+
+  Then("""the message of 50 ms was sent after 250 ms and is dropped without a fault""") { () =>
+    Steps.check(sentAt50.exists(_ >= 250.ms.toNanos), s"sent at $sentAt50")
+    Steps.check(
+      !run.valuesOf("main.r.k.out").exists(_._1.time == 50000000L),
+      run.trace.mkString("\n")
+    )
+    val faults = faultsOf("main.r.log").flatMap(_._2)
+    Steps.check(
+      !faults.exists { case t: Fault.Tardy => t.intended == Tag(50000000L, 0); case _ => false },
+      s"faults: $faults"
+    )
+  }
+
+  Then("""the unsupervised sink counts every value it gets, in order, and nothing fails""") { () =>
+    failure.foreach(e => throw AssertionError(s"the run failed: $e", e))
+    val outs = run.valuesOf("main.r.k.out").map(_._2.asInstanceOf[Int])
+    // A late value is delivered later, not lost and not an error; one after the last tag is
+    // dropped (as LF drops messages after stop).
+    Steps.check(outs.nonEmpty, "the sink got nothing")
+    Steps.equal(outs, (1 to outs.size).toVector, "counts of the sink")
+  }
+
+  // Then: determinism and assembly
+
+  Then("""for every deterministic supervision program, 4 workers give the trace of 1 worker""") {
+    () =>
+      deterministic.foreach { (name, make) =>
+        val cfg = RunConfig(fast = true, timeout = Some(75.ms))
+        val one = family.runSync(make(), cfg)
+        val four = family.runSync(make(), cfg.copy(workers = 4))
+        Steps.equal(four.trace, one.trace, s"trace of $name")
+      }
+  }
+
+  Then("""assembly fails with {string} and {string}""") { (a: String, b: String) =>
+    val errs = failure match
+      case Some(e: AssemblyError) => e.errors
+      case other                  =>
+        try
+          Assembly.of(program.get())
+          Vector(s"no assembly error, run: $other")
+        catch case e: AssemblyError => e.errors
+    Steps.check(errs.exists(_.contains(a)), s"no '$a' in $errs")
+    Steps.check(errs.exists(_.contains(b)), s"no '$b' in $errs")
+  }
+
+  // Then: restart restores the declared structure
+
+  Then("""the pool supervisor receives only a crash of the pool's second reaction at {string}""") {
+    (t: String) =>
+      val f =
+        Fault.Crashed("main.pool", "main.pool.reaction_2", "java.lang.IllegalStateException: pool")
+      Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "pool faults")
+  }
+
+  Then("""pool child {string} outputs {string}""") { (c: String, cs: String) =>
+    Steps.equal(ints(s"main.pool.$c.out"), counts(cs), s"outputs of $c")
+  }
+
+  Then("""the pool shuts down {string}""") { (s: String) =>
+    val exp = s.split(";").toVector.map(_.trim).filter(_.nonEmpty).map { p =>
+      p.split(" at ", 2) match
+        case Array(c, t) => tag(t) -> s"main.pool.$c.reaction_3"
+        case _           => sys.error(s"bad shutdown $p")
+    }
+    val got = run.trace.filter(_.reaction.endsWith("reaction_3")).map(e => e.tag -> e.reaction)
+    Steps.equal(got, exp, "shutdown reactions")
+  }
