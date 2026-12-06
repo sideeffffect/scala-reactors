@@ -118,6 +118,17 @@ ResilientFederation" compares the two families.
 - `LfExporter` left out `coordination: decentralized` (this generator's default) although
   upstream LF defaults to centralized. Now always explicit.
 
+## Flakiness runs (2026-12-06, after 886b64a)
+
+Each iteration runs, in order:
+`./mill runtime-zio.test.testOnly reactors.zio.ZioTcpFederationSuite reactors.zio.ZioFederationSuite reactors.zio.ZioInterplaySuite reactors.zio.ZioSupervisionSuite`,
+the same four `reactors.Typelevel*Suite` in `runtime-typelevel`, then `./mill crosscheck.test`.
+
+- 5 iterations in a row: 63 + 63 + 125 tests each, 0 failed.
+- `./mill __.test` (all 45 suites in parallel, the load that showed the watchdog flake) 5 times
+  in a row: 777 tests each, 0 failed.
+- Before the watchdog fix: 6 targeted iterations clean, but 1 of 3 full runs failed (see Bugs).
+
 ## Gotchas
 
 - Fast-mode decentralized stop lands at the largest tag reached; a federate that finished the

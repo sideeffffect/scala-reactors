@@ -565,3 +565,9 @@
 
 ## [2026-12-06] lint | watchdog claim
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: the "depends on physical lag" gotcha rewritten as history; no other article claims real-time expiry tags depend on thread lag.
+
+## [2026-12-06] learn | Flakiness runs after the watchdog claim fix
+- Updated: project/feature-interplay.md (commands and results: 5× targeted TCP/federation/interplay/supervision on both families + crosscheck, 5× full `./mill __.test`, all green).
+
+## [2026-12-06] lint | flakiness runs
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: no contradictions; results section linked from the bugs section by context.
