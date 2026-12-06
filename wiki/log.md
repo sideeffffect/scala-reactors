@@ -485,3 +485,9 @@
 
 ## [2026-12-06] lint | RTI gotcha
 - Script: `python3 scripts/wiki-lint.py`: clean.
+
+## [2026-12-06] learn | Decentralized stop tag under load
+- Stop consensus in decentralized real time may end later than the twin (LF-faithful). Added stop-bound cap on horizons/NET and a weaker, LF-level contract assertion. Recorded in project/federation-implementation.md.
+
+## [2026-12-06] lint | stop gotcha
+- Script: `python3 scripts/wiki-lint.py`: clean.

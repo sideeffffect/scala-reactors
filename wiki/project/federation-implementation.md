@@ -165,6 +165,14 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
 - **zio-blocks: start each federate.** `Async.collectAll(feds)` over un-started `Async` values hung:
   an un-started `Async` resumes only while it is awaited, and `collectAll` awaited federate 0,
   which needs the others. `.start` each `runFederate` (see [zio-blocks](../scala/zio-blocks.md)).
+- **Stop in decentralized real time is not exactly the twin's.** The stop tag is the largest tag
+  a federate had begun when the stop query reached it (as in LF/reactor-c). Seen over TCP under
+  load: final (30 ms, 1) instead of (20 ms, 1). Mitigation: while a stop is pending, a federate
+  caps its horizons and NET at the stop bound, so zero-delay paths cannot run past it. An `after`
+  delay still lets a receiver begin up to that delay past the stop tag before the query arrives
+  (test with 30 ms stop frames: (25 ms, 1)). Contract: centralized must match the twin exactly;
+  decentralized must end every federate at one tag ≥ the twin's, with the twin's trace up to the
+  twin's final tag (`FedPrograms.assertStoppedLikeTwin`).
 - **RTI: count messages in transit** (reactor-c `in_transit_message_tags`). The RTI lowered a
   federate's NET when it forwarded a message, but a `Net` that the federate sent before that
   message reached it then overwrote the lower value. The RTI over-estimated that federate's EOT

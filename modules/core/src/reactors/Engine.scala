@@ -411,17 +411,20 @@ object Engine:
       val to =
         (e: ChannelEdge) =>
           if centralized then Transport.Rti else asm.federateOf(asm.ports(e.dst).owner)
+      // While a stop is pending, claim nothing past it: downstream federates then cannot begin a
+      // tag above the stop tag before the consensus reaches them.
+      val cap = (t: Option[Tag]) => stopBound.fold(t)(b => minT(t, Some(b)))
       if linkOut.exists(_.nonEmpty) then
         val e = eot(now)
         for i <- 0 until n; x <- linkOut(i) do
-          val h = e(i).fold(Tag.Forever)(x.shift)
+          val h = cap(e(i)).fold(Tag.Forever)(x.shift)
           if sentKnown.get(x.id).forall(lt(_, h)) then
             sentKnown(x.id) = h
             l.send(to(x), Frame.Known(x.id, h))
       val locals = runs.keys.toVector
       if centralized then
         val floor = Option.when(!cfg.fast && locals.exists(physicalSources))(Tag(now, 0))
-        val nx = minT(locals.flatMap(net(_)).minOption, floor).getOrElse(Tag.Forever)
+        val nx = cap(minT(locals.flatMap(net(_)).minOption, floor)).getOrElse(Tag.Forever)
         if !sentNet.contains(nx) then
           sentNet = Some(nx)
           l.send(Transport.Rti, Frame.Net(l.me, nx))
