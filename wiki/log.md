@@ -462,6 +462,11 @@
 ## [2026-12-06] lint | new article
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: quotes spot-checked against raw files (Lee & Li "node failure is a timing property", Bateni cycle-weight condition, Jerad & Lee serialization, Modal Reactors "statically present"); ICFP mutation remark marked as paraphrase.
 
+## [2026-12-06] lint | Dynamism, Location Transparency and Supervision
+- Checked upstream commit 7825392. 29 of 30 quotes match raw/ text (whitespace-normalized search). Fixed the Modal Reactors quote: the source says creating and destroying reactors by mutations "does not account for any previous state" (raw/papers/2023-01-23-schulz-rosengarten-et-al-modal-reactors.md).
+- Issue states verified with `gh`: lingua-franca #211, #259, #1191 and reactor-ts #137, #223, #261, #321 open; reactor-cpp #74 is a closed epic. Added "(2024, now closed)" and the exact quote for #74.
+- Missing cross-link: Federated Execution now links to the new article.
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
 ## [2026-12-06] learn | Federation implementation (branch feat/federation)
 - New article: project/federation-implementation.md. Raw: reactor-c federate.c (decentralized), rti_common.c (grants).
 - Updated: scala/zio-blocks.md (start runs before collectAll), See Also in federated-execution, runtime-implementation, zio-blocks.

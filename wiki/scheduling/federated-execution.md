@@ -242,5 +242,6 @@ Conjectures and design notes (own assumptions, not from sources):
 - [Reactor model](../reactors/reactor-model.md)
 - [LF advanced features](../reactors/lf-advanced-features.md)
 - [Logical time](../determinism/logical-time.md)
+- [Dynamism, location transparency and supervision](../concurrency/dynamism-location-supervision.md) (federate failure, transient federates)
 - [Reactor runtimes](reactor-runtimes.md)
 - [Actors vs reactors](../concurrency/actors-vs-reactors.md)
