@@ -132,6 +132,15 @@ Tests: `modules/runtime-typelevel/test/src/reactors/RuntimeSuite.scala` (18), `S
     The fiber sleeps on `Engine.watchdogTimer` (a daemon thread outside the compute pool), so a
     blocking reaction body cannot delay the expiry
     ([Implementation Gotchas](../scala/implementation-gotchas.md)).
+    The loop claims lagging expiries (since 2026-12-06): `Scheduler.begin(t, now)` runs after the
+    physical wait for `t`; it claims every armed expiry with `(expiration, 0) ≤ t` that no
+    handler thread fired yet (`claimExpired`: generation CAS under the owner's lock, handler on the
+    loop thread, expiry queued at `(expiration, 0)`) and returns false, so the driver goes back to
+    `next`. The handler thread claims with the same CAS under the same lock and queues before it
+    releases the lock; `begin` also refuses while `wdInbox` is non-empty. Result: unless the loop
+    itself is stuck in a reaction (a real hang, which only the handler thread can detect), an
+    expiry is at `(expiration, 0)`, as in fast mode. Before, a starved handler thread (35 ms
+    under full test load) lost the expiry at the end of a run or moved it to a later tag.
   - Starvation rule (decided 2026-12-03, both modes): an armed watchdog is no event. Without
     `keepalive`, a program whose only pending work is armed watchdogs stops at the next microstep;
     the handler does not run. Evidence: reactor-c `lf_watchdog_start` queues nothing, and the

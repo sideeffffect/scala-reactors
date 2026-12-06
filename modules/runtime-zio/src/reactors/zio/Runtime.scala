@@ -175,7 +175,7 @@ object Runtime:
             if !s.canProcess(t, t0) then awaitSignal().await
             else
               val early = waitUntil(t.time).await
-              if !early && s.begin(t) then
+              if !early && s.begin(t, now()) then
                 processTag(t, last).await
                 if last then result = Some(s.finishRun(t))
       result.get

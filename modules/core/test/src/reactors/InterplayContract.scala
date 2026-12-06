@@ -66,14 +66,24 @@ abstract class InterplayContract extends munit.FunSuite:
 
   test("interplay (real time): watchdog handler threads across reassemblies"):
     val r = runSync(WdNursery(), RunConfig(timeout = Some(60.ms)))
-    // Whether a kid's watchdog fires before the kid is deleted depends on physical lag (a lagging
-    // loop deletes later). What must hold: the main watchdog fires once, and an expiry reaches
-    // only its own reactor (ids change at every reassembly), at most once.
-    assertEquals(ints(r, "main.out").map(_._2), Vector(-1))
-    (0 to 6).foreach { i =>
-      val fired = ints(r, s"main.k$i.out").map(_._2)
-      assert(fired.forall(_ == i) && fired.size <= 1, s"k$i: $fired")
-    }
+    // Expiries are at their logical expiration even if a handler thread lags: the loop claims an
+    // expiry before it begins a later tag. So real time gives the fast-mode tags.
+    assertEquals(ints(r, "main.out"), Vector(at(25) -> -1))
+    val kids = (0 to 6).flatMap(i => ints(r, s"main.k$i.out")).sortBy(_._1)
+    assertEquals(kids.toVector, Vector(at(5) -> 0, at(25) -> 2, at(45) -> 4))
+
+  test("interplay (real time): a blocked watchdog timer thread neither loses nor moves expiries"):
+    val gate = java.util.concurrent.CountDownLatch(1)
+    Engine.watchdogTimer.execute(() => {
+      val _ = gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+    })
+    val r =
+      try runSync(WdNursery(), RunConfig(timeout = Some(60.ms)))
+      finally gate.countDown()
+    // No handler thread fires: the loop claims every expiry at its logical expiration.
+    assertEquals(ints(r, "main.out"), Vector(at(25) -> -1))
+    val kids = (0 to 6).flatMap(i => ints(r, s"main.k$i.out")).sortBy(_._1)
+    assertEquals(kids.toVector, Vector(at(5) -> 0, at(25) -> 2, at(45) -> 4))
 
   // Mutations and enclaves
 

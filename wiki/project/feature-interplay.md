@@ -20,7 +20,7 @@ static. Code: `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `res
 
 | Pair | Behaviour | Tests (`InterplayContract`, both runtimes; `crosscheck`) |
 |------|-----------|-----------------------------------------------------------|
-| Mutation × watchdog | Armed watchdogs survive a reassembly; created reactors' watchdogs work; a deleted reactor's watchdog never fires | "a reassembly keeps armed watchdogs…", "(real time): watchdog handler threads across reassemblies"; crosscheck `watchdog-nursery` |
+| Mutation × watchdog | Armed watchdogs survive a reassembly; created reactors' watchdogs work; a deleted reactor's watchdog never fires; real time gives the fast-mode tags | "a reassembly keeps armed watchdogs…", "(real time): watchdog handler threads across reassemblies", "(real time): a blocked watchdog timer thread neither loses nor moves expiries"; crosscheck `watchdog-nursery` |
 | Mutation × enclave | Mutations inside an enclave; trace equals the program without enclaves (workers 1 and 4) | "mutations inside an enclave give the trace…"; crosscheck `enclave-bank` |
 | Mutation × enclave edges | Connect/disconnect across enclaves, deleting a reactor with a cross-enclave connection, creating a reactor that contains an enclave: rejected | "connections between enclaves are static" |
 | Mutation × supervision: created child | `Mutation.supervise(sup, child)` (OTP `start_child`) | "a reactor created by a mutation can be supervised"; crosscheck `supervise-created` |
@@ -109,6 +109,12 @@ ResilientFederation" compares the two families.
 - `Coordinator.sendLink` read the destination of a scheduler's edge with its own (static) port
   ids; after a mutation in a federate, port ids differ → `IndexOutOfBoundsException`. Fix: look
   the link up by its stable id.
+- Real-time watchdog expiries depended on handler-thread lag: a starved thread lost an expiry at
+  the end of the run (seen once in three full `./mill __.test` runs) or moved it to a later
+  microstep. Fix: the loop claims expiries before it begins a later tag (`Scheduler.begin`,
+  `claimExpired`; see [Runtime Implementation](runtime-implementation.md)). Test "(real time): a
+  blocked watchdog timer thread neither loses nor moves expiries" blocks `Engine.watchdogTimer`
+  for the whole run; it fails without the fix.
 - `LfExporter` left out `coordination: decentralized` (this generator's default) although
   upstream LF defaults to centralized. Now always explicit.
 
@@ -117,8 +123,9 @@ ResilientFederation" compares the two families.
 - Fast-mode decentralized stop lands at the largest tag reached; a federate that finished the
   whole run before the stop query keeps its own final tag. Escalation/rejection federation tests
   therefore run in real time.
-- Real-time watchdog of a reactor deleted soon after: whether it fires first depends on physical
-  lag. Test only what must hold (own reactor, at most once).
+- Real-time watchdog of a reactor deleted soon after: before the loop claimed lagging expiries,
+  whether it fired first depended on physical lag. Now the logical expiration decides; the
+  real-time `WdNursery` test asserts the fast-mode tags exactly.
 - A run with a timeout ends at `(last event, +1)` when nothing is left before the timeout; a
   restart test's shutdown tag is that tag, not the timeout.
 

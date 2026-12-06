@@ -557,3 +557,11 @@
 
 ## [2026-12-06] lint | ResilientFederation
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: new example linked from Feature Interplay, LF Tools and Deterministic Supervision; round-trip claim "5 programs" replaced by "named and federated examples".
+
+## [2026-12-06] learn | Flake fix: the loop claims lagging real-time watchdog expiries
+- Flake: "interplay (real time): watchdog handler threads across reassemblies" failed once in three full `./mill __.test` runs (main watchdog lost: handler thread starved past the 60 ms run).
+- Fix in `Scheduler.begin(t, now)` / `claimExpired` (generation CAS under the owner's lock). Regression test blocks `Engine.watchdogTimer`; fails without the fix.
+- Updated: project/runtime-implementation.md (watchdog real-time paragraph), project/feature-interplay.md (bug, gotcha, matrix row).
+
+## [2026-12-06] lint | watchdog claim
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the "depends on physical lag" gotcha rewritten as history; no other article claims real-time expiry tags depend on thread lag.

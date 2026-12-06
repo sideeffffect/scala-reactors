@@ -147,7 +147,7 @@ object Runtime:
             if !ok then awaitSignal *> loop
             else
               waitUntil(t.time).flatMap { early =>
-                IO(!early && s.begin(t)).flatMap { go =>
+                now.flatMap(n2 => IO(!early && s.begin(t, n2))).flatMap { go =>
                   if !go then loop
                   else if last then finish(t)
                   else processTag(t, last = false) *> loop

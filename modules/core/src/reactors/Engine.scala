@@ -55,7 +55,7 @@ trait Platform:
   *   case Next.Finish(t)     => processTag(t, last = true); s.finishRun(t)
   *   case Next.Step(t, last) =>
   *     if !s.canProcess(t, now) then wait for s.onWake, loop
-  *     else if waitUntil(t.time) woke early || !s.begin(t) then loop
+  *     else if waitUntil(t.time) woke early || !s.begin(t, now) then loop
   *     else processTag(t, last); if last then s.finishRun(t) else loop
   * processTag(t, last) = s.beginTag(t, now, last); while s.nextBatch() is non-empty do
   *   run each `s.runOne(rid, now)` (in parallel if s.workers > 1), s.commit(results, now)
@@ -703,6 +703,11 @@ object Engine:
     private def gen(w: Watchdog): AtomicLong = wdGen.computeIfAbsent(w, _ => AtomicLong())
     private var wdEpoch = Array.fill(asm.watchdogs.size)(-1L)
     private val wdInbox = ConcurrentLinkedQueue[(Watchdog, Long, Option[String])]()
+
+    /** Real time: armed watchdogs (generation, expiration). The handler thread or, if it lags, the
+      * loop claims an expiry with a generation CAS (see [[begin]]).
+      */
+    private val armed = java.util.concurrent.ConcurrentHashMap[Watchdog, (Long, Long)]()
     private val asyncError = AtomicReference[Option[Throwable]](None)
 
     /** Locks of reactors with watchdogs: handlers and reactions of the owner exclude each other. */
@@ -928,6 +933,7 @@ object Engine:
       val w = asm.watchdogs(i)
       val exp = expiration(i, extra)
       val g = gen(w).incrementAndGet()
+      armed.put(w, (g, exp))
       platform.submit { now =>
         val d = exp - now
         if d <= 0 then platform.submitBlocking(fireWatchdog(w, g, exp))
@@ -949,8 +955,8 @@ object Engine:
           structure.readLock().lock()
           try
             locks.computeIfAbsent(w.owner, _ => new Object).synchronized {
-              // Gone: a mutation deleted the reactor.
-              if gen(w).get != g then false
+              // Gone (a mutation deleted the reactor), stopped, restarted, or the loop claimed it.
+              if !gen(w).compareAndSet(g, g + 1) then false
               else
                 asm.findWatchdog(w) match
                   case None    => false
@@ -968,6 +974,29 @@ object Engine:
       try later()
       catch case NonFatal(e) => asyncError.compareAndSet(None, Some(e))
       if woke then wakeUnsafe()
+
+    /** Real time: claims the expiries at or before `t` that no handler thread has fired yet. The
+      * loop reached `t`, so physical time passed them; a lagging handler thread must not decide
+      * whether (or at which tag) they happen. True if one was claimed: the loop must not begin `t`.
+      */
+    private def claimExpired(t: Tag, now: Long): Boolean =
+      var claimed = false
+      armed.forEach { (w, ge) =>
+        val (g, exp) = ge
+        if Ordering[Tag].lteq(Tag(exp, 0), t) then
+          val _ = armed.remove(w, ge)
+          // Under the owner's lock, as the handler thread: if it won, its expiry is queued.
+          val fired = locks.computeIfAbsent(w.owner, _ => new Object).synchronized {
+            if !gen(w).compareAndSet(g, g + 1) then None
+            else asm.findWatchdog(w).map(i => i -> handlerError(i, Tag(exp, 0), now))
+          }
+          fired.foreach { case (i, (err, ops)) =>
+            ops()
+            insertWatchdog(i, exp, WdFire(-1L, err))
+            claimed = true
+          }
+      }
+      claimed
 
     /** Runs the handler of watchdog `i` and applies its state writes. Returns a supervised
       * reactor's failure (as the error's `toString`; an unsupervised one is thrown) and the
@@ -2080,6 +2109,7 @@ object Engine:
     /** Ends the run at `t` after its last tag was processed. */
     def finishRun(t: Tag): RunResult =
       asm.watchdogs.foreach(gen(_).incrementAndGet())
+      armed.clear()
       log.unregister(logId)
       coord.finished(me, wallNanos())
       RunResult(startTime, t.relativeTo(startTime), trace.result(), unhandled.result())
@@ -2090,8 +2120,13 @@ object Engine:
     /** True if the coordinator lets this enclave process `t` (it publishes `t` as next tag). */
     def canProcess(t: Tag, now: Long): Boolean = coord.canProcess(me, t, now)
 
-    /** After the physical wait: true if `t` may start (no message or stop came first). */
-    def begin(t: Tag): Boolean = coord.begin(me, t)
+    /** After the physical wait (at physical time `now`): true if `t` may start (no watchdog expiry,
+      * message or stop came first).
+      */
+    def begin(t: Tag, now: Long): Boolean =
+      asyncError.get.foreach(e => throw e)
+      val expiries = !cfg.fast && (claimExpired(t, now) || !wdInbox.isEmpty)
+      !expiries && coord.begin(me, t)
 
     /** Drains inboxes at physical time `now` and decides the next step. Throws an error raised on
       * another thread (a watchdog handler).
