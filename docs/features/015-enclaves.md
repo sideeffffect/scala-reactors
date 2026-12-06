@@ -86,8 +86,25 @@ sequenceDiagram
 **Starvation is per enclave.** An enclave with an empty event queue, without keepalive, whose
 upstream enclaves cannot send any more, shuts down one microstep after its last tag. The other
 enclaves go on (C `ShutdownStarvation2`: one enclave stops at (0, 1), the other at (1 s, 1)). An
-enclave without events of its own does not starve while its upstream can still send. As in
-[008](008-startup-shutdown-stop.md), a run ends before its timeout when every enclave starves.
+enclave without events of its own does not starve while its upstream can still send.
+
+**No starvation before the timeout.** As reactor-c with enclaves, an enclave starves only when
+it has no next tag at all. A timeout or a stop request gives every enclave a next tag: the stop
+tag. So with a timeout no enclave starves; each one runs its shutdown at the timeout. This holds
+for the main enclave too. A program without enclaves still starves before its timeout
+([008](008-startup-shutdown-stop.md) `Starvation`), as reactor-c without `LF_ENCLAVES`. So the
+C tests `PhysicalEnclavedConnection` and `ContainedEnclaveToParent` need no keepalive.
+
+```mermaid
+flowchart TD
+  E["enclave: tag done, event queue empty"] --> K{keepalive?}
+  K -- yes --> W["wait for input or stop"]
+  K -- no --> S{"stop tag set?<br/>(timeout or stop request)"}
+  S -- yes --> F["run to the stop tag, shutdown there"]
+  S -- no --> U{"upstream can still send?"}
+  U -- yes --> W
+  U -- no --> X["starve: shut down at (t, m + 1)"]
+```
 
 `requestStop()` in any enclave stops all enclaves at one tag: the maximum tag any enclave
 started, plus one microstep, and not earlier than the requested tag (reactor-c
@@ -113,27 +130,31 @@ dropped. Fast mode ignores maxwait. Without maxwait no message is ever late.
 - **StopAllEnclaves**: all enclaves stop at the maximum started tag plus one microstep.
 - **PhysicalMessageCrosses**: a value on `~>` is a physical event in the receiver at its arrival
   time.
-- **EnclaveStarves**: an enclave starves alone, at (t, m + 1), only without keepalive and only
-  when no upstream can still send.
+- **EnclaveStarves**: an enclave starves alone, at (t, m + 1), only without keepalive, only
+  without a stop tag (no timeout, no stop request), and only when no upstream can still send.
 
 Invariants:
 
 - **NoLateMessageWithoutMaxwait**: without maxwait a message is delivered at its intended tag.
 - **OneTracePerProgram**: a program gives one trace with or without enclaves, in fast mode and
   real time, and in 100 repeated runs, 8 at a time (this stress test found four coordination
-  races; see the wiki).
+  races; see the wiki). One exception, as in reactor-c: with a timeout, a program that starves
+  without enclaves runs to the timeout with enclaves, so its shutdown tag differs.
 - **PhysicalConnectionIsNoUpstream**: the coordinator ignores `~>`; a blocking sender does not
   delay the receiver.
 - **WaitingEnclaveDoesNotSpin**: an enclave that waits for its upstream uses almost no CPU (a
   1 s run uses less than 100 ms of CPU of application threads; it uses 9 to 13 ms, and
   busy-waiting used 2.8 to 7.9 s).
 
-Ported LF tests (`test/C/src/enclave`): `EnclaveRequestStop`, `PhysicalEnclavedConnection`,
-`EnclaveBlockingReaction`, `ShutdownStarvation1`, `ShutdownStarvation2`,
-`ContainedEnclaveToParent` (`modules/features/test/src/reactors/features/steps/EnclaveUpstream.scala`).
 - **ReactionsStayInOwnEnclave**: assembly rejects a reaction that uses a port of another
   enclave.
 - **NoZeroDelayCycleBetweenEnclaves**: assembly rejects a cycle between enclaves without delay.
+
+Ported LF tests (`test/C/src/enclave`): `EnclaveRequestStop`, `PhysicalEnclavedConnection`,
+`EnclaveBlockingReaction`, `ShutdownStarvation1`, `ShutdownStarvation2`,
+`ContainedEnclaveToParent` (`modules/features/test/src/reactors/features/steps/EnclaveUpstream.scala`).
+Variants (not in LF): `ShutdownStarvation1` with a 1 s timeout, with and without enclaves, and
+`ShutdownStarvation2` with keepalive and a stop request at 1 s.
 
 ## Deviations from upstream
 
@@ -146,14 +167,6 @@ Ported LF tests (`test/C/src/enclave`): `EnclaveRequestStop`, `PhysicalEnclavedC
 - **`@maxwait` on an enclave** is an extension: in LF `@maxwait` is for federates of a
   decentralized federation. Here an enclave can use the same decentralized rule; the late
   message is the LF `tardy` case, a `Tardy` fault under a supervisor.
-- **Starvation with a timeout (open).** reactor-c with enclaves starves an environment only when
-  its next tag is `FOREVER` (`_lf_next_locked`, `LF_ENCLAVES` branch). With a timeout,
-  `get_next_event_tag` gives at most the stop tag, so no enclave starves before the timeout.
-  This project starves an enclave also with a timeout (`EnclaveStarves`). So the ports of
-  `PhysicalEnclavedConnection` and `ContainedEnclaveToParent` (C: no `keepalive`) set
-  `keepalive`. Without it, the sink of `PhysicalEnclavedConnection` starves after its 1 ms timer
-  and never gets the value, and `ContainedEnclaveToParent` shuts down at (975 ms, 1), not at 1 s.
-  Open: follow reactor-c in `Engine`.
 
 Not a deviation: keepalive is explicit, as in lfc. lfc does **not** turn `keepalive` on for an
 enclave connection, although its library reactor `_EnclaveConnection` has a physical action:

@@ -2271,9 +2271,11 @@ object Engine:
         case (Some(_), None) => Next.Finish(current.nextMicrostep)
         case (_, Some(fin))
             // A federate ends at the final tag (timeout or stop) even with nothing left to do, so
-            // every federate runs shutdown where the program without federates does.
+            // every federate runs shutdown where the program without federates does. With enclaves,
+            // reactor-c (LF_ENCLAVES) starves only when the next tag is FOREVER, never with a final tag.
             if cfg.keepalive || (queue.nonEmpty && !armedOnly) || pending ||
-              !coord.noMoreInput(me, Some(fin), now) || coord.link.isDefined =>
+              !coord.noMoreInput(me, Some(fin), now) || coord.link.isDefined ||
+              asm.enclaveCount > 1 =>
           Next.Step(fin, last = true)
         case _ if cfg.keepalive || pending || !coord.noMoreInput(me, None, now) => Next.Await
         case _ => Next.Finish(current.nextMicrostep)
