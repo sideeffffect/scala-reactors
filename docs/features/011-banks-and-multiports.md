@@ -40,7 +40,14 @@ final class Top extends Reactor:
 - `b.ports(_.p)` is LF `b.p`: the port `p` of every member.
 - A multiport has `width` channels; `in(i)` is channel `i`. A reaction triggered by a multiport
   runs when any channel is present; `in.values` gives `Some` for present and `None` for absent
-  channels, `in.presentChannels` the present indexes.
+  channels, `in.presentChannels` the present indexes in increasing order, whatever order they
+  were written in (as `lf_multiport_iterator`, `Sparse.lf`).
+- `make` may compute a parameter from the bank index: LF `new[4] Source(value = {= table[bank_index] =})`
+  is `bank(4)(i => Source(table(i)))` (`BankIndexInitializer.lf`).
+- A reaction may write the inputs of the members of a child bank one by one when it declares the
+  bank port as an effect: `reaction(t).effects(test.ports(_.in))(test.members.foreach(_.in.set(v)))`
+  (LF `-> test.in`, `lf_set(test[i].in, v)`; `DualBanks.lf`, `ReactionToContainedBank.lf`). A bank
+  two levels down is not writable; an undeclared write fails the run.
 
 ## How a connection pairs channels
 
@@ -69,6 +76,21 @@ flowchart LR
 | `b.p` | bank-major: all channels of member 0, then of member 1, ... (position = member × width + channel) |
 | `interleaved(b.p)` | port-major: channel 0 of every member, then channel 1, ... (position = channel × bank width + member) |
 | `(left)+ -> right` | broadcast: the left list repeats until it fills the right list |
+| `a1.out, a2.out -> b.in` | a list of port references: their channels are concatenated in order (`connectAll`) |
+
+`after d` on a connection between banks or multiports delays every channel pair by `d`
+(`BroadcastAfter.lf`, `MultiportToBankAfter.lf`). Direct connections compose through levels of
+hierarchy: a bank inside a container inside a bank feeds a multiport at the same tag
+(`MultiportFromHierarchy.lf`, `NestedBanks.lf`, `NestedInterleavedBanks.lf`).
+
+```mermaid
+flowchart LR
+  subgraph A["a[i] (bank of 2)"]
+    B0["b[0].y (2)"] --> X["x (4)"]
+    B1["b[1].y (2)"] --> X
+  end
+  X -->|"(a.x)+ : 8 channels, twice"| L["c.z (3x2), d.u (2), e.t (8)"]
+```
 
 ### Full mesh with `interleaved`
 
@@ -94,26 +116,49 @@ flowchart TD
   w -- no --> warn["warning; pair the first min(left, right) channels;\nthe rest stay unconnected"]
   k -- yes --> m{"right width a multiple\nof left width?"}
   m -- yes --> rep["right channel j gets left channel j mod left width"]
-  m -- no --> err["assembly error"]
+  m -- no --> warn2["warning; right channel j gets left channel j mod left width\n(the last repetition is partial)"]
 ```
 
 ## Rules
 
 - **ConnectionPairsChannels**: equal widths: the i-th left channel feeds the i-th right channel.
 - **WidthMismatchWarns**: different widths are a warning; the surplus channels stay unconnected.
-- **BroadcastRepeatsLeft**: `(left)+ -> right` repeats the left side; the right width must be a
-  multiple of the left width.
+- **BroadcastRepeatsLeft**: `(left)+ -> right` repeats the left side.
+- **BroadcastWidthWarns**: a right width that is not a multiple of the left width is a warning;
+  the last repetition is partial.
+- **ReactionWritesBankInputs**: a reaction writes the inputs of a child bank's members when it
+  declares the bank port.
 - **MultiportTriggersReaction**: a reaction on a multiport runs when any channel is present.
 
 Invariants:
 
 - **BankHasWidthMembers**, **BankIndexInRange**: a bank of width n has members 0 .. n-1.
 - **BankMajorOrder**, **InterleavedOrder**: the two flattening orders above.
+- **ConcatenatedOrder**: `a, b -> c` lists the channels of `a`, then of `b`.
+- **EveryChannelDelayed**: `after` applies to every channel pair.
+- **ChannelPathsCompose**: direct connections through levels of hierarchy deliver at the same tag.
+- **BankIndexInInitializers**: a parameter initializer may use the bank index.
+- **PresentChannelsInOrder**: present channels are iterated in increasing order.
 - **MemberRunsLikeAlone**: members do not interfere. A "for any" scenario puts 1 to 3 copies of
   a random network in a bank and checks that each member runs exactly like the network alone.
+
+## Ported LF tests
+
+`test/C/src/multiport`: `MultiportFromHierarchy`, `InterleavedHierarchy`,
+`NestedInterleavedBanks`, `NestedBanks`, `MultiportToMultiport2`, `BroadcastAfter`,
+`MultiportToBankAfter`, `BankIndexInitializer`, `DualBanks`, `ReactionToContainedBank`,
+`ReactionToContainedBank2`, `ReactionToContainedBankMultiport`, `Sparse`. The programs are in
+`modules/features/test/src/reactors/features/steps/BankUpstream.scala`; the checks of the LF
+reactors became values on a `got` port.
 
 ## Deviations from upstream
 
 None. The rules follow the LF handbook (multiports and banks, `interleaved`, broadcast, width
-warnings). `interleaved` is not supported in the TypeScript and Rust targets of LF; this runtime
-supports it.
+warnings) and lfc. `interleaved` is not supported in the TypeScript and Rust targets of LF; this
+runtime supports it.
+
+## Changes
+
+- 2026-12-06: a broadcast whose right width is not a multiple of the left width was an assembly
+  error. LF only warns (`LFValidator.checkConnection`) and lfc repeats the left side with a partial
+  last repetition (`ReactorInstance.connectPortInstances`); the runtime now does the same.

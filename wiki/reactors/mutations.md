@@ -54,7 +54,9 @@ final class Spawner extends Reactor:
 - **Create.** `Change.Create(name, r)` adopts `r` as a child of the mutation's reactor (in the
   mutation's mode). Startup reactions, initial modes and zero-offset timers of the subtree fire at
   the current tag. Other timers start at the current time plus their offset.
-- **Delete.** Only a child outside a bank can be deleted. Its subtree runs shutdown at this tag.
+- **Delete.** Only a child outside a bank can be deleted. Its subtree runs shutdown at this tag
+  (recursive, thesis Algorithm 6; reactor-ts has the recursion commented out and checks nothing
+  about the target; scenario "deletion is recursive" in feature 012).
   At the end of the tag the subtree disappears with every connection of the parent that touches
   it. Events of its timers and actions, and values in flight on its delayed connections, are
   dropped.
@@ -201,6 +203,13 @@ Code: `modules/core/src/reactors/DynamicBank.scala` (`DynamicBank`, `Responder`,
   `workers` 2/4/8 give the trace of 1 (property); Sieve primes up to 61 (also with 4 workers);
   dynamic bank FIFO order and slot reuse with a hand-checked timeline. New: at most `capacity`
   responders are alive at any tag (from startup tag to response tag, read off the trace).
+- 2026-12-06: `WorkersDoNotChangeTrace` ran only `Spawner` (create/delete). It now runs random
+  scripts of `Op`s (the generator of `ReassembleEqualsAssemble`) through `MutScript`: one change
+  per 5 ms tick, workers fed by a ticker, undelayed connections only forward (no loop). Checked
+  that it can fail: an engine bug that skips disconnects when `workers > 1` fails it within 60
+  cases; the old `Spawner` property cannot see that bug. A bug that skips the propagation of new
+  connections is not seen: the mutation runs before every contained reaction (L7), so no value is
+  present yet when a ticker-fed connection is made.
 
 ## Alternatives rejected
 

@@ -19,6 +19,13 @@
 --   child output as a source would be a causality loop and forbid wiring static children at all.
 -- * Rejection checks global acyclicity of the new program, not "the causality interface is
 --   unchanged": the whole program is reanalysed, so global acyclicity is enough.
+-- * Delete takes a child of the mutation's reactor, outside a bank. The thesis deletes a reactor
+--   "from its container" (the mutation changes R of its own reactor); reactor-ts `delete` checks
+--   nothing. Bank members stay: a bank has a fixed width (thesis: no banks). Deletion is recursive
+--   as in thesis Algorithm 6: every reactor inside the deleted one shuts down at the same tag.
+--
+-- Note: a run whose last event is before the timeout ends at that event's tag plus one microstep
+-- (events past the timeout are dropped, then the program starves). See 008-startup-shutdown-stop.
 
 ------------------------------------------------------------
 -- External Entities
@@ -39,6 +46,8 @@ entity Reactor {
     parent: Reactor?
     -- All reactors that contain this one.
     ancestors: Set<Reactor>
+    -- All reactors that this one contains, at any depth.
+    descendants: Set<Reactor>
     in_bank: Boolean
     children: Reactor with parent = this
     connections: Connection with owner = this
@@ -120,14 +129,21 @@ rule CreatedReactorStartsAtTag {
     ensures: StartupRuns(mutation.reactor, name, time, microstep)
 }
 
--- A deleted reactor runs its shutdown reactions at the deletion tag. At the end of the tag it is
--- gone, with every connection that touches it and its pending events. Only a child outside a
--- bank can be deleted.
+-- A deleted reactor runs its shutdown reactions at the deletion tag, and so does every reactor
+-- inside it (thesis Algorithm 6, recursive). At the end of the tag they are gone, with every
+-- connection that touches them and their pending events. Only a child outside a bank can be
+-- deleted.
 rule DeletedReactorShutsDown {
     when: MutationDeletes(mutation, reactor, time, microstep)
     requires: reactor.parent = mutation.reactor
     requires: not reactor.in_bank
     ensures: ShutdownRuns(reactor, time, microstep)
+    ensures:
+        for d in reactor.descendants:
+            ShutdownRuns(d, time, microstep)
+    ensures:
+        for d in reactor.descendants:
+            not exists d
     ensures: not exists reactor
 }
 

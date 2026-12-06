@@ -1,7 +1,7 @@
 # LF Advanced Features
 
 > Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/lingua-franca grammar, tests and TS generator, commit f98cfbe, 2026-11-25; lf-lang/reactor-c core/threaded/watchdog.c, 2026-11-13; lf-lang/reactor-c core/modal_models/modes.c, commit cce628a, 2026-12-06; lf-lang/reactor-ts src/core/reactor.ts, 2026-10-14; lf-lang/reactor-c core (deadlines, timers, next tag), GitHub main, 2026-12-06
-> Raw: [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md); [reactor-c timers, deadlines, next tag](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md)
+> Raw: [lfc: modes, broadcast, enclave connections and tests](../../raw/lingua-franca/2026-12-06-lfc-modes-broadcast-enclave-sources.md); [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md); [reactor-c timers, deadlines, next tag](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md)
 
 ## Overview
 
@@ -117,7 +117,14 @@ reactor TwoModes {
   current mode. So several mode-local shutdown reactions can run.
 - State variables are not reset automatically, because they often hold resources from `startup`.
   Use `reset state x: int = 0` or `reaction(reset)`.
-- Precedence edges between reactions in different modes of one reactor are omitted.
+- Precedence edges between reactions in different modes of one reactor are omitted
+  (`ModalCycleBreaker.lf`: a loop through two modes is no causality loop).
+- **One source per mode**: a port may have a source (connection or reaction) in each mode of one
+  reactor; LF rejects two sources only when one is outside all modes or both are in the same mode
+  (`LFValidator.checkConnection`, [raw](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md);
+  `MultipleOutputFeeder_2Connections.lf`). Our `Assembly` counted sources across modes until
+  2026-12-06; now `exclusive(chainA, chainB)` (two different modes of one reactor in the chains)
+  exempts a pair. All sources of a port are declared in one reactor, so this equals LF's rule.
 - reactor-c details (`modes.c`, [raw](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md)):
   every reset transition sets `NEEDS_RESET`, so `reaction(reset)` runs also on the **first**
   entry of a mode; a history transition clears it. `NEEDS_STARTUP` is set while the mode never
@@ -128,7 +135,10 @@ reactor TwoModes {
 - Our runtime (fixed 2026-12-06): reset reactions on the first reset entry and shutdown of
   inactive modes were missing; both now follow reactor-c. A resumed event with positive remaining
   delay keeps its old microstep (reactor-c: 0); same tags for timers and positive-delay actions.
-  Feature: [Modes](../../docs/features/010-modes.md).
+  Feature: [Modes](../../docs/features/010-modes.md). Ported LF tests (scenarios):
+  `MultipleOutputFeeder_*`, `ModalStartupShutdown` (`Four -> Four` reset self-transition),
+  `ModalAfter`, `ModalCycleBreaker`, `ModalMultiport(Bank)`, `BanksModalStateReset`,
+  `concurrent/ModesWithWatchdog` (`modules/features/test/src/reactors/features/steps/ModeUpstream.scala`).
 
 ## Multiports and banks
 
@@ -144,7 +154,14 @@ reactor TwoModes {
 - Connections flatten channels: bank-major order (b, p). `interleaved(nodes.in)` uses port-major
   order (p, b). `nodes.out -> interleaved(nodes.in)` builds a full mesh where output channel = target
   member and input channel = source member. Not supported in TS and Rust.
-- Broadcast: `(a.out)+ -> d.in`. The left count must divide the right count.
+- Broadcast: `(a.out)+ -> d.in`. The handbook says the left count must divide the right count,
+  but `LFValidator.checkConnection` only warns and lfc (`ReactorInstance.connectPortInstances`)
+  repeats the left side with a partial last repetition. Our `Assembly` errored until 2026-12-06;
+  now it warns and repeats, as lfc ([Banks and Multiports](../../docs/features/011-banks-and-multiports.md)).
+- One side of a connection may list several port references (`a1.out, a2.out -> b.in`): their
+  channels are concatenated. `after` applies to every channel pair. Channel iteration
+  (`lf_multiport_iterator`) is in increasing channel order whatever the write order (`Sparse.lf`).
+  13 LF multiport tests are ported as scenarios (`steps/BankUpstream.scala`).
 - All connections to one multiport destination must be in one statement.
 
 ## Generic reactors
@@ -223,7 +240,23 @@ reaction(watch) -> watch {= /* logical reaction at the expiry tag */ =}
   Performance in Lingua Franca", FDL 2024 ([Reactor Papers](../determinism/reactor-papers.md)).
 - `lf_request_stop()` in any enclave stops all enclaves at the max current tag over all
   environments plus one microstep ([raw](../../raw/runtimes/2026-12-02-reactor-c-enclave-stop.md)).
+- A physical connection (`~>`) to or from an enclave is **not in the enclave graph**
+  (`CEnclavedReactorTransformation`: "the runtime does not need to know about it"). The receiver
+  never waits for the sender. `EnclaveBlockingReaction.lf`: the main enclave keeps its 100 ms
+  ticks within a 300 ms deadline while an enclave sleeps 500 ms per reaction.
+- Every enclave connection goes through the library reactor `_EnclaveConnection`
+  (`lib/c/EnclaveConnection.lf`), which declares a physical action. So lfc turns `keepalive` on
+  for every program with an enclave connection (`GeneratorUtils.accommodatePhysicalActionsIfPresent`,
+  with a warning). The Scala project keeps keepalive explicit (feature 015 deviation).
+- Starvation is per environment (reactor-c `_lf_next_locked(env)` checks `env->event_q`;
+  reactor-c commit cce628a, `core/threaded/reactor_threaded.c`). In the Scala port of
+  `ShutdownStarvation2.lf` one enclave shuts down at (0, 1) and the other at (1 s, 1).
 - The Scala runtime implements enclaves; see [Runtime Implementation](../project/runtime-implementation.md#enclaves-2026-12-02).
+  Feature 015 ports `EnclaveRequestStop`, `PhysicalEnclavedConnection`, `EnclaveBlockingReaction`,
+  `ShutdownStarvation1/2` and `ContainedEnclaveToParent`
+  (`modules/features/test/src/reactors/features/steps/EnclaveUpstream.scala`). Its no-spin test
+  allows 100 ms of CPU of application threads in a 1 s run; it uses 9 to 13 ms (busy-waiting
+  used 2.8 to 7.9 s).
 
 ## lf_async and lf_await (C and Python, 2026)
 

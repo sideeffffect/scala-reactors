@@ -8,9 +8,18 @@
 -- Implementation: modules/core/src/reactors/Model.scala `Mode`, `ModeTransition`,
 -- `Reactor.inMode`; Engine.scala `transition`, `stashEvent`, `triggerBuiltin`.
 --
+-- LF tests ported as scenarios: modal_models/MultipleOutputFeeder_2Connections.lf,
+-- MultipleOutputFeeder_ReactionConnections.lf, ModalStartupShutdown.lf, ModalAfter.lf,
+-- ModalCycleBreaker.lf, ModalMultiport.lf, ModalMultiportBank.lf, BanksModalStateReset.lf;
+-- concurrent/ModesWithWatchdog.lf.
+--
 -- Deviation from upstream: an event that history entry resumes keeps its old microstep when its
 -- remaining delay is positive; reactor-c puts it at microstep 0. Both give the same tags for
 -- timers and for actions scheduled with a positive delay (their microstep is 0).
+--
+-- Note: a run whose last event is before the timeout ends at that event's tag plus one microstep
+-- (events past the timeout are dropped, then the program starves); the scenarios pick timeouts at
+-- which an event is due. See 008-startup-shutdown-stop.
 
 ------------------------------------------------------------
 -- External Entities
@@ -35,6 +44,7 @@ entity ModalReactor {
     requested_history: Boolean
     modes: Mode with reactor = this
     reactions: ModeReaction with reactor = this
+    port_sources: PortSource with reactor = this
     initial_modes: modes where initial = true
 }
 
@@ -80,6 +90,20 @@ entity ModeReaction {
     mode: Mode?
     -- The modes it lists as effects: `-> reset(M)` or `-> history(M)`.
     declared_targets: Set<Mode>
+    -- The reactions of the same reactor that must run before it at a tag (declaration order).
+    ordered_after: Set<ModeReaction>
+    -- True while it runs at the current tag.
+    running: Boolean
+    -- True when it runs because of `shutdown`.
+    on_shutdown: Boolean
+}
+
+-- A source of a port: a connection, or the reactions of one reactor that write the port. `mode`
+-- is the mode that contains the connection or the reactions, if any.
+entity PortSource {
+    -- The reactor that declares the connection or the reactions.
+    reactor: ModalReactor
+    mode: Mode?
 }
 
 -- A state variable declared inside a mode; `reset state` in LF sets reset_on_entry.
@@ -114,6 +138,17 @@ rule ReactionRequestsMode {
     requires: target in reaction.declared_targets
     ensures: reaction.reactor.requested = target
     ensures: reaction.reactor.requested_history = history
+}
+
+-- A port has at most one source per mode. A second source of the same port is allowed only when
+-- both sources are in modes and the modes differ: modes of one reactor are never active together.
+-- Both sources are declared in the reactor that contains the port's connections, so the modes are
+-- modes of one reactor (LFValidator `checkConnection`, one connection or reaction per mode).
+rule ModalSourcesShareDestination {
+    when: SecondSourceDeclared(first, second)
+    requires: first.mode != null and second.mode != null
+    requires: first.mode != second.mode
+    ensures: SourcesAccepted(first, second)
 }
 
 -- After all reactions of the reactor and its contents finished at tag (t, m), the old mode stops:
@@ -200,4 +235,20 @@ invariant OneActiveMode {
 invariant InactiveModesAreSuspended {
     for e in ModeEvents:
         not e.mode.is_active implies e.suspended
+}
+
+-- Reactions in different modes of one reactor never run at the same tag, so declaration order
+-- gives them no precedence. A loop through them is no causality loop (ModalCycleBreaker.lf).
+invariant NoOrderAcrossModes {
+    for a in ModeReactions:
+        for b in ModeReactions:
+            a.reactor = b.reactor and a.mode != null and b.mode != null and a.mode != b.mode
+                implies not (b in a.ordered_after)
+}
+
+-- A reaction in a mode runs only while its mode is active, whatever triggers it (an input, a
+-- watchdog outside the modes). Shutdown reactions are the exception (rule ModeShutdown).
+invariant OnlyActiveModesReact {
+    for r in ModeReactions:
+        r.running and r.mode != null and not r.on_shutdown implies r.mode.is_active
 }

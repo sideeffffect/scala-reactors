@@ -51,6 +51,30 @@ object ModeSteps:
         (e.tag.time, e.tag.microstep, e.reaction.drop(path.length + 1), out.getOrElse(""))
     }
 
+  /** A tag at which one modal reactor runs reactions of two of its modes, if any. Shutdown
+    * reactions at the last tag are exempt: they run for every mode that was ever active.
+    */
+  def twoModesAtOneTag(main: Reactor, r: RunResult): Option[String] =
+    val asm = Assembly.of(main)
+    val info = asm.reactions.map(ri => ri.reaction.fqn -> ri).toMap
+    Steps.check(asm.modes.nonEmpty, "the program has no modes")
+    r.trace
+      .groupBy(_.tag)
+      .toVector
+      .sortBy(_._1)
+      .flatMap { (tag, es) =>
+        val ms = es.flatMap { e =>
+          val ri =
+            info.getOrElse(e.reaction, throw AssertionError(s"unknown reaction ${e.reaction}"))
+          val atEnd = tag == r.finalTag && ri.triggerBuiltins.contains(BuiltinKind.Shutdown)
+          if atEnd then Nil else ri.chain
+        }.distinct
+        ms.groupBy(_.owner).collect {
+          case (o, xs) if xs.size > 1 => s"$o runs the modes ${xs.mkString(", ")} at $tag"
+        }
+      }
+      .headOption
+
 /** A modal reactor built from [[ModeSteps.ModeDef]]s. Each mode has a counter state; its timer
   * reaction increments it and writes it to `out`; the timer may schedule a mode-local action. Each
   * switch is a reaction of its source mode, triggered by `next` (the indices of the switches due).
@@ -345,4 +369,33 @@ trait ModeSteps extends World:
           (fired(after, "main.x", spec) == fired(exp, "main", spec)) :| s"after\n$spec"
       }
     PropertyCheck.run("HistoryEntry", prop, minSuccessfulTests = 150).orThrow
+  }
+
+  Given("""the MultipleOutputFeeder program with a second {word} source of "count" {string}""") {
+    (second: String, where: String) =>
+      program = Some(() => ModeUpstream.FeederClashMain(where, second))
+  }
+
+  Then("""no modal reactor runs reactions of two of its modes at one tag""") { () =>
+    twoModesAtOneTag(program.get(), run).foreach(m => throw AssertionError(m))
+  }
+
+  Then(
+    """for any network in two modes with random switches, no modal reactor runs two modes at one tag"""
+  ) { () =>
+    val prop =
+      Prop.forAllNoShrink(genSmallNet, Gen.choose(1L, 20L), Gen.choose(0L, 15L)) {
+        (spec, s1ms, gap) =>
+          val (s1, s2) = (s1ms.ms, (s1ms + gap).ms)
+          val progs = Vector[() => Reactor](
+            () => ModeSwitched(spec, s1),
+            () => ModeToggled(spec, s1, s2),
+            () => ModeNestedTop(gap % 2 == 0)
+          )
+          Prop.all(progs.map { p =>
+            val clash = twoModesAtOneTag(p(), family.runSync(p(), fast))
+            clash.isEmpty :| s"$clash\n$spec"
+          }*)
+      }
+    PropertyCheck.run("OneActiveMode", prop, minSuccessfulTests = 100).orThrow
   }

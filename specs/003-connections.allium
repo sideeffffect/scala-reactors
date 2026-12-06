@@ -70,7 +70,8 @@ entity Message {
 
 -- A connection goes down, across or up one level of hierarchy: its source is an input of the
 -- container or an output of a child; its destination is an output of the container or an input of
--- a child. A destination has at most one source (a connection, or the reactions of one reactor).
+-- a child. A destination has at most one source (a connection, or the reactions of one reactor);
+-- modal reactors may have one per mode (010-modes, rule ModalSourcesShareDestination).
 rule ConnectionAccepted {
     when: ConnectionDeclared(container, source, destination, kind, delay)
     requires:

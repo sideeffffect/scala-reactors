@@ -472,9 +472,11 @@ object Assembly:
       val r = c.right.flatMap(_.channels)
       val pairs =
         if c.iterated then
+          // As lfc (`ReactorInstance.connectPortInstances`): warn, repeat the left side, the last
+          // repetition may be partial.
           if l.isEmpty || r.size % l.size != 0 then
-            errors += s"connection in ${c.owner}: right width ${r.size} is not a multiple of left width ${l.size}"
-            Vector.empty
+            warnings += s"connection in ${c.owner}: right width ${r.size} is not a multiple of left width ${l.size}"
+          if l.isEmpty then Vector.empty
           else r.indices.map(i => l(i % l.size) -> r(i)).toVector
         else
           if l.size != r.size then
@@ -641,14 +643,26 @@ object Assembly:
       )
     }
 
-    // One source per destination channel.
-    val inCount = mutable.Map.empty[Int, Int].withDefaultValue(0)
-    edges.foreach(e => inCount(e.dst) += 1)
-    val writerReactors = mutable.Map.empty[Int, Set[Reactor]].withDefaultValue(Set.empty)
-    pres.foreach(p => p.writePorts.foreach(w => writerReactors(w) += p.reaction.owner))
+    // One source per destination channel: a connection or the reactions of one reactor. Sources in
+    // different modes of one reactor exclude each other (LFValidator: one per mode).
+    def exclusive(a: List[Mode], b: List[Mode]): Boolean =
+      a.exists(m => b.exists(n => (m.owner eq n.owner) && (m ne n)))
+    val sourceChains = mutable.Map.empty[Int, Vector[Vector[List[Mode]]]].withDefaultValue(Vector())
+    edges.foreach(e => sourceChains(e.dst) :+= Vector(e.chain))
+    pres
+      .flatMap(p => p.writePorts.map(w => (w, p.reaction.owner, p.chain)))
+      .groupBy((w, o, _) => (w, o))
+      .toVector
+      .sortBy((k, _) => (k._1, reactorIds(k._2)))
+      .foreach { case ((w, _), ws) => sourceChains(w) :+= ws.map(_._3) }
     ports.indices.foreach { i =>
-      val sources = inCount(i) + writerReactors(i).size
-      if sources > 1 then errors += s"port ${ports(i)} has $sources sources; at most one is allowed"
+      val srcs = sourceChains(i)
+      val clash = srcs.indices.exists(a =>
+        (a + 1 until srcs.size).exists(b =>
+          srcs(a).exists(x => srcs(b).exists(y => !exclusive(x, y)))
+        )
+      )
+      if clash then errors += s"port ${ports(i)} has ${srcs.size} sources; at most one is allowed"
     }
 
     // Enclaves: reactions only touch ports of their own enclave; connections between enclaves

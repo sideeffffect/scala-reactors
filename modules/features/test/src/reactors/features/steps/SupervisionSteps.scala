@@ -4,6 +4,8 @@ import reactors.*
 import reactors.SupervisionPrograms.*
 import reactors.features.{Steps, World}
 
+import java.util.concurrent.{CountDownLatch, TimeUnit}
+
 /** Programs of `features/013-supervision` that `SupervisionPrograms` does not have. */
 object SupervisionSteps:
 
@@ -59,6 +61,38 @@ object SupervisionSteps:
   final class BareTardyHost(block: Long, maxwait: Duration) extends Reactor:
     val s = enclaveNamed("s", Slow(block))
     val r = enclaveNamed("r", BareReceiver(), Some(maxwait))
+    connect(s.out, r.in)
+
+  /** Sends 1 every 50 ms; at 50 ms it waits for `gate` (at most 5 s) first and writes whether the
+    * gate opened on `gated`.
+    */
+  final class GatedSender(gate: CountDownLatch) extends Reactor:
+    val t = timer(Duration.Zero, 50.ms)
+    val out = output[Int]
+    val gated = output[Boolean]
+    reaction(t).effects(out, gated) {
+      if elapsed == 50.ms then gated.set(gate.await(5, TimeUnit.SECONDS))
+      out.set(1)
+    }
+
+  /** `TardyReceiver` that opens `gate` when it has begun 50 ms. */
+  final class GatedReceiver(gate: CountDownLatch) extends Reactor:
+    val in = input[Int]
+    val t = timer(Duration.Zero, 50.ms)
+    val k = child(TardySink())
+    connect(in, k.in)
+    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), k)
+    val log = output[Vector[Fault]]
+    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+    reaction(t)(if elapsed == 50.ms then gate.countDown())
+
+  /** The sender enclave holds its 50 ms message until the receiver enclave has begun 50 ms (which
+    * `maxwait` allows): the message is late whatever the load of the machine.
+    */
+  final class GatedTardyHost(maxwait: Duration) extends Reactor:
+    private val gate = CountDownLatch(1)
+    val s = enclaveNamed("s", GatedSender(gate))
+    val r = enclaveNamed("r", GatedReceiver(gate), Some(maxwait))
     connect(s.out, r.in)
 
   /** Supervises `a` twice and a grandchild. */
@@ -199,6 +233,10 @@ trait SupervisionSteps extends World:
   Given(
     """a sender enclave that blocks {int} ms at 50 ms and a receiver enclave with maxwait {duration} whose sink is supervised"""
   ) { (block: Int, mw: Duration) => program = Some(() => TardyHost(block.toLong, Some(mw))) }
+
+  Given(
+    """a sender enclave that holds its 50 ms message until the receiver enclave, with maxwait {duration}, has begun 50 ms; the sink is supervised"""
+  ) { (mw: Duration) => program = Some(() => GatedTardyHost(mw)) }
 
   Given(
     """a sender enclave that blocks {int} ms at 50 ms and a receiver enclave with maxwait {duration} whose sink is not supervised"""
@@ -346,30 +384,26 @@ trait SupervisionSteps extends World:
     run.valuesOf("main.s.sent").collectFirst { case (t, l: Long) if t == Tag(50000000L, 0) => l }
 
   Then(
-    """a message of 50 ms is either a tardy fault of the sink, on time, or after the receiver's last tag"""
+    """the message of 50 ms is a tardy fault of the sink at the tag of its late delivery, where the sink processes it"""
   ) { () =>
+    val at50 = Tag(50000000L, 0)
+    Steps.equal(run.valuesOf("main.s.gated"), Vector(at50 -> true), "the gate opened")
     val log = faultsOf("main.r.log")
     val faults = log.flatMap(_._2)
-    Steps.check(faults.forall(_.kind == FaultKind.Tardy), s"faults: $faults")
-    val at50 = Tag(50000000L, 0)
-    val late = faults.collect { case t: Fault.Tardy if t.intended == at50 => t }
     val outs = run.valuesOf("main.r.k.out").map(_._1)
-    val lag50 = run.valuesOf("main.r.lag").collectFirst { case (t, l: Long) if t == at50 => l }
-    val clue = (log, outs, sentAt50, lag50)
-    // Each outcome is checked from the run itself; real time decides which one happens.
-    if late.nonEmpty then
-      Steps.equal(late.map(t => (t.reactor, t.port)), Vector(("main.r.k", "main.r.k.in")), s"$clue")
-      val actual = late.head.actual
-      Steps.check(Ordering[Tag].lt(at50, actual), s"actual $actual")
-      // The fault comes with the first late message, at the tag of its late delivery.
-      Steps.check(log.exists((t, fs) => t == actual && fs.contains(late.head)), s"log $log")
-      Steps.check(outs.contains(actual), s"the late value is not processed at $actual: $clue")
-    else if !outs.contains(at50) then
-      // After the receiver's last tag (200 ms): dropped, as LF drops messages after stop.
-      Steps.check(sentAt50.exists(_ >= 199.ms.toNanos), s"$clue")
-    else
-      // On time: the receiver began 50 ms only after the message came.
-      Steps.check(sentAt50.zip(lag50).exists((s, l) => s <= 51.ms.toNanos + l), s"$clue")
+    val clue = s"log $log, sink outputs $outs"
+    faults match
+      case Vector(t: Fault.Tardy) =>
+        Steps.equal((t.reactor, t.port, t.intended), ("main.r.k", "main.r.k.in", at50), clue)
+        Steps.check(Ordering[Tag].lt(at50, t.actual), s"actual ${t.actual}")
+        // The fault comes with the late value, at the tag of its late delivery.
+        Steps.check(log.exists((g, fs) => g == t.actual && fs == Vector(t)), clue)
+        Steps.check(
+          outs.contains(t.actual),
+          s"the late value is not processed at ${t.actual}: $clue"
+        )
+        Steps.check(!outs.contains(at50), s"a value was processed at 50 ms: $clue")
+      case other => throw AssertionError(s"expected one Tardy fault: $other; $clue")
   }
 
   Then("""the message of 50 ms was sent after 250 ms and is dropped without a fault""") { () =>

@@ -31,6 +31,12 @@ A reaction may only use ports of its own enclave. Values cross enclaves through 
 | no `after` | (t, m): same tag (C `ConnectionNoDelay`) |
 | `after 0` | (t, m + 1) |
 | `after d` | (t + d, 0) |
+| `~>` (physical) | (physical time at arrival, 0), as a physical action ([007](007-physical-actions.md)) |
+
+A physical connection is **no upstream**: lfc leaves it out of the enclave graph, and so does
+the coordinator here. The receiver never waits for the sender. So a sender that blocks in a
+reaction does not delay the receiver (C `EnclaveBlockingReaction`: the main enclave ticks every
+100 ms within a 300 ms deadline while the other enclave sleeps 500 ms per reaction).
 
 ## Coordination
 
@@ -77,6 +83,12 @@ sequenceDiagram
 
 ## Stop
 
+**Starvation is per enclave.** An enclave with an empty event queue, without keepalive, whose
+upstream enclaves cannot send any more, shuts down one microstep after its last tag. The other
+enclaves go on (C `ShutdownStarvation2`: one enclave stops at (0, 1), the other at (1 s, 1)). An
+enclave without events of its own does not starve while its upstream can still send. As in
+[008](008-startup-shutdown-stop.md), a run ends before its timeout when every enclave starves.
+
 `requestStop()` in any enclave stops all enclaves at one tag: the maximum tag any enclave
 started, plus one microstep, and not earlier than the requested tag (reactor-c
 `lf_request_stop`). Two enclaves that request stop at 500 ms and at 50 ms both stop at
@@ -99,6 +111,10 @@ dropped. Fast mode ignores maxwait. Without maxwait no message is ever late.
 - **MessageCrosses**: a value crosses at the end of the sender's tag, to the tag that the
   connection delay gives; late only when the receiver passed that tag (maxwait).
 - **StopAllEnclaves**: all enclaves stop at the maximum started tag plus one microstep.
+- **PhysicalMessageCrosses**: a value on `~>` is a physical event in the receiver at its arrival
+  time.
+- **EnclaveStarves**: an enclave starves alone, at (t, m + 1), only without keepalive and only
+  when no upstream can still send.
 
 Invariants:
 
@@ -106,8 +122,15 @@ Invariants:
 - **OneTracePerProgram**: a program gives one trace with or without enclaves, in fast mode and
   real time, and in 100 repeated runs, 8 at a time (this stress test found four coordination
   races; see the wiki).
+- **PhysicalConnectionIsNoUpstream**: the coordinator ignores `~>`; a blocking sender does not
+  delay the receiver.
 - **WaitingEnclaveDoesNotSpin**: an enclave that waits for its upstream uses almost no CPU (a
-  1 s run uses less than 1000 ms of CPU of application threads; busy-waiting used 2.8 to 7.9 s).
+  1 s run uses less than 100 ms of CPU of application threads; it uses 9 to 13 ms, and
+  busy-waiting used 2.8 to 7.9 s).
+
+Ported LF tests (`test/C/src/enclave`): `EnclaveRequestStop`, `PhysicalEnclavedConnection`,
+`EnclaveBlockingReaction`, `ShutdownStarvation1`, `ShutdownStarvation2`,
+`ContainedEnclaveToParent` (`modules/features/test/src/reactors/features/steps/EnclaveUpstream.scala`).
 - **ReactionsStayInOwnEnclave**: assembly rejects a reaction that uses a port of another
   enclave.
 - **NoZeroDelayCycleBetweenEnclaves**: assembly rejects a cycle between enclaves without delay.
@@ -123,4 +146,10 @@ Invariants:
 - **`@maxwait` on an enclave** is an extension: in LF `@maxwait` is for federates of a
   decentralized federation. Here an enclave can use the same decentralized rule; the late
   message is the LF `tardy` case, a `Tardy` fault under a supervisor.
+- **Keepalive is explicit.** lfc turns `keepalive` on for every program with an enclave
+  connection, because its library reactor `_EnclaveConnection` has a physical action
+  (`GeneratorUtils.accommodatePhysicalActionsIfPresent`). Here keepalive is explicit, as for
+  physical actions ([007](007-physical-actions.md), [008](008-startup-shutdown-stop.md)). The
+  ports of `PhysicalEnclavedConnection` and `ContainedEnclaveToParent` set it. Without it, the
+  sink of `PhysicalEnclavedConnection` starves after its 1 ms timer and never gets the value.
 - **Supervision does not cross enclaves**: a supervised child may not be or contain an enclave.

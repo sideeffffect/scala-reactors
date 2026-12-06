@@ -1,6 +1,6 @@
 # Allium Features: Spec, Document, Scenarios
 
-> Sources: Project owner, 2026-12-06; scala-allium 0.1.0 README and docs/testing-strategy.md (github.com/Chili-Piper/scala-allium); Allium language reference 3 (juxt/allium); first-hand setup, 2026-12-06; features 026–028, 2026-12-06
+> Sources: Project owner, 2026-12-06; scala-allium 0.1.0 README and docs/testing-strategy.md (github.com/Chili-Piper/scala-allium); Allium language reference 3 (juxt/allium); first-hand setup, 2026-12-06; features 026–028, 2026-12-06; review fixes for 010–015, 2026-12-06
 > Raw: none (owner decision and first-hand setup)
 
 ## Overview
@@ -164,6 +164,13 @@ rule PhysicalActionImpliesKeepalive). See [Actions and Timers](../reactors/actio
 - Physical-time scenarios use `Family.runVirtual` (virtual clock: Typelevel `TestControl`, ZIO
   `VirtualClock` over the shared engine) and the steps of `VirtualClockSteps`
   ("the program runs under a virtual clock in real time with ... timeout ...", outside script).
+- The virtual clock cannot make a reaction take time: a body's `Thread.sleep` does not move it.
+  To force a physical-time outcome in real time, gate it on the other side's progress. The
+  `TardyMessageIsFault` scenario (013, `SupervisionSteps.GatedTardyHost`) makes the sender enclave
+  wait on a `CountDownLatch` at 50 ms that the receiver enclave opens when `maxwait` lets it begin
+  50 ms; the engine then marks the message late (`deliverRemote`: `begun && t0 == current`), on
+  any machine. 014 does the same with a task that blocks the watchdog timer thread. Check that the
+  step can fail: with the engine's `tardy(...)` call disabled, the scenario fails (no fault).
 - Gherkin table cells are trimmed and Gherkin itself turns `\n` in a cell into a newline; a
   `{string}` keeps `\n` literally. `LfParserSteps.unescape` handles `\n`, `\t` and `\s` (a space,
   for the edges of a cell). Docstrings keep relative indentation and drop the last newline.

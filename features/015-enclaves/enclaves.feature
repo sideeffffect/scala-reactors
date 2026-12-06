@@ -9,8 +9,9 @@ Feature: Enclaves
   Scenario: invariant OneTracePerProgram — enclaves give the tags and values of the program without enclaves
     Then the sink sees 11 values, and the same tags and values with the source an enclave, the sink an enclave, or both
 
-  @obligation:rule-success.MessageCrosses
+  @obligation:rule-success.MessageCrosses @obligation:rule-failure.EnclaveStarves.2
   Scenario: rule MessageCrosses — delayed and microstep connections between enclaves
+    # The sink enclave has no events of its own; it does not starve while its upstream can send.
     Then across enclaves, a connection after 50 ms delivers at 50 ms and 150 ms
     And across enclaves, a connection after 0 delivers one microstep later, at 0 ms microstep 1 and 100 ms microstep 1
 
@@ -52,7 +53,7 @@ Feature: Enclaves
 
   @obligation:invariant.WaitingEnclaveDoesNotSpin
   Scenario: invariant WaitingEnclaveDoesNotSpin — an enclave that waits for its upstream does not busy-wait
-    Then a 1 s real-time run of a 100 ms source enclave and an idle sink enclave uses less than 1000 ms of CPU
+    Then a 1 s real-time run of a 100 ms source enclave and an idle sink enclave uses less than 100 ms of CPU
 
   @obligation:invariant.NoZeroDelayCycleBetweenEnclaves
   Scenario: invariant NoZeroDelayCycleBetweenEnclaves — a zero-delay cycle between enclaves is rejected
@@ -65,3 +66,49 @@ Feature: Enclaves
     Given a reaction that writes the input port of a sink enclave directly
     When the enclave program runs in fast mode with timeout 1 s
     Then assembly fails with an enclave error that mentions "another enclave"
+
+  @obligation:rule-success.PhysicalMessageCrosses @obligation:invariant.PhysicalConnectionIsNoUpstream
+  @obligation:rule-failure.EnclaveStarves.1
+  Scenario: rule PhysicalMessageCrosses — a physical connection between enclaves does not stall the receiver (LF PhysicalEnclavedConnection)
+    # keepalive (lfc sets it for enclave connections) keeps the sink alive after its 1 ms timer.
+    Given the LF test program "PhysicalEnclavedConnection"
+    When the program runs with the options of its LF target
+    Then the sink gets the value 0 at a tag of 100 ms or later, after its 1 ms timer ran
+
+  @obligation:invariant.PhysicalConnectionIsNoUpstream
+  Scenario: invariant PhysicalConnectionIsNoUpstream — a blocking enclave does not delay an independent enclave (LF EnclaveBlockingReaction)
+    # The blocking enclave sleeps 500 ms in each reaction; it sends with `~>`. The main enclave
+    # ticks every 100 ms with a 300 ms deadline, as in LF.
+    Given the LF test program "EnclaveBlockingReaction"
+    When the program runs with the options of its LF target
+    Then every tick of the main enclave from 0 ms to 1000 ms meets its deadline, and the print reactor gets 42 at 500 ms or later
+
+  @obligation:rule-success.EnclaveStarves
+  Scenario: rule EnclaveStarves — two enclaves without events shut down by starvation (LF ShutdownStarvation1)
+    Given the LF test program "ShutdownStarvation1"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port                | values     |
+      | main.e1.started     | -1 @ 0 ms  |
+      | main.e2.started     | 1 @ 0 ms   |
+      | main.e{1,2}.stopped | 0 @ 0 ms/1 |
+
+  @obligation:rule-success.EnclaveStarves
+  Scenario: rule EnclaveStarves — an enclave that starves first does not shut down the other (LF ShutdownStarvation2)
+    Given the LF test program "ShutdownStarvation2"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port              | values     |
+      | main.e1.triggered | 1 @ 1 s    |
+      | main.e1.stopped   | 1 @ 1 s/1  |
+      | main.e2.stopped   | 0 @ 0 ms/1 |
+
+  @obligation:rule-success.MessageCrosses
+  Scenario: rule MessageCrosses — an enclave inside a container sends to its parent with a delay (LF ContainedEnclaveToParent)
+    Given the LF test program "ContainedEnclaveToParent"
+    When the program runs with the options of its LF target
+    Then the ports carry these values at these tags:
+      | port           | values |
+      | main.r.got     | 0 @ 50 ms; 100 @ 150 ms; 200 @ 250 ms; 300 @ 350 ms; 400 @ 450 ms; 500 @ 550 ms; 600 @ 650 ms; 700 @ 750 ms; 800 @ 850 ms; 900 @ 950 ms |
+      | main.r.ordered | true @ 50 ms; true @ 75 ms; true @ 150 ms; true @ 175 ms; true @ 250 ms; true @ 275 ms; true @ 350 ms; true @ 375 ms; true @ 450 ms; true @ 475 ms; true @ 550 ms; true @ 575 ms; true @ 650 ms; true @ 675 ms; true @ 750 ms; true @ 775 ms; true @ 850 ms; true @ 875 ms; true @ 950 ms; true @ 975 ms |
+      | main.r.counts  | 10 10 @ 1 s |

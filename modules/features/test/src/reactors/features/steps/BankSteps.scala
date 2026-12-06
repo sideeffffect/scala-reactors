@@ -62,6 +62,20 @@ final class BankMesh(n: Int) extends Reactor:
 final class BankOfNetworks(spec: NetSpec, k: Int) extends Reactor:
   val b: Bank[RNet] = bankNamed("b", k)(_ => RNet(spec))
 
+/** A child that holds a bank of [[BankUpstream.TestCount]]. */
+final class BankHolder extends Reactor:
+  val test: Bank[BankUpstream.TestCount] = bankNamed("test", 2)(_ => BankUpstream.TestCount())
+
+/** A reaction that writes the inputs of the bank of its child [[BankHolder]]. */
+final class BankGrandchildWriter extends Reactor:
+  val h: BankHolder = childNamed("h", BankHolder())
+  reaction(startup).effects(h.test.ports(_.in))(h.test.members.foreach(_.in.set(1)))
+
+/** A reaction that writes the inputs of its child bank without declaring them. */
+final class BankUndeclaredWriter extends Reactor:
+  val test: Bank[BankUpstream.TestCount] = bankNamed("test", 2)(_ => BankUpstream.TestCount())
+  reaction(startup)(test.members.foreach(_.in.set(1)))
+
 /** Steps of `features/011-banks-and-multiports`. */
 trait BankSteps extends World:
 
@@ -146,6 +160,18 @@ trait BankSteps extends World:
 
   Then("""the connection gives a width warning""") { () =>
     Steps.check(warnings.exists(_.contains("width")), s"no width warning: $warnings")
+  }
+
+  Then("""the connection gives the warning {string}""") { (w: String) =>
+    Steps.check(warnings.exists(_.contains(w)), s"no warning '$w': $warnings")
+  }
+
+  Given("""a reaction that writes the inputs of a bank inside its child""") { () =>
+    program = Some(() => BankGrandchildWriter())
+  }
+
+  Given("""a reaction that writes the inputs of a child bank without declaring them""") { () =>
+    program = Some(() => BankUndeclaredWriter())
   }
 
   Then("""the connection gives no width warning""") { () =>

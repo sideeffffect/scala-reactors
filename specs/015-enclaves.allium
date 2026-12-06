@@ -10,6 +10,12 @@
 -- `enclaveBankNamed`, `maxwait`; Assembly.scala (enclave ids, cross edges, checks);
 -- Engine.scala `Coordinator` (`canProcess`, `begin`, `noMoreInput`, `completed`, `eot`,
 -- `maxwaitPassed`, `send`), `Scheduler` (`deliverRemote`, `flushRemote`, wake signal).
+--
+-- LF tests ported as scenarios (test/C/src/enclave): EnclaveRequestStop, PhysicalEnclavedConnection,
+-- EnclaveBlockingReaction, ShutdownStarvation1, ShutdownStarvation2, ContainedEnclaveToParent.
+-- Deviation: lfc turns keepalive on for every program with an enclave connection (its library
+-- reactor `_EnclaveConnection` has a physical action; GeneratorUtils.accommodatePhysicalActionsIfPresent).
+-- Here keepalive is explicit, as for physical actions (007, 008).
 
 ------------------------------------------------------------
 -- External Entities
@@ -18,6 +24,7 @@
 -- A running program (see 008-startup-shutdown-stop).
 external entity Program {
     fast: Boolean
+    keepalive: Boolean
     -- The tag at which all enclaves stop; null until a stop is requested or the timeout is set.
     stop_time: Duration?
     stop_microstep: Integer?
@@ -62,6 +69,10 @@ entity CrossConnection {
     source: Enclave
     target: Enclave
     delay: Duration?
+    -- LF `~>`: the tag comes from physical time at delivery.
+    physical: Boolean
+    -- True when the coordination of the target waits for the source over this connection.
+    in_upstream: Boolean
 }
 
 -- A value sent on a cross connection at the end of the sender's tag.
@@ -129,6 +140,25 @@ rule MessageCrosses {
             )
 }
 
+-- `~>` between enclaves: the value is scheduled in the receiver as a physical event at the
+-- physical time of its arrival (tag (now, 0), or later as for a physical action, 007). The
+-- sender's tag plays no part (PhysicalEnclavedConnection.lf).
+rule PhysicalMessageCrosses {
+    when: PhysicalMessageArrives(connection, physical_time)
+    ensures: PhysicalEventScheduled(connection.target, physical_time)
+}
+
+-- An enclave with an empty event queue, without keepalive, whose upstream enclaves cannot send
+-- any more, shuts down one microstep after its last tag, alone: the other enclaves go on
+-- (ShutdownStarvation1.lf, ShutdownStarvation2.lf; reactor-c: each environment starves alone).
+rule EnclaveStarves {
+    when: EnclaveQueueEmpty(enclave, time, microstep)
+    requires: not enclave.program.keepalive
+    requires: no_upstream_can_send(enclave)
+    ensures: enclave.done = true
+    ensures: EnclaveShutsDown(enclave, time, microstep + 1)
+}
+
 -- `requestStop()` in any enclave stops all enclaves at one tag: the maximum tag that any
 -- enclave started, plus one microstep, and not earlier than the requested tag (reactor-c
 -- `lf_request_stop`).
@@ -156,6 +186,14 @@ invariant OneTracePerProgram {
     for a in EnclaveRuns:
         for b in EnclaveRuns:
             a.program_text = b.program_text implies a.trace = b.trace
+}
+
+-- A physical connection is no upstream (lfc leaves it out of the enclave graph): the receiver
+-- never waits for the sender, so a blocking reaction in the sender does not delay it
+-- (EnclaveBlockingReaction.lf, PhysicalEnclavedConnection.lf).
+invariant PhysicalConnectionIsNoUpstream {
+    for c in CrossConnections:
+        c.physical implies not c.in_upstream
 }
 
 -- An enclave that waits for its upstream sleeps until a wake; it does not poll.

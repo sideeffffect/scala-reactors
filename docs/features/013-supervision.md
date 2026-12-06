@@ -184,9 +184,11 @@ Invariants:
 ## Real time
 
 Whether a deadline miss, a tardy message or a real-time watchdog expiry happens depends on
-physical time, as in LF. Its tag does not. The scenarios for these cases prove each possible
-outcome from the run itself (for example: tardy, on time, or after the receiver's last tag),
-and use wide margins (80 ms watchdog with 10 ms kicks, 25 ms block for a 10 ms deadline).
+physical time, as in LF. Its tag does not. The scenarios for these cases use wide margins (80 ms
+watchdog with 10 ms kicks, 25 ms block for a 10 ms deadline) or force the outcome. The
+TardyMessageIsFault scenario forces it: the sender enclave waits on a latch at 50 ms, and the
+receiver enclave opens the latch when `maxwait` lets it begin 50 ms. So the message of 50 ms is
+late on any machine, and the scenario asserts only the tardy outcome.
 
 ## Deviations from upstream
 
