@@ -515,3 +515,14 @@
 
 ## [2026-12-06] lint | stop gotcha
 - Script: `python3 scripts/wiki-lint.py`: clean.
+## [2026-12-06] learn | TCP transports for federations (branch feat/federation-tcp)
+- Updated project/federation-implementation.md: TCP transports (fs2-io; zio-blocks + java.net on virtual threads), one wire protocol, cross-family test.
+
+## [2026-12-06] lint | TCP section
+- Script: `python3 scripts/wiki-lint.py`: clean. Heuristic: zio-blocks claim limited to the modules used (async, scope, streams).
+
+## [2026-12-06] learn | TCP transports drain on close
+- Updated project/federation-implementation.md: gotcha, a lost `Done` on close hangs the RTI; both TCP transports now drain queued frames (bounded) before closing.
+
+## [2026-12-06] lint | TCP drain gotcha
+- Script: `python3 scripts/wiki-lint.py`: clean. Heuristic: no contradictions with the TCP section.
