@@ -359,6 +359,8 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   The fiber sat in the local queue of the compute worker that then blocked in `Thread.sleep`.
   Fix: `runtime-typelevel` `Driver.runOne` runs real-time bodies with `IO.blocking`
   (`Scheduler.realBodies`), which hands the worker's queue to another thread; 0 of 40 runs fail.
+  Replaced 2026-12-06 by own threads per enclave in real time (`Runtime.onOwnThreads`): no hand-off
+  per reaction, 0 of 40 runs fail under 64 busy loops (5 of 40 with neither fix).
   Same class as the `IO.sleep` timer gotcha in [Implementation Gotchas](../scala/implementation-gotchas.md).
 
 - **Decentralized, fast mode, zero-delay cycle between federates deadlocks.** Inherent: with
