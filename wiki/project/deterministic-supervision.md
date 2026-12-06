@@ -65,10 +65,6 @@ class Controller extends Reactor:
   Start: initial state for **all** state variables (not only `reset` ones), initial modes,
   `everActive` cleared, `startupDone` cleared, timers from the start tag (offset 0 → this tag),
   supervisor restart histories in the subtree cleared, startup reactions triggered.
-  Since commit 877de0a a restart first restores the child's **declared** structure (reactors
-  and connections that mutations added or removed inside it are undone), as OTP restarts a child
-  from its spec (`startTree`, `Reactor.restoreDeclared`). Children added to a supervisor by a
-  mutation are supervised too (dynamic supervision).
   A plan is the event `Key.Supervision` of a tag; `beginTag` applies it before other events.
 - **Intensity**: a `Restart` when `maxRestarts` restarts already happened within `within`
   (logical time, `now - t < within`) stops all children and escalates `TooManyRestarts` (OTP).

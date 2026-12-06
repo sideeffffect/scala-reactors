@@ -571,3 +571,9 @@
 
 ## [2026-12-06] lint | flakiness runs
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: no contradictions; results section linked from the bugs section by context.
+
+## [2026-12-06] lint | Feature Interplay and cascade
+- Checked cacf418, 3848c49, 886b64a, 8ea3f21. Upstream rewrote the passages fixed in 681c982 (Mutations, Runtime Implementation, Federation Implementation, LF Tools); no contradiction left.
+- Deterministic Supervision had the "restart restores the declared structure" fact twice (681c982 note in Semantics and the new 2026-12-06 bullet). Removed the 681c982 note; the bullet and Feature Interplay cover it.
+- Feature Interplay: all backticked code and test names exist in `modules/` (only OTP/JVM names are external); linked from 6 articles.
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck, millcheck and `> Raw:` checks clean.
