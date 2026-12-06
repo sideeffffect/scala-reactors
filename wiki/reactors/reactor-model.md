@@ -1,6 +1,6 @@
 # Reactor Model
 
-> Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/lingua-franca compiler, commit f98cfbe, 2026-11-25; lf-lang/reactor-c runtime, 2026-11-13
+> Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/lingua-franca compiler, commit f98cfbe, 2026-11-25; lf-lang/reactor-c runtime, 2026-11-13; first-hand implementation (federate termination), 2026-12-06
 > Raw: [LF introduction](../../raw/lingua-franca/lf-handbook-introduction.md); [Reactions](../../raw/lingua-franca/lf-handbook-reactions.md); [Inputs and outputs](../../raw/lingua-franca/lf-handbook-inputs-and-outputs.md); [Parameters and state](../../raw/lingua-franca/lf-handbook-parameters-and-state-variables.md); [Time and timers](../../raw/lingua-franca/lf-handbook-time-and-timers.md); [Superdense time](../../raw/lingua-franca/lf-handbook-superdense-time.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [C target details](../../raw/lingua-franca/lf-handbook-target-language-details.md); [Extending reactors](../../raw/lingua-franca/lf-handbook-extending-reactors.md)
 
 ## Overview
@@ -169,7 +169,10 @@ So the result does not depend on thread interleaving. For a formal treatment, se
 - Four ways to stop:
   1. **Timeout**: target property `timeout: 10 s` or `--timeout`. The final tag is (start+timeout, 0).
   2. **Starvation**: the event queue is empty after a tag and no physical action exists and
-     `keepalive` is false. Any periodic timer prevents starvation. Not implemented for federations.
+     `keepalive` is false. Any periodic timer prevents starvation. Not implemented for federations in LF (handbook,
+     Termination). This project's federates do starve: a federate ends when its queue is empty
+     and no input can still arrive (`Engine.Coordinator.noMoreInput`; see
+     [Federation Implementation](../project/federation-implementation.md)).
   3. **Stop request**: `lf_request_stop()`. The current tag completes. The final tag is the next
      microstep (t, m+1). `shutdown` reactions run there. In federations the RTI negotiates the stop
      tag (STOP_REQUEST / STOP_GRANTED; the maximum of the replies wins).

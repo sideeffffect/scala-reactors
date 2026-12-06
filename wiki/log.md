@@ -772,3 +772,8 @@
 - Checked the new Allium Features sections (tag lint, split skill): `ObligationTagLint.scala` (`MaxTags`, `allowList`), `BankOf`, `TypelevelFeaturesSuite` (in `Glue.scala`) exist.
 - Stale: the Status section's "528 scenarios run per family" predates the split that added 33 scenarios; marked as the pre-split count.
 - Script: `python3 scripts/wiki-lint.py` clean; pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-06] lint | quiet tick (no upstream commits since 224e52c)
+- Reactor Model said starvation is "not implemented for federations" without saying whose rule it is. The source is the LF handbook (Termination page); this project's federates do end when the queue is empty and no input can arrive (`Engine.Coordinator.noMoreInput`, `Engine.scala` `Scheduler.next`). Clarified, linked to Federation Implementation.
+- Open caveat from the last tick resolved: tag lint for 016–019 is on the allow-list until their branch merges (Feature Review 2026-12 says so; 11 entries in `ObligationTagLint.allowList`).
+- Script: `python3 scripts/wiki-lint.py` clean; pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
