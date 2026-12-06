@@ -1,0 +1,140 @@
+Feature: Mutations
+  A mutation is a reaction that changes the structure of the program at run time: it creates and
+  deletes child reactors, and adds and removes connections. It returns a pure description of the
+  changes; the runtime applies them at the tag of the mutation, after the mutation's level.
+  Spec: specs/012-mutations.allium. Document: docs/features/012-mutations.md.
+
+  @obligation:rule-success.CreatedReactorStartsAtTag @obligation:rule-entity-creation.CreatedReactorStartsAtTag.1
+  Scenario: rule CreatedReactorStartsAtTag — a created reactor runs startup at the creation tag, after the mutation
+    Given the mutation program "a spawner that creates a worker every 10 ms"
+    When the program runs in fast mode with timeout 25 ms
+    Then the reactions run in this order, ignoring shutdown
+      | time  | reaction           |
+      | 0 ms  | main.reaction_1    |
+      | 0 ms  | main.w0.reaction_1 |
+      | 10 ms | main.reaction_1    |
+      | 10 ms | main.w1.reaction_1 |
+      | 20 ms | main.reaction_1    |
+      | 20 ms | main.w2.reaction_1 |
+    And port "main.w2.out" has the values "20 at 20 ms"
+    And the program ends at 20 ms, microstep 1, where "main.w0, main.w1, main.w2" shut down
+
+  @obligation:rule-failure.CreatedReactorStartsAtTag.1
+  Scenario: rule CreatedReactorStartsAtTag — a child name can be used only once
+    Given the mutation program "a mutation that creates two children with the same name"
+    When the program runs in fast mode with timeout 10 ms
+    Then the mutation is rejected with an error containing "main already has a child w"
+
+  @obligation:rule-success.DeletedReactorShutsDown
+  Scenario: rule DeletedReactorShutsDown — a deleted reactor runs shutdown at the deletion tag and is gone after it
+    Given the mutation program "a spawner that creates a worker every 10 ms and deletes the previous one"
+    When the program runs in fast mode with timeout 25 ms
+    Then the shutdown reactions run at
+      | time  | reaction           |
+      | 10 ms | main.w0.reaction_3 |
+      | 20 ms | main.w1.reaction_3 |
+      | 20 ms | main.w2.reaction_3 |
+    And "main.w0" does not react after 10 ms
+
+  @obligation:rule-failure.DeletedReactorShutsDown.1
+  Scenario: rule DeletedReactorShutsDown — a mutation can delete only its own children
+    Given the mutation program "a mutation that deletes a reactor inside a child"
+    When the program runs in fast mode with timeout 10 ms
+    Then the mutation is rejected with an error containing "main.h.w is not a child of main outside a bank"
+
+  @obligation:rule-failure.DeletedReactorShutsDown.2
+  Scenario: rule DeletedReactorShutsDown — a member of a bank cannot be deleted
+    Given the mutation program "a mutation that deletes a member of a bank"
+    When the program runs in fast mode with timeout 10 ms
+    Then the mutation is rejected with an error containing "main.b[0] is not a child of main outside a bank"
+
+  @obligation:rule-success.ConnectionAdded @obligation:invariant.StateSurvivesReassembly
+  Scenario: rule ConnectionAdded — a new connection carries a value already present at the tag
+    Given the mutation program "a reactor that connects its input to a worker it creates on its first input"
+    When the program runs in fast mode with timeout 25 ms
+    Then port "main.l.w.out" has the values "1000 at 0 ms, 101 at 0 ms, 102 at 10 ms, 103 at 20 ms"
+
+  @obligation:rule-failure.ConnectionAdded.1
+  Scenario: rule ConnectionAdded — an own output as destination must be a declared effect
+    Given the mutation program "a mutation that connects a new worker to an own output it does not declare"
+    When the program runs in fast mode with timeout 10 ms
+    Then the mutation is rejected with an error containing "not among its effects"
+
+  @obligation:rule-failure.ConnectionAdded.2
+  Scenario: rule ConnectionAdded — a connection that closes a causality loop is rejected
+    Given the mutation program "a mutation that connects a new worker's output to its own input"
+    When the program runs in fast mode with timeout 10 ms
+    Then the mutation is rejected with an error containing "causality loop"
+
+  @obligation:rule-failure.ConnectionAdded.3
+  Scenario: rule ConnectionAdded — a port takes only one source
+    Given the mutation program "a mutation that connects a second source to a worker's input"
+    When the program runs in fast mode with timeout 10 ms
+    Then the mutation is rejected with an error containing "port main.s.in has 2 sources"
+
+  @obligation:rule-success.ConnectionRemoved
+  Scenario: rule ConnectionRemoved — connect at startup, disconnect later
+    Given the mutation program "a reactor that connects a ticker to a new worker at startup and disconnects it at 20 ms"
+    When the program runs in fast mode with timeout 45 ms
+    Then port "main.w.out" has the values "10 at 0 ms, 2 at 0 ms, 3 at 10 ms"
+
+  @obligation:rule-failure.ConnectionRemoved.1
+  Scenario: rule ConnectionRemoved — only an existing connection can be removed
+    Given the mutation program "a mutation that disconnects a connection that does not exist"
+    When the program runs in fast mode with timeout 10 ms
+    Then the mutation is rejected with an error containing "to remove"
+
+  @obligation:invariant.MutationsBeforeContainedReactions
+  Scenario: invariant MutationsBeforeContainedReactions — a mutation comes before the reactions it contains
+    Given the mutation program "a reactor that connects a ticker to a new worker at startup and disconnects it at 20 ms"
+    Then every mutation has a lower level than each reaction of its reactor and of the reactors inside it
+
+  Scenario: invariant MutationsBeforeContainedReactions — a mutation triggered by a contained reactor's output is a causality loop
+    Given a mutation triggered by an output of a contained reactor
+    When the program runs in fast mode with timeout 10 ms
+    Then the mutation is rejected with an error containing "causality loop"
+
+  @obligation:invariant.WorkersDoNotChangeTrace
+  Scenario: invariant WorkersDoNotChangeTrace — for any spawner, parallel workers give the trace of one worker
+    Then for any number of kept workers, a spawner run with 2, 4 or 8 workers gives the trace of one worker
+
+  Scenario: the sieve of Eratosthenes grows a filter per prime, with the same trace on 4 workers
+    Given the mutation program "the sieve of Eratosthenes that adds a filter per prime"
+    When the program runs in fast mode with timeout 60 ms
+    Then the found primes are "2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61"
+    And a fast run with timeout 60 ms and 4 workers gives the same trace
+
+  @obligation:rule-success.RequestSpawnsResponder @obligation:rule-failure.RequestSpawnsResponder.1
+  @obligation:rule-success.RequestWaits @obligation:rule-failure.RequestWaits.1
+  @obligation:rule-success.ResponderReleasesSlot @obligation:rule-failure.ResponderReleasesSlot.1
+  @obligation:invariant.AtMostCapacity
+  Scenario: rule RequestSpawnsResponder — a dynamic bank spawns per request within its capacity, in FIFO order
+    # 0 ms: 3 -> slot 0 (answers at 3 ms). 1 ms: 0 -> slot 1, answers at once; slot 1 is free at
+    # (1 ms, 1). 2 ms: 2 -> slot 1 (answers at 4 ms). 3 ms: 1 waits; slot 0 answers 6 and is freed;
+    # 1 starts there at (3 ms, 1) and answers at 4 ms. 4 ms: 0 waits; slots 0 and 1 answer 2 and 4;
+    # 0 starts at (4 ms, 1) and answers at once. 5 ms: 4 -> slot 0 (answers at 9 ms).
+    # 6 ms: 0 -> slot 1, answers at once.
+    Given the mutation program "a dynamic bank of capacity 2 that receives the requests 3, 0, 2, 1, 0, 4, 0, one per ms"
+    When the program runs in fast mode with timeout 30 ms
+    Then the dynamic bank answers
+      | time | microstep | responses |
+      | 1 ms | 0         | 0         |
+      | 3 ms | 0         | 6         |
+      | 4 ms | 0         | 2, 4      |
+      | 4 ms | 1         | 0         |
+      | 6 ms | 0         | 0         |
+      | 9 ms | 0         | 8         |
+    And at most 2 responders of the dynamic bank are alive at any tag
+    And a fast run with timeout 30 ms and 4 workers gives the same trace
+
+  @obligation:invariant.IncrementalLevelsEqualFull
+  Scenario: invariant IncrementalLevelsEqualFull — for any graph and change, the incremental update equals a full rebuild
+    Then for any graph and change, the incremental level update equals a full rebuild
+
+  @obligation:invariant.UnreachableLevelsUntouched
+  Scenario: invariant UnreachableLevelsUntouched — for any graph and change, unreachable nodes keep their levels
+    Then for any graph and change, nodes the change cannot reach keep their levels and every edge respects the levels
+
+  @obligation:invariant.ReassembleEqualsAssemble
+  Scenario: invariant ReassembleEqualsAssemble — for any sequence of structural changes, reassembly equals a full assembly
+    Then for any sequence of creates, connects, disconnects and deletes, reassembly equals a full assembly

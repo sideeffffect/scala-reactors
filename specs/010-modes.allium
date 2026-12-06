@@ -1,0 +1,203 @@
+-- allium: 3
+-- Modes: a modal reactor splits its contents into disjoint modes. Exactly one mode is active.
+-- A reaction requests the next mode; the switch happens at the end of the tag, and the new mode
+-- can react one microstep later. Timers, actions and delayed connections inside a mode follow
+-- mode-local time: it stands still while the mode is inactive.
+-- Sources: LF handbook "Modal Reactors" (raw/lingua-franca/lf-handbook-modal-models.md);
+-- reactor-c core/modal_models/modes.c (raw/runtimes/2026-12-06-reactor-c-modes-source.md).
+-- Implementation: modules/core/src/reactors/Model.scala `Mode`, `ModeTransition`,
+-- `Reactor.inMode`; Engine.scala `transition`, `stashEvent`, `triggerBuiltin`.
+--
+-- Deviation from upstream: an event that history entry resumes keeps its old microstep when its
+-- remaining delay is positive; reactor-c puts it at microstep 0. Both give the same tags for
+-- timers and for actions scheduled with a positive delay (their microstep is 0).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A running reactor program (see 008-startup-shutdown-stop).
+external entity Program {
+    stopped: Boolean
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+entity ModalReactor {
+    program: Program
+    -- The mode of an enclosing modal reactor that contains this reactor, if any.
+    parent_mode: Mode?
+    active: Mode
+    -- The transition requested at the current tag; the last request of the tag wins.
+    requested: Mode?
+    requested_history: Boolean
+    modes: Mode with reactor = this
+    reactions: ModeReaction with reactor = this
+    initial_modes: modes where initial = true
+}
+
+entity Mode {
+    reactor: ModalReactor
+    initial: Boolean
+    -- True once the mode was active; its startup reactions ran then.
+    ever_active: Boolean
+    -- Logical time at which the mode was last left.
+    deactivated_at: Duration?
+    is_active: reactor.active = this
+    timers: ModeTimer with mode = this
+    events: ModeEvent with mode = this
+    states: ModeState with mode = this
+    nested: ModalReactor with parent_mode = this
+}
+
+-- A timer declared inside a mode.
+entity ModeTimer {
+    mode: Mode
+    offset: Duration
+    -- Logical time of the next event; for offset 0 the event is at the entry microstep.
+    next_time: Duration?
+}
+
+-- A pending event scheduled from inside a mode: a timer event, a logical action, or a value on a
+-- delayed connection whose source is in the mode.
+entity ModeEvent {
+    mode: Mode
+    time: Duration
+    suspended: Boolean
+    -- While suspended: the delay that was left when the mode was deactivated.
+    remaining: Duration?
+
+    invariant SuspendedKeepsRemainingDelay {
+        suspended implies remaining != null
+    }
+}
+
+-- A reaction of a modal reactor, inside a mode or outside all modes.
+entity ModeReaction {
+    reactor: ModalReactor
+    mode: Mode?
+    -- The modes it lists as effects: `-> reset(M)` or `-> history(M)`.
+    declared_targets: Set<Mode>
+}
+
+-- A state variable declared inside a mode; `reset state` in LF sets reset_on_entry.
+entity ModeState {
+    mode: Mode
+    reset_on_entry: Boolean
+    value: Integer
+    initial_value: Integer
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- At start, the initial mode of each modal reactor is active. A modal reactor must have exactly
+-- one initial mode; otherwise the program does not assemble.
+rule ModalReactorStarts {
+    when: ProgramStarts(reactor)
+    requires: reactor.initial_modes.count = 1
+    ensures:
+        for m in reactor.initial_modes:
+            reactor.active = m
+            m.ever_active = true
+}
+
+-- A reaction requests a transition with `lf_set_mode` (`setMode` in Scala). The target must be a
+-- mode of the reaction's reactor, and the reaction must declare it as an effect (`reset(M)`, the
+-- default, or `history(M)`). Several requests at one tag: the last one, in reaction order, wins.
+rule ReactionRequestsMode {
+    when: ReactionSetsMode(reaction, target, history)
+    requires: target.reactor = reaction.reactor
+    requires: target in reaction.declared_targets
+    ensures: reaction.reactor.requested = target
+    ensures: reaction.reactor.requested_history = history
+}
+
+-- After all reactions of the reactor and its contents finished at tag (t, m), the old mode stops:
+-- its pending events are suspended with their remaining delay. The new mode is active from
+-- (t, m + 1) on; no reaction of it runs at (t, m).
+rule ModeSwitchesAtEndOfTag {
+    when: TagEnds(reactor, time, microstep)
+    requires: reactor.requested != null
+    let old = reactor.active
+    let next = reactor.requested
+    let history = reactor.requested_history
+    ensures:
+        for e in old.events:
+            e.suspended = true
+            e.remaining = e.time - time
+    ensures: old.deactivated_at = time
+    ensures: reactor.active = next
+    ensures: reactor.requested = null
+    ensures: ModeEntered(next, history, time, microstep + 1)
+}
+
+-- Reset entry: the mode starts as if it never ran. Suspended events are dropped, timers restart
+-- from their offset, `reset state` variables get their initial value, nested modal reactors go
+-- back to their initial mode (with reset), and `reaction(reset)` runs at the entry tag.
+rule ResetEntry {
+    when: ModeEntered(mode, history, time, microstep)
+    requires: not history
+    ensures:
+        for e in mode.events:
+            not exists e
+    ensures:
+        for t in mode.timers:
+            t.next_time = time + t.offset
+    ensures:
+        for s in mode.states where reset_on_entry = true:
+            s.value = s.initial_value
+    ensures:
+        for n in mode.nested:
+            for m in n.initial_modes:
+                n.active = m
+    ensures: ResetReactionsRun(mode, time, microstep)
+}
+
+-- History entry into a mode that was active before: its suspended events resume with the delay
+-- they had left, so mode-local time stood still while the mode was inactive. Nothing is reset.
+rule HistoryEntry {
+    when: ModeEntered(mode, history, time, microstep)
+    requires: history
+    requires: mode.ever_active
+    ensures:
+        for e in mode.events where suspended = true:
+            e.time = time + e.remaining
+            e.suspended = false
+}
+
+-- The first activation of a mode runs its startup reactions, at the entry tag. A later
+-- activation does not run them again.
+rule StartupOnFirstActivation {
+    when: ModeEntered(mode, history, time, microstep)
+    requires: not mode.ever_active
+    ensures: mode.ever_active = true
+    ensures: StartupReactionsRun(mode, time, microstep)
+}
+
+-- At the end of the program, the shutdown reactions of every mode that was ever active run,
+-- whether the mode is active or not. Modes that never ran have no shutdown.
+rule ModeShutdown {
+    when: ProgramEnds(program)
+    for mode in Modes where reactor.program = program and ever_active = true:
+        ensures: ShutdownReactionsRun(mode)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- The active mode is a mode of its own reactor: modes of one reactor are mutually exclusive.
+invariant OneActiveMode {
+    for r in ModalReactors:
+        r.active.reactor = r
+}
+
+-- Events of an inactive mode do not happen: they are suspended until the mode is active again.
+invariant InactiveModesAreSuspended {
+    for e in ModeEvents:
+        not e.mode.is_active implies e.suspended
+}

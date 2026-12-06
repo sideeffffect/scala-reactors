@@ -1788,7 +1788,9 @@ object Engine:
     private def triggerBuiltin(kind: BuiltinKind, extra: ReactionInfo => Boolean): Unit =
       asm.reactions.foreach { ri =>
         val once = kind != BuiltinKind.Startup || !startupDone(ri.rid)
-        if ri.triggerBuiltins.contains(kind) && once && active(ri.chain) && extra(ri) &&
+        // Shutdown runs in every mode that was ever active, active now or not (reactor-c).
+        val live = kind == BuiltinKind.Shutdown || active(ri.chain)
+        if ri.triggerBuiltins.contains(kind) && once && live && extra(ri) &&
           mine(ri.reaction.owner) && !stopped(ownerId(ri.rid))
         then
           if kind == BuiltinKind.Startup then startupDone(ri.rid) = true
@@ -2095,7 +2097,9 @@ object Engine:
             val t = if off == 0 then entryTag else Tag(g.time + off, 0)
             if !afterStop(t) then insert(pileUp(t, Key.TimerK(i)), Key.TimerK(i), ())
         }
-        insert(entryTag, Key.ModeEntry(next, if first then Entry.Initial else Entry.Reset), ())
+        // A reset transition runs `reaction(reset)` also on the first entry (reactor-c).
+        val entry = if tr.history then Entry.Initial else Entry.Reset
+        insert(entryTag, Key.ModeEntry(next, entry), ())
       markEverActive()
 
     // Main loop

@@ -1,0 +1,160 @@
+-- allium: 3
+-- Banks and multiports: a bank is `width` instances of one reactor class, each with its bank
+-- index; a multiport is a port with `width` channels. A connection flattens both sides into lists
+-- of channels and pairs them in order.
+-- Sources: LF handbook "Multiports and Banks" (raw/lingua-franca/lf-handbook-multiports-and-banks.md);
+-- Lohstroh 2020 thesis (banks and multiports); reactor-c `lf_multiport_iterator`.
+-- Implementation: modules/core/src/reactors/Model.scala `Bank`, `BankPorts`, `MultiPort`,
+-- `Interleaved`, `Reactor.bank`, `Reactor.broadcast`; Assembly.scala `pairs` (connection pairing).
+--
+-- Deviation from upstream: none in behaviour. A width mismatch is a warning, as in LF; the
+-- surplus channels stay unconnected.
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+entity Bank {
+    width: Integer
+    members: BankMember with bank = this
+}
+
+-- One instance of a bank. `bank_index` in LF, `bankIndex` in Scala.
+entity BankMember {
+    bank: Bank
+    index: Integer
+    -- The observable behaviour of the member: its reactions, tags and values, relative to itself.
+    behaviour: String
+    -- The behaviour of the same reactor instantiated alone, with the same parameters.
+    behaviour_alone: String
+}
+
+entity Multiport {
+    width: Integer
+    channels: Channel with port = this
+    present_channels: channels where present = true
+    is_present: present_channels.count > 0
+}
+
+entity Channel {
+    port: Multiport
+    index: Integer
+    present: Boolean
+}
+
+-- One channel of `b.p` (a port `p` of width `port_width` in each member of bank `b`) in a
+-- connection: its position in the flattened list.
+entity BankPortChannel {
+    member: BankMember
+    port_channel: Integer
+    port_width: Integer
+    -- Position in `b.p`: bank-major.
+    position: Integer
+    -- Position in `interleaved(b.p)`: port-major.
+    interleaved_position: Integer
+}
+
+-- A connection statement after flattening: `left -> right` or `(left)+ -> right`.
+entity Connection {
+    kind: plain | broadcast
+    left_width: Integer
+    right_width: Integer
+    -- True when right_width is a multiple of left_width.
+    right_is_multiple: Boolean
+    -- Number of channel pairs that carry values.
+    connected: Integer
+    warned: Boolean
+    pairs: ChannelPair with connection = this
+}
+
+-- Left channel `left` feeds right channel `right`.
+entity ChannelPair {
+    connection: Connection
+    left: Integer
+    right: Integer
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- A plain connection pairs the i-th left channel with the i-th right channel.
+rule ConnectionPairsChannels {
+    when: ConnectionAssembled(connection)
+    requires: connection.kind = plain
+    requires: connection.left_width = connection.right_width
+    ensures: connection.connected = connection.left_width
+    ensures:
+        for p in connection.pairs:
+            p.left = p.right
+}
+
+-- Widths that differ are a warning, not an error (as in LF): the first channels are paired and
+-- the surplus channels of the wider side stay unconnected.
+rule WidthMismatchWarns {
+    when: ConnectionAssembled(connection)
+    requires: connection.kind = plain
+    requires: connection.left_width != connection.right_width
+    ensures: connection.warned = true
+    ensures:
+        if connection.left_width < connection.right_width:
+            connection.connected = connection.left_width
+        else:
+            connection.connected = connection.right_width
+}
+
+-- `(left)+ -> right` repeats the left side until it fills the right side. The right width must be
+-- a multiple of the left width; otherwise the program does not assemble.
+rule BroadcastRepeatsLeft {
+    when: ConnectionAssembled(connection)
+    requires: connection.kind = broadcast
+    requires: connection.right_is_multiple
+    ensures: connection.connected = connection.right_width
+    ensures:
+        for p in connection.pairs:
+            p.left = p.right - (p.right / connection.left_width) * connection.left_width
+}
+
+-- A reaction triggered by a multiport runs when any of its channels is present. It reads the
+-- present channels; the other channels are absent.
+rule MultiportTriggersReaction {
+    when: TagProcessed(port)
+    requires: port.is_present
+    ensures: MultiportReactionRuns(port, port.present_channels)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- A bank of width n has exactly n members.
+invariant BankHasWidthMembers {
+    for b in Banks:
+        b.members.count = b.width
+}
+
+-- Bank indexes are 0 .. width - 1.
+invariant BankIndexInRange {
+    for m in BankMembers:
+        m.index >= 0 and m.index < m.bank.width
+}
+
+-- `b.p` lists the channels bank-major: all channels of member 0, then of member 1, ...
+invariant BankMajorOrder {
+    for c in BankPortChannels:
+        c.position = c.member.index * c.port_width + c.port_channel
+}
+
+-- `interleaved(b.p)` lists them port-major: channel 0 of every member, then channel 1, ...
+-- So `b.out -> interleaved(b.in)` with width = bank width is a full mesh: output channel j of
+-- member i feeds input channel i of member j.
+invariant InterleavedOrder {
+    for c in BankPortChannels:
+        c.interleaved_position = c.port_channel * c.member.bank.width + c.member.index
+}
+
+-- Members of a bank do not interfere: each member runs exactly like the reactor alone.
+invariant MemberRunsLikeAlone {
+    for m in BankMembers:
+        m.behaviour = m.behaviour_alone
+}

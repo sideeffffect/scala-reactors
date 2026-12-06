@@ -1,7 +1,7 @@
 # LF Advanced Features
 
-> Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/lingua-franca grammar, tests and TS generator, commit f98cfbe, 2026-11-25; lf-lang/reactor-c core/threaded/watchdog.c, 2026-11-13; lf-lang/reactor-ts src/core/reactor.ts, 2026-10-14
-> Raw: [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md)
+> Sources: Lingua Franca handbook (lf-lang.org/docs), snapshot 2026-11-13; lf-lang/lingua-franca grammar, tests and TS generator, commit f98cfbe, 2026-11-25; lf-lang/reactor-c core/threaded/watchdog.c, 2026-11-13; lf-lang/reactor-c core/modal_models/modes.c, commit cce628a, 2026-12-06; lf-lang/reactor-ts src/core/reactor.ts, 2026-10-14
+> Raw: [Modal models](../../raw/lingua-franca/lf-handbook-modal-models.md); [reactor-c modes.c](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md); [Multiports and banks](../../raw/lingua-franca/lf-handbook-multiports-and-banks.md); [Generics](../../raw/lingua-franca/lf-handbook-generics.md); [Composing reactors](../../raw/lingua-franca/lf-handbook-composing-reactors.md); [Deadlines](../../raw/lingua-franca/lf-handbook-deadlines.md); [Distributed execution](../../raw/lingua-franca/lf-handbook-distributed-execution.md); [Async and await](../../raw/lingua-franca/lf-handbook-async-await.md); [Termination](../../raw/lingua-franca/lf-handbook-termination.md); [Preambles](../../raw/lingua-franca/lf-handbook-preambles.md); [Methods](../../raw/lingua-franca/lf-handbook-methods.md); [LF grammar](../../raw/lingua-franca/lf-grammar-xtext.md)
 
 ## Overview
 
@@ -94,6 +94,17 @@ reactor TwoModes {
 - State variables are not reset automatically, because they often hold resources from `startup`.
   Use `reset state x: int = 0` or `reaction(reset)`.
 - Precedence edges between reactions in different modes of one reactor are omitted.
+- reactor-c details (`modes.c`, [raw](../../raw/runtimes/2026-12-06-reactor-c-modes-source.md)):
+  every reset transition sets `NEEDS_RESET`, so `reaction(reset)` runs also on the **first**
+  entry of a mode; a history transition clears it. `NEEDS_STARTUP` is set while the mode never
+  had a startup (`HAD_STARTUP`). Shutdown reactions run for every mode with `HAD_STARTUP`, active
+  or not (the mode link is cleared to bypass the activity check). A nested modal reactor inside a
+  mode entered with reset goes to its initial mode **with reset**, cascading down. A history
+  resume puts the event at `(now + remaining, 0)`, or `(now, m+1)` when nothing remained.
+- Our runtime (fixed 2026-12-06): reset reactions on the first reset entry and shutdown of
+  inactive modes were missing; both now follow reactor-c. A resumed event with positive remaining
+  delay keeps its old microstep (reactor-c: 0); same tags for timers and positive-delay actions.
+  Feature: [Modes](../../docs/features/010-modes.md).
 
 ## Multiports and banks
 
