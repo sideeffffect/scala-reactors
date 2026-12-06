@@ -610,3 +610,12 @@
 ## [2026-12-06] lint | stale suite names
 - Rewrote every live reference to deleted munit suites to point at feature scenarios; historical mentions keep a "(was …)" note.
 - Script: `python3 scripts/wiki-lint.py`.
+
+## [2026-12-06] query | independent feature review
+- Six read-only reviewers compared specs, docs and scenarios of features 001–028 with the papers, the LF handbook, the LF test suite and reactor-c.
+- Finding: 9 HIGH issues (tag overflow wraps; defer clamp missing in spec 006/007; port sources counted across modes; weak physical/tardy/stop tests; RTI spec compares times not tags; validator and generator gaps).
+- Finding: lfc enables `keepalive` automatically for physical actions (C/Python/TS), which answers the keepalive open question.
+- Created: project/feature-review-2026-12.md
+
+## [2026-12-06] lint | feature review
+- Script: `python3 scripts/wiki-lint.py`; heuristic: new article linked from index and See Also.
