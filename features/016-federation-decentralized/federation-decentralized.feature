@@ -233,8 +233,8 @@ Feature: Federation and decentralized coordination
   @obligation:rule-success.UnknownInputAssumedAbsent @obligation:rule-success.TardyMessageDeliveredLate @obligation:rule-success.TardyHandledOrPassedDown
   Scenario: rule UnknownInputAssumedAbsent — LF DecentralizedP2PSTPViolation: with maxwait 0 every reply of a slow peer is tardy, delivered one microstep after the platform's tag; the tardy handler sees the sequence in order
     Given the federation DecentralizedP2PSTPViolation ported from LF, with decentralized coordination
-    When the federation runs in memory in real time with timeout 300 ms
-    Then federated port "main.a.late" has the values "50 ms microstep 1: 0 intended 50 ms microstep 0, 100 ms microstep 1: 1 intended 100 ms microstep 0, 150 ms microstep 1: 2 intended 150 ms microstep 0, 200 ms microstep 1: 3 intended 200 ms microstep 0, 250 ms microstep 1: 4 intended 250 ms microstep 0"
+    When the federation runs in memory in real time with timeout 550 ms
+    Then federated port "main.a.late" has the values "100 ms microstep 1: 0 intended 100 ms microstep 0, 200 ms microstep 1: 1 intended 200 ms microstep 0, 300 ms microstep 1: 2 intended 300 ms microstep 0, 400 ms microstep 1: 3 intended 400 ms microstep 0, 500 ms microstep 1: 4 intended 500 ms microstep 0"
     And federated port "main.a.got" has no value
 
   # LF DecentralizedLagging.lf: `@maxwait(0)` is "needed to react to the logical action despite

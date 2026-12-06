@@ -486,8 +486,8 @@ object FedPorts:
     link(c0.out(_.out), p.in(_.in))
 
   // DecentralizedP2PSTPViolation.lf: `@maxwait(0)` Platform a <-> Delay d (sleeps 250 ms, maxwait
-  // forever); every reply comes late to a and its tardy handler checks the sequence (here a
-  // 50 ms period and a 25 ms sleep).
+  // forever); every reply comes late to a and its tardy handler checks the sequence (upstream a
+  // 500 ms period; here 100 ms and a 20 ms sleep, so a reply lands in its own period under load).
   final class Platform(period: Duration) extends Reactor:
     val in = input[Int]
     val out = output[Int]
@@ -527,8 +527,8 @@ object FedPorts:
       }
 
   final class DecentralizedP2PSTPViolation(c: Coordination) extends Federation(c):
-    val a = federate(Platform(50.ms), maxwait = Some(Duration.Zero))
-    val d = federate(Delay(25.ms))
+    val a = federate(Platform(100.ms), maxwait = Some(Duration.Zero))
+    val d = federate(Delay(20.ms))
     link(a.out(_.out), d.in(_.in))
     link(d.out(_.out), a.in(_.in))
 
