@@ -866,3 +866,7 @@
 - Added "Why these choices" to Reactor Theory: Gaps: five ordered rules (determinism, no silent loss, formal source, reactor-c, lfc-valid programs unchanged) and the weak points (`update`, coordination default, fast-mode enclave stop tag, heartbeat).
 ## [2026-12-06] lint | theory gaps rationale
 - Script clean; heuristic: no contradiction with docs/features deviations.
+
+## [2026-12-06] lint | Reactor Theory Gaps rationale (33b5855..86e1519)
+- Checked the new "Why these choices" section: `heartbeatPeriod` is 5 ms (`Engine.scala`), the generator's default coordination is decentralized (023 `CoordinationDefaultsToDecentralized`). The keepalive row omitted that every federate keeps alive since b7f6aea; added.
+- Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.

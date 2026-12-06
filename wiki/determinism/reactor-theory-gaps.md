@@ -124,7 +124,7 @@ One ordered rule set explains every choice:
 | Observer: per tag, reactions run + writes | Matches Lean Theorem 2; sees a wrong reaction with no visible write; allows legal parallel order | Ignores physical timing |
 | Pure mutations at one point | 1: reactor-ts sandbox order is racy with workers | Less expressive than a sandbox |
 | Faults at next microstep, logical restart window | 1: OTP's wall-clock window is not deterministic | Extension, no upstream |
-| Explicit keepalive in the DSL | Clear termination; 5 via generator | DSL users must set it |
+| Explicit keepalive in the DSL | Clear termination; 5 via generator; federates always keep alive, as lfc (016 `FederateKeepsAlive`) | DSL users must set it for a single program with physical actions |
 
 Not the best (yet): `update` copies reactor-c and breaks `min_spacing` (fall back to `defer`
 would satisfy rule 2 and the invariant); decentralized default `coordination` surprises LF users
