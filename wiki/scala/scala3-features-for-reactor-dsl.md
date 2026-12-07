@@ -98,6 +98,11 @@ closes that hole.)
 
 ## Capture Checking (experimental)
 
+> Update 2026-12-07: safe mode (`import language.experimental.safe`, since 3.8.3) builds on capture
+> checking; reach capabilities `x*` and `@use` are gone (3.10.0). Current status and experiments:
+> [Safe Mode and Capture Checking](safe-mode-and-capture-checking.md); application to this library:
+> [Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md).
+
 - Enable with `import language.experimental.captureChecking`. On a stable compiler the file must
   be in experimental scope: compile with `-experimental` (it adds `@experimental` to all
   top-level definitions, so dependents also must be experimental).
@@ -148,3 +153,4 @@ time. Cost: experimental flag spreads to all users of the library.
 - [Logical time](../determinism/logical-time.md)
 - [Scala project setup](project-setup.md)
 - [JVM reactor landscape](jvm-reactor-landscape.md)
+- [Safe Mode and Capture Checking](safe-mode-and-capture-checking.md)

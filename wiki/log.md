@@ -921,3 +921,13 @@
 - Feature Interplay called decentralized "this generator's default"; it is centralized since dd87151. Fixed.
 - No other article still mentions the 5 ms heartbeat as current; Federation Implementation and Runtime Implementation were updated upstream (`stopLookahead`, `Frame.Pull`/`PullNet` exist in core).
 - Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-07] ingest | Safe Mode, Capture Checking and Related Safety Features
+- New: Safe Scala for scala-reactors (project)
+- Updated: Scala 3 Features for a Reactor DSL (pointer: safe mode, cc syntax changes)
+- Updated: Scala 3 Reactor Runtime: Design Options (Option B pointer)
+- Raw: 16 sources in raw/scala/ (safe mode reference, PRs, SafeRefs, release posts, paper, TACIT, talks, caps source, nightly) and first-hand experiments (raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md)
+
+## [2026-12-07] lint | safe-mode ingest: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean.
+- Heuristic: Scala 3 Features for a Reactor DSL still shows the 3.10.1 cc experiment with `ExclusiveCapability`; still valid (rerun not needed), now points to the new article for current syntax. Design Options says cc must stay out of core; the new article agrees (second artifact). No orphans: both new articles are linked from older ones.

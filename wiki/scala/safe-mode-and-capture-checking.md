@@ -1,0 +1,94 @@
+# Safe Mode, Capture Checking and Related Safety Features (status 2026-12)
+
+> Sources: Scala 3 Reference (main 6c04606), 2026-12-07; scala/scala3 PRs #25307, #24923, #26246, #26154, 2026; Scala 3.8 / 3.8.3 / 3.9 release posts, 2026; Odersky, Zhao, Xu, Bračevac, Pham (arXiv:2603.00991), 2026-03-01; VirtusLab blog, 2026-04-14; lampepfl/tacit README, 2026; first-hand compile experiments (3.10.1 and 3.11.0-RC1 nightly), 2026-12-07
+> Raw: [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [Safe mode PRs](../../raw/scala/2026-02-25-scala3-prs-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [3.8.3 release](../../raw/scala/2026-03-31-scala-3.8.3-release-safe-mode.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md); [TACIT README](../../raw/scala/2026-01-29-lampepfl-tacit-readme.md); [Talks](../../raw/scala/2026-06-29-talks-safe-scala-agents.md); [VirtusLab intro](../../raw/scala/2026-04-14-virtuslab-safe-scala-introduction.md); [caps package source](../../raw/scala/2026-12-07-scala3-caps-package-source.md); [cc syntax PRs](../../raw/scala/2026-12-07-scala3-prs-capture-checking-syntax.md); [cc how-to, polymorphism, scoped](../../raw/scala/2026-12-07-scala3-ref-cc-howto-polymorphism-scoped.md); [3.8 release](../../raw/scala/2026-01-22-scala-3.8-release-experimental-stdlib.md); [Release notes](../../raw/scala/2026-12-07-scala3-release-notes-excerpts.md); [Nulls, pure functions, erased, settings](../../raw/scala/2026-12-07-scala3-ref-nulls-purefuns-erased-settings.md); [3.9 LTS release](../../raw/scala/2026-09-03-scala-3.9-lts-release.md); [Nightly versions](../../raw/scala/2026-12-07-scala3-nightly-versions.md); [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md)
+
+## Overview
+
+"Safe Scala" is **safe mode**: `import language.experimental.safe` (or
+`-language:experimental.safe`). It shipped in **Scala 3.8.3** (2026-03-31), so the project's
+3.10.1 has it. Safe mode = capture checking + a capability-safe subset: no casts, no
+`caps.unsafe`, no `@unchecked`, no reflection, tracked mutation, and access to a global object only
+if it is compiled in safe mode or marked `@caps.assumeSafe`. It was built for code written by AI
+agents (TACIT). It is **not** a determinism check: `scala.util.Random` and `java.time.Instant.now`
+are allowed. Capture checking, separation checking and safe mode are all still experimental; no
+source gives a date for stabilization.
+
+## Safe Mode
+
+What it forbids (reference doc, checked by experiment):
+
+1. unchecked casts and unchecked pattern matches (`asInstanceOf` → "Cannot use asInstanceOf in safe mode");
+2. `caps.unsafe` (`untrackedCaptures`, `unsafeAssumePure`, ...);
+3. `@unchecked` annotations and variants;
+4. runtime reflection (`Class.getDeclaredMethods` is `@rejectSafe`);
+5. untracked mutation: capture checking is on, with `ccConfig.strictMutability`. A `var` in a class
+   that does not extend `caps.Stateful`/`caps.Mutable` is an error, also in a top-level `object`;
+6. references to global symbols that are neither compiled in safe mode nor `@assumeSafe`.
+
+Library side:
+
+- `@caps.assumeSafe` on a class or object: safe code may use it; the author promises that it has no
+  unobservable effects. `@caps.rejectSafe("why")` hides one member. Both are `@experimental`.
+- The standard library is classified in the compiler (`dotty.tools.dotc.cc.SafeRefs`), not by
+  annotations. Safe: `scala`, `scala.util`, `scala.math`, `scala.collection.immutable`,
+  `java.time`, `java.math`, ... `Predef` except `print`/`println`/`printf`; `UUID` except
+  `randomUUID`. Not safe: `Console`, mutable collections, `java.util.concurrent`, `Thread`,
+  `System`, `Future` with `ExecutionContext.global`.
+- Exceptions (`throw`) and `null` are allowed. Safe mode does not turn on explicit nulls (the
+  VirtusLab blog says it does; the compiler source on main does not) and does not turn on
+  separation checking.
+
+Experiment results that the docs do not state (see [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md)):
+
+- The check applies to **references to static symbols** only. Methods on values are not checked:
+  a safe program can call `out.set(...)` on a `Port` of a plain library if it got the value from an
+  `@assumeSafe` entry point. So a library needs `@assumeSafe` only on its entry points (base
+  classes, companion objects, top-level functions).
+- The code of an `inline` method or macro of an `@assumeSafe` class is trusted after expansion;
+  the user's arguments are still checked (PR #26154 moved the check to PostTyper).
+- `-experimental` spreads: a library that uses `@assumeSafe` must compile with `-experimental`, which
+  marks all its definitions `@experimental`, so all its users need `-experimental` too.
+- Capture checking can catch a leaked capability only if the **library signatures are compiled with
+  capture checking**. A plain library whose `trait Ctx extends caps.SharedCapability` gives no
+  leak error in safe user code.
+
+## Capture Checking: Syntax Changes Since the First Wiki Notes
+
+- `cap` is now `any`; `fresh` (only in function results) is new (PR #24923, 2026-01).
+- Reach capabilities `x*` were removed in 3.10.0 (PR #26246). `caps.use` / `@use` are gone.
+  Capture polymorphism uses capture-set parameters `X^` (`class Source[X^]`).
+- Classifiers: `SharedCapability`, `ExclusiveCapability`, `Control`; `Stateful`, `Unscoped`,
+  `Mutable` (= both) are `@experimental`; `update def` marks a mutating method; `.rd` is the
+  read-only view. `.only`/`.except` work on classifiers; "update classes" in 3.10.2-RC1.
+- The standard library is partly compiled with capture checking since 3.8.0.
+- Separation checking: `import language.experimental.separationChecking` (implies cc). `consume`
+  parameters move a capability; a second use is "Illegal access ... no longer available".
+
+## Related Features (stable or experimental)
+
+| Feature | Flag / import | Status 2026-12 | Use for invariants |
+|---------|---------------|----------------|--------------------|
+| Multiversal equality | `-language:strictEquality`, `derives CanEqual` | stable | no `Duration == Int`, no `Tag == Option[Tag]` |
+| Value-discard lint | `-Wvalue-discard` | stable | a discarded pure value (`Effects`) |
+| Non-unit statement lint | `-Wnonunit-statement` | stable | a discarded value in the middle of a block |
+| Safe initialization | `-Wsafe-init` | experimental check, stable flag | read of a `val` before it is initialized |
+| Explicit nulls | `-Yexplicit-nulls` | experimental | `T` excludes `null` |
+| Safer exceptions | `language.experimental.saferExceptions` (`CanThrow`) | experimental | checked exceptions as capabilities |
+| Erased definitions | `language.experimental.erasedDefinitions`, `compiletime.Erased` | experimental | zero-cost evidence parameters |
+| `into` | modifier | stable since 3.9.0 | allowed implicit conversions at a parameter |
+| Pure functions outside cc | `language.experimental.pureFunctions` | experimental | `A -> B` syntax |
+| Modularity | `language.experimental.modularity` (`tracked`) | experimental | precise types for constructor params |
+
+## Versions
+
+- Releases: 3.9.0 LTS (2026-09-03), 3.10.1 (2026-11-11, used here), 3.10.2-RC2 (2026-11-28).
+- Nightly 2026-12-07: `3.11.0-RC1-bin-20261207-def595b-NIGHTLY`, only in
+  `https://repo.scala-lang.org/artifactory/maven-nightlies`. scala-cli: `-S 3.nightly`. Mill:
+  `scalaVersion` + `repositories` (not tested here).
+
+## See Also
+
+- [Scala 3 Features for a Reactor DSL](scala3-features-for-reactor-dsl.md)
+- [Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md)
+- [Scala Project Setup](project-setup.md)
