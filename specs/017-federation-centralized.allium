@@ -70,6 +70,9 @@ entity FederateState {
     eimt_strict: Tag?
     -- The federate is on a cycle of links without `after` (reactor-c `is_in_zero_delay_cycle`).
     in_zero_delay_cycle: Boolean
+    -- Own: the federate has a physical path to an output (or the program has mutations), so its
+    -- NET can grow with its clock alone (`Coordinator.floorBounded`).
+    floor_bounded: Boolean
     -- Upstream federates that have not resigned (reactor-c `NOT_CONNECTED` excluded).
     connected_upstreams: Integer
     -- The least over the connected upstreams of LTC delayed strictly by the link delay (reactor-c
@@ -182,6 +185,18 @@ rule NetBoundedByPhysicalPath {
         and bound.time = clock + state.physical_to_output - 1.nanosecond and bound.microstep = 0
     let at = if queued != null and queued.precedes(bound): queued else: bound
     ensures: NetSent(state, at)
+}
+
+-- NET on demand (own, decision 2026-12-07; replaces a 5 ms heartbeat). When the RTI cannot grant a
+-- federate its NET, it asks each upstream federate whose NET is below the tag the grant needs
+-- (`Frame.PullNet`), and the federates upstream of those, transitively. The federate republishes at
+-- once, and again at the physical time when its NetBoundedByPhysicalPath floor reaches that tag. A
+-- federate without such a floor is never asked (requires 1): its NET grows only with logical
+-- progress, which sends it anyway. In fast mode there is no floor and a pull only republishes.
+rule NetOnDemand {
+    when: GrantWaits(state, upstream, needed)
+    requires: upstream.floor_bounded
+    ensures: NetPulled(upstream, needed)
 }
 
 -- A physical event gets a tag at or above every NET bound already claimed (reactor-c reads the

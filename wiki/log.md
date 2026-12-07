@@ -907,3 +907,11 @@
 
 ## [2026-12-07] lint | LevelPool spin-then-park
 - Upstream claim checked against `raw/runtimes/2026-12-06-reactor-c-cpp-worker-dispatch.md` (`lf_semaphore_acquire`). Index date updated. Script result below.
+
+## [2026-12-07] learn | Pull-on-demand horizons and NETs
+- Owner decision (point 4): no heartbeat. Decentralized receivers send `Frame.Pull(edge, until)`; the RTI sends `Frame.PullNet(until)` when a grant waits. The sender republishes now and arms one republish when its physical floor reaches the tag. Spec 016 HorizonOnDemand, 017 NetOnDemand; `Link.floor_bounded`, `FederateState.floor_bounded`.
+- Measured, idle physical sender, 100 ms: heartbeat 24 horizons (decentralized), 23 horizons + 23 NETs (centralized); pulls 6, and 7 + 5. Mutation check (no pullable links, no floor-bounded federates): a 10 ms ticking receiver ran ticks 10-60 ms more than 40 ms late.
+- Test gotcha: FedSink ticks still all appear without pulls (they come in a burst at the sender's end), so the scenario checks lag, not only values.
+- Updated: Federation Implementation (pull on demand; open question resolved), Feature Interplay (mutations), Reactor Theory: Gaps (status note after the snapshot).
+## [2026-12-07] lint | pull on demand
+- Script clean. Heuristic: no wiki page or doc still claims a 5 ms heartbeat except as history; index dates updated.

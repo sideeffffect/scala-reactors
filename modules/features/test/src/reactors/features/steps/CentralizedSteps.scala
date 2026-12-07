@@ -297,6 +297,34 @@ trait CentralizedSteps extends FederationSteps:
     Steps.check(ns.exists((at, t) => t.time > at), s"NETs (clock, tag): $ns")
   }
 
+  private def rec: Recording = recording.getOrElse(sys.error("no recording"))
+  private def pulls(i: Int): Int =
+    rec.to(i).count { case _: Frame.Pull | _: Frame.PullNet => true; case _ => false }
+
+  Then("""federate {int} gets a pull""") { (i: Int) =>
+    Steps.check(pulls(i) > 0, s"no pull to federate $i")
+  }
+
+  Then("""no federate gets a pull""") { () =>
+    import scala.jdk.CollectionConverters.*
+    val ps = rec.sent.asScala.toVector.collect {
+      case (_, _, to, f @ (_: Frame.Pull | _: Frame.PullNet)) => to -> f
+    }
+    Steps.equal(ps, Vector.empty, "pulls (to, frame)")
+  }
+
+  Then("""federate {int} gets at most {int} pull(s)""") { (i: Int, k: Int) =>
+    Steps.check(pulls(i) <= k, s"${pulls(i)} pulls to federate $i")
+  }
+
+  Then("""federate {int} sends at most {int} horizons and {int} NETs""") {
+    (i: Int, h: Int, k: Int) =>
+      val fs = rec.from(i)
+      val known = fs.count { case _: Frame.Known => true; case _ => false }
+      val net = fs.count { case _: Frame.Net => true; case _ => false }
+      Steps.check(known <= h && net <= k, s"federate $i sent $known horizons and $net NETs")
+  }
+
   Then("""every NET of federate {int} is below its clock plus {duration}""") {
     (i: Int, d: Duration) =>
       val ns = nets(i)

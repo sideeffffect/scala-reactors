@@ -121,35 +121,18 @@ object Engine:
     def startTime: Long = started.getOrElse(throw ReactorError("the program has not started"))
 
     /** Fixes the start time: startup and first timer events, then (federate) frames from the
-      * network and the heartbeat. Drivers run the schedulers after it.
+      * network. Drivers run the schedulers after it.
       */
     private[reactors] def start(t: Long): Unit =
       started = Some(t)
       coord.start(t)
       schedulers.foreach(_.start(t))
       link.foreach(_.attach(coord))
-      coord.whenPhysical(() => startHeartbeat())
-      startHeartbeat()
 
-    private var heartbeat: Option[java.util.concurrent.ScheduledFuture[?]] = None
-    private var released = false
-    private def startHeartbeat(): Unit = synchronized {
-      if heartbeat.isEmpty && !released && coord.needsHeartbeat && !cfg.fast then
-        heartbeat = Some(
-          watchdogTimer.scheduleAtFixedRate(
-            (() => coord.heartbeat(wallNanos())): Runnable,
-            heartbeatPeriod.toNanos,
-            heartbeatPeriod.toNanos,
-            TimeUnit.NANOSECONDS
-          )
-        )
-    }
-
-    /** Stops background work of this program (the heartbeat). Drivers call it when the run ends. */
-    def release(): Unit = synchronized {
-      released = true
-      heartbeat.foreach(_.cancel(false))
-    }
+    /** Stops background work of this program (pending horizon republishes). Drivers call it when
+      * the run ends.
+      */
+    def release(): Unit = coord.release()
 
     /** Schedules a physical action from outside the program, at physical time `now`. */
     def schedule[T](a: Action[T], v: T, extra: Duration, now: Long): Unit =
@@ -185,11 +168,6 @@ object Engine:
     */
   def federate(asm: Assembly, cfg: RunConfig, platform: Platform, link: FederateLink): Program =
     Program(asm, cfg, platform, Some(link))
-
-  /** How often a federate with physical sources republishes its horizons (LF: NET messages as
-    * physical time advances).
-    */
-  val heartbeatPeriod: Duration = Duration.nanos(5_000_000L)
 
   /** What a driver does next. */
   enum Next:
@@ -275,15 +253,11 @@ object Engine:
       val ids = Coordinator.physicalOwners(asm).map(asm.enclaveOf).toSet ++
         asm.crossEdges.collect { case (_, d, e) if e.physical => d }
       Array.tabulate(n)(ids.contains)
-    private var onPhysical: () => Unit = () => ()
 
     /** Least delay (ns) from a physical source of each enclave to an output leaving it; None: no
       * path (then the enclave's outputs need no physical bound).
       */
     private val physToOut: Array[Option[Long]] = Coordinator.physicalToOutput(asm).toArray
-
-    /** Calls `f` when an enclave gains a physical source (a mutation created one). */
-    def whenPhysical(f: () => Unit): Unit = synchronized { onPhysical = f }
 
     /** Enclave `me` now has a physical action or a watchdog. */
     def addPhysicalSource(me: Int): Unit =
@@ -294,9 +268,7 @@ object Engine:
         physToOut(me) = Some(0L)
         a
       }
-      if added then
-        onPhysical()
-        heartbeat(wallNanos())
+      if added then locked(_ => publish(wallNanos()))
 
     /** `@maxwait` of each enclave (real time only). */
     private val maxwait: Vector[Option[Duration]] =
@@ -457,6 +429,7 @@ object Engine:
         else
           // reactor-c `lf_wait_until_time`: known one microstep before `t` is enough.
           linkIn(me).forall(e => lteq(t, known(e.id))) || {
+            linkIn(me).foreach(pull(_, t))
             val expiry = if cfg.fast then Long.MaxValue else after(t.time, linkMaxwait)
             now >= expiry || {
               arm(me, expiry, now)
@@ -635,13 +608,65 @@ object Engine:
       if !sentDone && locals.nonEmpty && locals.forall(done) then
         sentDone = true
         l.send(Transport.Rti, Frame.Done(l.me))
+      if !sentDone && !rtiGone then serveDemands(now)
     }
 
-    /** Republishes horizons and NET at physical time `now` (heartbeat of physical federates). */
-    def heartbeat(now: Long): Unit = locked(_ => publish(now))
+    // Pull on demand (own; replaces a periodic heartbeat). Receiver side: the largest `until`
+    // pulled per link. Sender side: unmet demands per outgoing link and for the NET, and the
+    // physical time of the pending republish.
+    private val pulled = mutable.Map.empty[Int, Tag]
+    private val edgeDemand = mutable.Map.empty[Int, Tag]
+    private var netDemand: Option[Tag] = None
+    private var pullWakeAt = Long.MaxValue
+    private var closed = false
 
-    /** True if this federate has enclaves with physical sources (they need a heartbeat). */
-    def needsHeartbeat: Boolean = synchronized(link.isDefined && runs.keys.exists(physicalSources))
+    /** Links whose horizon can grow with physical time alone: some federate upstream of the sender
+      * (or the sender) has a physical path to an output, or the program has mutations.
+      */
+    private val pullable: Set[Int] = Coordinator.pullableLinks(asm)
+
+    /** Decentralized: asks the sender of `e` for a horizon of at least `until`. */
+    private def pull(e: ChannelEdge, until: Tag): Unit = link.foreach { l =>
+      if !cfg.fast && !centralized && pullable(e.id) && lt(known(e.id), until) &&
+        pulled.get(e.id).forall(lt(_, until))
+      then
+        pulled(e.id) = until
+        l.send(asm.federateOf(asm.ports(e.src).owner), Frame.Pull(e.id, until))
+    }
+
+    /** A scheduler waits inside a tag for link `e` to be known below `until`. */
+    def pullLink(e: Int, until: Tag): Unit = synchronized(pull(asm.edges(e), until))
+
+    /** Physical time at which every local physical floor lets a horizon or NET reach `s`
+      * (`outFloor` = clock + delay - 1 ns at microstep 0); None if no floor bounds it.
+      */
+    private def floorTime(s: Tag): Option[Long] =
+      if cfg.fast || s.time == Long.MaxValue then None
+      else
+        runs.keys
+          .filter(j => physicalSources(j) && !done(j))
+          .flatMap(j => physToOut(j))
+          .map(d => s.time - d + 2)
+          .maxOption
+
+    /** Drops met demands and arms one republish at the earliest physical time that meets one. */
+    private def serveDemands(now: Long): Unit =
+      edgeDemand.filterInPlace((e, u) => sentKnown.get(e).forall(lt(_, u)))
+      netDemand = netDemand.filter(u => sentNet.forall(lt(_, u)))
+      val needs = edgeDemand.toVector.map((e, u) => Coordinator.unshift(u, asm.edges(e).delay)) ++
+        netDemand
+      needs.flatMap(floorTime).filter(_ > now).minOption.foreach { at =>
+        if !closed && (at < pullWakeAt || pullWakeAt <= now) then
+          pullWakeAt = at
+          val _ = watchdogTimer.schedule(
+            (() => locked(_ => if !closed then publish(wallNanos()))): Runnable,
+            at - now,
+            TimeUnit.NANOSECONDS
+          )
+      }
+
+    /** The run has ended: no more republish. */
+    def release(): Unit = synchronized { closed = true }
 
     /** A frame from another node (federate side of the protocol). */
     private[reactors] def receive(from: Int, f: Frame): Unit = locked { wake =>
@@ -701,11 +726,52 @@ object Engine:
           stop = Some(stop.fold(t)(Ordering[Tag].min(_, t)))
           stopBound = None
           wake ++= runs.keys
+        // Served by `publish` below. The horizon of `id` may also wait for incoming links.
+        case Frame.Pull(id, until) =>
+          edgeDemand(id) = edgeDemand.get(id).fold(until)(Ordering[Tag].max(_, until))
+          val s = Coordinator.unshift(until, asm.edges(id).delay)
+          linkIn.flatten.foreach(pull(_, s))
+        case Frame.PullNet(until) =>
+          netDemand = Some(netDemand.fold(until)(Ordering[Tag].max(_, until)))
         case other => throw ReactorError(s"federate: unexpected $other from $from")
       publish(wallNanos())
     }
 
   private[reactors] object Coordinator:
+    /** The least tag `s` with `s` delayed by `d` at or above `until` (at microstep 0 if `d > 0`).
+      */
+    def unshift(until: Tag, d: Option[Duration]): Tag = d match
+      case Some(x) if x.isPositive && until != Tag.Forever =>
+        Tag(until.time - x.toNanos + (if until.microstep > 0 then 1 else 0), 0)
+      case _ => until
+
+    /** Federates whose NET or horizons can grow with physical time alone: one of their enclaves has
+      * a physical path to an output, or the program has mutations (they can add physical sources).
+      */
+    def floorBounded(a: Assembly): Set[Int] =
+      if a.hasMutations then a.federates.indices.toSet
+      else
+        physicalToOutput(a).zipWithIndex.collect { case (Some(_), i) =>
+          a.federateOfEnclave(i)
+        }.toSet
+
+    /** Links whose sender, or a federate upstream of it, is [[floorBounded]]. */
+    def pullableLinks(a: Assembly): Set[Int] =
+      val bounded = floorBounded(a)
+      val logical = a.links.filterNot(_.physical)
+      def fed(p: Int) = a.federateOf(a.ports(p).owner)
+      val up = logical.groupMap(e => fed(e.dst))(e => fed(e.src))
+      def reaches(f: Int): Boolean =
+        val seen = mutable.Set(f)
+        val todo = mutable.Stack(f)
+        var found = false
+        while !found && todo.nonEmpty do
+          val g = todo.pop()
+          found = bounded(g)
+          up.getOrElse(g, Nil).foreach(u => if seen.add(u) then todo.push(u))
+        found
+      logical.filter(e => reaches(fed(e.src))).map(_.id).toSet
+
     /** Owners of physical actions and watchdogs. */
     def physicalOwners(a: Assembly): Vector[Reactor] =
       a.actions.filter(_.physical).map(_.owner) ++ a.watchdogs.map(_.owner)
@@ -2396,7 +2462,9 @@ object Engine:
             val dl = linkDeadline(e)
             if Ordering[Tag].lt(current, knownNow(e.id)) || now >= dl then
               resolvedAt(e.id) = current
-            else wait = math.min(wait, dl)
+            else
+              coord.pullLink(e.id, current.nextMicrostep)
+              wait = math.min(wait, dl)
         }
         val more = triggered.nextSetBit(0)
         if more >= 0 && (next < 0 || more < next || Priority.head != head) then

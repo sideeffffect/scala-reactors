@@ -29,6 +29,8 @@ in-memory transport.
 | `Done(federate)` | `RESIGN` | federate → RTI |
 | `Failed(node)` | `MSG_TYPE_FAILED` | federate → RTI (abnormal end), RTI → all (RTI stops early) |
 | `Lost(node)` | (socket closed) | made by the receiver's transport, never sent |
+| `Pull(edge, until)` | none (own) | decentralized receiver → sender ([016](016-federation-decentralized.md), HorizonOnDemand) |
+| `PullNet(until)` | none (own) | RTI → federate ([017](017-federation-centralized.md), NetOnDemand) |
 
 Each frame has a binary form: one kind byte, then the fields (ints, longs, tags as two longs, the
 payload with its length). On a stream a frame is a 4-byte length, then its binary form. A

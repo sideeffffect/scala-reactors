@@ -754,6 +754,43 @@ object FedPorts:
     val s = federate(FedPrograms.FedSink(10.ms))
     link(p.out(_.out), s.in(_.in))
 
+  // Pull on demand: a physical action without min delay that is never scheduled; its reaction
+  // writes the linked output, so the sender's horizon (NET) follows its clock.
+  final class IdlePhysical extends Reactor:
+    val out = output[Int]
+    val a = physicalAction[Int]()
+    reaction(a).effects(out)(out.set(a.get))
+
+  // A receiver that never waits on its link: no timer, only the input.
+  final class Quiet extends Reactor:
+    val in = input[Int]
+    val seen = output[Int]
+    reaction(in).effects(seen)(seen.set(in.get))
+
+  // Ticks every 10 ms and waits on its link (maxwait forever); `late` gets each tick that ran more
+  // than 40 ms after its physical time (without a fresh horizon it waits for the sender's end).
+  final class LagSink extends Reactor:
+    val in = input[Int]
+    val t = timer(Duration.Zero, 10.ms)
+    val ticks = output[Long]
+    val late = output[Long]
+    reaction(t).effects(ticks, late) {
+      val ms = elapsed.toNanos / 1000000L
+      ticks.set(ms)
+      if physicalTime - startTime - elapsed.toNanos > 40000000L then late.set(ms)
+    }
+    reaction(in)(())
+
+  final class IdlePhysicalTicking(c: Coordination) extends Federation(c):
+    val p = federate(IdlePhysical())
+    val s = federate(LagSink())
+    link(p.out(_.out), s.in(_.in))
+
+  final class IdlePhysicalQuiet(c: Coordination) extends Federation(c):
+    val p = federate(IdlePhysical())
+    val s = federate(Quiet())
+    link(p.out(_.out), s.in(_.in))
+
   // A watchdog of 5 ms, restarted every 10 ms; its handler takes 8 ms; its expiry reaction writes
   // the linked output. While the handler runs, the federate's NET must not pass the expiry.
   final class SlowWatchdog extends Reactor:
@@ -799,6 +836,8 @@ object FedPorts:
     "PhysicalActionToOutput" -> Port((c, _) => PhysicalNet(c, toOutput = true), None),
     "PhysicalActionWithoutOutput" -> Port((c, _) => PhysicalNet(c, toOutput = false), None),
     "WatchdogNet" -> Port((c, _) => WatchdogNet(c), None),
+    "IdlePhysicalSender" -> Port((c, _) => IdlePhysicalTicking(c), None),
+    "IdlePhysicalSenderQuietReceiver" -> Port((c, _) => IdlePhysicalQuiet(c), None),
     "DeadlinePriorityFederation" ->
       plain(DeadlinePriorityFederation(_), () => DeadlinePriorityFederationTwin()),
     "SlowAtRequestedStop" ->

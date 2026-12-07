@@ -72,6 +72,10 @@ entity Link {
     -- LF `@absent_after`. Default 0, as LF (`AttributeUtils.getAbsentAfter`, `findMaxSTAA`); null
     -- means forever (`Duration.Forever` in the API).
     absent_after: Duration?
+    -- Own: the sender, or a federate upstream of it, has a physical path to an output (or the
+    -- program has mutations), so its horizon can grow with its clock alone
+    -- (`Coordinator.pullableLinks`).
+    floor_bounded: Boolean
 }
 
 -- A value on a link.
@@ -132,8 +136,8 @@ rule LinkKeepsTheTag {
 -- Deviation (argued in docs/features/016-federation-decentralized.md): fast mode never reads the
 -- physical clock, so maxwait acts as forever there (requires 1); upstream defines maxwait only
 -- against the physical clock. Decentralized federates also publish horizons (null messages) at the
--- end of each tag and on a 5 ms heartbeat; reactor-c relies on maxwait expiry and PORT_ABSENT.
--- Same tags and values, more traffic.
+-- end of each tag and on demand (HorizonOnDemand); reactor-c relies on maxwait expiry and
+-- PORT_ABSENT. Same tags and values, more traffic.
 -- With maxwait forever a federate starts g only when its inputs are known, also an input with no
 -- reaction (LF makes a network input action per connection): LF DisconnectedInput blocks then.
 rule TagStartsAfterMaxwait {
@@ -142,6 +146,20 @@ rule TagStartsAfterMaxwait {
     requires: federate.maxwait != null
     requires: physical >= tag.time + federate.maxwait
     ensures: TagStarted(federate, tag)
+}
+
+-- Pull on demand (own, decision 2026-12-07; replaces a 5 ms heartbeat). A federate that waits on a
+-- link, to start a tag or inside one, asks the sender for a horizon of at least the tag it needs
+-- (`Frame.Pull`). The sender republishes at once, and again at the physical time when its physical
+-- floor (clock + least delay to an output - 1 ns, NetBoundedByPhysicalPath in 017) lets the horizon
+-- reach that tag; it passes the pull on to its own incoming links. Without a floor the horizon grows
+-- only with logical progress, which publishes it anyway (requires 2). Fast mode reads no clock and
+-- never pulls (requires 1). No periodic traffic: an idle sender sends horizons only when asked.
+rule HorizonOnDemand {
+    when: LinkWaitBegins(federate, link, needed)
+    requires: not federate.federation.program.fast
+    requires: link.floor_bounded
+    ensures: HorizonPulled(link, needed)
 }
 
 -- Inside a started tag (reactor-c STAA thread): an input still unknown once physical time passes

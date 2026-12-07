@@ -395,3 +395,35 @@ Feature: Federation and decentralized coordination
       | mode      |
       | fast mode |
       | real time |
+
+  @obligation:rule-success.HorizonOnDemand
+  Scenario: rule HorizonOnDemand — a receiver with a 10 ms timer waits on a link from an idle federate with a physical action; it pulls the horizon and runs every tick within 40 ms of its physical time
+    Given the federation IdlePhysicalSender with decentralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federated port "main.s.ticks" has, at any tags, the values "0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100"
+    And federated port "main.s.late" has no value
+    And federate 0 gets a pull
+
+  @obligation:rule-success.HorizonOnDemand
+  Scenario: rule HorizonOnDemand — a receiver that waits only at the timeout tag pulls only there, so the idle federate with a physical action sends few horizons (a 5 ms heartbeat sent 24)
+    Given the federation IdlePhysicalSenderQuietReceiver with decentralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federate 0 gets at most 4 pulls
+    And federate 0 sends at most 10 horizons and 10 NETs
+
+  @obligation:rule-failure.HorizonOnDemand.1
+  Scenario: rule HorizonOnDemand — fast mode reads no clock: the receiver of the idle federate with a physical action never pulls
+    Given the federation IdlePhysicalSender with decentralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in fast mode with timeout 100 ms
+    Then federated port "main.s.ticks" has, at any tags, the values "0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100"
+    And no federate gets a pull
+
+  @obligation:rule-failure.HorizonOnDemand.2
+  Scenario: rule HorizonOnDemand — no physical path upstream: the relay and the sink of the pipeline wait on their links but never pull
+    Given the federated pipeline with decentralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms
+    Then no federate gets a pull

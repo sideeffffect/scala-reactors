@@ -47,7 +47,9 @@ object TransportSteps:
     tag.map(Frame.StopGranted.apply),
     int.map(Frame.Done.apply),
     int.map(Frame.Lost.apply),
-    int.map(Frame.Failed.apply)
+    int.map(Frame.Failed.apply),
+    Gen.zip(int, tag).map(Frame.Pull.apply),
+    tag.map(Frame.PullNet.apply)
   )
 
   /** Frame equality, with the payload of a `Msg` compared by content. */

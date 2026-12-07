@@ -115,7 +115,8 @@ fault. The old enclave-bank test compared only milliseconds; the scenario pins t
   after the locks are released: a zio-blocks wake may drive the loop inline on the waker's
   thread, which would then deadlock on the write lock.
 - `Coordinator.addPhysicalSource` when a created reactor brings a physical action or watchdog to
-  an enclave; the federate heartbeat starts lazily.
+  an enclave; it republishes at once. `Assembly.hasMutations` makes every link pullable and every
+  federate floor-bounded, because a mutation can add a physical source.
 
 ## Bugs found and fixed
 

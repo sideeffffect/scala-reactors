@@ -92,8 +92,8 @@ A federate with a physical action may produce an output at any physical time. An
 action reaches an output link no earlier than the least delay d on a path from the action to that
 output (min delays of physical and logical actions, `after` of local connections). So its NET is
 at most (clock + d - 1 ns, 0) (reactor-c `bounded_NET` with
-`min_delay_from_physical_action_to_federate_output`); a 5 ms heartbeat republishes it as the clock
-moves. A physical action without a path to an output does not bound the NET: the federate claims
+`min_delay_from_physical_action_to_federate_output`). The federate republishes it on demand (see
+below). A physical action without a path to an output does not bound the NET: the federate claims
 its next queued event. A watchdog expiry and the input of a physical link are physical sources too
 (d from them on). Decentralized federates bound the horizons of their outputs the same way.
 
@@ -101,6 +101,27 @@ its next queued event. A watchdog expiry and the input of a physical link are ph
 flowchart LR
   P["physical action<br/>min delay 30 ms"] --> R[reaction] --> O[output link]
   O -. "NET ≤ clock + 30 ms - 1 ns" .-> RTI
+```
+
+**NET on demand.** When the RTI cannot grant a federate its NET, it sends `PullNet(needed)` to each
+upstream federate with such a floor whose NET is below the tag that the grant needs (the NET plus
+one microstep, less the link delay), and on to the federates upstream of those. The federate
+republishes its NET at once and arms one republish at the physical time when its floor reaches
+the tag. A federate without a floor is never pulled: its NET moves only with logical progress,
+which sends it anyway. This replaces a 5 ms heartbeat (decision 2026-12-07): with an idle sender
+and a receiver that waits only at the timeout tag, 5 NETs and 7 horizons in 100 ms instead of 23
+and 23.
+
+```mermaid
+sequenceDiagram
+  participant P as federate 0 (idle, physical action)
+  participant RTI
+  participant S as federate 1 (timer 10 ms)
+  S->>RTI: NET 30 ms
+  Note over RTI: EIMT(1) = NET(0) ≤ 30 ms: no grant
+  RTI->>P: PullNet(30 ms + 1 µstep)
+  P->>RTI: NET (clock - 1 ns), then at the armed time NET above 30 ms
+  RTI->>S: TAG
 ```
 
 A physical event scheduled later gets a tag at or above every bound the federate already
@@ -187,6 +208,9 @@ sequenceDiagram
   claims as NET at most (clock + least delay on the path - 1 ns, 0); a min delay of 30 ms gives
   NETs above the clock and below clock + 30 ms. Without such a path, the NET is the next queued
   event (here the timeout).
+- **NetOnDemand**: when a grant waits, the RTI pulls the NET of each upstream federate with a
+  physical floor (and of those upstream of it); the federate republishes now and when its floor
+  reaches the tag. A federate without a floor is never pulled (requires 1).
 - **PhysicalEventNotBelowClaimedNet**: a physical event gets a tag at or above every NET bound
   its federate claimed; the NET never goes back. A watchdog expiry counts as a physical event: its
   logical actions and its reaction stay at or above the bound. Ported LF test: `StpViolation.lf`.
@@ -232,8 +256,8 @@ Invariants:
   `FederateInstance.findOutputsConnectedToPhysicalActions`). This runtime also counts watchdogs
   and inputs of physical links as sources: they schedule from a physical clock outside the event
   queue, as a physical action does. Without them the NET could pass a watchdog expiry. reactor-c
-  also inserts dummy events every `ADVANCE_MESSAGE_INTERVAL`; this runtime republishes the NET on
-  a 5 ms heartbeat. Same tags.
+  also inserts dummy events every `ADVANCE_MESSAGE_INTERVAL`; this runtime republishes the NET when
+  the RTI pulls it (`PullNet`, own frame) and when its floor reaches the pulled tag. Same tags.
 - **Decentralized horizons.** LF generates the minimum delay only for centralized federates. This
   runtime also bounds the output horizons of decentralized federates by it, so that an output
   of a federate with a slow physical path is known absent sooner. Same tags.

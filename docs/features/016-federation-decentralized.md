@@ -108,6 +108,35 @@ stateDiagram-v2
 | `d` | ignored (forever) | waits at most d past the tag's time; later messages are tardy |
 | `0` | ignored (forever) | does not wait; any latency makes messages tardy |
 
+### Horizons on demand
+
+A sender with a physical path to an output (or behind such a federate) has a horizon that grows
+with its clock alone: no event of its physical source can reach the output before clock + least
+delay - 1 ns. Nobody needs that horizon until a receiver waits for it. So a waiting receiver
+**pulls**: it sends `Pull(link, needed)` to the sender, once per needed tag. The sender
+republishes its horizons at once. If its physical floor is still too low, it arms one republish at
+the physical time when the floor reaches the needed tag. It passes the pull on to its own incoming
+links (the horizon of its output can wait for them too). Links without a physical path upstream
+are never pulled: their horizons grow only with logical progress, which publishes them anyway.
+Fast mode reads no clock and never pulls.
+
+```mermaid
+sequenceDiagram
+  participant P as sender (idle, physical action, min delay 0)
+  participant R as receiver (timer 10 ms, maxwait forever)
+  Note over R: next tag 30 ms; link known below 29.6 ms
+  R->>P: Pull(link, 30 ms)
+  P->>R: Known(link, clock - 1 ns) (now)
+  Note over P: floor reaches 30 ms at clock 30 ms + 2 ns: republish armed
+  P->>R: Known(link, 30 ms + 1 ns)
+  R->>R: starts 30 ms
+```
+
+A 5 ms heartbeat did this before (decision 2026-12-07). In 100 ms with an idle sender it sent 24
+horizons; with a receiver that waits only at the timeout tag, pulls send 6. A receiver that ticks
+every 10 ms gets each tick within 40 ms of its physical time; without pulls and heartbeat it waits
+for the sender's end (scenarios; the check with pulls off fails on ticks 10 to 60 ms).
+
 An input with no reaction still counts: LF makes a network input action for every connection
 (`FedASTUtils`), and reactor-c `lf_wait_until_time` checks all of them. In LF
 `DisconnectedInput.lf` (a ↔ b, a has no reaction to its input) a waits at 25 ms for its input from
@@ -295,6 +324,9 @@ needs a value; an unknown name lists the federates.
 - **PhysicalLinkTagsAtArrival**: a value on a physical link gets the receiver's physical clock at
   arrival plus `after` (or current + 1 microstep); never tardy.
 - **PhysicalLinkNeverBlocks**: a physical link input is never waited for.
+- **HorizonOnDemand**: a receiver that waits on a link pulls the horizon it needs; the sender
+  republishes now and when its physical floor reaches the tag. Not in fast mode (requires 1), and
+  not on a link with no physical path upstream (requires 2).
 - **FederateKeepsAlive**: every federate keeps alive (as lfc): with an empty queue it waits for
   input and ends only at the timeout, a stop consensus or a lost RTI.
 - **ProcessRoleFromFlags**, **FederateSelected**: the role flags of a generated `main`.
@@ -322,9 +354,10 @@ Invariants:
   tardy message on stderr. Under a supervisor (no upstream) the message is also a `Fault.Tardy`
   ([Feature interplay](019-feature-interplay.md)).
 - **Horizons instead of STA expiry.** Decentralized federates also publish `Known(e, h)` horizons
-  (null messages, Chandy–Misra) at the end of each tag and on a 5 ms heartbeat. reactor-c relies
-  on STA/maxwait expiry and `PORT_ABSENT` only. This adds traffic but not behaviour: the tags
-  and values are the same.
+  (null messages, Chandy–Misra) at the end of each tag and on demand (`Pull`, own frame). reactor-c
+  relies on STA/maxwait expiry and `PORT_ABSENT` only. This adds traffic but not behaviour: the
+  tags and values are the same. Pulls replace a fixed 5 ms heartbeat, which had no derived period
+  and sent traffic when no receiver waited.
 - **Default maxwait is forever**, as reactor-c since PR #583 (2026-06-06). Older papers say 0.
 - **No clock synchronization.** All nodes share one host clock in the tests. LF has PTP-like
   synchronization with the RTI.

@@ -37,6 +37,12 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
       go(from)
     Vector.tabulate(n)(i => reaches(i, i))
 
+  /** Federates whose NET can grow with physical time alone (they get [[Frame.PullNet]]). */
+  private val floorBounded: Set[Int] = Engine.Coordinator.floorBounded(asm)
+
+  /** Largest `until` pulled per federate and not yet met by its NET. */
+  private val pulledNet = Array.fill[Option[Tag]](n)(None)
+
   private val hellos = mutable.Map.empty[Int, Long]
   private var start: Option[Long] = None
   private val net = Array.fill[Option[Tag]](n)(None)
@@ -108,6 +114,7 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
           if !lostSet(to) && !failedSet(to) then endpoint.send(to, k)
         case Frame.Net(i, t) =>
           net(i) = Option.unless(t == Tag.Forever)(t)
+          if pulledNet(i).exists(lteq(_, t)) then pulledNet(i) = None
           grants()
         case Frame.Ltc(i, t) =>
           ltc(i) = Some(t)
@@ -214,8 +221,27 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
               lt(lastTag, eimt)
             then Some(Frame.Grant(nx, provisional = true))
             else None
-      decision.foreach { g =>
-        if lt(lastTag, g.tag) && lt(lastPtag, g.tag) then
-          if g.provisional then provisional(i) = Some(g.tag) else granted(i) = Some(g.tag)
-          endpoint.send(i, g)
-      }
+      decision match
+        case Some(g) =>
+          if lt(lastTag, g.tag) && lt(lastPtag, g.tag) then
+            if g.provisional then provisional(i) = Some(g.tag) else granted(i) = Some(g.tag)
+            endpoint.send(i, g)
+        case None =>
+          // The grant of `nx` needs every upstream EOT, delayed, above `nx`.
+          if nx != Tag.Forever then
+            live.foreach((u, d) => demand(e, u, Engine.Coordinator.unshift(nx.nextMicrostep, d)))
+
+  /** Pulls the NET of `u`, and of the federates upstream of it, until its EOT can reach `until`
+    * (own; replaces a periodic heartbeat of federates with physical sources).
+    */
+  private def demand(e: Array[Option[Tag]], u: Int, until: Tag): Unit =
+    val seen = mutable.Set.empty[Int]
+    def go(u: Int, until: Tag): Unit =
+      if !done(u) && seen.add(u) && e(u).exists(lt(_, until)) then
+        if floorBounded(u) && net(u).exists(lt(_, until)) &&
+          pulledNet(u).forall(lt(_, until))
+        then
+          pulledNet(u) = Some(until)
+          endpoint.send(u, Frame.PullNet(until))
+        upstream(u).foreach((v, d) => go(v, Engine.Coordinator.unshift(until, d)))
+    go(u, until)

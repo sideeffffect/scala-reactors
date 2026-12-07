@@ -131,6 +131,13 @@ would satisfy rule 2 and the invariant); decentralized default `coordination` su
 (mitigated by always writing the key); the enclave stop tag in fast mode stays timing-dependent
 as in reactor-c (breaks rule 1); the 5 ms horizon heartbeat has no derived bound.
 
+Status 2026-12-07 (after this snapshot): all four changed. `update` removes the queued event and
+defers against the one before it (006); coordination defaults to centralized, as LF (023); a fast
+stop takes effect at the request tag delayed by `stopLookahead` (015); horizons and NETs are
+pulled on demand instead of a heartbeat (016, 017). See [Federation
+Implementation](../project/federation-implementation.md) and [Runtime
+Implementation](../project/runtime-implementation.md).
+
 ## Still open
 
 1. `update` and `min_spacing`: should `update` fall back to `defer`? No upstream decision.

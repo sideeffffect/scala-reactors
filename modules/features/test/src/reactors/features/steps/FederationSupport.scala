@@ -88,6 +88,14 @@ object FederationSupport:
         .getOrElse(throw AssertionError("no start frame"))
       all.collect { case (_, `i`, _, Frame.Msg(_, Some(t), _)) => t.relativeTo(start) }
 
+    /** Frames sent by node `i`, and to node `i`. */
+    def from(i: Int): Vector[Frame] =
+      import scala.jdk.CollectionConverters.*
+      sent.asScala.toVector.collect { case (_, `i`, _, f) => f }
+    def to(i: Int): Vector[Frame] =
+      import scala.jdk.CollectionConverters.*
+      sent.asScala.toVector.collect { case (_, _, `i`, f) => f }
+
     /** NETs sent by federate `i`: (clock at the send, tag), without `forever`. */
     def nets(i: Int): Vector[(Long, Tag)] =
       import scala.jdk.CollectionConverters.*

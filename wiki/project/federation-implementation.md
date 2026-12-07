@@ -1,6 +1,6 @@
 # Federation Implementation
 
-> Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018 and 029, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06
+> Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018 and 029, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06; pull-on-demand implementation and measurements, 2026-12-07
 > Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md); [reactor-c tag helpers and LF physical min delay](../../raw/distributed/2026-12-06-reactor-c-tag-helpers-and-physical-min-delay.md); [reactor-c failed and lost RTI](../../raw/distributed/2026-12-06-reactor-c-failed-and-lost-rti.md); [lfc federated keepalive](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)
 
 ## Overview
@@ -147,10 +147,24 @@ Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
    what lets a zero-delay cycle between federates make progress inside one tag. The flush bound is
    min(next triggered level, min read level of unresolved incoming links): a relay must not
    declare its output absent before its own input at this tag is resolved.
-4. **Horizons.** At the end of a tag and on a 5 ms heartbeat (only federates with physical
-   sources), the coordinator publishes `Known(e, h)` where h is the earliest tag at which it may
-   still send on e (its next event tag plus the link delay). This is the null-message part of
-   Chandy–Misra.
+4. **Horizons.** At the end of a tag, the coordinator publishes `Known(e, h)` where h is the
+   earliest tag at which it may still send on e (its next event tag plus the link delay). This is
+   the null-message part of Chandy–Misra.
+5. **Pull on demand** (decision 2026-12-07; replaced a 5 ms heartbeat). A receiver that waits on
+   a link (`linksAllow`, or mid-tag in `Scheduler.ready`) sends `Frame.Pull(e, needed)` to the
+   sender, once per needed tag (`pulled`). Only links in `Coordinator.pullableLinks`: some
+   federate at or upstream of the sender has a physical path to an output (`physicalToOutput`),
+   or the program has mutations. The sender stores the demand (`edgeDemand`), forwards pulls to
+   its own incoming links with `Coordinator.unshift(until, delay)`, and `publish` calls
+   `serveDemands`: met demands go, and one republish is armed on `watchdogTimer` at
+   `floorTime(s)` = max over local physical enclaves of `s.time - physToOut + 2`. Centralized:
+   in `Rti.grants`, a grant that waits sends `Frame.PullNet(unshift(nx.nextMicrostep, d))` to
+   each live upstream (transitively, `demand`) that is `floorBounded` with a NET below it;
+   `pulledNet` dedupes until a NET reaches it. The federate keeps `netDemand` the same way.
+   Measured (idle physical sender, receiver waiting only at the timeout, 100 ms): heartbeat 24
+   horizons decentralized, 23 horizons + 23 NETs centralized; pulls 6, and 7 + 5. Scenario
+   check: with `pullable`/`floorBounded` empty, a 10 ms ticking receiver ran ticks 10-60 ms more
+   than 40 ms late (it waited for the sender's end).
 
 ## Centralized coordination
 
@@ -508,8 +522,9 @@ without it Mill passes the other module names as test arguments to the first and
 
 - **Clock synchronization.** Start time uses raw clock readings; correct only on one host. LF uses
   PTP-like sync. How much clock error can maxwait absorb before results differ?
-- **Optimal heartbeat period.** 5 ms horizons trade traffic for latency in decentralized mode with
-  physical sources; LF has no heartbeat (it relies on STA expiry). Is there a principled bound?
+- **Optimal heartbeat period.** Resolved 2026-12-07: no period. Receivers pull horizons (and the
+  RTI pulls NETs) on demand; the sender arms one republish at the time its physical floor
+  reaches the needed tag (see "Pull on demand" above).
 - **Tardy as a fault.** Decided: under a supervisor it is `Fault.Tardy`; without one it is
   delivered late (LF behaviour, stderr note when no handler).
 

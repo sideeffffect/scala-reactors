@@ -439,3 +439,27 @@ Feature: Centralized coordination, the RTI and stop consensus
       | mode      |
       | fast mode |
       | real time |
+
+  @obligation:rule-success.NetOnDemand
+  Scenario: rule NetOnDemand — a receiver with a 10 ms timer waits for grants behind an idle federate with a physical action; the RTI pulls its NET and the receiver runs every tick within 40 ms of its physical time
+    Given the federation IdlePhysicalSender with centralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federated port "main.s.ticks" has, at any tags, the values "0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100"
+    And federated port "main.s.late" has no value
+    And federate 0 gets a pull
+
+  @obligation:rule-success.NetOnDemand
+  Scenario: rule NetOnDemand — a receiver that waits for a grant only at the timeout tag: the RTI pulls only there, so the idle federate with a physical action sends few NETs (a 5 ms heartbeat sent 23)
+    Given the federation IdlePhysicalSenderQuietReceiver with centralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms
+    Then federate 0 gets at most 4 pulls
+    And federate 0 sends at most 10 horizons and 10 NETs
+
+  @obligation:rule-failure.NetOnDemand.1
+  Scenario: rule NetOnDemand — no physical path: the RTI holds grants of the pipeline but never pulls a NET
+    Given the federated pipeline with centralized coordination
+    And every frame sent is recorded with the sender's clock
+    When the federation runs in memory in real time with timeout 100 ms
+    Then no federate gets a pull

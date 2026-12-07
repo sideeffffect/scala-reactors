@@ -52,6 +52,17 @@ enum Frame:
     */
   case Failed(node: Int)
 
+  /** A decentralized receiver blocked on `edge` asks its sender for a horizon of at least `until`
+    * (own; replaces a periodic heartbeat). The sender republishes now and again when its physical
+    * clock lets the horizon reach `until`.
+    */
+  case Pull(edge: Int, until: Tag)
+
+  /** RTI to federate, centralized: a grant waits for this federate's NET to reach `until` (own; as
+    * [[Pull]], for the NET).
+    */
+  case PullNet(until: Tag)
+
 object Frame:
 
   /** Binary form, as one length-prefixed record per frame on a stream. */
@@ -96,6 +107,10 @@ object Frame:
       case Done(n)        => out.writeInt(n)
       case Lost(n)        => out.writeInt(n)
       case Failed(n)      => out.writeInt(n)
+      case Pull(e, t)     =>
+        out.writeInt(e)
+        tag(t)
+      case PullNet(t) => tag(t)
     out.flush()
     bytes.toByteArray
 
@@ -122,6 +137,8 @@ object Frame:
       case 11 => Done(in.readInt())
       case 12 => Lost(in.readInt())
       case 13 => Failed(in.readInt())
+      case 14 => Pull(in.readInt(), tag())
+      case 15 => PullNet(tag())
       case k  => throw ReactorError(s"unknown frame kind $k")
 
 /** The sending side of one node. Thread-safe and non-blocking. */
