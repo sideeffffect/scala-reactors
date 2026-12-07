@@ -885,3 +885,11 @@
 - Runtime Implementation named reactor-c's `_lf_sched_try_advance_tag_and_distribute`; the raw source (`raw/runtimes/2026-12-06-reactor-c-cpp-worker-dispatch.md` line 119) has `_lf_scheduler_try_advance_tag_and_distribute`. Fixed.
 - Other names checked: `LevelPool` (core, `LevelPoolSuite`) exists; JFR events (`jdk.ThreadPark`), JDK and zio-blocks internals (`ThreadPoolExecutor.getTask`, `AsyncRunner.startEval`) are external. New raw is linked from Runtime Implementation.
 - Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-07] learn | update keeps min_spacing; centralized default coordination
+- Owner decisions (interview 2026-12-07) on the weak points of Reactor Theory: Gaps: (1) `update` removes a queued L, then defers against the event before L (P); with L gone, as defer. (2) `coordination` defaults to centralized, as LF, in the generator and the DSL. (3) fast-mode stop window; (4) pull-based horizons: in progress.
+- (1): spec 006 rules UpdateRemovesPrevious, UpdateKeepsTag, UpdateDefersFromPrior, UpdateDefersWhenGone; SpacingHolds without exception; engine `priorTag`; models in LogicalActionSteps and PhysicalActionSteps (007 shares the rule). Case F now 0@(20,0), 2@(30,0).
+- (2): two 023 STP scenarios needed `coordination: decentralized` (STP fallback is decentralized only), as upstream LF tests write it.
+- Updated: Action Collision Semantics, Actions and Timers, LF Tools, Federation Implementation.
+## [2026-12-07] lint | update and coordination default
+- Script clean. Heuristic: Reactor Theory: Gaps (archive) still lists both points as weak; left as a snapshot, the log records the change. 016 TagStartsAfterMaxwait failed once on ZIO under load (45 ms latency vs 60 ms wait), unrelated (explicit decentralized); known open 016 flakes.

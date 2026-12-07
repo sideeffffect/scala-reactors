@@ -32,10 +32,10 @@ Feature: Scala to LF exporter
     Then the exported LF contains "keepalive: true"
 
   @obligation:invariant.CoordinationIsExplicit
-  Scenario: invariant CoordinationIsExplicit — decentralized coordination is written although it is this project's default
+  Scenario: invariant CoordinationIsExplicit — centralized coordination is written although it is the default
     Given the Scala program "OneFed": a federation with the default coordination and one federate a
     When the LF exporter exports it
-    Then the exported LF contains "coordination: decentralized"
+    Then the exported LF contains "coordination: centralized"
 
   @obligation:rule-success.ReactorExportsAsMainReactor @obligation:rule-entity-creation.ReactorExportsAsMainReactor.1 @obligation:rule-failure.FederationExportsAsFederatedReactor.1
   Scenario: rule ReactorExportsAsMainReactor, FederationExportsAsFederatedReactor — a hand-written Scala reactor round-trips through the parser and the validator

@@ -8,9 +8,9 @@
 -- SupervisionLf.scala `SupervisionLf.specOf` / `attribute`.
 --
 -- Deviations from upstream (see docs/features/024-lf-exporter.md):
--- * `coordination` is always written for a federation, `decentralized` too: this project defaults
---   to decentralized and upstream LF to centralized, so an omitted key would change the meaning
---   for `lfc`. Alignment: the exported file means the same under both defaults.
+-- * `coordination` is always written for a federation, `centralized` too, although both this
+--   project and upstream LF default to centralized: a file then states its coordination and
+--   means the same for older versions of this project (default decentralized until 2026-12-07).
 -- * `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions.
 -- * `@on_unhandled_fault("fail_federate")` on a federate is an own extension: LF has no syntax
 --   for the DSL's per-federate `OnUnhandledFault` (019), so the exporter writes it as an attribute.

@@ -84,7 +84,7 @@ Reaction bodies come from the source text that a macro captures. Recorded LF exp
 
 Invariants:
 
-- **CoordinationIsExplicit**: every exported federation writes `coordination`, `decentralized` too.
+- **CoordinationIsExplicit**: every exported federation writes `coordination`, `centralized` too.
 - **ExportRoundTrips**: for every Scala program of the scenarios, the exported LF parses back to
   the model that the exporter built (compared in normal form, `examples.Canon`: classes and
   target), validates without errors, and generates back.
@@ -111,10 +111,9 @@ flowchart TB
 
 ## Deviations from upstream
 
-- `coordination` is always written for a federation. This project defaults to decentralized,
-  upstream LF to centralized. An omitted key would change the meaning for `lfc`. With the key, the
-  file means the same under both defaults (alignment found by the federated round trip,
-  2026-12-06).
+- `coordination` is always written for a federation, although both this project (since
+  2026-12-07) and upstream LF default to centralized. The file then states its coordination, and
+  it means the same for versions of this project that defaulted to decentralized.
 - `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions.
 - `@on_unhandled_fault("fail_federate")` on a federate is an own extension: LF has no syntax for
   the DSL's per-federate `OnUnhandledFault` ([019](019-feature-interplay.md)). Before

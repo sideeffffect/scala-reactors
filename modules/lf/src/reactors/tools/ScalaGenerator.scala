@@ -360,12 +360,12 @@ object ScalaGenerator:
       prog.model.target.flatMap(_.config).map(_.pairs).getOrElse(Nil).collectFirst {
         case kv if kv.key == "coordination" => kv.value
       } match
-        case None                                    => "Coordination.Decentralized"
+        case None                                    => "Coordination.Centralized"
         case Some(ast.Element.Path("decentralized")) => "Coordination.Decentralized"
         case Some(ast.Element.Path("centralized"))   => "Coordination.Centralized"
         case Some(other)                             =>
           err(s"coordination must be centralized or decentralized, not $other", ast.Pos.none)
-          "Coordination.Decentralized"
+          "Coordination.Centralized"
 
     /** LF host `user@address:port` (user ignored) as a `Host`; no port: the default. */
     private def hostExpr(h: String, pos: ast.Pos): String =

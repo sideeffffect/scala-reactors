@@ -170,7 +170,8 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 
 - `federated reactor X at host { ... }` → `class X extends Federation(Coordination.Y, Host(..)),
   X.Body` and `trait Body extends Federation` (it calls the protected `federateNamed`/`link`).
-  `Y` from the target property `coordination` (default decentralized).
+  `Y` from the target property `coordination` (default centralized, as LF, since 2026-12-07;
+  decentralized before).
 - `@maxwait(d) a = new A() at user@addr:port;` → `federateNamed("a", A(), Host("addr", port),
   Some(d))`; `@maxwait(forever)` or none → `None`. The user part of a host is ignored; IPv6 in
   brackets. LF grammar: `at host` needs `;` (`('at' host ';') | ';'?`), both parsers follow it.
@@ -220,9 +221,10 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - Limits: inheritance is flattened (a subclass exports all inherited members, no `extends`);
   one class per Scala class (instances that differ in structure are not separate
   classes); a reference to one bank member is an error.
-- `coordination` is always written for a federation (`decentralized` too): this generator
-  defaults to decentralized, upstream LF to centralized, so an omitted key would change the
-  meaning for `lfc` (bug found 2026-12-06 by the federated round trip).
+- `coordination` is always written for a federation (`centralized` too). Until 2026-12-07 this
+  generator defaulted to decentralized and upstream LF to centralized, so an omitted key changed
+  the meaning for `lfc` (bug found 2026-12-06 by the federated round trip). Since 2026-12-07
+  both default to centralized (owner decision); the key stays explicit.
 - Feature 027 (was `ExamplesContract`) checks the round trip LF → Scala → LF on the named and the federated
   examples after normalization (times in ns, member order ignored except reactions, default
   arguments dropped, comments ignored). "formatter round trip" checks `Formatter.format` →

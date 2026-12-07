@@ -31,6 +31,9 @@ final class Loop extends Federation(Coordination.Centralized):
   link(d.out(_.out), cp.in(_.resp))
 ```
 
+Centralized is the default, as in upstream LF (since 2026-12-07): `coordination` may be left out
+in LF, and `Federation()` in the DSL is centralized.
+
 ## What the RTI knows
 
 Per federate f the RTI keeps:
