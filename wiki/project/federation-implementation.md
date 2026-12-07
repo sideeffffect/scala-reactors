@@ -164,7 +164,9 @@ Follows reactor-c `lf_wait_until_time` and the STAA thread (raw file above).
    Measured (idle physical sender, receiver waiting only at the timeout, 100 ms): heartbeat 24
    horizons decentralized, 23 horizons + 23 NETs centralized; pulls 6, and 7 + 5. Scenario
    check: with `pullable`/`floorBounded` empty, a 10 ms ticking receiver ran ticks 10-60 ms more
-   than 40 ms late (it waited for the sender's end).
+   than 40 ms late (it waited for the sender's end). Since 2026-12-08 the scenarios run without
+   a timeout and the receiver stops at its 100 ms tick; with `pullable` empty (decentralized) or
+   no `PullNet` sent (centralized) the run blocks and the 20 s limit fails it.
 
 ## Centralized coordination
 
@@ -512,6 +514,12 @@ each old case mapped to a scenario.
   physical time by more than the round trip, so the response was on time. The scenarios now use
   50 ms (loop) and 100 ms (pipeline) latency with a 300 ms timeout; 6 stressed runs of both
   families were clean.
+- **Load-free oracles (2026-12-07).** Under a load average of 50 to 100 the maxwait/absent_after
+  scenario (30 ms of slack), DistributedCountPhysical (70 ms), the 40 ms tick-lag bound of
+  HorizonOnDemand/NetOnDemand and the 60 ms tardy margin of 019 failed. Now: delivery-time oracle
+  with tag-anchored delivery (`msgAtTag`), LF's 1 s timeout, a run without timeout that the
+  receiver stops, and a latch-gated tardy message. See
+  [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md).
 - **New scenario:** in fast mode, maxwait 0 with 15 ms latency gives no tardy message (fast mode
   ignores maxwait); it passes on both families.
 

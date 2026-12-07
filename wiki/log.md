@@ -921,3 +921,15 @@
 - Feature Interplay called decentralized "this generator's default"; it is centralized since dd87151. Fixed.
 - No other article still mentions the 5 ms heartbeat as current; Federation Implementation and Runtime Implementation were updated upstream (`stopLookahead`, `Frame.Pull`/`PullNet` exist in core).
 - Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-08] learn | Deflake real-time scenarios of 016, 017 and 019
+- Method: wiki skill Deflake Real-Time Scenarios; temporary `ReproLoop` munit suites (deleted), machine already at load average 30 to 120 (other Lean builds), plus 32 or 64 `yes` burners.
+- Baseline (`./mill features-<family>.test.testOnly reactors.features.<family>.ReproLoop`): Typelevel 1 of 20, ZIO 6 of 40 failed, all on 016 TagStartsAfterMaxwait (1 to 6 tardy messages; the cold first run had all six tardy). 019 TardyMessageIsFault and DistributedCountPhysical did not fail warm; DistributedCountPhysical (centralized) lost its value in a cold loaded JVM.
+- Fixes: 016 maxwait scenario: after/absent_after 300 ms, `msgAtTag(150 ms)` (delivery anchored to the tag), oracle on recorded delivery times (`FederationSupport.Delivered`), start delay 100 ms, timeout 600 ms. DistributedCountPhysical: LF's 1 s timeout. HorizonOnDemand/NetOnDemand: no timeout, the receiver (`FedPorts.StoppingSink`) stops at 100 ms. 019 TardyMessageIsFault: `InterplaySteps.GatedGuardedPipeline` (latches).
+- Mutation checks: absent_after minus the link delay → "the message for (300 ms, 0) reached the sink at 450 ms, before its deadline, but was tardy"; `pullable` empty or no `PullNet` → TimeoutException (run blocks).
+- Proof: cold, 6 fresh JVMs × 3 runs, +32 burners: 18 of 18 pass. Warm, 40 runs per family, all six scenarios, +64 burners (load average 56 to 76): 80 of 80 pass. `./mill __.checkFormat && ./mill __.test` green. Loaded `./mill features-typelevel.test + features-zio.test` (+32 burners): 016/017/019 pass; 031 CommandLineOverride failed once on ZIO (open, recorded in the skill page).
+- Updated: Skill: Deflake Real-Time Scenarios (cases, procedure, gotchas; open section closed), Federation Implementation; docs 016, 017, 019.
+
+## [2026-12-08] lint | deflake 016/017/019
+- Script: `python3 scripts/wiki-lint.py` clean. Heuristic: no page still states the 40 ms tick bound or the 45 ms/60 ms maxwait scenario as current (Federation Implementation history notes say "since 2026-12-08"); index row of the skill page updated.
+
