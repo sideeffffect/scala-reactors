@@ -5,9 +5,11 @@
 -- generated LF file is compiled in safe mode. This is a feature of this project, not of upstream
 -- Lingua Franca: upstream targets (C, C++, Rust, TS) trust the reaction body.
 -- Deviations from upstream (argued in docs/features/033-safe-dsl.md):
---   1. An undeclared read or write, or the state of another reactor, is a compile error. Upstream
---      C does not catch it at all; this engine also keeps its run-time check (spec 002) for code
---      that the compiler cannot see (`dynamicEffects`, helper methods).
+--   1. An undeclared read or write, or the state of another reactor, is a compile error by types
+--      and a macro. Upstream generators declare locals only for declared ports, so a direct use is
+--      usually a target-compiler error, but `self` access is not checked. This engine also keeps
+--      its run-time check (spec 002) for code that the compiler cannot see (`dynamicEffects`,
+--      helper methods).
 --   2. Physical time (`physicalNow`, `sleep`, `checkDeadline`, `updateDeadline`) is readable only
 --      in a reaction triggered by a physical action, a reaction marked `withPhysicalTime` (LF:
 --      `@physical`), and deadline, tardy and watchdog handlers. Upstream allows it everywhere.

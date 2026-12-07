@@ -1,7 +1,7 @@
 # Safe Scala for scala-reactors: Research and Roadmap
 
 > Sources: first-hand compile experiments against `modules/core` (8407a5f) and a model DSL, Scala 3.10.1 and 3.11.0-RC1 nightly, 2026-12-07; Scala 3 Reference (safe mode, capture checking), 2026; Odersky et al. (arXiv:2603.00991), 2026-03-01
-> Raw: [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Project-wide flags and core cc](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
+> Raw: [Core safe DSL experiments](../../raw/scala/2026-12-08-core-safe-dsl-experiments.md); [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Project-wide flags and core cc](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
 
 ## Overview
 
@@ -25,6 +25,10 @@ everywhere ("we're not afraid of experimental"). Second round (same day): the sa
 nearly all reactor concepts, reads are checked at compile time, the core DSL itself is
 capture-checked, and `strictEquality` is on for all main code. See
 [Implementation](#implementation-2026-12-07) and [Project-wide](#project-wide-2026-12-07).
+
+**Status 2026-12-08: the core DSL is the safe DSL; module `safe` is deleted.** See
+[Core Is the Safe DSL](#core-is-the-safe-dsl-2026-12-08). The sections from "Misuse Today" to
+"Project-wide" are the history that led there.
 
 ## Misuse Today (what the runtime or nobody checks)
 
@@ -159,6 +163,26 @@ takes `safe.reactor`), pure-style bodies (effects not checked against declaratio
 | generated LF code | `import language.experimental.captureChecking` in every generated file | LF target code is checked for leaks too |
 | `-experimental` | in `Common` (all modules) | `core` uses experimental features; the flag spreads |
 
+## Core Is the Safe DSL (2026-12-08)
+
+The owner asked: why keep `safe` next to a capture-checked core? Answer taken: move its checks into
+core, then delete it ([experiments E25–E33](../../raw/scala/2026-12-08-core-safe-dsl-experiments.md)).
+
+| Item | Design | Code |
+|------|--------|------|
+| typed effects | `Ctx[-E]` (contravariant capability); `effects(out)` gives `Ctx[out.Key]`; `out.set` needs `Ctx[out.type & out.Group]`; reads need `Ctx[Nothing]` | `Context.scala` `Ctx`; `Model.scala` `ReactionBuilder.effects` (overloads 1..8) |
+| groups | `Port.Group`: multiport `Key`, child `Member`; `Bank.apply(i)`/`members` refine `Member = bank.type`; aliases `In`/`Out`/`Multi` keep the refinement | `Model.scala` `Channels`, `Bank`, `Reactor.In` |
+| dynamic effects | `dynamicEffects(es*)` gives `Ctx[EffectRef]`: compiles, the engine checks | `ReactionBuilder.dynamicEffects` |
+| reads, foreign state, determinism | `BodyCheck` on every builder (reaction, pure, mutation, watchdog, deadline, tardy) | `BodyCheck.scala` |
+| physical time | opt-in: `physicalReaction`, `withPhysicalTime` (LF `@physical`), handlers get `PhysicalCtx`; `physicalSource` starts a feeder thread outside reactions | `CtxOf[K, E]`, `Reaction.Of[E]` |
+| safe mode | DSL classes and objects (and companions) `@caps.assumeSafe`; top-level functions in `Dsl.scala` compiled in safe mode; `LfMain` `@assumeSafe` | `Dsl.scala`; runtimes' `LfMain` |
+| generated LF code | `import language.experimental.safe`; explicit field types (E30); `args.toList` (E29); LF examples throw `ReactorError` | `ScalaGenerator.scala` |
+| run time | close after the body; engine access checks stay (backstop, 002 scenarios use `dynamicEffects` and helpers) | `LiveContext`, `Engine.runBody` |
+| tests | `CompileChecksSuite` (28 snippets), 033 scenarios, `Compile` helper in `core.test` | `modules/core/test/src/reactors/` |
+
+Real bug found by the typed effects: `Spacing.lf` wrote `late` from a deadline handler without
+declaring it (`reaction(a) -> out, late` now).
+
 ## Decisions and Open Questions
 
 - Decision (owner, 2026-12-07): implement all layers; `-experimental` for users of `safe` is
@@ -167,7 +191,11 @@ takes `safe.reactor`), pure-style bodies (effects not checked against declaratio
   `physicalReaction`), as LF reactions to physical actions legitimately read it.
 - Decision (owner, 2026-12-07): bring safe mode and cc to the whole project where it helps; the
   table above records what was kept and what was rejected, with the experiment.
-- Open: separation checking for two reactions of one reactor; a typed `Federation` facade.
+- Decision (owner, 2026-12-08): physical time opt-in only; determinism is an error with no
+  escape hatch (also generated code); safe mode always on for generated LF code; run-time checks
+  stay as backstop. Recorded as deviations in [033](../../docs/features/033-safe-dsl.md).
+- Open: separation checking for two reactions of one reactor; report the `Vector` refinement
+  quirk (E30) upstream; typed effects for `Mutation.effects`.
 
 ## See Also
 

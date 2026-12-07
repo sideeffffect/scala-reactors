@@ -61,7 +61,7 @@ implementations; a deviation needs an argument in the document and the spec.
 | 030 | inheritance | `extends`: chain order, inherited members and reactions, diamond once, cycles and conflicts |
 | 031 | parameters | defaults, arguments, derived values, `--name value [unit]` on generated mains, validation |
 | 032 | imports | relative paths, aliases, missing file/class, import cycles, name conflicts, imported preambles |
-| 033 | safe DSL | context closed after its reaction (core); safe-mode reactors (nearly all reactor concepts): undeclared effects, undeclared reads, foreign state, leaks, hidden state, unsafe operations, nondeterminism, physical time rejected at compile time; capture-checked core reactors and generated LF code cannot keep the context ([Safe Scala](safe-scala-for-reactors.md)) |
+| 033 | safe DSL | the core DSL checks at compile time (all reactors): undeclared effects (`Ctx[-E]`), undeclared reads, foreign state, nondeterminism, physical time outside `PhysicalCtx`; with cc: leaks; in safe mode (every generated LF file): hidden state, unsafe operations; run time: context closed after its reaction, `dynamicEffects` checked by the engine ([Safe Scala](safe-scala-for-reactors.md)) |
 
 ## Not covered (deliberately, 2026-12-06)
 

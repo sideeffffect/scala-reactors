@@ -119,6 +119,20 @@ Feature: Scala to LF exporter
     Then the exported LF contains "deadline(3 ms)"
     And the exported LF does not contain "@deadline_fault"
 
+  @obligation:rule-success.PhysicalReactionIsExported
+  Scenario: rule PhysicalReactionIsExported — a reaction with physical time exports @physical, and generates back
+    Given the Scala program "PhysicalTop": a main reactor whose second timer reaction sleeps withPhysicalTime
+    When the LF exporter exports it
+    Then the exported LF contains "@physical"
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-failure.PhysicalReactionIsExported.1
+  Scenario: rule PhysicalReactionIsExported — a logical reaction has no @physical
+    Given the Scala program "DeadlineTop": a main reactor with a child r whose timer reaction has a deadline of 3 ms with a handler
+    When the LF exporter exports it
+    Then the exported LF does not contain "@physical"
+
   @obligation:invariant.ExportRoundTrips
   Scenario: invariant ExportRoundTrips — every exported program parses back to its model, validates and generates back
     Then every Scala program of these scenarios, exported to LF, parses back to the exported model, validates without errors, and generates back

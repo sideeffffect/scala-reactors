@@ -1,6 +1,7 @@
 // Feature 031: main parameters reach a child deadline; `--execution_time 10 msec --deadline_time
-// 500 msec --expect_violation 0` overrides them (upstream test/C/src/CommandLineDeadline.lf and
-// CCliTest). Default: 100 ms of work against a 50 ms deadline is a violation. Real time.
+// 5000 msec --expect_violation 0` overrides them (upstream test/C/src/CommandLineDeadline.lf and
+// CCliTest, which use 500 msec: a cold JVM under load can start later than that). Default: 100 ms
+// of work against a 50 ms deadline is a violation. Real time.
 target Scala
 
 reactor Source(execution_time: time = 100 ms) {

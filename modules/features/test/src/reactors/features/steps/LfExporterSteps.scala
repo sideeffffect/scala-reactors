@@ -86,6 +86,11 @@ object LfExporterFixtures:
   final class DeadlineTop extends Reactor:
     val r = child(DeadlineR())
 
+  final class PhysicalTop extends Reactor:
+    val t = timer()
+    reaction(t)(())
+    reaction(t).withPhysicalTime(sleep(1.ms))
+
   val programs: Map[String, () => Reactor] = Map(
     "Fed" -> (() => Fed()),
     "OneFed" -> (() => OneFed()),
@@ -95,7 +100,8 @@ object LfExporterFixtures:
     "EnclaveTop" -> (() => EnclaveTop()),
     "MaxwaitTop" -> (() => MaxwaitTop()),
     "FaultTop" -> (() => FaultTop()),
-    "DeadlineTop" -> (() => DeadlineTop())
+    "DeadlineTop" -> (() => DeadlineTop()),
+    "PhysicalTop" -> (() => PhysicalTop())
   )
 
 /** Steps of `features/024-lf-exporter`. */

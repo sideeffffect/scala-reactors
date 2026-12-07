@@ -118,6 +118,12 @@ entity TardyReaction {
     generates_tardy: Boolean
 }
 
+-- A reaction with the `@physical` attribute (this project only: 033 PhysicalTimeOnlyInPhysicalReactions).
+entity PhysicalReaction {
+    file: LfFile
+    generates_physical_time: Boolean
+}
+
 -- A reaction with `STP(v) {= =}` or `STAA(v) {= =}` (upstream, kept for backward compatibility).
 entity StpReaction {
     file: LfFile
@@ -251,6 +257,13 @@ rule FederateKeepsUnhandledFaultPolicy {
 rule TardyHandlerIsGenerated {
     when: reaction: TardyReaction.created
     ensures: reaction.generates_tardy = true
+}
+
+-- `@physical reaction(...)` becomes `reaction(...).withPhysicalTime`: its body may read physical
+-- time and sleep. Deviation: upstream has no such attribute; every reaction may read physical time.
+rule PhysicalAttributeGivesPhysicalTime {
+    when: reaction: PhysicalReaction.created
+    ensures: reaction.generates_physical_time = true
 }
 
 -- `STP(v) {= h =}` and `STAA(v) {= h =}`: `h` is the tardy handler (upstream

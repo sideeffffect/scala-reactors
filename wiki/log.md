@@ -959,3 +959,12 @@
 ## [2026-12-08] lint | deflake 016/017/019
 - Script: `python3 scripts/wiki-lint.py` clean. Heuristic: no page still states the 40 ms tick bound or the 45 ms/60 ms maxwait scenario as current (Federation Implementation history notes say "since 2026-12-08"); index row of the skill page updated.
 
+
+## [2026-12-08] learn | Core DSL is the safe DSL; module safe deleted
+- Raw: raw/scala/2026-12-08-core-safe-dsl-experiments.md (E25–E33).
+- Updated: Safe Scala for scala-reactors (new section "Core Is the Safe DSL", owner decisions), Safe Mode and Capture Checking (making a library safe-callable: top-level defs, companions, Array, Vector quirk, shadowed aliases), Allium Features (033 row).
+- Features: 033 rewritten (DynamicEffectsCheckedAtRunTime, SafeSourceAccepted, GeneratedCodeIsSafe); 002 run-time rules are the backstop; 023 PhysicalAttributeGivesPhysicalTime; 024 PhysicalReactionIsExported; notes in 007, 009, 014, 030, 031 docs.
+
+## [2026-12-08] lint | core safe DSL: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean.
+- Heuristic: Safe Scala for scala-reactors still describes module `safe` in its 2026-12-07 sections; kept as history under a status note that points to the new section. Safe Mode and Capture Checking says safe mode is not a determinism check: still true (BodyCheck does that). Scala Design Options and Runtime Implementation do not mention module `safe`: nothing to fix.

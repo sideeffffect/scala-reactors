@@ -189,6 +189,9 @@ clock, so the boundary (9, 10, 11 ms against 10 ms) is exact.
 
 ## Deviations from upstream
 
+- **Handlers see physical time** (033). A deadline handler gets a `PhysicalCtx` (it reacts to
+  the physical clock by nature); `checkDeadline` and `updateDeadline` in a body need
+  `withPhysicalTime` (LF `@physical`). Upstream lets every reaction call them.
 - **Ties.** Equal inferred deadline and level: reactor-c leaves the order to its binary heap; here
   the reaction order decides, so the order is fixed.
 - **Mutations.** In a program with mutations (012-mutations), priority orders only the reactions of

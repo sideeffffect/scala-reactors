@@ -42,7 +42,8 @@ Feature: LF to Scala generator
       class Dst
       class Pipeline
       object PipelineMain:
-      def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args)
+      import language.experimental.safe
+      def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args.toList)
       """
 
   @obligation:rule-success.CoordinationDefaultsToCentralized @obligation:config-default.default_coordination @obligation:rule-failure.FederatedReactorBecomesFederation.1
@@ -64,7 +65,7 @@ Feature: LF to Scala generator
       class Fed() extends Federation(Coordination.Centralized, Host("10.0.0.1", 15100)), Fed.Body
       trait Body extends Federation:
       link(s.out(_.out), d.in(_.in), Some(5.ms), absentAfter = Duration.Forever)
-      LfMain.runFederation(program(), config, args)
+      LfMain.runFederation(program(), config, args.toList)
       """
 
   @obligation:rule-success.FederateKeepsHostAndMaxwait @obligation:rule-failure.FederateKeepsHostAndMaxwait.1
@@ -86,6 +87,22 @@ Feature: LF to Scala generator
       val s = federateNamed("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
       val d = federateNamed("d", Dst(), Host("::1", 15102), None)
       """
+
+  @obligation:rule-success.PhysicalAttributeGivesPhysicalTime
+  Scenario: rule PhysicalAttributeGivesPhysicalTime — a reaction with @physical may sleep and read physical time
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor Busy {
+        timer t
+        reaction(t) {= () =}
+        @physical
+        reaction(t) {= sleep(1.ms) =}
+      }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains "reaction(t).withPhysicalTime {"
+    And the Scala generator reports no errors
 
   @obligation:rule-success.TardyHandlerIsGenerated
   Scenario: rule TardyHandlerIsGenerated — a tardy handler becomes a tardy handler of the reaction
@@ -233,7 +250,7 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      val sup = superviseNamed("sup", Vector(a) ++ b.members, Strategy(
+      val sup: Action[Vector[Fault]] = superviseNamed("sup", Vector(a) ++ b.members, Strategy(
       RestartScope.RestForOne
       Vector(a.wd) ++ b.members.map(_.wd)
       FaultKind.WatchdogExpired -> Directive.Switch(Down.reset)

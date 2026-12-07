@@ -129,6 +129,8 @@ Invariants:
 
 ## Deviations from upstream
 
+- **The handler sees physical time** (033): it gets a `PhysicalCtx`. Starting or stopping a
+  watchdog needs the watchdog among the reaction's effects at compile time.
 - **Fast mode** has no physical time, so the expiry is a logical event: logical time reaches the
   expiration. reactor-c supports watchdogs only in the threaded runtime with physical time. Fast
   and real-time runs give the same expiry tag (scenario "in real time the expiry is at the tag

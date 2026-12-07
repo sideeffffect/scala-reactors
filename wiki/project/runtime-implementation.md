@@ -86,8 +86,9 @@ are ported and deleted.
   `connectAll`, `mode/initialMode`, `inMode(m){...}`, `reaction(triggers*)`, `method`,
   `preamble`. Names come from the enclosing `val` (macro `ValName`).
 - Reaction forms:
-  - imperative: `reaction(t).effects(out) { out.set(1) }`; the body is a context function
-    `ReactionContext ?=> Unit`; the runtime checks that it only writes declared effects;
+  - imperative: `reaction(t).effects(out) { out.set(1) }`; the body is a pure context function
+    `Ctx[out.Key] ?-> Unit`: an undeclared write does not compile, and the runtime still checks
+    (see [Safe Scala](safe-scala-for-reactors.md#core-is-the-safe-dsl-2026-12-08));
   - pure: `reaction(in).effects(out).pure { v => out := v(in).get * 2 }`; gets a read-only
     `View`, returns `Effects` (set port, schedule, set state, set mode, stop).
 - Each reaction body keeps its **source text** (macro `SourceText.of`) for Scala→LF export.

@@ -77,6 +77,8 @@ Reaction bodies come from the source text that a macro captures. Recorded LF exp
 - **WatchdogIsExported**: `watchdog(5.ms, a)(...)` exports as `watchdog w(5 ms) -> a {= ... =}`.
 - **EnclaveIsExported**: `enclave(Leaf())` exports as `@enclave`; with a maxwait also
   `@maxwait(20 ms)`.
+- **PhysicalReactionIsExported**: a reaction built with `withPhysicalTime` or `physicalReaction`
+  exports as `@physical reaction(...)`, which 023 reads back as `withPhysicalTime`.
 - **DeadlineFaultIsExported**: `.deadlineFault(3.ms)` exports as `@deadline_fault` on the
   reaction; a plain deadline has no attribute.
 - **SupervisorIsExported**: `supervise(r)` exports as `@supervise(children = "r")` on the fault
@@ -111,6 +113,7 @@ flowchart TB
 
 ## Deviations from upstream
 
+- `@physical` is an attribute of this project (033: physical time is opt-in).
 - `coordination` is always written for a federation, although both this project (since
   2026-12-07) and upstream LF default to centralized. The file then states its coordination, and
   it means the same for versions of this project that defaulted to decentralized.

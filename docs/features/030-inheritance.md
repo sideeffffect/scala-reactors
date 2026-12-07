@@ -36,7 +36,7 @@ the LF chain. A trait that two bases mix in (`D.Body`) is initialised once.
 ```scala
 object A:
   trait Body extends Reactor, B.Body, C.Body:
-    val a = inputNamed[Int]("a", "Int")
+    val a: In[Int] = inputNamed[Int]("a", "Int")
 ```
 
 A preamble in a reactor body is emitted into the trait, so the subclasses see its definitions.

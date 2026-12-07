@@ -152,10 +152,14 @@ reaction(in).effects(out).pure { v =>                     // pure
 
 ## Deviations from upstream
 
-- **Undeclared access is a run-time error.** In LF the code generator scopes the body: an
-  undeclared port is not in scope, so the program does not compile. An embedded Scala DSL cannot
-  scope a closure this way, so the engine checks every read and write and fails the run. The
-  assembly still uses the declarations for the precedence graph, as in LF.
+- **Undeclared access: compile time first, run time as backstop.** In LF the code generator
+  scopes the body: an undeclared port is not in scope, so the program does not compile. An
+  embedded Scala DSL cannot scope a closure this way. Instead the types (`Ctx[E]`) and the
+  `BodyCheck` macro reject an undeclared write, read or foreign state use in a body at compile
+  time (feature 033). The engine still checks every read and write and fails the run: these rules
+  are that backstop, for code the compiler cannot see (`dynamicEffects`, helper methods). The
+  scenarios of these rules use that path. The assembly still uses the declarations for the
+  precedence graph, as in LF.
 - **A failing reaction fails the run.** C has no exceptions (a crash ends the process); this
   project turns an exception into a `ReactorError` of the run, or into a fault for a supervisor
   (this project only: LF has no supervision).

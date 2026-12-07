@@ -53,7 +53,7 @@ object CommandLineParamMain:
   def program(o: LfOptions.Overrides): CommandLineParam =
     CommandLineParam(period = o.get[Duration]("period", 1.sec), expected = o.get[Int]("expected", 6), value = o.get[Double]("value", 3.14159))
   def main(args: Array[String]): Unit =
-    reactors.typelevel.LfMain.run(params, o => program(o), config, args)
+    reactors.typelevel.LfMain.run(params, o => program(o), config, args.toList)
 ```
 
 ```mermaid

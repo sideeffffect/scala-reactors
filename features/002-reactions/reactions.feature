@@ -1,6 +1,8 @@
 Feature: Reactions
   A reactor has ports, state and an ordered list of reactions. A reaction runs at a tag when one of
-  its triggers is present. It reads only what it declares and writes only its effects.
+  its triggers is present. It reads only what it declares and writes only its effects. In a body
+  an undeclared access does not compile (033); these scenarios test the engine's run-time check
+  through `dynamicEffects` and helper methods.
   Spec: specs/002-reactions.allium. Document: docs/features/002-reactions.md.
 
   @obligation:rule-success.ReactionDeclared @obligation:rule-entity-creation.ReactionDeclared.1

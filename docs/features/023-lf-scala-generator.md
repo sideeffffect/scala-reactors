@@ -19,7 +19,7 @@ flowchart LR
   lf["Pipeline.lf<br/>target Scala"] --> gen["ScalaGenerator.generate<br/>(Options: runtime, package)"]
   gen -->|errors| diags["Diagnostics"]
   gen -->|no errors| src["package p<br/>class Src, class Dst<br/>class Pipeline<br/>object PipelineMain"]
-  src --> main["PipelineMain.main →<br/>runtime.LfMain.run(program(), config, args)"]
+  src --> main["PipelineMain.main →<br/>runtime.LfMain.run(program(), config, args.toList)"]
 ```
 
 ```lf
@@ -31,16 +31,26 @@ main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
 
 ```scala
 package my.pkg
+
+import language.experimental.safe
+import reactors.*
+
 class Src() extends Reactor, Src.Body
 object Src:
   trait Body extends Reactor:
-    val out = outputNamed[Int]("out", "int")
+    val out: Out[Int] = outputNamed[Int]("out", "int")
     // reactions ...
 class Pipeline() extends Reactor, Pipeline.Body
 object PipelineMain:
   def program(): Pipeline = Pipeline()
-  def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args)
+  def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args.toList)
 ```
+
+Every generated file is compiled in safe mode (feature 033): no casts, no I/O, no hidden mutable
+state, and a reaction body that keeps its context does not compile. Each port, action, state and
+supervisor field has an explicit type (`Out[Int]`, `State[T]`): safe mode cannot infer some of them
+(a `Vector` element type gives "needs an explicit type"). The `main` method passes `args.toList`:
+an `Array` is mutable, so safe code cannot pass it on.
 
 ## Rules
 
@@ -59,6 +69,8 @@ object PipelineMain:
   OnUnhandledFault.FailFederate)` ([019](019-feature-interplay.md)). `"stop_federation"` and no
   attribute leave the argument out (the default).
 - **TardyHandlerIsGenerated**: `tardy {= =}` after a reaction body becomes `.tardy { }`.
+- **PhysicalAttributeGivesPhysicalTime**: `@physical reaction(t)` becomes
+  `reaction(t).withPhysicalTime`; its body may call `physicalNow`, `sleep`, `checkDeadline`.
 - **StpHandlerIsTardy**: `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream keeps them for backward
   compatibility) also become `.tardy { h }`. The value `v` goes to the links (below).
 - **FederationHoldsOnlyFederates**: a federated reactor holds federates, connections, preambles
@@ -165,6 +177,8 @@ The generated `main` calls `LfMain.runFederation`: without flags all federates r
 
 ## Deviations from upstream
 
+- `@physical` on a reaction is an attribute of this project. A reaction without it cannot read
+  physical time or sleep (033): upstream lets every reaction do that.
 - A bank of federates is an error. Upstream allows it (test `C/federated/DistributedBank.lf`).
 - A federated reactor holds only federates and connections. Upstream
   (`FedValidator.validateFederatedReactor`) also allows top-level reactions that touch the ports

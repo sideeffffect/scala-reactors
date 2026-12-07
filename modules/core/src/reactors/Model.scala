@@ -557,7 +557,9 @@ final class MutationBuilder private[reactors] (
 
   /** The body: a pure function from a read-only view to a [[Mutation]]. */
   inline def apply(f: View -> Mutation[Any]): Reaction =
-    register(Body.Mutate(f, BodyCheck.inspect[View -> Mutation[Any]](f, this)))
+    // The check only; the source text keeps the lambda parameter (`v => ...`).
+    val _ = BodyCheck.inspect[View -> Mutation[Any]](f, this)
+    register(Body.Mutate(f, SourceText.ofValue(f)))
 
   def register(body: Body): Reaction =
     owner.addReaction(label, triggers, sources, effectRefs, body)

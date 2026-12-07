@@ -69,6 +69,14 @@ entity ExportedFederate {
     generated_fails_alone: Boolean
 }
 
+-- A reaction of the Scala program. `reads_physical_time`: built with `withPhysicalTime` or
+-- `physicalReaction`.
+entity ExportedReaction {
+    program: ScalaProgram
+    reads_physical_time: Boolean
+    physical_attribute: Boolean
+}
+
 -- A reaction with a deadline.
 entity ExportedDeadline {
     program: ScalaProgram
@@ -156,6 +164,14 @@ rule EnclaveIsExported {
     when: enclave: ExportedEnclave.created
     ensures: enclave.enclave_attribute = true
     ensures: enclave.maxwait_attribute = enclave.maxwait
+}
+
+-- A reaction that may read physical time exports as `@physical` (this project only; 023
+-- PhysicalAttributeGivesPhysicalTime reads it back).
+rule PhysicalReactionIsExported {
+    when: reaction: ExportedReaction.created
+    requires: reaction.reads_physical_time
+    ensures: reaction.physical_attribute = true
 }
 
 -- `.deadlineFault(d)` exports as `@deadline_fault` on the reaction.
