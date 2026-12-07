@@ -441,12 +441,15 @@ Feature: Centralized coordination, the RTI and stop consensus
       | real time |
 
   @obligation:rule-success.NetOnDemand
-  Scenario: rule NetOnDemand — a receiver with a 10 ms timer waits for grants behind an idle federate with a physical action; the RTI pulls its NET and the receiver runs every tick within 40 ms of its physical time
+  # No timeout: the idle sender never ends on its own, so without NET pulls the RTI never grants the
+  # receiver its 10 ms tick. The run ends only through the receiver's stop request at 100 ms, so the
+  # check does not depend on how far the loaded machine lags physical time.
+  Scenario: rule NetOnDemand — a receiver with a 10 ms timer waits for grants behind an idle federate with a physical action that never ends on its own; the RTI pulls its NET, and the receiver runs every tick and stops the federation at its 100 ms tick
     Given the federation IdlePhysicalSender with centralized coordination
     And every frame sent is recorded with the sender's clock
-    When the federation runs in memory in real time with timeout 100 ms
+    When the federation runs in memory in real time until it stops
     Then federated port "main.s.ticks" has, at any tags, the values "0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100"
-    And federated port "main.s.late" has no value
+    And the federation stops without a timeout, every federate at one tag
     And federate 0 gets a pull
 
   @obligation:rule-success.NetOnDemand

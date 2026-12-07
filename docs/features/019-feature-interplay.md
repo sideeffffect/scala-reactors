@@ -186,7 +186,10 @@ The Scala DSL twin (library `DynamicBank`) gives the same trace.
 - **TardyMessageIsFault**: a tardy link message is a `Tardy` fault of a supervised receiver,
   with the intended tag; the supervisor decides, and may escalate beyond the federate. A message
   on time is no fault; nor is a tardy message to an unsupervised receiver (its `tardy` handler or
-  body runs, [016](016-federation-decentralized.md)).
+  body runs, [016](016-federation-decentralized.md)). The scenario makes the message tardy with
+  latches, not with latency: the sender holds its only value (50 ms) until the sink (maxwait 0) has
+  reached 60 ms. With 60 ms of latency, a sink that lagged its clock by 60 ms on a loaded machine
+  got every value on time (2026-12-07).
 
 Invariant **CompositionEqualsTwin**: mutations in an enclave or in federates give the trace of the
 program without enclaves or federates, for 1 and 4 workers and over any transport.

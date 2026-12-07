@@ -73,9 +73,12 @@ Inside a started tag, a link input read at a level must be known, or physical ti
 deadline t + maxwait + absent_after. Then the input is assumed absent (reactor-c STAA thread).
 `absent_after` defaults to 0, as in LF. It is not reduced by the link's `after`: LF's generator
 (`FedASTUtils.findMaxSTAA`) uses the attribute as it is; the reactor-c comment that says the
-delay is subtracted is stale. So maxwait 0 with absent_after 60 ms starts each tag at once and
-still waits up to 60 ms inside it for a link with `after 60 ms` (a scenario: no message is
-tardy with 45 ms per hop; with the old subtraction every message was tardy).
+delay is subtracted is stale. So maxwait 0 with absent_after 300 ms starts each tag at once and
+still waits up to 300 ms inside it for a link with `after 300 ms` (a scenario where each message
+reaches the sink 150 ms after its tag's time; with the old subtraction every message was tardy). The scenario reads when each message reached the sink: one that came before the end of
+the wait must be on time, and at least one must come inside its tag. A loaded machine can deliver
+a message after the wait; that message may then be tardy, and the check does not fail on it.
+With 45 ms per hop and 60 ms (30 ms of slack) loaded runs saw tardy messages (2026-12-07).
 
 At a stop tag from a stop request (microstep > 0) the wait inside the tag is 0, as the reactor-c
 STAA thread: an input still unknown there is assumed absent at once, also with maxwait forever,
@@ -134,8 +137,11 @@ sequenceDiagram
 
 A 5 ms heartbeat did this before (decision 2026-12-07). In 100 ms with an idle sender it sent 24
 horizons; with a receiver that waits only at the timeout tag, pulls send 6. A receiver that ticks
-every 10 ms gets each tick within 40 ms of its physical time; without pulls and heartbeat it waits
-for the sender's end (scenarios; the check with pulls off fails on ticks 10 to 60 ms).
+every 10 ms runs every tick and then stops the federation at its 100 ms tick; the idle sender never
+ends on its own, so without pulls and heartbeat the receiver blocks at its 10 ms tick for good
+(scenarios, without a timeout). An older check ("each tick within 40 ms of its physical time")
+measured the receiver's lag behind the clock, which CPU load alone can exceed (2026-12-07, load
+average 50 to 100 on 16 CPUs); the run without a timeout does not depend on load.
 
 An input with no reaction still counts: LF makes a network input action for every connection
 (`FedASTUtils`), and reactor-c `lf_wait_until_time` checks all of them. In LF
@@ -292,7 +298,9 @@ receiver stops on receipt, one microstep after the value), `PingPongDistributedP
 round trips, then both stop), `DecentralizedP2PUnbalancedTimeoutPhysical.lf` (a 10 us clock; the
 receiver gets 1, 2, 3, ... without gaps) and `DistributedLoopedPhysicalAction.lf` (a logical link
 fed by a physical action keeps the sender's tags; 2 bursts of 10 values in 100 ms). Times are
-scaled down by 10.
+scaled down by 10, except the timeout of `DistributedCountPhysical.lf`: it stays 1 s, so a sender
+that a loaded machine delays by up to 970 ms still gets its value tagged before the timeout (with
+100 ms a loaded run lost it, 2026-12-07).
 
 ## Process roles
 

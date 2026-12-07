@@ -121,8 +121,22 @@ trait FederationSteps extends World:
     updateLoop(_.copy(absentAfter = Duration.Forever))
   }
 
+  /** Frames as the nodes received them, when the transport was set by the latency step. */
+  protected var deliveries: Option[Delivered] = None
+
   Given("""every link message takes {duration} on the in-memory transport""") { (d: Duration) =>
-    transport = () => msgLatency(d)
+    transport = () =>
+      val t = Delivered(msgLatency(d))
+      deliveries = Some(t)
+      t
+  }
+
+  Given("""every link message reaches its receiver {duration} after its tag's time""") {
+    (d: Duration) =>
+      transport = () =>
+        val t = Delivered(msgAtTag(d))
+        deliveries = Some(t)
+        t
   }
 
   When("""the federation runs in memory in fast mode with timeout {duration}""") { (d: Duration) =>
@@ -230,6 +244,38 @@ trait FederationSteps extends World:
 
   Then("""no message is tardy at the sink""") { () =>
     Steps.equal(fedMerged.valuesOf("main.sink.late"), Vector.empty, "tardy messages")
+  }
+
+  // Load-free oracle of the wait inside a tag: the sink assumes the link absent only once its clock
+  // passes the tag's time + maxwait + absent_after (`window`). A message delivered before that time is
+  // known to the sink when it reads that clock value, so it must be on time, however far the
+  // loaded machine lags; a message delivered later may be tardy. With the delay subtracted from
+  // absent_after the deadline is the tag's time: a message that comes inside its tag is then tardy.
+  Then(
+    """every message that reaches the sink before its tag's time plus {duration} is on time, and at least one of them comes after its tag's time"""
+  ) { (window: Duration) =>
+    val r = fedMerged
+    val got = deliveries.getOrElse(sys.error("no recorded deliveries")).got
+    // Federates in declaration order: src, relay, sink.
+    val sink = 2
+    val msgs =
+      scala.jdk.CollectionConverters.IteratorHasAsScala(got.iterator).asScala.toVector.collect {
+        case (at, `sink`, _, Frame.Msg(_, Some(t), _)) =>
+          (t.relativeTo(r.startTime), at - r.startTime)
+      }
+    val seen = r.valuesOf("main.sink.seen").map(_._1).toSet
+    val late = r.valuesOf("main.sink.late").map(_._2.asInstanceOf[Tag]).toSet
+    val inTime = msgs.filter((t, at) => at < t.time + window.toNanos)
+    inTime.foreach { (t, at) =>
+      Steps.check(
+        seen.contains(t) && !late.contains(t),
+        s"the message for $t reached the sink at ${at / 1000} us, before its deadline, but was tardy"
+      )
+    }
+    Steps.check(
+      inTime.exists((t, at) => at > t.time),
+      s"no message came inside its tag before the deadline (intended tag, delivery ns): $msgs"
+    )
   }
 
   Then("""some responses are tardy at the counter""") { () =>

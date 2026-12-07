@@ -352,7 +352,7 @@ object FedPorts:
       if stopOnReceive then requestStop()
     }
 
-  // DistributedCountPhysical.lf: timer(200 ms, 1 s), timeout 1 s (here 20 ms, 100 ms).
+  // DistributedCountPhysical.lf: timer(200 ms, 1 s), timeout 1 s (here 20 ms; timeout 1 s).
   final class DistributedCountPhysical(c: Coordination) extends Federation(c):
     val c0 = federate(Count(20.ms, Some(1.sec), 0))
     val p = federate(Print(stopOnReceive = false))
@@ -758,23 +758,23 @@ object FedPorts:
     val seen = output[Int]
     reaction(in).effects(seen)(seen.set(in.get))
 
-  // Ticks every 10 ms and waits on its link (maxwait forever); `late` gets each tick that ran more
-  // than 40 ms after its physical time (without a fresh horizon it waits for the sender's end).
-  final class LagSink extends Reactor:
+  // Ticks every 10 ms and waits on its link (maxwait forever); requests stop at its 100 ms tick.
+  // The idle sender never ends on its own, so without a fresh horizon the receiver blocks for good:
+  // the run ends only if every tick got its horizon, however loaded the machine is.
+  final class StoppingSink extends Reactor:
     val in = input[Int]
     val t = timer(Duration.Zero, 10.ms)
     val ticks = output[Long]
-    val late = output[Long]
-    reaction(t).effects(ticks, late).withPhysicalTime {
+    reaction(t).effects(ticks) {
       val ms = elapsed.toNanos / 1000000L
       ticks.set(ms)
-      if physicalTime - startTime - elapsed.toNanos > 40000000L then late.set(ms)
+      if ms >= 100 then requestStop()
     }
     reaction(in)(())
 
   final class IdlePhysicalTicking(c: Coordination) extends Federation(c):
     val p = federate(IdlePhysical())
-    val s = federate(LagSink())
+    val s = federate(StoppingSink())
     link(p.out(_.out), s.in(_.in))
 
   final class IdlePhysicalQuiet(c: Coordination) extends Federation(c):

@@ -43,6 +43,17 @@ object FederationSupport:
       case _            => Duration.Zero
   )
 
+  /** An in-memory transport that delivers each link message (`Msg`) at its tag's time plus `d` (at
+    * once if it is sent later); other frames take no time. The delivery time does not depend on how
+    * late the sender ran.
+    */
+  def msgAtTag(d: Duration): InMemoryTransport = InMemoryTransport((_, _, f) =>
+    f match
+      case Frame.Msg(_, Some(t), _) =>
+        Duration.nanos(math.max(0L, t.time + d.toNanos - Engine.wallNanos()))
+      case _ => Duration.Zero
+  )
+
   /** `base`, but federate `victim` crashes right after it sends its `k`-th link message: its
     * connection closes without `Done`, its later frames are lost, and the nodes it sent to get
     * [[Frame.Lost]]. Its program runs on alone.
@@ -67,6 +78,21 @@ object FederationSupport:
               crashed = true
               e.close()
           }
+
+  /** `base`, recording each frame a node receives (`(wall ns, to, from, frame)`). The clock is read
+    * after the node's handler returns: a federate that reads its clock later than that time sees
+    * the frame.
+    */
+  final class Delivered(base: Transport) extends Transport:
+    val got = java.util.concurrent.ConcurrentLinkedQueue[(Long, Int, Int, Frame)]()
+    def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint =
+      base.join(
+        me,
+        (from, f) =>
+          deliver(from, f)
+          got.add((Engine.wallNanos(), me, from, f))
+          ()
+      )
 
   /** `base`, recording each frame a node sends with the wall clock (ns) at the send. */
   final class Recording(base: Transport) extends Transport:

@@ -11,6 +11,49 @@ import FederationSupport.*
 
 object InterplaySteps:
 
+  /** Sends one value at 50 ms, after the sink opened `gate`; opens `posted` at (50 ms, 1), when the
+    * value has been sent (remote outputs leave at the end of the tag).
+    */
+  final class GatedOnce(gate: CountDownLatch, posted: CountDownLatch) extends Reactor:
+    val t = timer(50.ms)
+    val sent = logicalAction[Unit]()
+    val out = output[Int]
+    val gated = output[Boolean]
+    reaction(t).effects(out, gated, sent) {
+      gated.set(gate.await(5, TimeUnit.SECONDS))
+      out.set(5)
+      sent.schedule(())
+    }
+    reaction(sent)(posted.countDown())
+
+  /** `GuardedSink` that opens `gate` at its 60 ms tick, when it has left 50 ms (maxwait 0 lets it
+    * run its ticks without the link), and at 100 ms waits for `posted` (`waited` tells whether it
+    * opened).
+    */
+  final class GatedGuardedSink(gate: CountDownLatch, posted: CountDownLatch) extends Reactor:
+    val in = input[Int]
+    val s = child(FedPrograms.FedSink(10.ms))
+    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), s)
+    val log = output[Vector[Fault]]
+    val tick = timer(Duration.Zero, 10.ms)
+    val waited = output[Boolean]
+    connect(in, s.in)
+    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+    reaction(tick).effects(waited) {
+      if elapsed == 60.ms then gate.countDown()
+      if elapsed == 100.ms then waited.set(posted.await(5, TimeUnit.SECONDS))
+    }
+
+  /** The guarded pipeline with one value, for 50 ms, that the sender holds until the sink has left
+    * 50 ms: the value is tardy however loaded the machine is.
+    */
+  final class GatedGuardedPipeline extends Federation(Coordination.Decentralized):
+    private val gate = CountDownLatch(1)
+    private val posted = CountDownLatch(1)
+    val src = federate(GatedOnce(gate, posted))
+    val sink = federate(GatedGuardedSink(gate, posted), maxwait = Some(Duration.Zero))
+    link(src.out(_.out), sink.in(_.in))
+
   /** The programs of the interplay scenarios, by the name the scenarios use. */
   val programs: Map[String, () => Reactor] = Map(
     "watchdog nursery" -> (() => WdNursery()),
@@ -199,6 +242,18 @@ trait InterplaySteps extends FederationSteps:
     """the guarded pipeline runs {interplayTransport} in {interplayMode} with timeout {duration}"""
   ) { (how: String, mode: String, d: Duration) =>
     runInterplayFed(() => GuardedPipeline(), cfgOf(mode, d), how)
+  }
+
+  When(
+    """the gated guarded pipeline runs in memory in real time with timeout {duration}"""
+  ) { (d: Duration) =>
+    runInterplayFed(() => GatedGuardedPipeline(), RunConfig(timeout = Some(d)), "in memory")
+  }
+
+  Then("""the sender of the gated guarded pipeline sent after the sink opened the gate""") { () =>
+    val f = fedMerged
+    Steps.equal(showValues(f.valuesOf("main.src.gated")), "50 ms: true", "gate opened")
+    Steps.equal(showValues(f.valuesOf("main.sink.waited")), "100 ms: true", "value posted")
   }
 
   ParameterType("interplayTransport", "in memory|over TCP") { (s: String) => s }

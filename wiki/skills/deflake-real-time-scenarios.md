@@ -1,6 +1,7 @@
 # Skill: Deflake Real-Time Scenarios
 
-> Sources: first-hand, deflaking features 003, 007, 013, 014, 015 and 023, 2026-12-06
+> Sources: first-hand, deflaking features 003, 007, 013, 014, 015 and 023 (2026-12-06), 016, 017
+> and 019 (2026-12-07)
 > Raw: none (first-hand procedure)
 
 ## Overview
@@ -36,7 +37,15 @@ property is about physical time by nature; then derive it in a comment. Applied 
    - signal "after the engine did X" from a later tag: a zero-delay logical action runs at
      (t, 1), after the end of tag t (remote outputs are sent in `endOfTag`);
    - a run under a virtual clock (`BodyTime.Virtual`, `runVirtual`) when the scenario is not about
-     the real clock.
+     the real clock;
+   - a progress oracle instead of a lag bound: run without a timeout and let the program stop
+     itself, so a missing mechanism blocks the run (the time limit fails it) and a slow machine
+     only makes it longer;
+   - an oracle on recorded times instead of a fixed margin: record when the transport delivered
+     each frame (`FederationSupport.Delivered`, clock read after the handler returns) and check
+     the rule against those times ("delivered before the deadline ⇒ on time");
+   - anchor a test transport to logical time (`msgAtTag`: deliver at the tag's time + d) so the
+     sender's lag does not move the delivery.
 5. **If a margin stays**, the property must be physical (a deadline, a restart "in time", CPU
    use). Write the derivation in the scenario comment (for example "the loop may lag at most
    200 - 10 = 190 ms").
@@ -57,6 +66,19 @@ property is about physical time by nature; then derive it in a comment. Applied 
 | 023 PhysicalLinkAfter, StpFallback (LF examples) | Arrival bound 300 ms (seen 315); STAA(0) receiver had 50 ms to pass tag 0 (got "on time") | Physical by nature: timeout 1 s (900 ms slack); busy-wait 300 ms, STP 2 s; golden hashes regenerated (`CONFORMANCE_REFERENCE_UPDATE=1 ./mill features-typelevel.test`) |
 | 013 SwitchToFallbackMode (lag oracle) | The kick lag was read in the kicking body; a real-time `wd.start()` runs in `buf.after`, after the body, so the oracle understated the lag | Lag read with `physicalNow` in a second reaction of the same timer |
 
+## Cases (2026-12-07, load average 30 to 120 on 16 CPUs, often +32 burners)
+
+Baseline: Typelevel 1 of 20 loaded runs failed, ZIO 6 of 40; all on the 016 maxwait scenario.
+
+| Scenario | Race | Fix |
+|---|---|---|
+| 016 TagStartsAfterMaxwait, UnknownInputAssumedAbsent (maxwait 0, absent_after 60 ms, after 60 ms) | Two 45 ms hops: arrival 30 ms before the deadline; src, relay and transport lag ate it (1 to 6 tardy messages; cold JVM: all six) | Times ×5 (after and absent_after 300 ms); `msgAtTag(150 ms)` delivers 150 ms into the tag; oracle on delivery times; start delay 100 ms. The first try (225 ms per hop, latency-based) still failed in a cold ZIO JVM: delivery at 639 ms for a 600 ms deadline |
+| 016 PhysicalLinkTagsAtArrival (LF DistributedCountPhysical, centralized) | The one value (sent 20 ms, tagged at arrival) had to arrive before the 100 ms timeout; a cold loaded JVM lost it | LF's own 1 s timeout (next value at 1020 ms): 970 ms of slack |
+| 016 HorizonOnDemand, 017 NetOnDemand | "Each tick within 40 ms of its physical time" measured the receiver's own lag | No timeout; the receiver requests stop at its 100 ms tick; the idle sender never ends, so without pulls the run blocks |
+| 019 TardyMessageIsFault (guarded pipeline, 60 ms latency) | Tardiness needs the sink to be ahead of the message; a sink lagging 60 ms got every value on time | Sender holds its only value (50 ms) until the sink's 60 ms tick opens a latch; the sink waits at 100 ms for `posted`; 400 ms of slack for a 0-latency delivery |
+
+Loaded proof: see [Log](../log.md) 2026-12-07 for the commands and counts.
+
 ## Gotchas
 
 - `physicalTime` in a reaction is the `now` of the batch, read before the body; `physicalNow`
@@ -70,34 +92,34 @@ property is about physical time by nature; then derive it in a comment. Applied 
   The 003 and 023 races showed only there. Count it; do not drop it as warm-up.
 - Two Mill commands in one checkout wait for each other, but a loop started in the background
   and a test run then add their load: keep one Mill command at a time when you measure.
+- A loop's first run is a cold JVM; under load it lagged every message of a pipeline by more than
+  150 ms. A start delay (`... and start delay 100 ms`) covers the build, not the first message
+  path; anchoring deliveries to tags does.
+- A scenario name in a `.feature` file can move: select by line, but check the summary line, and
+  an Examples row line selects one example (a blank line selects nothing).
+- `wait` is a member of every object: a lambda parameter named `wait` next to an import is
+  "ambiguous" in Scala 3.
 - `pkill -f <pattern>` matches the shell that runs it if the pattern is in its command line.
 - After editing a nested `class Worker` next to a top-level `class Worker`, incremental compile
   can fail with "Reference to constructor proxy ... shadows outer reference"; `./mill clean
   core.test` fixes it (a clean build compiles).
 
-## Open: flaky real-time scenarios of 016 and 019 (2026-12-06)
+## Closed: flaky real-time scenarios of 016, 017 and 019 (2026-12-06, closed 2026-12-07)
 
-Seen in `./mill features-typelevel.test + features-zio.test` with 16 burners on top of a load
-average of about 25 (branch `test/deflake-realtime-scenarios`, after f135aea), Typelevel only,
-in 3 of 3 loaded runs; not in scope of this work:
+Found 2026-12-06 under 16 burners: 016 `DistributedLoopedPhysicalAction` (centralized),
+016 `TagStartsAfterMaxwait` and 019 `UnhandledFederateFaultStopsFederation`. 9ab32ae fixed the
+019 stop (it checks the stop-consensus bound) and 818d291 / `Runtime.onOwnThreads` the Typelevel
+real-time bodies. On 2026-12-07 `./mill __.test` under a load average of 50 to 100 still failed
+016 `TagStartsAfterMaxwait`, 016 DistributedCountPhysical (centralized), 019
+`TardyMessageIsFault` (ZIO) and the new 016 `HorizonOnDemand` (13a7c5f); the table above has the
+causes and fixes. `DistributedLoopedPhysicalAction` passed in the loaded full-suite run below.
 
-- 016 `DistributedLoopedPhysicalAction` (centralized): "1 breaks 11 messages" instead of
-  "2 breaks 20 messages".
-- 016 `TagStartsAfterMaxwait` (maxwait 0, absent_after 60 ms): one tardy message (70 ms, 1)
-  for 60 ms.
-- 019 `UnhandledFederateFaultStopsFederation` (decentralized and centralized, over TCP): final
-  tags 40, 50 or 110 ms instead of 20 to 30 ms; the "connection across federates" case ended
-  at 30 ms instead of 0 to 10 ms.
+## Open (2026-12-08)
 
-Without added load both suites passed.
-
-Update (2026-12-06, federation parity merge b82bcda): 9ab32ae fixed the 019 escalation stop
-(the step checks the stop-consensus bound, not a one-period window); 818d291 runs Typelevel
-real-time bodies with `IO.blocking` (016 `SlowAtRequestedStop`: 0 of 30 loaded runs fail;
-replaced the same day by own worker threads per real-time enclave, `Runtime.onOwnThreads`).
-[Feature Review 2026-12](../project/feature-review-2026-12.md) counts 016/019 as resolved; the
-two 016 scenarios above were not named in those commits. 017 `StpViolation` cold-start lag was
-fixed later the same day (hello after the build, start delay).
+- 031 `CommandLineOverride` ("time overrides of an action and of a deadline", upstream CCliTest)
+  failed once on ZIO in `./mill features-typelevel.test + features-zio.test` with 32 burners
+  (load average about 45): `Expected expect_violation=0 but got 1`, so a deadline was missed
+  under load. Not yet looped or analysed.
 
 ## See Also
 

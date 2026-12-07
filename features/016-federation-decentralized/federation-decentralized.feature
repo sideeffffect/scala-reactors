@@ -141,16 +141,22 @@ Feature: Federation and decentralized coordination
     And federated port "main.receiver.got" has the values "0: 42, 0 microstep 1: 42, 1 us: 42"
     And the federation trace equals the trace of the program without federates
 
+  # Each message reaches the sink 150 ms after its tag's time: inside the tag (after 300 ms, so the
+  # relay sends it at least 300 ms earlier) and 150 ms before the wait ends (300 ms). The check reads
+  # the delivery times, so a message that a loaded machine delivers after the wait may be tardy; one
+  # delivered before it may not. With 45 ms per hop and 60 ms the slack was 30 ms, and loaded runs
+  # saw tardy messages (2026-12-07); with 225 ms per hop a cold JVM's relay lag still ate the 150 ms.
+  # The start delay (as in 017 StpViolation) absorbs the rest of a cold start. The 600 ms timeout
+  # keeps the sink running when the messages come (450 to 500 ms), also if it waited 0.
   @obligation:rule-success.TagStartsAfterMaxwait @obligation:rule-failure.UnknownInputAssumedAbsent.3
-  Scenario: rule TagStartsAfterMaxwait, UnknownInputAssumedAbsent — maxwait 0 starts each tag at once; absent_after 60 ms on a link with after 60 ms still waits 60 ms inside the tag (no subtraction of the delay)
+  Scenario: rule TagStartsAfterMaxwait, UnknownInputAssumedAbsent — maxwait 0 starts each tag at once; absent_after 300 ms on a link with after 300 ms still waits 300 ms inside the tag (no subtraction of the delay)
     Given the federated pipeline with decentralized coordination
-    And the relay-to-sink link has after 60 ms
-    And the relay-to-sink link has absent_after 60 ms
+    And the relay-to-sink link has after 300 ms
+    And the relay-to-sink link has absent_after 300 ms
     And the sink federate has maxwait 0 ms
-    And every link message takes 45 ms on the in-memory transport
-    When the federation runs in memory in real time with timeout 200 ms
-    Then no message is tardy at the sink
-    And the sink's reaction body runs 6 times
+    And every link message reaches its receiver 150 ms after its tag's time
+    When the federation runs in memory in real time with timeout 600 ms and start delay 100 ms
+    Then every message that reaches the sink before its tag's time plus 300 ms is on time, and at least one of them comes after its tag's time
 
   @obligation:rule-failure.UnknownInputAssumedAbsent.1 @obligation:rule-failure.TagStartsAfterMaxwait.1
   Scenario: rule UnknownInputAssumedAbsent, TagStartsAfterMaxwait — fast mode ignores maxwait: no message is tardy
@@ -198,11 +204,14 @@ Feature: Federation and decentralized coordination
     When the federation runs in memory in real time with timeout 300 ms
     Then some responses are tardy at the counter
 
+  # The value is sent at 20 ms and tagged at its arrival, which must come before the timeout. LF's
+  # timeout of 1 s (the next value would be at 1020 ms) lets the sender lag 970 ms; with 100 ms
+  # (70 ms of slack) a loaded machine lost the value (2026-12-07).
   @obligation:rule-success.PhysicalLinkTagsAtArrival @obligation:rule-failure.LinkKeepsTheTag.1
   Scenario Template: rule PhysicalLinkTagsAtArrival, LinkKeepsTheTag — LF DistributedCountPhysical: the receiver tags the value with its physical clock at arrival (<coordination>)
     Given the federation DistributedCountPhysical ported from LF, with <coordination> coordination
     And every link message takes 10 ms on the in-memory transport
-    When the federation runs in memory in real time with timeout 100 ms
+    When the federation runs in memory in real time with timeout 1 s
     Then federated port "main.p.got" has, at any tags, the values "0"
     And federated port "main.p.got" has each value at a time after 30 ms
 
@@ -397,12 +406,15 @@ Feature: Federation and decentralized coordination
       | real time |
 
   @obligation:rule-success.HorizonOnDemand
-  Scenario: rule HorizonOnDemand — a receiver with a 10 ms timer waits on a link from an idle federate with a physical action; it pulls the horizon and runs every tick within 40 ms of its physical time
+  # No timeout: the idle sender never ends on its own, so a receiver without fresh horizons blocks
+  # at its 10 ms tick for good. The run ends only through the receiver's stop request at 100 ms, so
+  # the check does not depend on how far the loaded machine lags physical time.
+  Scenario: rule HorizonOnDemand — a receiver with a 10 ms timer waits on a link from an idle federate with a physical action that never ends on its own; it pulls the horizon, runs every tick and stops the federation at its 100 ms tick
     Given the federation IdlePhysicalSender with decentralized coordination
     And every frame sent is recorded with the sender's clock
-    When the federation runs in memory in real time with timeout 100 ms
+    When the federation runs in memory in real time until it stops
     Then federated port "main.s.ticks" has, at any tags, the values "0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100"
-    And federated port "main.s.late" has no value
+    And the federation stops without a timeout, every federate at one tag
     And federate 0 gets a pull
 
   @obligation:rule-success.HorizonOnDemand

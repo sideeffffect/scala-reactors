@@ -210,7 +210,10 @@ sequenceDiagram
   event (here the timeout).
 - **NetOnDemand**: when a grant waits, the RTI pulls the NET of each upstream federate with a
   physical floor (and of those upstream of it); the federate republishes now and when its floor
-  reaches the tag. A federate without a floor is never pulled (requires 1).
+  reaches the tag. A federate without a floor is never pulled (requires 1). The scenario runs
+  without a timeout: the receiver stops the federation at its 100 ms tick, and without NET pulls
+  the RTI never grants it its 10 ms tick, so the run blocks (checked with pulls off). It does not
+  bound the receiver's lag, which CPU load alone can exceed.
 - **PhysicalEventNotBelowClaimedNet**: a physical event gets a tag at or above every NET bound
   its federate claimed; the NET never goes back. A watchdog expiry counts as a physical event: its
   logical actions and its reaction stay at or above the bound. Ported LF test: `StpViolation.lf`.

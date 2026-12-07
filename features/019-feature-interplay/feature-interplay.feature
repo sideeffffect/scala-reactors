@@ -186,11 +186,16 @@ Feature: Feature interplay
     Then every federate ends at one tag (t, 1) with t a multiple of 10 ms from 0 ms up to the physical time the run took
     And the federation reports one unhandled fault containing "crosses federates (main.src, main.thief)"
 
+  # The sender holds its only value, for 50 ms, until the sink (maxwait 0) has reached its 60 ms
+  # tick, so the value is tardy whatever the load; the sink waits at 100 ms until it was sent, and
+  # the in-memory transport delivers it long before the timeout (400 ms of slack). With 60 ms of
+  # latency and six values a sink that lagged 60 ms behind its clock got every value on time
+  # (2026-12-07).
   @obligation:rule-success.TardyMessageIsFault
   Scenario: rule TardyMessageIsFault — a tardy link message is a Tardy fault of the supervised receiver
-    Given every link message takes 60 ms on the in-memory transport
-    When the guarded pipeline runs in memory in real time with timeout 200 ms
-    Then each tardy message at the guarded sink is one Tardy fault of "main.sink.s" at port "main.sink.s.in" with its intended tag
+    When the gated guarded pipeline runs in memory in real time with timeout 500 ms
+    Then the sender of the gated guarded pipeline sent after the sink opened the gate
+    And each tardy message at the guarded sink is one Tardy fault of "main.sink.s" at port "main.sink.s.in" with its intended tag
 
   @obligation:rule-failure.TardyMessageIsFault.1
   Scenario: rule TardyMessageIsFault — a message on time is no fault
