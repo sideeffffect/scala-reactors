@@ -50,7 +50,7 @@ object PipelineMain:
 - **FederatedReactorBecomesFederation**: `federated reactor X at host { }` becomes
   `class X() extends Federation(Coordination.Y, Host(...))`. The target property `coordination`
   gives `Y`; it is not written again as a target property.
-- **CoordinationDefaultsToDecentralized**: without the property, `Y` is `Decentralized`.
+- **CoordinationDefaultsToCentralized**: without the property, `Y` is `Centralized`, as upstream LF.
 - **FederateKeepsHostAndMaxwait**: `@maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;`
   becomes `federateNamed("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))`. The user part is
   ignored. `@maxwait(forever)` and no `@maxwait` give `None`; no `at` gives `Host.local`.
@@ -104,6 +104,8 @@ Invariant **SourceUsesRequestedPackage**: the source declares the package of the
 ## Federations
 
 ```lf
+target Scala { coordination: decentralized }  // without it: centralized, as LF
+
 federated reactor Fed at 10.0.0.1:15100 {
   @maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;
   @maxwait(forever) d = new Dst() at [::1]:15102;
@@ -163,9 +165,6 @@ The generated `main` calls `LfMain.runFederation`: without flags all federates r
 
 ## Deviations from upstream
 
-- `coordination` defaults to decentralized. Upstream LF defaults to centralized. The Scala runtime
-  is decentralized first (safe-to-process after PTIDES). The exporter always writes the key, so a
-  file means the same for both tools (see [LF Exporter](024-lf-exporter.md)).
 - A bank of federates is an error. Upstream allows it (test `C/federated/DistributedBank.lf`).
 - A federated reactor holds only federates and connections. Upstream
   (`FedValidator.validateFederatedReactor`) also allows top-level reactions that touch the ports

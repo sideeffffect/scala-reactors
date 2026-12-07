@@ -36,6 +36,8 @@ reaction(in).effects(out)(out.set(in.get))
   .tardy(log(intendedTag(in)))                            // LF `tardy { =}` handler
 ```
 
+- `Federation()` without arguments is centralized, as LF (since 2026-12-07; decentralized
+  before). The LF generator uses the same default.
 - `federate(r, at, maxwait)` returns a `Federate[R]`. Its ports are reachable only through
   `out(_.port)` / `in(_.port)`. So `connect(a.out, b.in)` across federates cannot be written by
   accident; `Assembly` also rejects a plain connection in a federation ("use `link`").

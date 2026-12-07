@@ -104,19 +104,45 @@ Feature: Logical actions
     Then the logical action delivers 1@(100 ms, 0)
 
   @obligation:rule-success.ReplaceDefersWhenGone @obligation:rule-failure.ReplaceOverwritesQueued.2
-  Scenario: rule ReplaceDefersWhenGone, ReplaceOverwritesQueued — replace after the last event has run defers the new one
+  @obligation:rule-failure.UpdateDefersWhenGone.1
+  Scenario: rule ReplaceDefersWhenGone, ReplaceOverwritesQueued, UpdateDefersWhenGone — replace after the last event has run defers the new one
     Given a logical action with min delay 0 ms, min spacing 100 ms and policy replace
     And at startup a reaction schedules the logical action with extra delays 10 ms
     And each event of the logical action schedules it again with extra delay 0 ms, until 2 events ran
     When the program runs in fast mode with timeout 1 sec
     Then the logical action delivers 0@(10 ms, 0), 1@(110 ms, 0)
 
-  @obligation:rule-success.UpdateRemovesPrevious
-  Scenario: rule UpdateRemovesPrevious — LastTimeUpdate: calls at 0, 100, 200 ms give one event at 301 ms
+  @obligation:rule-success.UpdateRemovesPrevious @obligation:rule-success.UpdateKeepsTag
+  @obligation:rule-failure.UpdateDefersFromPrior.1
+  Scenario: rule UpdateRemovesPrevious, UpdateKeepsTag, UpdateDefersFromPrior — LastTimeUpdate: calls at 0, 100, 200 ms give one event at 301 ms
     Given a logical action with min delay 101 ms, min spacing 300 ms and policy update
     And a timer with period 100 ms schedules the logical action at its first 3 events
     When the program runs in fast mode with timeout 1 sec
     Then the logical action delivers 2@(301 ms, 0)
+
+  @obligation:rule-success.UpdateDefersFromPrior @obligation:rule-failure.UpdateKeepsTag.1
+  @obligation:rule-failure.UpdateDefersWhenGone.2
+  Scenario: rule UpdateDefersFromPrior, UpdateKeepsTag, UpdateDefersWhenGone — update removes the queued event and defers against the one before it (case F)
+    # reactor-c merges the third call into the event at 20 ms and loses its value.
+    Given a logical action with min delay 0 ms, min spacing 10 ms and policy update
+    And at startup a reaction schedules the logical action with extra delays 20 ms, 50 ms, 20 ms
+    When the program runs in fast mode with timeout 1 sec
+    Then the logical action delivers 0@(20 ms, 0), 2@(30 ms, 0)
+
+  @obligation:rule-success.UpdateKeepsTag @obligation:rule-failure.UpdateDefersFromPrior.2
+  Scenario: rule UpdateKeepsTag, UpdateDefersFromPrior — update keeps the proposed tag when it is far enough from the event before the removed one
+    Given a logical action with min delay 0 ms, min spacing 10 ms and policy update
+    And at startup a reaction schedules the logical action with extra delays 20 ms, 50 ms, 40 ms
+    When the program runs in fast mode with timeout 1 sec
+    Then the logical action delivers 0@(20 ms, 0), 2@(40 ms, 0)
+
+  @obligation:rule-success.UpdateDefersWhenGone @obligation:rule-failure.UpdateRemovesPrevious.2
+  Scenario: rule UpdateDefersWhenGone, UpdateRemovesPrevious — update after the last event has run defers the new one
+    Given a logical action with min delay 0 ms, min spacing 100 ms and policy update
+    And at startup a reaction schedules the logical action with extra delays 10 ms
+    And each event of the logical action schedules it again with extra delay 0 ms, until 2 events ran
+    When the program runs in fast mode with timeout 1 sec
+    Then the logical action delivers 0@(10 ms, 0), 1@(110 ms, 0)
 
   @obligation:rule-success.EventQueued @obligation:rule-entity-creation.EventQueued.1
   @obligation:rule-success.ActionPresent
@@ -160,7 +186,7 @@ Feature: Logical actions
       | C    | 0 ms    | drop    | 100 ms, 100 ms      | 0@(100 ms, 0)                |
       | D    | 0 ms    | replace | 100 ms, 100 ms      | 1@(100 ms, 0)                |
       | E    | 10 ms   | defer   | 100 ms, 100 ms      | 0@(100 ms, 0), 1@(110 ms, 0) |
-      | F    | 10 ms   | update  | 20 ms, 50 ms, 20 ms | 0@(20 ms, 0), 2@(20 ms, 1)   |
+      | F    | 10 ms   | update  | 20 ms, 50 ms, 20 ms | 0@(20 ms, 0), 2@(30 ms, 0)   |
       | G    | 0 ms    | update  | 100 ms, 100 ms      | 1@(100 ms, 0)                |
       | H    | 0 ms    | defer   | 0 ms, 0 ms          | 0@(0 ms, 1), 1@(0 ms, 2)     |
 

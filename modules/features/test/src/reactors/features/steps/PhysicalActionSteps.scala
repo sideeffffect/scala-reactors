@@ -83,6 +83,7 @@ object PhysicalActionSteps:
     val calls = c.feed.gapsMs.scanLeft(0L)(_ + _).tail.map(_ * ms)
     val queue = mutable.TreeMap.empty[Tag, Int](using Ordering[Tag])
     var last: Option[Tag] = None
+    var prior: Option[Tag] = None
     var racy = false
     calls.zipWithIndex.foreach { (now, i) =>
       var t: Option[Tag] = Some(Tag(now + c.feed.minDelayMs * ms, 0))
@@ -100,11 +101,20 @@ object PhysicalActionSteps:
                 queue(l) = i
                 t = None
               else t = Some(Tag(earliest, 0))
-            case Policy.Update => if queued then queue.remove(l)
+            // Remove a queued L, then defer against the event before it (006).
+            case Policy.Update =>
+              if queued then
+                queue.remove(l)
+                last = prior
+                prior
+                  .filter(p => p.time + c.spacingMs * ms > t.get.time)
+                  .foreach(p => t = Some(Tag(p.time + c.spacingMs * ms, 0)))
+              else t = Some(Tag(earliest, 0))
       }
       t.foreach { t0 =>
         val t1 = if t0 == Tag(0, 0) then Tag(0, 1) else t0
         val t2 = Iterator.iterate(t1)(_.nextMicrostep).find(!queue.contains(_)).get
+        prior = last
         last = Some(t2)
         queue(t2) = i
       }

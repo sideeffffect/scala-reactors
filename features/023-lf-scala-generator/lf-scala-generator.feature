@@ -45,8 +45,8 @@ Feature: LF to Scala generator
       def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args)
       """
 
-  @obligation:rule-success.CoordinationDefaultsToDecentralized @obligation:config-default.default_coordination @obligation:rule-failure.FederatedReactorBecomesFederation.1
-  Scenario: rule CoordinationDefaultsToDecentralized, FederatedReactorBecomesFederation — without the coordination property a federated reactor is decentralized
+  @obligation:rule-success.CoordinationDefaultsToCentralized @obligation:config-default.default_coordination @obligation:rule-failure.FederatedReactorBecomesFederation.1
+  Scenario: rule CoordinationDefaultsToCentralized, FederatedReactorBecomesFederation — without the coordination property a federated reactor is centralized, as LF
     Given the LF program for the tools:
       """
       target Scala
@@ -61,7 +61,7 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      class Fed() extends Federation(Coordination.Decentralized, Host("10.0.0.1", 15100)), Fed.Body
+      class Fed() extends Federation(Coordination.Centralized, Host("10.0.0.1", 15100)), Fed.Body
       trait Body extends Federation:
       link(s.out(_.out), d.in(_.in), Some(5.ms), absentAfter = Duration.Forever)
       LfMain.runFederation(program(), config, args)
@@ -103,17 +103,17 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains "}.tardy {"
 
-  @obligation:rule-success.FederatedReactorBecomesFederation @obligation:rule-failure.CoordinationDefaultsToDecentralized.1
-  Scenario: rule FederatedReactorBecomesFederation, CoordinationDefaultsToDecentralized — the target property coordination: centralized
+  @obligation:rule-success.FederatedReactorBecomesFederation @obligation:rule-failure.CoordinationDefaultsToCentralized.1
+  Scenario: rule FederatedReactorBecomesFederation, CoordinationDefaultsToCentralized — the target property coordination: decentralized
     Given the LF program for the tools:
       """
-      target Scala { coordination: centralized }
+      target Scala { coordination: decentralized }
       reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
       reactor Dst { input in: int  reaction(in) {= () =} }
       federated reactor Fed { s = new Src()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "Federation(Coordination.Centralized"
+    Then the generated Scala contains "Federation(Coordination.Decentralized"
     And the generated Scala does not contain "coordination"
 
   @obligation:rule-failure.FederateKeepsHostAndMaxwait.2
@@ -352,7 +352,7 @@ Feature: LF to Scala generator
   Scenario: rule StpValueIsAbsentAfterFallback — a link without @absent_after waits for the largest STP/STAA value of the reactions that react to its port
     Given the LF program for the tools:
       """
-      target Scala
+      target Scala { coordination: decentralized }
       reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
       reactor Waits(stp: time = 500 ms) {
         input in: int
@@ -383,7 +383,7 @@ Feature: LF to Scala generator
   Scenario: rule ExplicitAbsentAfterIsKept, StpValueIsAbsentAfterFallback — @absent_after wins over STP; @absent_after(0) is no attribute (as upstream)
     Given the LF program for the tools:
       """
-      target Scala
+      target Scala { coordination: decentralized }
       reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
       reactor Waits { input in: int  reaction(in) {= () =} STP(500 ms) {= () =} }
       federated reactor Fed {

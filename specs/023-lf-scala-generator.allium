@@ -9,8 +9,6 @@
 -- SupervisionLf.scala for `@supervise`.
 --
 -- Deviations from upstream (see docs/features/023-lf-scala-generator.md):
--- * `coordination` defaults to decentralized; upstream LF defaults to centralized. The Scala
---   runtime is decentralized first (PTIDES-style safe-to-process, wiki federation articles).
 -- * A bank of federates is an error; upstream LF allows it (`new[n]` in a federated reactor,
 --   test C/federated/DistributedBank.lf).
 -- * A federated reactor holds only federates, connections, preambles and methods. Upstream
@@ -53,7 +51,7 @@ external entity LfFile {
 ------------------------------------------------------------
 
 config {
-    default_coordination: String = "decentralized"
+    default_coordination: String = "centralized"
 }
 
 ------------------------------------------------------------
@@ -223,8 +221,9 @@ rule FederatedReactorBecomesFederation {
     ensures: fed.coordination = fed.file.coordination
 }
 
--- Without the property, coordination is decentralized (deviation, see header).
-rule CoordinationDefaultsToDecentralized {
+-- Without the property, coordination is centralized, as upstream LF (since 2026-12-07; before,
+-- this project defaulted to decentralized).
+rule CoordinationDefaultsToCentralized {
     when: fed: FederatedReactor.created
     requires: fed.file.coordination = null
     ensures: fed.coordination = config.default_coordination

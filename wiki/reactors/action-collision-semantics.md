@@ -92,7 +92,7 @@ that never reaches a reaction. Full programs and output: [raw](../../raw/runtime
 | C (0, 0, drop) | 0@(100,0) | same | same | 1@(100,0) | same |
 | D (0, 0, replace) | 1@(100,0) | same | same | same | same |
 | E (0, 10 ms, defer) | 0@100 1@110 | same | same | 1@(100,0) | same |
-| F (0, 10 ms, update); 20→0, 50→1, 20→2 | not defined | 0@(20,0), **2 lost** | 0@(20,0), **2 lost** | 2@(20,0) 1@(50,0) | 0@(20,0) 2@(20,1) |
+| F (0, 10 ms, update); 20→0, 50→1, 20→2 | not defined | 0@(20,0), **2 lost** | 0@(20,0), **2 lost** | 2@(20,0) 1@(50,0) | 0@(20,0) 2@(30,0) (was 2@(20,1) until 2026-12-07) |
 | G (0, 0, update) | not defined | 1@(100,0) | same | same | same |
 | H (0, 0, defer), delay 0; 0→0, 0→1 | 0@(0,1) 1@(0,2) | 1@(0,1), **0 lost** | 1@(0,1), **0 lost** | 1@(0,1) | same as thesis |
 | I default, delay 0 | 0@(0,1) 1@(0,2) | same as thesis | 1@(0,1), **0 lost** | 1@(0,1) (C++ too) | same as thesis |
@@ -122,9 +122,16 @@ Keep pile-up (thesis semantics). Reasons:
    min_spacing. It would change case A too, so it is a different language decision, not a
    min_spacing fix.
 
-`update` is not in the thesis. Our pile-up keeps both events (case F), but 0 ms apart, so
-min_spacing does not hold. lsk567's TODO (fall back to `defer`) would give min_spacing; it is not
-implemented anywhere yet. Open question.
+`update` is not in the thesis. Until 2026-12-07 this project followed reactor-c and then piled
+up: case F kept both events, but 0 ms apart, so min_spacing did not hold. **Decision
+2026-12-07** (owner): `update` removes a queued L, then defers the new event against the event
+before L (P) if it is too close to P; with L already processed it acts as `defer`. This is
+lsk567's TODO ("fall back to defer", lf-lang.github.io PR #327) made precise: the newest value
+still wins, and min_spacing holds for all four policies (`SpacingHolds` in spec 006 has no
+exception any more). `LastTimeUpdate.lf` and case G are unchanged. Rejected: full fallback to
+`defer` (then `update` never removes L and equals `defer`); a cascade that removes every queued
+event too close to the new one (removes more than reactor-c, no source asks for it). The engine
+keeps a second tag per action (`priorTag` in `Engine.scala` `Scheduler.scheduleAction`).
 Tests: feature `features/006-logical-actions` (spec `specs/006-logical-actions.allium`): the
 "for any" scenario (model of Algorithm 2 plus `update`, `min_spacing` none, 0 or 1-10 ms, both
 families) and the scenario outline "same-tag collisions follow the thesis algorithm" (cases B-H;

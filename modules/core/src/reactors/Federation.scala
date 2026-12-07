@@ -121,9 +121,10 @@ object Federate:
   * host; values cross only through `link`s, which carry a [[Codec]] and a timing contract (`after`,
   * `absentAfter`; the receiver's `maxwait`). A federation has no reactions, ports or state of its
   * own. Run it with a runtime's `runFederation` (all federates in one JVM) or `runFederate` (one).
+  * Coordination is centralized by default, as LF.
   */
 abstract class Federation(
-    val coordination: Coordination = Coordination.Decentralized,
+    val coordination: Coordination = Coordination.Centralized,
     val rti: Host = Host("localhost", Host.DefaultPort)
 ) extends Reactor:
 

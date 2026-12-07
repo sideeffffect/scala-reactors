@@ -144,7 +144,10 @@ From `lf_schedule_trigger` in [reactor-c](../../raw/lingua-franca/reactor-c-sche
    - `update`: if the previous event is still in the queue, remove it; then insert the new event at
      its own preliminary tag (spacing is not enforced against the removed event). Test
      `LastTimeUpdate.lf`: action `a(101 ms, 300 ms, "update")` scheduled at 0, 100 and 200 ms gives
-     a single event at 301 ms with the third payload.
+     a single event at 301 ms with the third payload. This project (since 2026-12-07): after the
+     removal, the new event is deferred against the event before L if it is too close to it; with
+     L already processed, as `defer`. So min_spacing holds under every policy
+     ([Action Collision Semantics](action-collision-semantics.md)).
 5. If the final tag equals the current tag, increment the microstep.
 6. If the tag is after the stop tag, discard the event.
 7. Store the tag as `last_tag`. Insert into the event queue.
