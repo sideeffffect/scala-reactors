@@ -50,7 +50,7 @@ enum Fault:
     case _: Escalated       => FaultKind.Escalated
 
 /** What a supervisor does with a fault of one of its children. */
-enum Directive:
+enum Directive derives CanEqual:
   /** Keep the child and its state; only the failed reaction's effects are lost. */
   case Resume
 

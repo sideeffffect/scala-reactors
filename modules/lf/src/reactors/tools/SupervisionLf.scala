@@ -22,7 +22,7 @@ object SupervisionLf:
   val deadlineFault = "deadline_fault"
 
   /** A directive with the mode by name. */
-  enum Dir:
+  enum Dir derives CanEqual:
     case Resume, Restart, Stop, Escalate
     case Switch(mode: String, history: Boolean)
 

@@ -54,7 +54,7 @@ trait Platform:
 /** How a reaction body spends physical time: what `physicalNow` (LF `lf_time_physical`) reads and
   * what `sleep` (LF `lf_sleep`) does inside a body.
   */
-enum BodyTime:
+enum BodyTime derives CanEqual:
   /** The system clock: the run time of the body counts; `sleep` blocks the thread. */
   case Real
 
@@ -833,7 +833,7 @@ object Engine:
       out.toVector
 
   /** Mode-entry kinds. */
-  private enum Entry:
+  private enum Entry derives CanEqual:
     case Reset, History, Initial
 
   private enum Key:

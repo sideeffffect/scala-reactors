@@ -21,14 +21,24 @@ object Versions:
   val cucumberScala = "9.3.0"
   val allium = "0.1.0"
 
+object Common:
+  /** Multiversal equality: `==` only between types with a `CanEqual` (`Duration` with `Duration`,
+    * not with `Long`). Hand-written main code only: generated LF target code compares generic `T`.
+    */
+  val strictEquality = Seq("-language:strictEquality")
+
 /** Modules live under `modules/<name>`. */
 trait Common extends ScalaModule with ScalafmtModule:
   override def moduleDir = BuildCtx.workspaceRoot / "modules" / moduleSegments.parts.last
   def scalaVersion = Versions.scala
-  def scalacOptions = Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Werror")
+  def scalacOptions = Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Werror") ++
+    Common.strictEquality
 
-  /** munit and ScalaCheck; no effect system. */
+  /** munit and ScalaCheck; no effect system. Tests compare dynamically typed traces
+    * (`Vector[(String, Any)]`), so they do not use `strictEquality`.
+    */
   trait CommonTests extends ScalaTests with TestModule.Munit with ScalafmtModule:
+    def scalacOptions = super.scalacOptions().filterNot(Common.strictEquality.contains)
     def mvnDeps = Seq(
       mvn"org.scalameta::munit:${Versions.munit}",
       mvn"org.scalameta::munit-scalacheck:${Versions.munitScalacheck}"
@@ -139,7 +149,8 @@ trait ExamplesModule extends Common:
   def moduleDeps = Seq(runtime())
   // An LF program's own context bound may be unused (`Base` in `GenericBounds.lf`). Generated code
   // cannot use `@nowarn` instead: under `-Wunused:all` an unneeded `@nowarn` is itself a warning.
-  def scalacOptions = super.scalacOptions() ++ Seq("-Wconf:msg=unused implicit parameter:s")
+  def scalacOptions = super.scalacOptions().filterNot(Common.strictEquality.contains) ++
+    Seq("-Wconf:msg=unused implicit parameter:s")
   def generatedSources = Task {
     val dir = `examples-common`.lfSources().path
     lfs().runner().run(

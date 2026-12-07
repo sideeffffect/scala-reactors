@@ -22,6 +22,10 @@ sealed trait Element:
   def mode: Option[Mode]
   def fqn: String = s"${owner.fqn}.$name"
 
+object Element:
+  /** Elements compare by identity. */
+  given CanEqual[Element, Element] = CanEqual.derived
+
 /** One or more port channels, in connection order. */
 sealed trait PortSet[T] extends TriggerRef with SourceRef with EffectRef:
   def channels: Vector[Port[T]]
@@ -443,7 +447,7 @@ final case class Connection private[reactors] (
 )
 
 /** Ordered declarations of a reactor, kept for assembly and LF export. */
-enum Decl:
+enum Decl derives CanEqual:
   case PortDecl(port: PortSet[?] & Element)
   case TimerDecl(timer: Timer)
   case ActionDecl(action: Action[?])
@@ -470,6 +474,10 @@ enum Decl:
 final case class ReactorError(msg: String) extends RuntimeException(msg)
 
 /** Base class of all reactors. Declare elements in the constructor. */
+object Reactor:
+  /** Reactors compare by identity. */
+  given CanEqual[Reactor, Reactor] = CanEqual.derived
+
 abstract class Reactor:
   private var instName: String = "main"
   private var parentRef: Option[Reactor] = None
@@ -532,7 +540,7 @@ abstract class Reactor:
 
   /** Structural changes of the program rooted here (used on the top-level reactor). */
   private[reactors] def structureLog: StructureLog = synchronized {
-    if structureLogRef == null then structureLogRef = StructureLog()
+    if structureLogRef eq null then structureLogRef = StructureLog()
     structureLogRef.nn
   }
 

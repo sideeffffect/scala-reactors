@@ -11,7 +11,7 @@ package reactors.lf
   */
 
 /** 1-based source position. */
-final case class Pos(line: Int, column: Int)
+final case class Pos(line: Int, column: Int) derives CanEqual
 
 object Pos:
   val none: Pos = Pos(0, 0)
@@ -95,7 +95,7 @@ enum ImportSource:
 enum Visibility:
   case Private, Public
 
-enum ReactorKind:
+enum ReactorKind derives CanEqual:
   case Plain, Main, Federated
 
 final case class Reactor(
@@ -275,7 +275,7 @@ enum Trigger:
   case Startup, Shutdown, Reset
   case Ref(ref: VarRef)
 
-enum TransitionKind:
+enum TransitionKind derives CanEqual:
   case Reset, History
 
 enum Effect:

@@ -4,7 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets.UTF_8
 
 /** Network address of a federate or of the RTI. Port 0 lets the transport choose. */
-final case class Host(address: String, port: Int = Host.DefaultPort):
+final case class Host(address: String, port: Int = Host.DefaultPort) derives CanEqual:
   override def toString: String = s"$address:$port"
 
 object Host:

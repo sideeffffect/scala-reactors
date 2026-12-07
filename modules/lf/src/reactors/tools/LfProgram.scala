@@ -4,7 +4,7 @@ import reactors.lf as ast
 
 import java.nio.file.{Files, Path}
 
-enum Severity:
+enum Severity derives CanEqual:
   case Error, Warning
 
 final case class Diagnostic(severity: Severity, message: String, file: String, pos: ast.Pos):
@@ -14,7 +14,7 @@ final case class Diagnostic(severity: Severity, message: String, file: String, p
     s"${severity.toString.toLowerCase}: $where: $message"
 
 /** A reactor class with the file that declares it. */
-final case class ClassRef(cls: ast.Reactor, file: String):
+final case class ClassRef(cls: ast.Reactor, file: String) derives CanEqual:
   def name: String = cls.name.getOrElse(Path.of(file).getFileName.toString.stripSuffix(".lf"))
 
 /** A parsed LF file and the files it imports, transitively. */
