@@ -39,6 +39,23 @@ class LevelPoolSuite extends munit.FunSuite:
     assert(threads > 1, s"threads: $threads")
   }
 
+  test("back-to-back heavy levels: spinning helpers join, results stay in order") {
+    // Long spin: helpers of one level are still spinning when the next level starts.
+    val p = LevelPool(4, spinNs = 1_000_000_000L)
+    val batch = Vector.range(0, 6)
+    val multi = (1 to 200).count { _ =>
+      val (out, threads) = level(p, batch, 30_000L)
+      assertEquals(out, batch)
+      threads > 1
+    }
+    assert(multi > 100, s"levels with helpers: $multi of 200")
+  }
+
+  test("no spin: helpers park and are woken for each level") {
+    val p = LevelPool(4, spinNs = 0L)
+    for _ <- 1 to 50 do assertEquals(level(p, Vector.range(0, 6), 30_000L)._1, Vector.range(0, 6))
+  }
+
   test("trivial levels stay on the calling thread and start no thread per level") {
     val p = LevelPool(4)
     val batch = Vector.range(0, 10)

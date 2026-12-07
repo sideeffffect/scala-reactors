@@ -22,13 +22,19 @@ import java.util.concurrent.locks.LockSupport
   * Only the calling thread (one enclave driver) calls [[run]]. Helpers are daemon threads that end
   * after 1 s idle.
   */
-private[reactors] final class LevelPool(workers: Int):
+private[reactors] final class LevelPool(workers: Int, spinNs: Long = LevelPool.Spin):
   import LevelPool.*
 
   private val helpers = workers - 1
 
   /** Measured ns per reaction id, smoothed; -1 unknown. Read and written by the calling thread. */
   private var est = Array.empty[Long]
+
+  /** The level that helpers may join; null between levels. Helpers that finished a level spin on it
+    * for `spinNs` before they park.
+    */
+  @volatile private var current: Job = null
+  private val spinning = AtomicInteger(0)
 
   private lazy val pool: ThreadPoolExecutor =
     val e = ThreadPoolExecutor(
@@ -52,6 +58,7 @@ private[reactors] final class LevelPool(workers: Int):
       job.wake(planned(batch))
       job.work(lead = true)
       job.await()
+      current = null
       learn(batch, job.took)
       job.result()
 
@@ -87,12 +94,16 @@ private[reactors] final class LevelPool(workers: Int):
     private var woken = 0 // calling thread only
     private val start = System.nanoTime()
 
-    def run(): Unit = work(lead = false)
+    def run(): Unit =
+      work(lead = false)
+      linger(this)
 
     /** Wakes up to `k` more helpers, never more than unclaimed reactions. Calling thread only. */
     def wake(k: Int): Unit =
       val m = math.min(math.min(k, helpers - woken), n - next.get)
-      var i = 0
+      if m > 0 then current = this
+      // Spinning helpers join without a wake. Read after `current` is set (see `linger`).
+      var i = math.min(spinning.get, math.max(m, 0))
       while i < m do
         pool.execute(this)
         i += 1
@@ -116,6 +127,8 @@ private[reactors] final class LevelPool(workers: Int):
 
     /** Waits until helpers have finished the reactions they claimed. */
     def await(): Unit =
+      val end = System.nanoTime() + spinNs
+      while left.get != 0 && System.nanoTime() < end do Thread.onSpinWait()
       if left.get != 0 then
         waiter = Thread.currentThread()
         ForkJoinPool.managedBlock(this)
@@ -130,7 +143,34 @@ private[reactors] final class LevelPool(workers: Int):
       if e != null then throw e
       out.toVector
 
+  /** Spins for the next level, joins it, and repeats; returns to the pool (and parks) after
+    * `spinNs` without one. `spinning` is lowered before the last look at `current`, and `wake`
+    * reads `spinning` after it sets `current`: so a helper that `wake` counts sees the level.
+    */
+  private def linger(done: Job): Unit =
+    var seen = done
+    var go = spinNs > 0
+    while go do
+      spinning.incrementAndGet()
+      val end = System.nanoTime() + spinNs
+      var c = current
+      while ((c eq null) || (c eq seen)) && System.nanoTime() < end do
+        Thread.onSpinWait()
+        c = current
+      spinning.decrementAndGet()
+      c = current
+      if (c ne null) && (c ne seen) then
+        c.work(lead = false)
+        seen = c
+      else go = false
+
 private[reactors] object LevelPool:
+
+  /** How long an idle helper, and the calling thread at the end of a level, spin before they park:
+    * longer than the gap between two levels of one tag, so a fast-mode run of heavy levels keeps
+    * its helpers awake.
+    */
+  val Spin: Long = 50_000L
 
   /** Work per thread that pays for waking a helper (a futex wake and a queue hand-off take 5–50 µs
     * on a loaded machine).

@@ -134,10 +134,19 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
   `schedule()`; `using_workers_` is false for 1 worker. Neither looks at body cost: a level of 10
   trivial reactions wakes all workers there too. The cost estimate is this project's addition;
   it changes only speed (effects commit in a fixed order).
+- Spin, then park (since 2026-12-07; `Spin` = 50 µs): a helper that finishes a level spins on
+  `current` for the next level and joins it without a wake; the driver spins for the end of the
+  level before it parks. `wake` sets `current`, then reads `spinning`; a helper lowers `spinning`,
+  then looks at `current` once more, so a helper that `wake` counts as awake always sees the
+  level. Upstream does not spin: reactor-c and reactor-cpp workers wait on a semaphore
+  (`lf_semaphore_acquire`, raw above); rayon, which reactor-rs uses, spins before it sleeps. Cost: at most 50 µs of
+  CPU per helper after a heavy level. Probe (10 × 31 µs on 4 threads, quiet machine, median per
+  level): 105 µs → 96 µs, ideal 93; helper start 7 → 1.4 µs, end barrier 4.3 → 0.5 µs.
 - A failure in a reaction: unclaimed reactions of the level do not run; the first failure is
   rethrown on the driver, also a fatal one from a helper (no hang).
 - Tests: `modules/core/test/src/reactors/LevelPoolSuite.scala` (order, heavy level uses helpers,
-  1000 trivial levels start no thread and stay on the caller, failure and fatal error).
+  back-to-back heavy levels with spinning helpers, no spin, 1000 trivial levels start no thread
+  and stay on the caller, failure and fatal error).
 
 ## Scheduler (`modules/core/src/reactors/Engine.scala`)
 
@@ -365,6 +374,24 @@ mean ms/op of the 3 runs, "wins" = pairs where new < base:
   ZIO was ~5× worse than Typelevel because `Async.start` starts a new OS thread per group
   (3 per level), Typelevel only queued fibers to existing pool threads.
 
+**Spin-then-park** (2026-12-07, `Spin` 0 vs 50 µs, same tree). Three alternating pairs (load
+4.7–9.6, noisy), `./mill bench.runJmh -f 1 -wi 3 -w 1 -i 5 -r 1 -rf json -p
+shape=chainW4,fan,fanW4,heavy,heavyW4 'ReactionBench.(zio|typelevelReal)'`; mean ms/op:
+
+| benchmark | shape | no spin | spin | ratio | wins |
+| --- | --- | --- | --- | --- | --- |
+| typelevelReal | heavyW4 | 16.8 | 13.7 | 1.22 | 2/3 |
+| zio | heavyW4 | 15.0 | 12.8 | 1.17 | 2/3 |
+| typelevelReal | fanW4 | 83.2 | 74.8 | 1.11 | 2/3 |
+| zio | fanW4 | 50.2 | 49.1 | 1.02 | 3/3 |
+| typelevelReal / zio | chainW4, fan, heavy | — | — | 0.95–1.09 | — |
+
+- 4 workers on `heavy` now 2.8× over 1 worker (both runtimes). The bound for 10 equal reactions
+  on 4 threads is 10/3 = 3.3×, not 4×: three rounds per level.
+- Under heavy load (50 on 16 CPUs) levels go serial: a woken helper often takes the CPU of the
+  driver and runs all 10 reactions (probe: 1168 of 3000 levels on one helper only). Not fixed:
+  that is the OS scheduler, and the result stays correct.
+
 ## Determinism notes
 
 - Reaction order inside a level does not change results: effects commit in a fixed order.
@@ -384,8 +411,9 @@ mean ms/op of the 3 runs, "wins" = pairs where new < base:
 - Resolved 2026-12-06: `workers > 1` was much slower than `workers = 1` for trivial bodies; now
   +0.06 µs per reaction (`LevelPool`, see Parallel levels and Benchmarks). Still open: the
   `TestControl` path (`BodyTime.Virtual`) keeps a fiber per reaction (virtual sleeps must overlap),
-  so `typelevelVirtual` fanW4 stays ~4× slower than fan; it serves tests only. Heavy levels reach
-  2.5–2.7×, not 4×, on 4 workers (one wake and barrier per level).
+  so `typelevelVirtual` fanW4 stays ~4× slower than fan; it serves tests only. Heavy levels:
+  resolved 2026-12-07, 2.8× on 4 workers with spin-then-park; the bound for this benchmark is
+  3.3× (10 reactions, 4 threads).
 - Federation exists since 2026-12-06 ([Federation Implementation](federation-implementation.md)).
   Mutations exist since 2026-12-06 ([Mutations](../reactors/mutations.md)) and compose with
   enclaves, watchdogs, supervision and federates ([Feature Interplay](feature-interplay.md));

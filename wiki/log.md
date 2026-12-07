@@ -885,3 +885,10 @@
 - Runtime Implementation named reactor-c's `_lf_sched_try_advance_tag_and_distribute`; the raw source (`raw/runtimes/2026-12-06-reactor-c-cpp-worker-dispatch.md` line 119) has `_lf_scheduler_try_advance_tag_and_distribute`. Fixed.
 - Other names checked: `LevelPool` (core, `LevelPoolSuite`) exists; JFR events (`jdk.ThreadPark`), JDK and zio-blocks internals (`ThreadPoolExecutor.getTask`, `AsyncRunner.startEval`) are external. New raw is linked from Runtime Implementation.
 - Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
+
+## [2026-12-07] learn | LevelPool spin-then-park
+- Gap of heavyW4 (2.6×, not 4×): the bound for 10 equal reactions on 4 threads is 3.3×. Probe on a quiet machine: 105 µs per level vs ideal 93 µs; helper start 7 µs, end barrier 4.3 µs. Fix: helpers and driver spin 50 µs before they park (`LevelPool.Spin`, project addition; reactor-c/cpp use a semaphore). Probe 96 µs; JMH heavyW4 16.8 → 13.7 (Typelevel), 15.0 → 12.8 ms (zio), 2.8× over 1 worker; trivial shapes unchanged within noise.
+- Under load 50 on 16 CPUs levels go serial (a woken helper takes the driver's CPU). Runtime Implementation (Parallel levels, Benchmarks, Open questions).
+
+## [2026-12-07] lint | LevelPool spin-then-park
+- Upstream claim checked against `raw/runtimes/2026-12-06-reactor-c-cpp-worker-dispatch.md` (`lf_semaphore_acquire`). Index date updated. Script result below.
