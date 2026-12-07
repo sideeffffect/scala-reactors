@@ -202,8 +202,9 @@ object ScalaGenerator:
       )
       line(0, s"package ${o.pkg}")
       line(0, "")
-      // Capture checking: a body that keeps its `ReactionContext` does not compile.
-      line(0, "import language.experimental.captureChecking")
+      // Safe mode (implies capture checking): no casts, no I/O, no hidden mutable state, and a body
+      // that keeps its context does not compile.
+      line(0, "import language.experimental.safe")
       line(0, "import reactors.*")
       m.imports.foreach { imp =>
         imp.reactors.foreach { ir =>
@@ -351,6 +352,19 @@ object ScalaGenerator:
     /** True while generating the body of a `federated reactor`. */
     private var inFederation = false
 
+    /** Type parameters of the reactor being generated: they may shadow a DSL type (`In`). */
+    private var typeNames = Set.empty[String]
+
+    /** The DSL type `name[t]` (`In`, `Action`, ...) of a field, expanded if a type parameter
+      * shadows `name`: `In`, `Out` and `Multi` are aliases in `Reactor`, the others are in package
+      * `reactors`.
+      */
+    private def dsl(name: String, t: String): String =
+      val full = Map("In" -> "Input", "Out" -> "Output", "Multi" -> "MultiPort")
+      if !typeNames(name) then s"$name[$t]"
+      else
+        full.get(name).fold(s"reactors.$name[$t]")(c => s"reactors.$c[$t] { type Group = Member }")
+
     /** The federates of the `federated reactor` being generated, by name. */
     private var federates = Map.empty[String, ast.Instantiation]
 
@@ -478,6 +492,7 @@ object ScalaGenerator:
       val tnames = tparams.map(typeParamName)
       val tp = if tparams.isEmpty then "" else tparams.mkString("[", ", ", "]")
       val tn = if tnames.isEmpty then "" else tnames.mkString("[", ", ", "]")
+      typeNames = tnames.toSet
       val baseRefs = directBases(r, file)
       val inherited = baseRefs.flatMap(b => allParams(b.cls, b.file)).map(_.name).toSet
       val params = allParams(r, file).map { p =>
@@ -581,7 +596,7 @@ object ScalaGenerator:
             a.policy.map(_.stripPrefix("\"").stripSuffix("\"")).getOrElse("defer").capitalize
           line(
             ind,
-            s"val ${ident(a.name)} = actionNamed[$t](${lit(a.name)}, $physical, $md, $msp, Policy.$pol, ${lit(a.tpe.fold("")(TypeText.of))})"
+            s"val ${ident(a.name)}: ${dsl("Action", t)} = actionNamed[$t](${lit(a.name)}, $physical, $md, $msp, Policy.$pol, ${lit(a.tpe.fold("")(TypeText.of))})"
           )
           sources(ind, ident(a.name), "minDelay" -> a.minDelay, "minSpacing" -> a.minSpacing)
         case st: ast.StateVar =>
@@ -593,10 +608,12 @@ object ScalaGenerator:
               err(s"state ${st.name} needs an initial value in Scala", st.pos)
               "???"
           val targ = t.fold("")(x => s"[$x]")
+          // Explicit field types: safe mode cannot infer some (for example with `Vector`).
+          val ann = t.fold("")(x => s": ${dsl("State", x)}")
           val src = st.init.fold("")(initSource)
           line(
             ind,
-            s"val ${ident(st.name)} = stateNamed$targ(${lit(st.name)}, () => $i, ${st.reset}, ${lit(st.tpe.fold("")(TypeText.of))}, ${lit(src)})"
+            s"val ${ident(st.name)}$ann = stateNamed$targ(${lit(st.name)}, () => $i, ${st.reset}, ${lit(st.tpe.fold("")(TypeText.of))}, ${lit(src)})"
           )
         case _ => ()
       }
@@ -665,12 +682,13 @@ object ScalaGenerator:
       w match
         case None =>
           val f = if isInput then "inputNamed" else "outputNamed"
-          line(ind, s"val ${ident(n)} = $f[$st](${lit(n)}, $lfT)")
+          val ft = dsl(if isInput then "In" else "Out", st)
+          line(ind, s"val ${ident(n)}: $ft = $f[$st](${lit(n)}, $lfT)")
         case Some(ws) =>
           val (e, src) = widthExpr(ws, pos, s)
           line(
             ind,
-            s"val ${ident(n)} = multiportNamed[$st](${lit(n)}, $lfT, $isInput, $e, ${lit(src)})"
+            s"val ${ident(n)}: ${dsl("Multi", st)} = multiportNamed[$st](${lit(n)}, $lfT, $isInput, $e, ${lit(src)})"
           )
 
     private def instance(ind: Int, i: ast.Instantiation): Unit =
@@ -780,7 +798,7 @@ object ScalaGenerator:
           )
           line(
             ind,
-            s"val ${ident(a.name)} = superviseNamed(${lit(a.name)}, $children, Strategy(${args.mkString(", ")})).faults"
+            s"val ${ident(a.name)}: ${dsl("Action", "Vector[Fault]")} = superviseNamed(${lit(a.name)}, $children, Strategy(${args.mkString(", ")})).faults"
           )
 
     private def connection(ind: Int, c: ast.Connection, s: Scope): Unit =
@@ -953,6 +971,8 @@ object ScalaGenerator:
       if src.nonEmpty then head ++= s".uses(${src.mkString(", ")})"
       if eff.nonEmpty then head ++= s".effects(${eff.mkString(", ")})"
       r.name.foreach(n => head ++= s".named(${lit(n)})")
+      // `@physical`: the body may read physical time (opt-in; a deviation from upstream LF).
+      if r.attributes.exists(_.name == "physical") && !r.mutation then head ++= ".withPhysicalTime"
       val pure = r.attributes.exists(_.name == "pure")
       val dl = r.deadline.map(d => (expr(d.delay, asTime = true), d.code))
       val dlSrc = r.deadline
@@ -1045,7 +1065,7 @@ object ScalaGenerator:
         line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
         line(
           1,
-          s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.$run(program(), config, args)"
+          s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.$run(program(), config, args.toList)"
         )
       else
         line(1, "val params: Vector[LfOptions.Param] = Vector(")
@@ -1061,7 +1081,7 @@ object ScalaGenerator:
         line(2, s"${ident(name)}(${args.mkString(", ")})")
         line(
           1,
-          s"def main(args: Array[String]): Unit =\n    ${o.runtime}.LfMain.$run(params, o => program(o), config, args)"
+          s"def main(args: Array[String]): Unit =\n    ${o.runtime}.LfMain.$run(params, o => program(o), config, args.toList)"
         )
 
     /** Main parameters that set a port or bank width, also through parameters passed down unchanged

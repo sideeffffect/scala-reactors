@@ -17,13 +17,13 @@ reactor Print(scale: Int = 1) {
   reaction(in) {=
     var expected = 42
     for j <- 0 until 2 do
-      if in(j).get != expected then throw AssertionError(s"Expected $expected, got ${in(j).get}.")
+      if in(j).get != expected then throw ReactorError(s"Expected $expected, got ${in(j).get}.")
       expected *= 2
     received.set(true)
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("No input.")
+    if !received.get then throw ReactorError("No input.")
   =}
 }
 

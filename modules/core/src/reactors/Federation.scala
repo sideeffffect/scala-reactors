@@ -4,9 +4,11 @@ import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets.UTF_8
 
 /** Network address of a federate or of the RTI. Port 0 lets the transport choose. */
+@caps.assumeSafe
 final case class Host(address: String, port: Int = Host.DefaultPort) derives CanEqual:
   override def toString: String = s"$address:$port"
 
+@caps.assumeSafe
 object Host:
   /** Default RTI port of reactor-c. */
   val DefaultPort: Int = 15045
@@ -15,6 +17,7 @@ object Host:
   val local: Host = Host("localhost", 0)
 
 /** LF target property `coordination`. */
+@caps.assumeSafe
 enum Coordination derives CanEqual:
   /** Federates talk directly; `maxwait` and `absent_after` bound the waits (PTIDES style). */
   case Decentralized
@@ -23,10 +26,12 @@ enum Coordination derives CanEqual:
   case Centralized
 
 /** Serialization of values that cross a federate boundary. A link needs one at compile time. */
+@caps.assumeSafe
 trait Codec[T]:
   def encode(v: T): Array[Byte]
   def decode(bytes: Array[Byte]): T
 
+@caps.assumeSafe
 object Codec:
   def apply[T](using c: Codec[T]): Codec[T] = c
 
@@ -49,6 +54,7 @@ object Codec:
   given Codec[Unit] = instance(_ => Array.emptyByteArray, _ => ())
 
 /** What a fault that no supervisor handles does in a federate. */
+@caps.assumeSafe
 enum OnUnhandledFault derives CanEqual:
   /** The whole federation stops at one tag (stop consensus; feature 019, this project's default).
     */
@@ -63,6 +69,7 @@ enum OnUnhandledFault derives CanEqual:
 /** Placement and coordination contract of one federate. `maxwait = None`: wait forever for inputs
   * (the meaning of `@maxwait` on an enclave).
   */
+@caps.assumeSafe
 final case class FederateSpec(
     host: Host,
     maxwait: Option[Duration],
@@ -72,6 +79,7 @@ final case class FederateSpec(
 /** Some federates of a run failed (sent `Failed`, or their run threw); the others ran to their end.
   * reactor-c's RTI then exits with an error. Indexed by federate.
   */
+@caps.assumeSafe
 final case class FederationFailed(failed: Map[Int, Throwable], results: Map[Int, RunResult])
     extends RuntimeException(
       failed.toVector
@@ -80,6 +88,7 @@ final case class FederationFailed(failed: Map[Int, Throwable], results: Map[Int,
         .mkString("; ")
     )
 
+@caps.assumeSafe
 object FederationFailed:
   /** The results of a run, or [[FederationFailed]] if a federate failed. */
   def collect(
@@ -98,11 +107,13 @@ object FederationFailed:
 /** Contract of a connection between federates: how values travel and how long a receiver waits for
   * one at a tag it has already started.
   */
+@caps.assumeSafe
 final case class LinkSpec(codec: Codec[Any], absentAfter: Duration)
 
 /** A federate: a top-level instance of a [[Federation]] that runs in its own program. Its ports are
   * reachable only through [[out]] and [[in]], which [[Federation.link]] requires.
   */
+@caps.assumeSafe
 final class Federate[R <: Reactor] private[reactors] (val reactor: R):
   def name: String = reactor.name
   def spec: FederateSpec = reactor.federateSpec.getOrElse(FederateSpec(Host.local, None))
@@ -110,6 +121,7 @@ final class Federate[R <: Reactor] private[reactors] (val reactor: R):
   def in[T](select: R => Input[T]): Federate.In[T] = Federate.In(select(reactor))
   override def toString: String = s"federate $name at ${spec.host}"
 
+@caps.assumeSafe
 object Federate:
   /** An output port of a federate, as seen from the federation. */
   final class Out[T] private[reactors] (val port: Output[T])
@@ -123,6 +135,7 @@ object Federate:
   * own. Run it with a runtime's `runFederation` (all federates in one JVM) or `runFederate` (one).
   * Coordination is centralized by default, as LF.
   */
+@caps.assumeSafe
 abstract class Federation(
     val coordination: Coordination = Coordination.Centralized,
     val rti: Host = Host("localhost", Host.DefaultPort)
@@ -170,3 +183,15 @@ abstract class Federation(
 
   private def spec[T](c: Codec[T], absentAfter: Duration): LinkSpec =
     LinkSpec(c.asInstanceOf[Codec[Any]], absentAfter)
+
+// Companions, so that safe code may call the synthetic `apply`.
+@caps.assumeSafe
+object FederateSpec
+@caps.assumeSafe
+object LinkSpec
+@caps.assumeSafe
+object Coordination
+@caps.assumeSafe
+object OnUnhandledFault
+@caps.assumeSafe
+object Federation

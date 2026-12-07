@@ -20,5 +20,5 @@ main reactor {
     add.b.set(2L)
   =}
 
-  reaction(add.sum) {= if add.sum.get != 42L then throw AssertionError(s"Got ${add.sum.get}.") =}
+  reaction(add.sum) {= if add.sum.get != 42L then throw ReactorError(s"Got ${add.sum.get}.") =}
 }

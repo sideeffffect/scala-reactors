@@ -15,7 +15,8 @@ reactor Spacer {
     a.schedule(3, 101.ms)
   =}
 
-  reaction(a) -> out {=
+  // The deadline handler writes `late`, so the reaction declares it.
+  reaction(a) -> out, late {=
     out.set(a.get)
   =} deadline(1 h) {=
     late.set("late")

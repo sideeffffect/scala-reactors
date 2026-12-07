@@ -21,22 +21,22 @@ reactor R4 {
   state received: Int = 0
 
   reaction(in) {=
-    if in.values.flatten.size != 3 then throw AssertionError(s"in = ${in.values}")
+    if in.values.flatten.size != 3 then throw ReactorError(s"in = ${in.values}")
     received.set(received.get + 1)
   =}
 
   reaction(in2) {=
-    if in2.values.flatten.size != 3 then throw AssertionError(s"in2 = ${in2.values}")
+    if in2.values.flatten.size != 3 then throw ReactorError(s"in2 = ${in2.values}")
     received.set(received.get + 1)
   =}
 
   reaction(in3) {=
-    if in3.values.flatten.size != 2 then throw AssertionError(s"in3 = ${in3.values}")
+    if in3.values.flatten.size != 2 then throw ReactorError(s"in3 = ${in3.values}")
     received.set(received.get + 1)
   =}
 
   reaction(shutdown) {=
-    if received.get != 3 then throw AssertionError(s"Expected 3 reactions, got ${received.get}.")
+    if received.get != 3 then throw ReactorError(s"Expected 3 reactions, got ${received.get}.")
   =}
 }
 

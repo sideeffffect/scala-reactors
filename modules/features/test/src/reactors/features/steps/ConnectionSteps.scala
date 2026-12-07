@@ -29,8 +29,8 @@ object ConnectionSteps:
   final class BusyEmit(busy: Duration) extends Reactor:
     val out = output[Int]
     val sentAt = output[Long]
-    reaction(startup).named("busy")(Thread.sleep(busy.toNanos / 1000000L))
-    reaction(startup).effects(out, sentAt).named("send") {
+    reaction(startup).named("busy").withPhysicalTime(sleep(busy))
+    reaction(startup).effects(out, sentAt).named("send").withPhysicalTime {
       sentAt.set(physicalTime - startTime)
       out.set(42)
     }

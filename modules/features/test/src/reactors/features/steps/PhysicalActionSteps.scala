@@ -23,10 +23,10 @@ final class PhysicalProbe(
 ) extends Reactor:
   val a: Action[Int] = actionNamed[Int]("a", true, minDelay, spacing, policy, "Int")
   val l: Action[Int] = actionNamed[Int]("l", false, Duration.Zero, None, Policy.Defer, "Int")
-  val out: Output[Int] = outputNamed[Int]("out", "Int")
+  val out: Out[Int] = outputNamed[Int]("out", "Int")
   val handled: java.util.concurrent.Semaphore = java.util.concurrent.Semaphore(0)
   atStartup.foreach { v =>
-    reaction(startup).effects(a) {
+    reaction(startup).effects(a).withPhysicalTime {
       sleep(sleeps._1)
       a.schedule(v)
       sleep(sleeps._2)

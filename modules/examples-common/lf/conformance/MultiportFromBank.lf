@@ -15,12 +15,12 @@ reactor Destination(port_width: Int = 3) {
 
   reaction(in) {=
     for i <- 0 until in.width do
-      if in(i).get != i then throw AssertionError(s"Expected $i, got ${in(i).get}.")
+      if in(i).get != i then throw ReactorError(s"Expected $i, got ${in(i).get}.")
     received.set(true)
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("Destination received no input!")
+    if !received.get then throw ReactorError("Destination received no input!")
   =}
 }
 

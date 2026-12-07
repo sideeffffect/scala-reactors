@@ -20,11 +20,11 @@ reactor Sink(width: Int = 4) {
       if in(idx).isPresent then
         received.set(true)
         if in(idx).get != 4 - idx then
-          throw AssertionError(s"Expected ${4 - idx}, got ${in(idx).get}.")
+          throw ReactorError(s"Expected ${4 - idx}, got ${in(idx).get}.")
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("Sink received no data.")
+    if !received.get then throw ReactorError("Sink received no data.")
   =}
 }
 

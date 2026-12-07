@@ -12,8 +12,8 @@ object EnclaveUpstream:
   final class PhysSrc extends Reactor:
     val t = timer(Duration.Zero)
     val out = output[Long]
-    reaction(t).effects(out) {
-      Thread.sleep(100)
+    reaction(t).effects(out).withPhysicalTime {
+      sleep(100.ms)
       out.set(elapsed.toNanos)
     }
 
@@ -36,8 +36,8 @@ object EnclaveUpstream:
   final class BlockingReactor extends Reactor:
     val out = output[Int]
     val t = timer(Duration.Zero, 500.ms)
-    reaction(t).effects(out) {
-      Thread.sleep(500)
+    reaction(t).effects(out).withPhysicalTime {
+      sleep(500.ms)
       out.set(42)
     }
 

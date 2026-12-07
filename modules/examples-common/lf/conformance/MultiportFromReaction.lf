@@ -9,12 +9,12 @@ reactor Destination(width: Int = 1) {
 
   reaction(in) {=
     val sum = in.values.flatten.sum
-    if sum != s.get then throw AssertionError(s"Expected ${s.get}, got $sum.")
+    if sum != s.get then throw ReactorError(s"Expected ${s.get}, got $sum.")
     s.set(s.get + 16)
   =}
 
   reaction(shutdown) {=
-    if s.get <= 6 then throw AssertionError("Destination received no input!")
+    if s.get <= 6 then throw ReactorError("Destination received no input!")
   =}
 }
 
@@ -25,10 +25,10 @@ main reactor MultiportFromReaction(width: Int = 4) {
 
   reaction(t) -> b.in {=
     for i <- 0 until b.in.width do
-      if b.in(i).isPresent then throw AssertionError(s"b.in[$i] is present before set.")
+      if b.in(i).isPresent then throw ReactorError(s"b.in[$i] is present before set.")
       b.in(i).set(s.get)
-      if !b.in(i).isPresent then throw AssertionError(s"b.in[$i] is absent after set.")
-      if b.in(i).get != s.get then throw AssertionError(s"b.in[$i] does not read back.")
+      if !b.in(i).isPresent then throw ReactorError(s"b.in[$i] is absent after set.")
+      if b.in(i).get != s.get then throw ReactorError(s"b.in[$i] does not read back.")
       s.set(s.get + 1)
   =}
 }

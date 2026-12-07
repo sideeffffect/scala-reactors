@@ -17,11 +17,11 @@ reactor R(bank_index: Int = 0) {
       if in(i).isPresent then
         received.set(true)
         if in(i).get != bank_index * 2 + i then
-          throw AssertionError(s"Expected ${bank_index * 2 + i}, got ${in(i).get}.")
+          throw ReactorError(s"Expected ${bank_index * 2 + i}, got ${in(i).get}.")
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("Received no input.")
+    if !received.get then throw ReactorError("Received no input.")
   =}
 }
 
@@ -41,10 +41,10 @@ main reactor {
       if s(j).out(i).isPresent then
         received.set(true)
         if s(j).out(i).get != j * 2 + i then
-          throw AssertionError(s"Expected ${j * 2 + i}, got ${s(j).out(i).get}.")
+          throw ReactorError(s"Expected ${j * 2 + i}, got ${s(j).out(i).get}.")
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("Received no input.")
+    if !received.get then throw ReactorError("Received no input.")
   =}
 }

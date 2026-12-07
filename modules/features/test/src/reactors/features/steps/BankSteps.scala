@@ -10,24 +10,24 @@ import reactors.features.{Steps, World}
 
 /** Writes its bank index on `out` at startup. */
 final class BankIndexSource extends Reactor:
-  val out: Output[Int] = outputNamed("out", "Int")
+  val out: Out[Int] = outputNamed("out", "Int")
   reaction(startup).effects(out)(out.set(bankIndex.getOrElse(-1)))
 
 /** Writes `value` on `out` at startup. */
 final class BankValueSource(value: Int) extends Reactor:
-  val out: Output[Int] = outputNamed("out", "Int")
+  val out: Out[Int] = outputNamed("out", "Int")
   reaction(startup).effects(out)(out.set(value))
 
 /** At startup writes `10 * index + j` on each channel `j` of `out` that is in `only`. */
 final class BankMultiSource(index: Int, width: Int, only: Set[Int]) extends Reactor:
-  val out: MultiPort[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
+  val out: Multi[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
   reaction(startup).effects(out)(only.foreach(j => out(j).set(10 * index + j)))
 
 /** Reads a multiport: writes the channel values (`-` when absent) and the present channels. */
 final class BankGather(width: Int) extends Reactor:
-  val in: MultiPort[Int] = multiportNamed("in", "Int", isInput = true, width, width.toString)
-  val got: Output[String] = outputNamed("got", "String")
-  val present: Output[String] = outputNamed("present", "String")
+  val in: Multi[Int] = multiportNamed("in", "Int", isInput = true, width, width.toString)
+  val got: Out[String] = outputNamed("got", "String")
+  val present: Out[String] = outputNamed("present", "String")
   reaction(in).effects(got, present) {
     got.set(in.values.map(_.fold("-")(_.toString)).mkString(", "))
     present.set(in.presentChannels.mkString(", "))
@@ -35,9 +35,9 @@ final class BankGather(width: Int) extends Reactor:
 
 /** A member of a mesh: sends `10 * idx + j` on channel `j`, writes what it receives. */
 final class BankNode(idx: Int, n: Int) extends Reactor:
-  val in: MultiPort[Int] = multiportNamed("in", "Int", isInput = true, n, n.toString)
-  val out: MultiPort[Int] = multiportNamed("out", "Int", isInput = false, n, n.toString)
-  val got: Output[String] = outputNamed("got", "String")
+  val in: Multi[Int] = multiportNamed("in", "Int", isInput = true, n, n.toString)
+  val out: Multi[Int] = multiportNamed("out", "Int", isInput = false, n, n.toString)
+  val got: Out[String] = outputNamed("got", "String")
   reaction(startup).effects(out)((0 until n).foreach(j => out(j).set(10 * idx + j)))
   reaction(in).effects(got)(got.set(in.values.map(_.fold("-")(_.toString)).mkString(", ")))
 
@@ -71,10 +71,12 @@ final class BankGrandchildWriter extends Reactor:
   val h: BankHolder = childNamed("h", BankHolder())
   reaction(startup).effects(h.test.ports(_.in))(h.test.members.foreach(_.in.set(1)))
 
-/** A reaction that writes the inputs of its child bank without declaring them. */
+/** A reaction that writes the inputs of its child bank without declaring them. The compiler rejects
+  * that for a static effect list; with `dynamicEffects` only the engine checks it.
+  */
 final class BankUndeclaredWriter extends Reactor:
   val test: Bank[BankUpstream.TestCount] = bankNamed("test", 2)(_ => BankUpstream.TestCount())
-  reaction(startup)(test.members.foreach(_.in.set(1)))
+  reaction(startup).dynamicEffects()(test.members.foreach(_.in.set(1)))
 
 /** Steps of `features/011-banks-and-multiports`. */
 trait BankSteps extends World:

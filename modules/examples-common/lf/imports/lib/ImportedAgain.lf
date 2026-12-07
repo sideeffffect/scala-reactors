@@ -11,7 +11,7 @@ reactor ImportedAgain {
   output got: Int
 
   reaction(x) -> got {=
-    if x.get != 42 then throw AssertionError(s"Expected input to be 42. Got: ${x.get}.")
+    if x.get != 42 then throw ReactorError(s"Expected input to be 42. Got: ${x.get}.")
     got.set(x.get)
   =}
 }

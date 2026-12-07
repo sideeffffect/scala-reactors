@@ -6,8 +6,10 @@ target Scala
 reactor Source(execution_time: time = 100 ms) {
   output out: Int
 
+  // `@physical`: the body reads physical time (`sleep`, LF `lf_sleep`); opt-in in this project.
+  @physical
   reaction(startup) -> out {=
-    Thread.sleep(execution_time.toNanos / 1000000L)
+    sleep(execution_time)
     out.set(42)
   =}
 }
@@ -21,7 +23,7 @@ reactor Print(deadline_time: time = 50 ms, expect_violation: Int = 1) {
 
   reaction(shutdown) -> violated {=
     if violation_detected.get != expect_violation then
-      throw AssertionError(s"Expected expect_violation=$expect_violation but got ${violation_detected.get}.")
+      throw ReactorError(s"Expected expect_violation=$expect_violation but got ${violation_detected.get}.")
     violated.set(violation_detected.get)
   =}
 }

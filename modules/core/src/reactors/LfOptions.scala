@@ -4,6 +4,7 @@ package reactors
   * `--trace`, and `--<param> value [unit]` for parameters of the main reactor. Each runtime module
   * has an `LfMain` that uses them.
   */
+@caps.assumeSafe
 object LfOptions:
 
   def parse(base: RunConfig, args: List[String]): Either[String, RunConfig] = args match

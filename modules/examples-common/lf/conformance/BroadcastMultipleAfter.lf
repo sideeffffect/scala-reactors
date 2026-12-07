@@ -15,13 +15,13 @@ reactor Destination(bank_index: Int = 0) {
 
   reaction(in) {=
     val expected = bank_index % 3 + 1
-    if in.get != expected then throw AssertionError(s"Expected $expected, got ${in.get}.")
-    if elapsed != 1.sec then throw AssertionError(s"Expected input after 1 s, got $elapsed.")
+    if in.get != expected then throw ReactorError(s"Expected $expected, got ${in.get}.")
+    if elapsed != 1.sec then throw ReactorError(s"Expected input after 1 s, got $elapsed.")
     received.set(true)
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError(s"Destination $bank_index received no input!")
+    if !received.get then throw ReactorError(s"Destination $bank_index received no input!")
   =}
 }
 

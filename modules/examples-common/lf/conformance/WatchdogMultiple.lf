@@ -9,10 +9,10 @@ reactor WithWatchdog {
 
   reaction(watch) {=
     cnt.set(cnt.get + 1)
-    if elapsed != 10.ms then throw AssertionError(s"Watchdog triggered at $elapsed, expected 10 ms.")
+    if elapsed != 10.ms then throw ReactorError(s"Watchdog triggered at $elapsed, expected 10 ms.")
   =}
 
-  reaction(shutdown) {= if cnt.get != 1 then throw AssertionError("Watchdog did not time out.") =}
+  reaction(shutdown) {= if cnt.get != 1 then throw ReactorError("Watchdog did not time out.") =}
 }
 
 main reactor {

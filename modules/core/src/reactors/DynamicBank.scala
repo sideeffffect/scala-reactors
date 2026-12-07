@@ -3,6 +3,7 @@ package reactors
 /** A reactor that a [[DynamicBank]] creates for one request. It writes [[response]] once (at
   * startup or later); the bank then deletes it.
   */
+@caps.assumeSafe
 trait Responder[O] extends Reactor:
   def response: Output[O]
 
@@ -11,6 +12,7 @@ trait Responder[O] extends Reactor:
   * Responses of one tag leave on [[out]] in slot order; a responder is deleted one microstep after
   * its response. Built from one mutation, one reaction and a logical action.
   */
+@caps.assumeSafe
 final class DynamicBank[I, O](capacity: Int, make: I => Responder[O]) extends Reactor:
   require(capacity > 0, "capacity must be positive")
   val in: Input[I] = input[I]
@@ -53,6 +55,7 @@ final class DynamicBank[I, O](capacity: Int, make: I => Responder[O]) extends Re
     release.schedule(rs.map(_._1))
   }
 
+@caps.assumeSafe
 object DynamicBank:
 
   /** Collects the responses of the slots of a [[DynamicBank]], in slot order. */

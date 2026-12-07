@@ -22,14 +22,14 @@ reactor Receiver {
 
   reaction(in) {=
     val now = elapsed.toNanos
-    if in.get != cnt.get then throw AssertionError(s"recv=${in.get} exp=${cnt.get}")
-    if now != 0 && now - last.get != 50.ms.toNanos then throw AssertionError(s"now=$now last=${last.get}")
-    if elapsedTag.microstep != 0 then throw AssertionError(s"Microstep at $elapsedTag.")
+    if in.get != cnt.get then throw ReactorError(s"recv=${in.get} exp=${cnt.get}")
+    if now != 0 && now - last.get != 50.ms.toNanos then throw ReactorError(s"now=$now last=${last.get}")
+    if elapsedTag.microstep != 0 then throw ReactorError(s"Microstep at $elapsedTag.")
     last.set(now)
     cnt.set(cnt.get + 1)
   =}
 
-  reaction(shutdown) {= if cnt.get != 41 then throw AssertionError(s"Got ${cnt.get} events.") =}
+  reaction(shutdown) {= if cnt.get != 41 then throw ReactorError(s"Got ${cnt.get} events.") =}
 }
 
 main reactor {

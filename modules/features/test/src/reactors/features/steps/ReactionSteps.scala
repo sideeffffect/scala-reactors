@@ -45,15 +45,22 @@ object ReactionSteps:
       log.set(s"$s, ${in.getOption.fold("absent")(_.toString)}, ${out.get}")
     }
 
+  /** Reads `in` without declaring it. In the body it is a compile error, so a helper reads it:
+    * `BodyCheck` sees only the body, and the engine's run-time check catches it.
+    */
   final class BadRead extends Reactor:
     val in = input[Int]
     val out = output[Int]
-    reaction(startup).effects(out)(out.set(in.getOption.getOrElse(0)))
+    private def peek(using Ctx[Nothing]): Int = in.getOption.getOrElse(0)
+    reaction(startup).effects(out)(out.set(peek))
 
+  /** Writes `out` without declaring it: a compile error with `effects`, so the effect list is
+    * dynamic and the engine's run-time check catches it.
+    */
   final class BadWrite extends Reactor:
     val in = input[Int]
     val out = output[Int]
-    reaction(startup)(out.set(1))
+    reaction(startup).dynamicEffects()(out.set(1))
 
   final class Writes7 extends Reactor:
     val out = output[Int]
@@ -64,7 +71,9 @@ object ReactionSteps:
 
   final class StateThief extends Reactor:
     val c = child(Counter())
-    reaction(startup)(c.count.set(5))
+    // In the body this is a compile error; through a helper only the engine catches it.
+    private def steal(using Ctx[Nothing]): Unit = c.count.set(5)
+    reaction(startup)(steal)
 
   final class Boom(msg: String) extends Reactor:
     reaction(startup)(throw IllegalStateException(msg))

@@ -9,11 +9,11 @@ reactor T(expected: Int = 0) {
 
   reaction(z) {=
     received.set(true)
-    if z.get != expected then throw AssertionError(s"Expected $expected, got ${z.get}.")
+    if z.get != expected then throw ReactorError(s"Expected $expected, got ${z.get}.")
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("No input received")
+    if !received.get then throw ReactorError("No input received")
   =}
 }
 

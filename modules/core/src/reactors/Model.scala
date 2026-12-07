@@ -7,15 +7,22 @@ import scala.collection.mutable.ArrayBuffer
 // Reference kinds used in reaction signatures.
 
 /** Can appear in the trigger list of a reaction. */
+@caps.assumeSafe
 sealed trait TriggerRef
 
 /** Can appear in the `uses` (sources) list of a reaction. */
+@caps.assumeSafe
 sealed trait SourceRef
 
-/** Can appear in the effects list of a reaction. */
-sealed trait EffectRef
+/** Can appear in the effects list of a reaction. `Key`: what declaring it permits (the body gets
+  * `Ctx[Key]`); the element itself, or the bank for the ports of a bank.
+  */
+@caps.assumeSafe
+sealed trait EffectRef:
+  type Key
 
 /** A declared element of a reactor. */
+@caps.assumeSafe
 sealed trait Element:
   def name: String
   def owner: Reactor
@@ -24,16 +31,46 @@ sealed trait Element:
   def mode: Option[Mode]
   def fqn: String = s"${owner.fqn}.$name"
 
+@caps.assumeSafe
 object Element:
   /** Elements compare by identity. */
   given CanEqual[Element, Element] = CanEqual.derived
 
 /** One or more port channels, in connection order. */
+@caps.assumeSafe
 sealed trait PortSet[T] extends TriggerRef with SourceRef with EffectRef:
   def channels: Vector[Port[T]]
   def width: Int = channels.size
 
+/** Several channels, read and written by index: a multiport, the ports of a bank. */
+@caps.assumeSafe
+sealed trait Channels[T] extends PortSet[T]:
+
+  /** What else permits writing all channels (see [[Port.Group]]). */
+  type Group
+
+  /** Channel `i`: declaring this set (or its [[Group]]) as an effect permits writing it. */
+  def apply(i: Int): Port[T] { type Group = Channels.this.Key & Channels.this.Group } =
+    channels(i).asInstanceOf[Port[T] { type Group = Channels.this.Key & Channels.this.Group }]
+
+  /** All channels, as [[apply]] gives them. */
+  def all: Vector[Port[T] { type Group = Channels.this.Key & Channels.this.Group }] =
+    channels.asInstanceOf[Vector[Port[T] { type Group = Channels.this.Key & Channels.this.Group }]]
+
+  /** Values of all channels at the current tag. */
+  def values(using c: Ctx[Nothing]): Vector[Option[T]] = channels.map(c.rc.read)
+  def isPresent(using c: Ctx[Nothing]): Boolean = channels.exists(c.rc.read(_).isDefined)
+
+  /** Indices of present channels. */
+  def presentChannels(using c: Ctx[Nothing]): Vector[Int] =
+    channels.indices.filter(i => c.rc.read(channels(i)).isDefined).toVector
+  def getOption(i: Int)(using c: Ctx[Nothing]): Option[T] = c.rc.read(channels(i))
+
+  /** Sets channel `i`. Only in a reaction that declares this set as an effect. */
+  def set(i: Int, v: T)(using c: Ctx[Key & Group]): Unit = c.rc.write(channels(i), v)
+
 /** A single port channel. */
+@caps.assumeSafe
 sealed abstract class Port[T](
     val name: String,
     val owner: Reactor,
@@ -45,24 +82,34 @@ sealed abstract class Port[T](
   def channels: Vector[Port[T]] = Vector(this)
   def isInput: Boolean
 
+  type Key = this.type
+
+  /** What else permits writing this port: the multiport it is a channel of (`m(i)`), or the bank
+    * of the reactor that owns it (`b(i).in`, see [[Reactor.Member]]).
+    */
+  type Group
+
   /** Value at the current tag, if present. */
-  def getOption(using ctx: ReactionContext): Option[T] = ctx.read(this)
+  def getOption(using c: Ctx[Nothing]): Option[T] = c.rc.read(this)
 
   /** Value at the current tag. Fails if absent. */
-  def get(using ctx: ReactionContext): T =
-    ctx
+  def get(using c: Ctx[Nothing]): T =
+    c.rc
       .read(this)
-      .getOrElse(throw ReactorError(s"port $fqn is absent at ${ctx.tag.relativeTo(ctx.startTime)}"))
-  def isPresent(using ctx: ReactionContext): Boolean = ctx.read(this).isDefined
+      .getOrElse(throw ReactorError(s"port $fqn is absent at ${c.tag.relativeTo(c.startTime)}"))
+  def isPresent(using c: Ctx[Nothing]): Boolean = c.rc.read(this).isDefined
 
-  /** Makes the port present with value `v` at the current tag. */
-  def set(v: T)(using ctx: ReactionContext): Unit = ctx.write(this, v)
+  /** Makes the port present with value `v` at the current tag. Only in a reaction that declares
+    * this port (or its [[Group]]) as an effect: a compile error otherwise.
+    */
+  def set(v: T)(using c: Ctx[this.type & Group]): Unit = c.rc.write(this, v)
 
   /** Pure form of [[set]]. */
-  def :=(v: T): Effects = Effects(Vector(Effect.SetPort(this, v)))
+  def :=(v: T): Effects[this.type & Group] = Effects(Vector(Effect.SetPort(this, v)))
 
   override def toString: String = fqn
 
+@caps.assumeSafe
 final class Input[T] private[reactors] (
     name: String,
     owner: Reactor,
@@ -71,6 +118,7 @@ final class Input[T] private[reactors] (
 ) extends Port[T](name, owner, typeName, multiport):
   def isInput = true
 
+@caps.assumeSafe
 final class Output[T] private[reactors] (
     name: String,
     owner: Reactor,
@@ -80,6 +128,7 @@ final class Output[T] private[reactors] (
   def isInput = false
 
 /** A multiport: `input[4] in: T`. */
+@caps.assumeSafe
 final class MultiPort[T] private[reactors] (
     val name: String,
     val owner: Reactor,
@@ -87,41 +136,36 @@ final class MultiPort[T] private[reactors] (
     val isInput: Boolean,
     w: Int,
     val widthSource: String
-) extends PortSet[T]
+) extends Channels[T]
     with Element:
+  type Key = this.type
   def mode: Option[Mode] = None
   val channels: Vector[Port[T]] = Vector.tabulate(w) { i =>
     if isInput then Input[T](s"$name[$i]", owner, typeName, Some(this -> i))
     else Output[T](s"$name[$i]", owner, typeName, Some(this -> i))
   }
-  def apply(i: Int): Port[T] = channels(i)
-
-  /** Values of all channels at the current tag. */
-  def values(using ctx: ReactionContext): Vector[Option[T]] = channels.map(ctx.read)
-  def isPresent(using ctx: ReactionContext): Boolean = channels.exists(ctx.read(_).isDefined)
-
-  /** Indices of present channels. */
-  def presentChannels(using ctx: ReactionContext): Vector[Int] =
-    channels.indices.filter(i => ctx.read(channels(i)).isDefined).toVector
   override def toString: String = fqn
 
 /** The same port selected in every member of a bank: `b.out` in LF. */
+@caps.assumeSafe
 final class BankPorts[T] private[reactors] (
     val bank: Bank[?],
     val portName: String,
     val channels: Vector[Port[T]]
-) extends PortSet[T]:
+) extends Channels[T]:
+  type Key = this.type
   override def toString: String = s"${bank.name}.$portName"
 
 /** LF `interleaved(b.out)`: port-major order of a bank port set. */
-final class Interleaved[T] private[reactors] (val inner: BankPorts[T]) extends PortSet[T]:
+@caps.assumeSafe
+final class Interleaved[T] private[reactors] (val inner: BankPorts[T]) extends Channels[T]:
+  type Key = inner.Key
   val channels: Vector[Port[T]] =
     val n = inner.bank.width
     val perMember = if n == 0 then 0 else inner.channels.size / n
     Vector.tabulate(perMember, n)((p, b) => inner.channels(b * perMember + p)).flatten
 
-def interleaved[T](ps: BankPorts[T]): Interleaved[T] = Interleaved(ps)
-
+@caps.assumeSafe
 final class Timer private[reactors] (
     val name: String,
     val owner: Reactor,
@@ -130,13 +174,15 @@ final class Timer private[reactors] (
     val period: Option[Duration]
 ) extends Element
     with TriggerRef:
-  def isPresent(using ctx: ReactionContext): Boolean = ctx.timerPresent(this)
+  def isPresent(using c: Ctx[Nothing]): Boolean = c.rc.timerPresent(this)
   override def toString: String = fqn
 
 /** Spacing policy of an action with a `min_spacing`. */
+@caps.assumeSafe
 enum Policy derives CanEqual:
   case Defer, Drop, Replace, Update
 
+@caps.assumeSafe
 final class Action[T] private[reactors] (
     val name: String,
     val owner: Reactor,
@@ -149,25 +195,30 @@ final class Action[T] private[reactors] (
 ) extends Element
     with TriggerRef
     with EffectRef:
-  def getOption(using ctx: ReactionContext): Option[T] = ctx.readAction(this)
-  def get(using ctx: ReactionContext): T =
-    ctx
+  type Key = this.type
+  def getOption(using c: Ctx[Nothing]): Option[T] = c.rc.readAction(this)
+  def get(using c: Ctx[Nothing]): T =
+    c.rc
       .readAction(this)
       .getOrElse(
-        throw ReactorError(s"action $fqn is absent at ${ctx.tag.relativeTo(ctx.startTime)}")
+        throw ReactorError(s"action $fqn is absent at ${c.tag.relativeTo(c.startTime)}")
       )
-  def isPresent(using ctx: ReactionContext): Boolean = ctx.readAction(this).isDefined
+  def isPresent(using c: Ctx[Nothing]): Boolean = c.rc.readAction(this).isDefined
 
-  /** Schedules the action at `min_delay + extra` after the current tag. */
-  def schedule(v: T, extra: Duration = Duration.Zero)(using ctx: ReactionContext): Unit =
-    ctx.schedule(this, v, extra)
+  /** Schedules the action at `min_delay + extra` after the current tag. Only in a reaction that
+    * declares this action as an effect.
+    */
+  def schedule(v: T, extra: Duration = Duration.Zero)(using c: Ctx[this.type]): Unit =
+    c.rc.schedule(this, v, extra)
 
   /** Pure form of [[schedule]]. */
-  def scheduled(v: T, extra: Duration = Duration.Zero): Effects =
+  def scheduled(v: T, extra: Duration = Duration.Zero): Effects[this.type] =
     Effects(Vector(Effect.Schedule(this, v, extra)))
 
-  /** Thread-safe handle for a physical action, usable outside reactions. */
-  def handle(using ctx: ReactionContext): PhysicalHandle[T] = ctx.physicalHandle(this)
+  /** Thread-safe handle for a physical action, usable outside reactions. Only in a reaction that
+    * declares this action as an effect.
+    */
+  def handle(using c: Ctx[this.type]): PhysicalHandle[T] = c.rc.physicalHandle(this)
   override def toString: String = fqn
 
 /** LF `watchdog w(timeout) -> effects {= handler =}`: expires `timeout` after the logical time of
@@ -176,6 +227,7 @@ final class Action[T] private[reactors] (
   * fiber, mutually exclusive with the owner's reactions); in fast mode expiry is the logical time
   * reaching it.
   */
+@caps.assumeSafe
 final class Watchdog private[reactors] (
     val name: String,
     val owner: Reactor,
@@ -186,23 +238,26 @@ final class Watchdog private[reactors] (
 ) extends Element
     with TriggerRef
     with EffectRef:
+  type Key = this.type
 
-  /** Arms the watchdog: expiration = current logical time + timeout + extra. */
-  def start(extra: Duration = Duration.Zero)(using ctx: ReactionContext): Unit =
-    ctx.watchdogStart(this, extra)
+  /** Arms the watchdog: expiration = current logical time + timeout + extra. Only in a reaction
+    * that declares this watchdog as an effect.
+    */
+  def start(extra: Duration = Duration.Zero)(using c: Ctx[this.type]): Unit =
+    c.rc.watchdogStart(this, extra)
 
   /** Disarms the watchdog. */
-  def stop()(using ctx: ReactionContext): Unit = ctx.watchdogStop(this)
+  def stop()(using c: Ctx[this.type]): Unit = c.rc.watchdogStop(this)
 
   /** True in a reaction triggered by the expiry of this watchdog. */
-  def isPresent(using ctx: ReactionContext): Boolean = ctx.watchdogPresent(this)
+  def isPresent(using c: Ctx[Nothing]): Boolean = c.rc.watchdogPresent(this)
 
   /** Pure form of [[start]]. */
-  def started(extra: Duration = Duration.Zero): Effects =
+  def started(extra: Duration = Duration.Zero): Effects[this.type] =
     Effects(Vector(Effect.WatchdogStart(this, extra)))
 
   /** Pure form of [[stop]]. */
-  def stopped: Effects = Effects(Vector(Effect.WatchdogStop(this)))
+  def stopped: Effects[this.type] = Effects(Vector(Effect.WatchdogStop(this)))
   override def toString: String = fqn
 
 /** A supervisor of some children of `owner` (Erlang/OTP style, but deterministic). Faults of the
@@ -210,6 +265,7 @@ final class Watchdog private[reactors] (
   * microstep after the fault's tag with all faults of that tag in a fixed order. The strategy's
   * directive (restart, stop, ...) applies at defined tags. See [[Strategy]].
   */
+@caps.assumeSafe
 final class Supervisor private[reactors] (
     val name: String,
     val owner: Reactor,
@@ -230,9 +286,7 @@ final class Supervisor private[reactors] (
   private[reactors] def setDynamicChildren(cs: Vector[Reactor]): Unit = added = cs
   override def toString: String = fqn
 
-extension (a: Action[Unit])
-  def schedule()(using ctx: ReactionContext): Unit = ctx.schedule(a, (), Duration.Zero)
-
+@caps.assumeSafe
 final class State[T] private[reactors] (
     val name: String,
     val owner: Reactor,
@@ -242,17 +296,18 @@ final class State[T] private[reactors] (
     val typeName: String,
     val initSource: String
 ) extends Element:
-  def get(using ctx: ReactionContext): T = ctx.stateGet(this)
-  def apply()(using ctx: ReactionContext): T = ctx.stateGet(this)
-  def set(v: T)(using ctx: ReactionContext): Unit = ctx.stateSet(this, v)
-  def update(f: T => T)(using ctx: ReactionContext): Unit =
-    ctx.stateSet(this, f(ctx.stateGet(this)))
+  def get(using c: Ctx[Nothing]): T = c.rc.stateGet(this)
+  def apply()(using c: Ctx[Nothing]): T = c.rc.stateGet(this)
+  def set(v: T)(using c: Ctx[Nothing]): Unit = c.rc.stateSet(this, v)
+  def update(f: T => T)(using c: Ctx[Nothing]): Unit =
+    c.rc.stateSet(this, f(c.rc.stateGet(this)))
 
   /** Pure form of [[set]]. */
-  def :=(v: T): Effects = Effects(Vector(Effect.SetState(this, v)))
+  def :=(v: T): Effects[Nothing] = Effects(Vector(Effect.SetState(this, v)))
   override def toString: String = fqn
 
 /** A mode of a modal reactor. */
+@caps.assumeSafe
 final class Mode private[reactors] (val name: String, val owner: Reactor, val initial: Boolean)
     extends Element derives CanEqual:
   def mode: Option[Mode] = None
@@ -264,21 +319,26 @@ final class Mode private[reactors] (val name: String, val owner: Reactor, val in
   val history: ModeTransition = ModeTransition(this, history = true)
   override def toString: String = fqn
 
-final case class ModeTransition(mode: Mode, history: Boolean) extends EffectRef
+@caps.assumeSafe
+final case class ModeTransition(mode: Mode, history: Boolean) extends EffectRef:
+  type Key = this.type
 
+@caps.assumeSafe
 enum BuiltinKind derives CanEqual:
   case Startup, Shutdown, Reset
 
 /** `startup`, `shutdown` or `reset` of one reactor. */
+@caps.assumeSafe
 final class Builtin private[reactors] (val kind: BuiltinKind, val owner: Reactor)
     extends TriggerRef:
-  def isPresent(using ctx: ReactionContext): Boolean = ctx.builtinPresent(this)
+  def isPresent(using c: Ctx[Nothing]): Boolean = c.rc.builtinPresent(this)
   override def toString: String = s"${owner.fqn}.${kind.toString.toLowerCase}"
 
 /** A reaction body. */
+@caps.assumeSafe
 enum Body:
   case Imperative(run: ReactionContext -> Unit, code: String)
-  case Pure(run: View -> Effects, code: String)
+  case Pure(run: View -> Effects[Any], code: String)
 
   /** Declared without a body (LF reaction declaration). Does nothing. */
   case Empty
@@ -292,8 +352,10 @@ enum Body:
     case Empty            => ""
     case Mutate(_, s)     => s
 
+@caps.assumeSafe
 final case class Deadline(delay: Duration, handler: Option[Body])
 
+@caps.assumeSafe
 final class Reaction private[reactors] (
     val owner: Reactor,
     val mode: Option[Mode],
@@ -306,20 +368,18 @@ final class Reaction private[reactors] (
 ):
   private var dl: Option[Deadline] = None
   private var dlFault = false
+  private var phys = false
+
+  /** True if the body may read physical time (`withPhysicalTime`, LF `@physical`). */
+  def readsPhysicalTime: Boolean = phys
+  private[reactors] def markPhysical(): Reaction =
+    phys = true
+    this
   def deadline: Option[Deadline] = dl
   private var td: Option[Body] = None
 
   /** LF `tardy {= handler =}`: runs instead of the body when an input is tardy. */
   def tardyHandler: Option[Body] = td
-
-  /** LF `tardy {= handler =}`: runs instead of the body when a triggering or used input carries a
-    * tardy message (it came after its federate passed its tag). An empty handler only silences the
-    * error. `intendedTag(port)` gives the original tag.
-    */
-  inline def tardy(handler: ReactionContext ?-> Unit): Reaction =
-    setTardy(
-      Body.Imperative(c => handler(using c), SourceText.ofValue[ReactionContext ?-> Unit](handler))
-    )
 
   private[reactors] def setTardy(b: Body): Reaction =
     owner.checkOpen()
@@ -336,20 +396,6 @@ final class Reaction private[reactors] (
     setDeadline(Deadline(d, None))
     dlFault = true
     this
-
-  /** LF `deadline(d) {= handler =}`. */
-  inline def deadline(d: Duration)(handler: ReactionContext ?-> Unit): Reaction =
-    setDeadline(
-      Deadline(
-        d,
-        Some(
-          Body.Imperative(
-            c => handler(using c),
-            SourceText.ofValue[ReactionContext ?-> Unit](handler)
-          )
-        )
-      )
-    )
 
   /** LF `deadline(d)` without a handler: a scheduling hint only. */
   def deadlineHint(d: Duration): Reaction = setDeadline(Deadline(d, None))
@@ -374,36 +420,127 @@ final class Reaction private[reactors] (
   def fqn: String = s"${owner.fqn}.${label.getOrElse(s"reaction_${index + 1}")}"
   override def toString: String = fqn
 
-/** Builder returned by `reaction(triggers*)`. */
-final class ReactionBuilder private[reactors] (
+/** Which clocks a body may read: logical time only, or also physical time. */
+@caps.assumeSafe
+sealed trait Clock
+@caps.assumeSafe
+final abstract class LogicalClock extends Clock
+@caps.assumeSafe
+final abstract class PhysicalClock extends Clock
+
+/** The context of a body for clock `K` and effects `E`. */
+type CtxOf[K <: Clock, -E] = K match
+  case PhysicalClock => PhysicalCtx[E]
+  case LogicalClock  => Ctx[E]
+
+@caps.assumeSafe
+object Reaction:
+
+  /** A reaction whose body declared effects `E`: its deadline and tardy handlers get the same
+    * effects.
+    */
+  opaque type Of[E] <: Reaction = Reaction
+
+  object Of:
+    private[reactors] def apply[E](r: Reaction): Of[E] = r
+
+    extension [E](r: Of[E])
+      /** LF `deadline(d) {= handler =}`: the handler runs instead of the body when it is late. */
+      inline def deadline(d: Duration)(handler: PhysicalCtx[E] ?-> Unit): Of[E] =
+        r.setDeadline(
+          Deadline(
+            d,
+            Some(
+              Body.Imperative(
+                c => handler(using c),
+                BodyCheck.inspect[PhysicalCtx[E] ?-> Unit](handler, r)
+              )
+            )
+          )
+        )
+
+      /** LF `tardy {= handler =}`: runs instead of the body when a triggering or used input carries
+        * a tardy message (it came after its federate passed its tag). An empty handler only
+        * silences the error. `intendedTag(port)` gives the original tag.
+        */
+      inline def tardy(handler: PhysicalCtx[E] ?-> Unit): Of[E] =
+        r.setTardy(
+          Body.Imperative(c => handler(using c), BodyCheck.inspect[PhysicalCtx[E] ?-> Unit](handler, r))
+        )
+
+/** Builder returned by `reaction(triggers*)`. `E`: the declared effects (the body gets
+  * `Ctx[E]`); `K`: the clock the body may read ([[CtxOf]]).
+  */
+@caps.assumeSafe
+final class ReactionBuilder[E, K <: Clock] private[reactors] (
     owner: Reactor,
     triggers: Vector[TriggerRef],
     sources: Vector[SourceRef],
     effectRefs: Vector[EffectRef],
-    label: Option[String]
+    label: Option[String],
+    physical: Boolean
 ):
-  def uses(s: SourceRef*): ReactionBuilder =
-    ReactionBuilder(owner, triggers, sources ++ s, effectRefs, label)
-  def effects(e: EffectRef*): ReactionBuilder =
-    ReactionBuilder(owner, triggers, sources, effectRefs ++ e, label)
-  def named(n: String): ReactionBuilder =
-    ReactionBuilder(owner, triggers, sources, effectRefs, Some(n))
+  def uses(s: SourceRef*): ReactionBuilder[E, K] =
+    ReactionBuilder(owner, triggers, sources ++ s, effectRefs, label, physical)
 
-  /** Imperative body: reads and writes through the reaction context. */
-  inline def apply(body: ReactionContext ?-> Unit): Reaction =
-    register(Body.Imperative(c => body(using c), SourceText.ofValue[ReactionContext ?-> Unit](body)))
+  /** Declares effects: the body may write, schedule, start or switch exactly these. */
+  def effects(e1: EffectRef): ReactionBuilder[E | e1.Key, K] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1), label, physical)
+  def effects(e1: EffectRef, e2: EffectRef): ReactionBuilder[E | e1.Key | e2.Key, K] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2), label, physical)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key, K] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3), label, physical)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key, K] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4), label, physical)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key, K] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5), label, physical)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key, K] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6), label, physical)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key, K] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7), label, physical)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef, e8: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key | e8.Key, K] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7, e8), label, physical)
+  /** Effects chosen at run time, for programs built from data: the compiler does not check the
+    * writes of the body (the engine still does, at run time).
+    */
+  def dynamicEffects(es: EffectRef*): ReactionBuilder[E | EffectRef, K] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ es, label, physical)
+
+  def named(n: String): ReactionBuilder[E, K] =
+    ReactionBuilder(owner, triggers, sources, effectRefs, Some(n), physical)
+
+  /** The body may also read physical time (`physicalNow`, `sleep`, `checkDeadline`). */
+  def withPhysicalTime: ReactionBuilder[E, PhysicalClock] =
+    ReactionBuilder(owner, triggers, sources, effectRefs, label, true)
+
+  /** Imperative body. Checked at compile time: effects by type, reads and determinism by
+    * [[BodyCheck]]. By value on purpose (see [[BodyCheck.inspect]]).
+    */
+  inline def apply(body: CtxOf[K, E] ?-> Unit): Reaction.Of[E] =
+    Reaction.Of(
+      register(
+        Body.Imperative(
+          c => body(using c.asInstanceOf[CtxOf[K, E]]),
+          BodyCheck.inspect[CtxOf[K, E] ?-> Unit](body, this)
+        )
+      )
+    )
 
   /** Pure body: a function from a read-only view to effects. */
-  inline def pure(f: View -> Effects): Reaction =
-    register(Body.Pure(f, SourceText.ofValue(f)))
+  inline def pure(f: View -> Effects[E]): Reaction.Of[E] =
+    // The check only; the source text keeps the lambda parameter (`v => ...`).
+    val _ = BodyCheck.inspect[View -> Effects[E]](f, this)
+    Reaction.Of(register(Body.Pure(f, SourceText.ofValue(f))))
 
   /** Reaction declaration without a body. */
   def declared: Reaction = register(Body.Empty)
 
   def register(body: Body): Reaction =
-    owner.addReaction(label, triggers, sources, effectRefs, body)
+    val r = owner.addReaction(label, triggers, sources, effectRefs, body)
+    if physical then r.markPhysical() else r
 
 /** Builder returned by `mutation(triggers*)`. */
+@caps.assumeSafe
 final class MutationBuilder private[reactors] (
     owner: Reactor,
     triggers: Vector[TriggerRef],
@@ -420,26 +557,36 @@ final class MutationBuilder private[reactors] (
 
   /** The body: a pure function from a read-only view to a [[Mutation]]. */
   inline def apply(f: View -> Mutation[Any]): Reaction =
-    register(Body.Mutate(f, SourceText.ofValue(f)))
+    register(Body.Mutate(f, BodyCheck.inspect[View -> Mutation[Any]](f, this)))
 
   def register(body: Body): Reaction =
     owner.addReaction(label, triggers, sources, effectRefs, body)
 
 /** A bank of reactors: `b = new[n] R()`. */
-final class Bank[R <: Reactor] private[reactors] (val name: String, val members: Vector[R]):
-  def width: Int = members.size
-  def apply(i: Int): R = members(i)
+@caps.assumeSafe
+final class Bank[R <: Reactor] private[reactors] (val name: String, ms: Vector[R]):
+  def width: Int = ms.size
 
-  /** The same port of every member, bank-major: LF `b.out`. */
-  def ports[T](f: R => PortSet[T]): BankPorts[T] =
-    val sets = members.map(f)
+  /** Member `i`: declaring a port set of this bank as an effect permits writing its ports. */
+  def apply(i: Int): R { type Member = Bank.this.type } = members(i)
+
+  /** The members; see [[apply]]. */
+  def members: Vector[R { type Member = Bank.this.type }] =
+    ms.asInstanceOf[Vector[R { type Member = Bank.this.type }]]
+
+  /** The same port of every member, bank-major: LF `b.out`. Declared as an effect, it permits
+    * writing the ports of the members (`b(i).out.set(v)`; the engine checks the port at run time).
+    */
+  def ports[T](f: R => PortSet[T]): BankPorts[T] { type Key = Bank.this.type } =
+    val sets = ms.map(f)
     val portName = sets.headOption match
       case Some(p: Port[T] @unchecked)      => p.name
       case Some(m: MultiPort[T] @unchecked) => m.name
       case _                                => "?"
-    BankPorts(this, portName, sets.flatMap(_.channels))
+    BankPorts(this, portName, sets.flatMap(_.channels)).asInstanceOf[BankPorts[T] { type Key = Bank.this.type }]
 
 /** A connection statement. Channels are paired at assembly. */
+@caps.assumeSafe
 final case class Connection private[reactors] (
     owner: Reactor,
     mode: Option[Mode],
@@ -452,6 +599,7 @@ final case class Connection private[reactors] (
 )
 
 /** Ordered declarations of a reactor, kept for assembly and LF export. */
+@caps.assumeSafe
 enum Decl derives CanEqual:
   case PortDecl(port: PortSet[?] & Element)
   case TimerDecl(timer: Timer)
@@ -476,14 +624,30 @@ enum Decl derives CanEqual:
   )
   case PreambleDecl(code: String)
 
+@caps.assumeSafe
 final case class ReactorError(msg: String) extends RuntimeException(msg)
 
 /** Base class of all reactors. Declare elements in the constructor. */
+@caps.assumeSafe
 object Reactor:
   /** Reactors compare by identity. */
   given CanEqual[Reactor, Reactor] = CanEqual.derived
 
+@caps.assumeSafe
 abstract class Reactor extends caps.Pure:
+
+  /** The bank this reactor is a member of, as seen through `bank(i)`: then declaring a port set of
+    * the bank permits writing the ports of this reactor ([[Port.Group]]). Abstract otherwise.
+    */
+  type Member
+
+  /** Types of declared ports: they keep [[Member]], so a bank member's ports can be written by a
+    * reaction that declares the bank's ports. Use them when a port `val` has an explicit type.
+    */
+  type In[T] = Input[T] { type Group = Member }
+  type Out[T] = Output[T] { type Group = Member }
+  type Multi[T] = MultiPort[T] { type Group = Member }
+
   private var instName: String = "main"
   private var parentRef: Option[Reactor] = None
   private var parentModeRef: Option[Mode] = None
@@ -599,29 +763,36 @@ abstract class Reactor extends caps.Pure:
 
   // Ports
 
-  protected def input[T](using n: ValName, t: TypeName[T]): Input[T] = inputNamed(n.value, t.value)
-  protected def output[T](using n: ValName, t: TypeName[T]): Output[T] =
+  protected def input[T](using n: ValName, t: TypeName[T]): Input[T] { type Group = Member } =
+    inputNamed(n.value, t.value)
+  protected def output[T](using n: ValName, t: TypeName[T]): Output[T] { type Group = Member } =
     outputNamed(n.value, t.value)
-  protected def multiInput[T](width: Int)(using n: ValName, t: TypeName[T]): MultiPort[T] =
+  protected def multiInput[T](width: Int)(using
+      n: ValName,
+      t: TypeName[T]
+  ): MultiPort[T] { type Group = Member } =
     multiportNamed(n.value, t.value, isInput = true, width, width.toString)
-  protected def multiOutput[T](width: Int)(using n: ValName, t: TypeName[T]): MultiPort[T] =
+  protected def multiOutput[T](width: Int)(using
+      n: ValName,
+      t: TypeName[T]
+  ): MultiPort[T] { type Group = Member } =
     multiportNamed(n.value, t.value, isInput = false, width, width.toString)
 
-  protected def inputNamed[T](name: String, typeName: String): Input[T] =
+  protected def inputNamed[T](name: String, typeName: String): Input[T] { type Group = Member } =
     val p = Input[T](name, this, typeName)
-    add(Decl.PortDecl(p), p)
-  protected def outputNamed[T](name: String, typeName: String): Output[T] =
+    add(Decl.PortDecl(p), p.asInstanceOf[Input[T] { type Group = Member }])
+  protected def outputNamed[T](name: String, typeName: String): Output[T] { type Group = Member } =
     val p = Output[T](name, this, typeName)
-    add(Decl.PortDecl(p), p)
+    add(Decl.PortDecl(p), p.asInstanceOf[Output[T] { type Group = Member }])
   protected def multiportNamed[T](
       name: String,
       typeName: String,
       isInput: Boolean,
       width: Int,
       widthSource: String
-  ): MultiPort[T] =
+  ): MultiPort[T] { type Group = Member } =
     val p = MultiPort[T](name, this, typeName, isInput, width, widthSource)
-    add(Decl.PortDecl(p), p)
+    add(Decl.PortDecl(p), p.asInstanceOf[MultiPort[T] { type Group = Member }])
 
   // Timers and actions
 
@@ -660,25 +831,137 @@ abstract class Reactor extends caps.Pure:
 
   // Watchdogs
 
-  /** Watchdog with a handler; `effects` are actions of this reactor the handler may schedule. */
-  protected inline def watchdog(timeout: Duration, effects: EffectRef*)(
-      handler: ReactionContext ?-> Unit
+  /** LF `watchdog w(timeout) -> effects {= handler =}`: `effects` (actions of this reactor) are
+    * what the handler may schedule. The handler may read physical time and no ports.
+    */
+  protected inline def watchdog(timeout: Duration)(
+      handler: PhysicalCtx[Nothing] ?-> Unit
   )(using n: ValName): Watchdog =
     watchdogWith(
       n.value,
       timeout,
-      effects.toVector,
-      Body.Imperative(c => handler(using c), SourceText.ofValue[ReactionContext ?-> Unit](handler))
+      Vector(),
+      Body.Imperative(
+        c => handler(using c),
+        BodyCheck.inspectHandler[PhysicalCtx[Nothing] ?-> Unit](handler, Vector())
+      )
     )
 
-  protected inline def watchdogNamed(name: String, timeout: Duration, effects: EffectRef*)(
-      handler: ReactionContext ?-> Unit
+  protected inline def watchdogNamed(name: String, timeout: Duration)(
+      handler: PhysicalCtx[Nothing] ?-> Unit
   ): Watchdog =
     watchdogWith(
       name,
       timeout,
-      effects.toVector,
-      Body.Imperative(c => handler(using c), SourceText.ofValue[ReactionContext ?-> Unit](handler))
+      Vector(),
+      Body.Imperative(
+        c => handler(using c),
+        BodyCheck.inspectHandler[PhysicalCtx[Nothing] ?-> Unit](handler, Vector())
+      )
+    )
+
+  protected inline def watchdog(timeout: Duration, e1: EffectRef)(
+      handler: PhysicalCtx[e1.Key] ?-> Unit
+  )(using n: ValName): Watchdog =
+    watchdogWith(
+      n.value,
+      timeout,
+      Vector(e1),
+      Body.Imperative(
+        c => handler(using c),
+        BodyCheck.inspectHandler[PhysicalCtx[e1.Key] ?-> Unit](handler, Vector(e1))
+      )
+    )
+
+  protected inline def watchdogNamed(name: String, timeout: Duration, e1: EffectRef)(
+      handler: PhysicalCtx[e1.Key] ?-> Unit
+  ): Watchdog =
+    watchdogWith(
+      name,
+      timeout,
+      Vector(e1),
+      Body.Imperative(
+        c => handler(using c),
+        BodyCheck.inspectHandler[PhysicalCtx[e1.Key] ?-> Unit](handler, Vector(e1))
+      )
+    )
+
+  protected inline def watchdog(timeout: Duration, e1: EffectRef, e2: EffectRef)(
+      handler: PhysicalCtx[e1.Key | e2.Key] ?-> Unit
+  )(using n: ValName): Watchdog =
+    watchdogWith(
+      n.value,
+      timeout,
+      Vector(e1, e2),
+      Body.Imperative(
+        c => handler(using c),
+        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key] ?-> Unit](handler, Vector(e1, e2))
+      )
+    )
+
+  protected inline def watchdogNamed(name: String, timeout: Duration, e1: EffectRef, e2: EffectRef)(
+      handler: PhysicalCtx[e1.Key | e2.Key] ?-> Unit
+  ): Watchdog =
+    watchdogWith(
+      name,
+      timeout,
+      Vector(e1, e2),
+      Body.Imperative(
+        c => handler(using c),
+        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key] ?-> Unit](handler, Vector(e1, e2))
+      )
+    )
+
+  protected inline def watchdog(timeout: Duration, e1: EffectRef, e2: EffectRef, e3: EffectRef)(
+      handler: PhysicalCtx[e1.Key | e2.Key | e3.Key] ?-> Unit
+  )(using n: ValName): Watchdog =
+    watchdogWith(
+      n.value,
+      timeout,
+      Vector(e1, e2, e3),
+      Body.Imperative(
+        c => handler(using c),
+        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key | e3.Key] ?-> Unit](handler, Vector(e1, e2, e3))
+      )
+    )
+
+  protected inline def watchdogNamed(name: String, timeout: Duration, e1: EffectRef, e2: EffectRef, e3: EffectRef)(
+      handler: PhysicalCtx[e1.Key | e2.Key | e3.Key] ?-> Unit
+  ): Watchdog =
+    watchdogWith(
+      name,
+      timeout,
+      Vector(e1, e2, e3),
+      Body.Imperative(
+        c => handler(using c),
+        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key | e3.Key] ?-> Unit](handler, Vector(e1, e2, e3))
+      )
+    )
+
+  protected inline def watchdog(timeout: Duration, e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef)(
+      handler: PhysicalCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit
+  )(using n: ValName): Watchdog =
+    watchdogWith(
+      n.value,
+      timeout,
+      Vector(e1, e2, e3, e4),
+      Body.Imperative(
+        c => handler(using c),
+        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit](handler, Vector(e1, e2, e3, e4))
+      )
+    )
+
+  protected inline def watchdogNamed(name: String, timeout: Duration, e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef)(
+      handler: PhysicalCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit
+  ): Watchdog =
+    watchdogWith(
+      name,
+      timeout,
+      Vector(e1, e2, e3, e4),
+      Body.Imperative(
+        c => handler(using c),
+        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit](handler, Vector(e1, e2, e3, e4))
+      )
     )
 
   protected def watchdogWith(
@@ -882,8 +1165,34 @@ abstract class Reactor extends caps.Pure:
 
   // Reactions
 
-  protected def reaction(triggers: TriggerRef*): ReactionBuilder =
-    ReactionBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None)
+  /** A reaction. Its body sees logical time only (see [[ReactionBuilder.withPhysicalTime]]). */
+  protected def reaction(triggers: TriggerRef*): ReactionBuilder[Nothing, LogicalClock] =
+    ReactionBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None, false)
+
+  /** A reaction whose body may also read physical time (typically triggered by a physical action). */
+  protected def physicalReaction(triggers: TriggerRef*): ReactionBuilder[Nothing, PhysicalClock] =
+    ReactionBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None, true)
+
+  /** An outside source of events for physical action `a` (a sensor, a socket, a timer thread):
+    * at startup, `start` runs once on its own daemon thread, outside every reaction, and schedules
+    * `a` through the handle whenever it likes. The LF idiom (a startup reaction that starts a
+    * thread) written once here, so that reaction bodies stay deterministic ([[BodyCheck]]).
+    */
+  protected inline def physicalSource[T](a: Action[T])(start: PhysicalHandle[T] -> Unit): Reaction =
+    physicalSourceWith(a, start, SourceText.ofValue(start))
+
+  protected def physicalSourceWith[T](
+      a: Action[T],
+      start: PhysicalHandle[T] -> Unit,
+      code: String
+  ): Reaction =
+    if !a.physical then throw ReactorError(s"$a is not a physical action")
+    val run: ReactionContext -> Unit = c =>
+      val h = c.physicalHandle(a)
+      val t = Thread(() => start(h), s"${a.fqn}-source")
+      t.setDaemon(true)
+      t.start()
+    addReaction(None, Vector(startup), Vector.empty, Vector(a), Body.Imperative(run, code))
 
   /** LF `mutation(triggers)`: a reaction that may create, delete, connect and disconnect. */
   protected def mutation(triggers: TriggerRef*): MutationBuilder =
@@ -928,8 +1237,27 @@ abstract class Reactor extends caps.Pure:
     Option(sources.get(element)).flatMap(_.get(field))
 
 /** Literal form of a parameter value, for LF export. */
+@caps.assumeSafe
 object ShowValue:
   def apply(v: Any): String = v match
     case s: String => "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
     case d: Long   => d.toString
     case other     => String.valueOf(other)
+
+// Companions, so that safe code may call the synthetic `apply`.
+@caps.assumeSafe
+object ModeTransition
+@caps.assumeSafe
+object Deadline
+@caps.assumeSafe
+object Connection
+@caps.assumeSafe
+object ReactorError
+@caps.assumeSafe
+object Policy
+@caps.assumeSafe
+object BuiltinKind
+@caps.assumeSafe
+object Body
+@caps.assumeSafe
+object Decl

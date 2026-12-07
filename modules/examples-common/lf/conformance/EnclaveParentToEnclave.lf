@@ -10,8 +10,10 @@ reactor E1 {
   output out: Long
   timer t(0, 100 msec)
 
+  // `@physical`: the body reads physical time (`sleep`, LF `lf_sleep`); opt-in in this project.
+  @physical
   reaction(t) -> out {=
-    Thread.sleep(10)
+    sleep(10.ms)
     out.set(elapsed.toNanos)
   =}
 }
@@ -24,18 +26,18 @@ reactor R {
 
   reaction(in1) {=
     val exp = elapsed.toNanos - 50.ms.toNanos
-    if in1.get != exp then throw AssertionError(s"Got ${in1.get}, expected $exp.")
-    if inCnt.get != tCnt.get then throw AssertionError(s"inCnt ${inCnt.get} != tCnt ${tCnt.get}.")
+    if in1.get != exp then throw ReactorError(s"Got ${in1.get}, expected $exp.")
+    if inCnt.get != tCnt.get then throw ReactorError(s"inCnt ${inCnt.get} != tCnt ${tCnt.get}.")
     inCnt.set(inCnt.get + 1)
   =}
 
   reaction(t) {=
-    if inCnt.get != tCnt.get + 1 then throw AssertionError("In1 did not fire before timer.")
+    if inCnt.get != tCnt.get + 1 then throw ReactorError("In1 did not fire before timer.")
     tCnt.set(tCnt.get + 1)
   =}
 
   reaction(shutdown) {=
-    if inCnt.get != 10 || tCnt.get != 10 then throw AssertionError(s"inCnt ${inCnt.get}, tCnt ${tCnt.get}.")
+    if inCnt.get != 10 || tCnt.get != 10 then throw ReactorError(s"inCnt ${inCnt.get}, tCnt ${tCnt.get}.")
   =}
 }
 

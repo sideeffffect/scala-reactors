@@ -49,7 +49,9 @@ object SupervisionPrograms:
         out.set(1)
     }
     if recordLag then
-      reaction(t).effects(lag)(if elapsed < hangAt then lag.set(physicalNow - tag.time))
+      reaction(t)
+        .effects(lag)
+        .withPhysicalTime(if elapsed < hangAt then lag.set(physicalNow - tag.time))
 
   final class Backup extends Reactor:
     val t = timer(Duration.Zero, 10.ms)
@@ -104,9 +106,9 @@ object SupervisionPrograms:
     val out = output[Int]
     // Physical time (ns since start) at which `out` is sent (real-time tests).
     val sent = output[Long]
-    reaction(t).effects(out, sent) {
-      if elapsed == 50.ms then Thread.sleep(block)
-      sent.set(Engine.wallNanos() - tag.time + elapsed.toNanos)
+    reaction(t).effects(out, sent).withPhysicalTime {
+      if elapsed == 50.ms then sleep(block.ms)
+      sent.set(physicalNow - tag.time + elapsed.toNanos)
       out.set(1)
     }
 
@@ -149,7 +151,7 @@ object SupervisionPrograms:
     reaction(sup.faults).effects(log)(log.set(sup.faults.get))
     // Physical lag (ns) of the start of each tick behind its tag (real-time tests).
     val lag = output[Long]
-    reaction(t).effects(lag)(lag.set(physicalTime - tag.time))
+    reaction(t).effects(lag).withPhysicalTime(lag.set(physicalTime - tag.time))
 
   /** A sender enclave that blocks at 50 ms; the receiver enclave may wait at most `maxwait`. */
   final class TardyHost(block: Long, maxwait: Option[Duration]) extends Reactor:

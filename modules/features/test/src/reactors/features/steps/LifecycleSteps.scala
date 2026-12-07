@@ -15,7 +15,7 @@ import java.util.Base64
   */
 final class LifecycleProbe(timer: Option[(Duration, Option[Duration])], stopAt: Option[Duration])
     extends Reactor:
-  val out: Output[String] = outputNamed[String]("out", "String")
+  val out: Out[String] = outputNamed[String]("out", "String")
   reaction(startup).named("startup")(())
   timer.foreach { (offset, period) =>
     val t = timerNamed("t", offset, period)
@@ -29,7 +29,7 @@ final class LifecycleProbe(timer: Option[(Duration, Option[Duration])], stopAt: 
   * schedules `act` with delay 0, or after `breakAfter` messages with `breakInterval`.
   */
 final class LoopedActionSender(breakAfter: Int, breakInterval: Duration) extends Reactor:
-  val out: Output[Int] = outputNamed[Int]("out", "Int")
+  val out: Out[Int] = outputNamed[Int]("out", "Int")
   val act: Action[Int] = actionNamed[Int]("act", false, Duration.Zero, None, Policy.Defer, "Int")
   val sent: State[Int] = stateNamed[Int]("sent", () => 0, false, "Int", "0")
   reaction(startup, act).effects(act, out) {
@@ -47,9 +47,9 @@ final class LoopedActionSender(breakAfter: Int, breakInterval: Duration) extends
   */
 final class TimeoutZeroProbe extends Reactor:
   final class Consumer extends Reactor:
-    val in: Input[Int] = inputNamed[Int]("in", "Int")
-    val seen: Output[Int] = outputNamed[Int]("seen", "Int")
-    val bye: Output[Int] = outputNamed[Int]("bye", "Int")
+    val in: In[Int] = inputNamed[Int]("in", "Int")
+    val seen: Out[Int] = outputNamed[Int]("seen", "Int")
+    val bye: Out[Int] = outputNamed[Int]("bye", "Int")
     reaction(in).effects(seen)(seen.set(in.get))
     reaction(shutdown).effects(bye)(bye.set(1))
   val c: Consumer = childNamed("c", Consumer())
@@ -62,9 +62,9 @@ final class TimeoutZeroProbe extends Reactor:
   */
 final class StopZeroProbe extends Reactor:
   final class Sender extends Reactor:
-    val out: Output[Int] = outputNamed[Int]("out", "Int")
-    val acted: Output[Int] = outputNamed[Int]("acted", "Int")
-    val bye: Output[Int] = outputNamed[Int]("bye", "Int")
+    val out: Out[Int] = outputNamed[Int]("out", "Int")
+    val acted: Out[Int] = outputNamed[Int]("acted", "Int")
+    val bye: Out[Int] = outputNamed[Int]("bye", "Int")
     val t: Timer = timerNamed("t", Duration.Zero, Some(1.us))
     val act: Action[Int] =
       actionNamed[Int]("act", false, Duration.Zero, None, Policy.Defer, "Int")
@@ -76,8 +76,8 @@ final class StopZeroProbe extends Reactor:
     reaction(act).effects(acted)(acted.set(1))
     reaction(shutdown).effects(bye)(bye.set(1))
   final class Receiver extends Reactor:
-    val in: Input[Int] = inputNamed[Int]("in", "Int")
-    val bye: Output[Int] = outputNamed[Int]("bye", "Int")
+    val in: In[Int] = inputNamed[Int]("in", "Int")
+    val bye: Out[Int] = outputNamed[Int]("bye", "Int")
     reaction(in)(if elapsedTag == Tag(0, 0) then requestStop())
     reaction(shutdown).effects(bye)(bye.set(1))
   val s: Sender = childNamed("s", Sender())

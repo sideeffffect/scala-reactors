@@ -21,11 +21,11 @@ reactor SparseSink(width: Int = 20) {
 
   reaction(in) {=
     val present = in.presentChannels
-    if present != present.sorted then throw AssertionError("Input channels not read in order.")
+    if present != present.sorted then throw ReactorError("Input channels not read in order.")
     present.foreach { c =>
-      if in(c).get != c then throw AssertionError(s"Expected $c on channel $c, got ${in(c).get}.")
+      if in(c).get != c then throw ReactorError(s"Expected $c on channel $c, got ${in(c).get}.")
     }
-    if present.isEmpty then throw AssertionError("No present channel.")
+    if present.isEmpty then throw ReactorError("No present channel.")
   =}
 }
 

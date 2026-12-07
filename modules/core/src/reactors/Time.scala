@@ -3,6 +3,7 @@ package reactors
 /** A span of logical or physical time, in nanoseconds. */
 opaque type Duration = Long
 
+@caps.assumeSafe
 object Duration:
   val Zero: Duration = 0L
 
@@ -104,28 +105,8 @@ object Duration:
   given Ordering[Duration] = Ordering.Long
   given CanEqual[Duration, Duration] = CanEqual.derived
 
-/** Time literals: `10.ms`, `1.sec`. */
-extension (n: Long)
-  def ns: Duration = Duration.nanos(n)
-  def us: Duration = Duration.nanos(n * 1000L)
-  def ms: Duration = Duration.nanos(n * 1000000L)
-  def sec: Duration = Duration.nanos(n * 1000000000L)
-  def minutes: Duration = Duration.nanos(n * 60000000000L)
-  def hours: Duration = Duration.nanos(n * 3600000000000L)
-  def days: Duration = Duration.nanos(n * 86400000000000L)
-  def weeks: Duration = Duration.nanos(n * 604800000000000L)
-
-extension (n: Int)
-  def ns: Duration = Duration.nanos(n.toLong)
-  def us: Duration = Duration.nanos(n * 1000L)
-  def ms: Duration = Duration.nanos(n * 1000000L)
-  def sec: Duration = Duration.nanos(n * 1000000000L)
-  def minutes: Duration = Duration.nanos(n * 60000000000L)
-  def hours: Duration = Duration.nanos(n * 3600000000000L)
-  def days: Duration = Duration.nanos(n * 86400000000000L)
-  def weeks: Duration = Duration.nanos(n * 604800000000000L)
-
 /** A superdense tag: absolute time in ns plus microstep. Ordered lexicographically. */
+@caps.assumeSafe
 final case class Tag(time: Long, microstep: Long) derives CanEqual:
 
   /** reactor-c `lf_delay_tag`: delay 0 gives the next microstep; d > 0 gives (t + d, 0). Saturates:
@@ -167,6 +148,7 @@ final case class Tag(time: Long, microstep: Long) derives CanEqual:
 
   override def toString: String = s"($time, $microstep)"
 
+@caps.assumeSafe
 object Tag:
   val Forever: Tag = Tag(Long.MaxValue, Long.MaxValue)
 

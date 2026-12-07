@@ -1,26 +1,37 @@
 -- allium: 3
--- Safe DSL: reactors written in Safe Scala (`import language.experimental.safe`), with misuse
--- caught at compile time where the type system can catch it, and at run time otherwise. This is a
--- feature of this project, not of upstream Lingua Franca: upstream targets (C, C++, Rust, TS)
--- trust the reaction body. Deviation: none in semantics; a safe reactor assembles to the same
--- core reactor and runs on the same engine.
+-- Safe DSL: the reactor DSL of `core` catches misuse at compile time where the type system or a
+-- macro can catch it, and at run time otherwise. It uses Scala 3 capture checking, safe mode
+-- (`import language.experimental.safe`) and a macro on each reaction body (`BodyCheck`). Every
+-- generated LF file is compiled in safe mode. This is a feature of this project, not of upstream
+-- Lingua Franca: upstream targets (C, C++, Rust, TS) trust the reaction body.
+-- Deviations from upstream (argued in docs/features/033-safe-dsl.md):
+--   1. An undeclared read or write, or the state of another reactor, is a compile error. Upstream
+--      C does not catch it at all; this engine also keeps its run-time check (spec 002) for code
+--      that the compiler cannot see (`dynamicEffects`, helper methods).
+--   2. Physical time (`physicalNow`, `sleep`, `checkDeadline`, `updateDeadline`) is readable only
+--      in a reaction triggered by a physical action, a reaction marked `withPhysicalTime` (LF:
+--      `@physical`), and deadline, tardy and watchdog handlers. Upstream allows it everywhere.
+--   3. Random numbers, the system clock and threads are compile errors in a reaction body, with no
+--      escape hatch. Upstream allows them; they break determinism.
 -- Sources: Scala 3 reference, safe mode and capture checking (raw/scala/2026-02-24-scala3-ref-
 -- safe-mode.md, raw/scala/2026-12-07-scala3-ref-cc-howto-polymorphism-scoped.md); Odersky et al.
 -- 2026 "Tracking Capabilities for Safer Agents" (raw/scala/2026-03-01-arxiv-tracking-capabilities-
 -- for-safer-agents.md); compile experiments (raw/scala/2026-12-07-safe-mode-reactor-dsl-
--- experiments.md).
--- Implementation: modules/core/src/reactors/Context.scala (`LiveContext`), Engine.scala
--- (`runBody`); modules/safe/src/reactors/safe/ (`SafeReactor`, `Ctx`, `PhysicalCtx`, `Handle`,
--- `BodyCheck`).
+-- experiments.md, raw/scala/2026-12-08-core-safe-dsl-experiments.md).
+-- Implementation: modules/core/src/reactors/Context.scala (`Ctx`, `PhysicalCtx`, `LiveContext`),
+-- Model.scala (`ReactionBuilder`, `Reaction.Of`), Dsl.scala (top-level functions, safe mode),
+-- BodyCheck.scala, Engine.scala (`runBody`); modules/lf/src/reactors/tools/ScalaGenerator.scala.
 
 ------------------------------------------------------------
 -- External Entities
 ------------------------------------------------------------
 
--- A Scala source that defines reactors. `safe_mode`: it has `import language.experimental.safe`.
+-- A Scala source that defines reactors. `safe_mode`: it has `import language.experimental.safe`
+-- (every generated LF file). `capture_checked`: safe mode or `language.experimental.captureChecking`.
 external entity Source {
     name: String
     safe_mode: Boolean
+    capture_checked: Boolean
 }
 
 -- The context that the engine gives to one run of a reaction body (also a watchdog handler, a
@@ -48,7 +59,7 @@ entity RunFailure {
 }
 
 ------------------------------------------------------------
--- Rules: run time (core, every reactor)
+-- Rules: run time (every reactor)
 ------------------------------------------------------------
 
 -- A context kept after its reaction (in a field, a closure, another thread) fails when it is used.
@@ -59,67 +70,78 @@ rule ContextClosedAfterReaction {
     ensures: RunFailure.created(context: context, message: "reaction context used after its reaction")
 }
 
+-- `dynamicEffects(es*)` declares effects that the compiler cannot see (a computed list). Writes in
+-- such a reaction are not checked at compile time; the engine's run-time check (spec 002) catches
+-- an undeclared write.
+rule DynamicEffectsCheckedAtRunTime {
+    when: ContextUsed(context)
+    requires: writes_undeclared_dynamic_effect(context)
+    ensures: RunFailure.created(context: context, message: "not among its effects")
+}
+
 ------------------------------------------------------------
--- Rules: compile time (safe DSL)
+-- Rules: compile time
 ------------------------------------------------------------
 
--- A reactor that extends `SafeReactor` and keeps to the rules below compiles in safe mode. It
--- declares ports, multiports, timers, actions (with min spacing and policy), state, parameters,
--- modes, children, banks, enclaves, connections (delayed, physical, broadcast, interleaved),
--- watchdogs, supervisors, reactions with deadlines and tardy handlers, and mutations; its
--- reactions read what they declare and write only the effects they declare. Federation stays in
--- the trusted harness: a core `Federation` takes safe reactors as federates.
-rule SafeReactorAccepted {
+-- A reactor that keeps to the rules below compiles in safe mode. It declares ports, multiports,
+-- timers, actions, state, modes, children, banks, enclaves, connections (delayed, physical,
+-- broadcast, interleaved), watchdogs, supervisors, reactions with deadlines and tardy handlers, and
+-- mutations. The DSL's classes and objects are `@caps.assumeSafe`; its top-level functions are in a
+-- file compiled in safe mode.
+rule SafeSourceAccepted {
     when: Compiled(source)
-    requires: within_safe_subset(source)
+    requires: source.safe_mode and within_safe_subset(source)
     ensures: Compilation.created(source: source, accepted: true, error: "")
 }
 
--- A write, schedule or mode switch needs the handle of that effect. Only a reaction that declares
--- the effect gets the handle (capture checking: handles are capabilities). Before, an undeclared
--- write failed at run time.
+-- A write, schedule, watchdog start or mode switch needs a context that permits that effect:
+-- `Ctx[E]` is contravariant, `effects(out)` gives `Ctx[out.type]`, and `out.set` needs
+-- `Ctx[out.type & out.Group]` (a port of a multiport, a bank or a child also matches its group).
+-- Before, an undeclared write failed at run time.
 rule UndeclaredEffectRejected {
     when: Compiled(source)
     requires: uses_undeclared_effect(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.safe.Handle")
+    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.Ctx")
 }
 
--- The context and the handles cannot leave the reaction: not in a state, not in a closure kept in
--- a state (capture checking).
+-- The context cannot leave the reaction: not in a state, a field or a closure kept in a state
+-- (capture checking: `Ctx` is a capability, `Reactor` extends `caps.Pure`, bodies are pure
+-- context functions). Sources without capture checking get the run-time check
+-- (ContextClosedAfterReaction).
 rule LeakRejected {
     when: Compiled(source)
-    requires: keeps_capability(source)
+    requires: source.capture_checked and keeps_capability(source)
     ensures: Compilation.created(source: source, accepted: false, error: "cannot flow")
 }
 
--- A reactor has no `var` and no field that holds a mutable object or a capability: all its state is
--- in `State` (safe mode: strict mutability; `SafeReactor` extends `caps.Pure`). So two reactors
+-- In safe mode, a reactor has no `var` and no field that holds a mutable object or a capability:
+-- all its state is in `State` (strict mutability; `Reactor` extends `caps.Pure`). So two reactors
 -- cannot share a mutable object.
 rule HiddenStateRejected {
     when: Compiled(source)
-    requires: has_hidden_state(source)
+    requires: source.safe_mode and has_hidden_state(source)
     ensures: Compilation.created(source: source, accepted: false, error: "hidden state")
 }
 
--- No I/O, threads, reflection or casts in safe code (safe mode).
+-- No I/O, threads, reflection or casts in safe code.
 rule UnsafeOperationRejected {
     when: Compiled(source)
-    requires: uses_unsafe_operation(source)
+    requires: source.safe_mode and uses_unsafe_operation(source)
     ensures: Compilation.created(source: source, accepted: false, error: "safe code")
 }
 
--- A reaction body cannot use a source of nondeterminism that safe mode allows: random numbers or
--- the physical clock (`scala.util.Random`, `java.time.*.now`, ...). The check sees the body, not
--- the methods it calls.
+-- A reaction body cannot use a source of nondeterminism: random numbers, the system clock,
+-- `System`, `Thread` (`scala.util.Random`, `java.time.*.now`, `Thread.sleep`, ...). This holds for
+-- every source, not only safe mode. The check sees the body, not the methods it calls.
 rule NondeterminismRejected {
     when: Compiled(source)
     requires: body_uses_nondeterminism(source)
     ensures: Compilation.created(source: source, accepted: false, error: "nondeterministic reaction body")
 }
 
--- Physical time (also `sleep`, `checkDeadline`, `updateDeadline`) is readable only in a reaction
--- triggered by a physical action (`physicalReaction`) or declared `withPhysicalTime`: its context
--- is a `PhysicalCtx`. LF does not restrict this; the restriction makes the nondeterminism visible.
+-- Physical time (also `sleep`, `checkDeadline`, `updateDeadline`) is readable only where the
+-- context is a `PhysicalCtx`: a reaction triggered by a physical action (`physicalReaction`), one
+-- declared `withPhysicalTime` (LF `@physical`), and deadline, tardy and watchdog handlers.
 rule PhysicalTimeOnlyInPhysicalReactions {
     when: Compiled(source)
     requires: logical_reaction_reads_physical_time(source)
@@ -128,40 +150,27 @@ rule PhysicalTimeOnlyInPhysicalReactions {
 
 -- A reaction body reads a port only if the port is a trigger, a source (`uses`) or an effect of
 -- the reaction, and an action only if it is a trigger (a macro on the body tree, the same rule as
--- the engine's run-time check). A watchdog handler reads no port. Before, an undeclared read
--- failed at run time. The check sees the body, not the methods it calls.
+-- the engine's run-time check). A watchdog handler reads no port. The check sees the body, not
+-- the methods it calls; the engine checks the rest.
 rule UndeclaredReadRejected {
     when: Compiled(source)
     requires: reads_undeclared_element(source)
     ensures: Compilation.created(source: source, accepted: false, error: "undeclared read")
 }
 
--- A reaction body uses only the state of its own reactor (`child.count` is rejected). Before, this
--- failed at run time.
+-- A reaction body uses only the state of its own reactor (`child.count` is rejected).
 rule ForeignStateRejected {
     when: Compiled(source)
     requires: uses_state_of_another_reactor(source)
     ensures: Compilation.created(source: source, accepted: false, error: "state of another reactor")
 }
 
--- The core DSL is capture-checked too (`Context.scala`, `Model.scala`): `ReactionContext` is a
--- capability, `Reactor` extends `caps.Pure` and bodies are pure context functions taken by value.
--- So in a source compiled with capture checking (not safe mode; every generated LF file has the
--- import), a core reactor cannot keep its context in a state, a field or a closure. Sources without
--- capture checking get the run-time check (ContextClosedAfterReaction).
-rule CoreLeakRejected {
-    when: Compiled(source)
-    requires: capture_checked_core_reactor_keeps_context(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "cannot flow")
-}
-
 ------------------------------------------------------------
 -- Invariants
 ------------------------------------------------------------
 
--- A safe reactor runs like the core reactor with the same declarations: same trace on both
--- library families.
-invariant SafeReactorRunsLikeCore {
-    for c in Compilations:
-        c.accepted implies trace_of(c.source) = trace_of(core_equivalent(c.source))
+-- Every Scala file that the LF generator writes is compiled in safe mode.
+invariant GeneratedCodeIsSafe {
+    for s in Sources:
+        generated_from_lf(s) implies s.safe_mode
 }

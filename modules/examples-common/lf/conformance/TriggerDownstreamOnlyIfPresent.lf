@@ -23,17 +23,17 @@ reactor Destination {
   state seen: Int = 0
 
   reaction(a) {=
-    if !a.isPresent then throw AssertionError("a triggered but absent.")
+    if !a.isPresent then throw ReactorError("a triggered but absent.")
     seen.set(seen.get + 1)
   =}
 
   reaction(b) {=
-    if !b.isPresent then throw AssertionError("b triggered but absent.")
+    if !b.isPresent then throw ReactorError("b triggered but absent.")
     seen.set(seen.get + 1)
   =}
 
   reaction(shutdown) {=
-    if seen.get != 6 then throw AssertionError(s"Expected 6 inputs, got ${seen.get}.")
+    if seen.get != 6 then throw ReactorError(s"Expected 6 inputs, got ${seen.get}.")
   =}
 }
 

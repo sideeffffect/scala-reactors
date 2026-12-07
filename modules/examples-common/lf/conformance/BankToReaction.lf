@@ -13,7 +13,7 @@ main reactor {
   reaction(s.out) {=
     for i <- 0 until s.width do
       if s(i).out.get != count.get then
-        throw AssertionError(s"Expected ${count.get}, got ${s(i).out.get}.")
+        throw ReactorError(s"Expected ${count.get}, got ${s(i).out.get}.")
     count.set(count.get + 1)
   =}
 }

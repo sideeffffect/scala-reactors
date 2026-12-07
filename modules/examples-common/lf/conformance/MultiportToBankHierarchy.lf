@@ -16,12 +16,12 @@ reactor Destination(bank_index: Int = 0) {
   state received: Boolean = false
 
   reaction(in) {=
-    if in.get != bank_index then throw AssertionError(s"Expected $bank_index, got ${in.get}.")
+    if in.get != bank_index then throw ReactorError(s"Expected $bank_index, got ${in.get}.")
     received.set(true)
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError(s"Destination $bank_index received no input!")
+    if !received.get then throw ReactorError(s"Destination $bank_index received no input!")
   =}
 }
 

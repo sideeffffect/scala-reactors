@@ -23,5 +23,5 @@ main reactor {
 
   reaction(startup) -> cc.in {= cc.in.set(42) =}
 
-  reaction(cc.out) {= if cc.out.get != "<42>" then throw AssertionError(s"Got ${cc.out.get}.") =}
+  reaction(cc.out) {= if cc.out.get != "<42>" then throw ReactorError(s"Got ${cc.out.get}.") =}
 }

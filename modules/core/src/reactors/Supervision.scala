@@ -1,6 +1,7 @@
 package reactors
 
 /** Kinds of [[Fault]], for the rules of a [[Strategy]]. */
+@caps.assumeSafe
 enum FaultKind derives CanEqual:
   case Crashed, DeadlineMissed, WatchdogExpired, Tardy, TooManyRestarts, Escalated
 
@@ -8,6 +9,7 @@ enum FaultKind derives CanEqual:
   * `Throwable`, no physical times), so equal faults compare equal across runs and runtimes.
   * `reactor` is the fully qualified name of the reactor where the fault happened.
   */
+@caps.assumeSafe
 enum Fault:
   def reactor: String
 
@@ -50,6 +52,7 @@ enum Fault:
     case _: Escalated       => FaultKind.Escalated
 
 /** What a supervisor does with a fault of one of its children. */
+@caps.assumeSafe
 enum Directive derives CanEqual:
   /** Keep the child and its state; only the failed reaction's effects are lost. */
   case Resume
@@ -71,6 +74,7 @@ enum Directive derives CanEqual:
   case Switch(transition: ModeTransition)
 
 /** Which children a `Restart` or `Stop` affects (Erlang/OTP restart strategies). */
+@caps.assumeSafe
 enum RestartScope derives CanEqual:
   /** Only the child that failed. */
   case OneForOne
@@ -87,6 +91,7 @@ enum RestartScope derives CanEqual:
   * [[Fault.TooManyRestarts]]. `watched` watchdogs report [[Fault.WatchdogExpired]] when they
   * expire.
   */
+@caps.assumeSafe
 final case class Strategy(
     scope: RestartScope = RestartScope.OneForOne,
     default: Directive = Directive.Restart,
@@ -116,7 +121,18 @@ final case class Strategy(
   /** Expiry of these watchdogs (in supervised children) is a [[Fault.WatchdogExpired]]. */
   def watching(ws: Watchdog*): Strategy = copy(watched = watched ++ ws)
 
+@caps.assumeSafe
 object Strategy:
   val oneForOne: Strategy = Strategy()
   val oneForAll: Strategy = Strategy(scope = RestartScope.OneForAll)
   val restForOne: Strategy = Strategy(scope = RestartScope.RestForOne)
+
+// Companions, so that safe code may use the cases and the synthetic `apply`.
+@caps.assumeSafe
+object FaultKind
+@caps.assumeSafe
+object Fault
+@caps.assumeSafe
+object Directive
+@caps.assumeSafe
+object RestartScope

@@ -24,12 +24,12 @@ reactor B(bank_index: Int = 0) {
     val step = received.get
     for i <- 0 until 3 do
       if in(i).get != 2 * step + bank_index then
-        throw AssertionError(s"b[$bank_index].in[$i]: expected ${2 * step + bank_index}, got ${in(i).get}.")
+        throw ReactorError(s"b[$bank_index].in[$i]: expected ${2 * step + bank_index}, got ${in(i).get}.")
     received.set(step + 1)
   =}
 
   reaction(shutdown) {=
-    if received.get != 3 then throw AssertionError(s"Expected 3 inputs, got ${received.get}.")
+    if received.get != 3 then throw ReactorError(s"Expected 3 inputs, got ${received.get}.")
   =}
 }
 

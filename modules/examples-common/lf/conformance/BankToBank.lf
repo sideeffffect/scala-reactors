@@ -20,13 +20,13 @@ reactor Destination(bank_index: Int = 0) {
   input in: Int
 
   reaction(in) {=
-    if in.get != s.get then throw AssertionError(s"Expected ${s.get}, got ${in.get}.")
+    if in.get != s.get then throw ReactorError(s"Expected ${s.get}, got ${in.get}.")
     s.set(s.get + bank_index)
   =}
 
   reaction(shutdown) {=
     if s.get == 0 && bank_index != 0 then
-      throw AssertionError(s"Destination $bank_index received no input!")
+      throw ReactorError(s"Destination $bank_index received no input!")
   =}
 }
 

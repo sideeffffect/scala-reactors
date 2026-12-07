@@ -6,7 +6,9 @@ target Scala
 reactor Base(budget: time = 1 ms) {
   output out: String
 
-  reaction(startup) {= Thread.sleep(5) =}
+  // `@physical`: the body reads physical time (`sleep`, LF `lf_sleep`); opt-in in this project.
+  @physical
+  reaction(startup) {= sleep(5.ms) =}
 
   reaction(startup) -> out {= out.set("on time") =} deadline(budget) {= out.set("late") =}
 }

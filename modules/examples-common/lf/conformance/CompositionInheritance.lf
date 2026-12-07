@@ -28,10 +28,10 @@ reactor Test {
 
   reaction(x) {=
     count.set(count.get + 1)
-    if x.get != count.get then throw AssertionError(s"Expected ${count.get}, got ${x.get}.")
+    if x.get != count.get then throw ReactorError(s"Expected ${count.get}, got ${x.get}.")
   =}
 
-  reaction(shutdown) {= if count.get == 0 then throw AssertionError("No data received.") =}
+  reaction(shutdown) {= if count.get == 0 then throw ReactorError("No data received.") =}
 }
 
 main reactor CompositionInheritance {

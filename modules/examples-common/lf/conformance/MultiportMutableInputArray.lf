@@ -16,12 +16,12 @@ reactor Print(scale: Int = 1) {
 
   reaction(in) {=
     val all = (0 until 2).flatMap(j => in(j).get)
-    if all != (0 until 6).map(_ * scale) then throw AssertionError(s"Got $all.")
+    if all != (0 until 6).map(_ * scale) then throw ReactorError(s"Got $all.")
     received.set(true)
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("No input.")
+    if !received.get then throw ReactorError("No input.")
   =}
 }
 

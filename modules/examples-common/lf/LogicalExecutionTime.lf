@@ -20,8 +20,10 @@ reactor Task(work: time = 3 ms) {
   input in: Int
   output out: Int
 
+  // `@physical`: the body reads physical time (`sleep`, LF `lf_sleep`); opt-in in this project.
+  @physical
   reaction(in) -> out {=
-    Thread.sleep(work.toNanos / 1000000L)
+    sleep(work)
     out.set(in.get * 10)
   =}
 }
@@ -34,12 +36,12 @@ reactor Actuator(period: time = 10 ms) {
   reaction(in) -> log {=
     count.set(count.get + 1)
     val ms = elapsed.toNanos / 1000000L
-    if in.get != count.get * 10 then throw AssertionError(s"value ${in.get} at $ms ms")
-    if elapsed != period * count.get then throw AssertionError(s"value ${in.get} at $ms ms")
+    if in.get != count.get * 10 then throw ReactorError(s"value ${in.get} at $ms ms")
+    if elapsed != period * count.get then throw ReactorError(s"value ${in.get} at $ms ms")
     log.set(ms)
   =}
 
-  reaction(shutdown) {= if count.get != 4 then throw AssertionError(s"${count.get} outputs") =}
+  reaction(shutdown) {= if count.get != 4 then throw ReactorError(s"${count.get} outputs") =}
 }
 
 main reactor LogicalExecutionTime {

@@ -8,7 +8,7 @@ import reactors.*
 object FedPorts:
 
   /** The intended tag of `p`, relative to the start, as `10 ms microstep 0`. */
-  private def intended[T](p: reactors.Port[T])(using ReactionContext): String =
+  private def intended[T](p: reactors.Port[T])(using Ctx[Nothing]): String =
     val t = intendedTag(p).get.relativeTo(startTime)
     s"${Duration.nanos(t.time).show} microstep ${t.microstep}"
 
@@ -50,7 +50,7 @@ object FedPorts:
     val out = output[Int]
     val t = timer(Duration.Zero, 1.us)
     val act = logicalAction[Unit]()
-    reaction(t, act).effects(out, act) {
+    reaction(t, act).effects(out, act).withPhysicalTime {
       if elapsed == 1.us && tag.microstep == slowAt then sleep(50.ms)
       out.set(42)
       if tag.microstep == 0 then act.schedule(())
@@ -258,8 +258,8 @@ object FedPorts:
     val act = logicalAction[Unit]()
     val got = output[Int]
     val late = output[String]
-    reaction(t, act).effects(act) {
-      Thread.sleep(100)
+    reaction(t, act).effects(act).withPhysicalTime {
+      sleep(100.ms)
       if tag.microstep < 2 then act.schedule(())
     }
     reaction(in)
@@ -420,14 +420,9 @@ object FedPorts:
   final class LateSource extends Reactor:
     val out = output[Int]
     val a = physicalAction[Int]()
-    reaction(startup) {
-      val h = a.handle
-      val th = Thread { () =>
-        Thread.sleep(50)
-        h.schedule(7)
-      }
-      th.setDaemon(true)
-      th.start()
+    physicalSource(a) { h =>
+      Thread.sleep(50)
+      h.schedule(7)
     }
     reaction(a).effects(out)(out.set(a.get))
 
@@ -556,7 +551,7 @@ object FedPorts:
       out.set(count.get)
       count.update(_ + 1)
     }
-    private def check(v: Int)(using ReactionContext): Unit =
+    private def check(v: Int)(using Ctx[Nothing]): Unit =
       if v != expected.get then throw IllegalStateException(s"expected ${expected.get}, got $v")
       expected.update(_ + 1)
     reaction(in)
@@ -573,12 +568,13 @@ object FedPorts:
     val in = input[Int]
     val out = output[Int]
     reaction(in)
-      .effects(out) {
-        Thread.sleep(sleep.toNanos / 1000000L)
+      .effects(out)
+      .withPhysicalTime {
+        reactors.sleep(sleep)
         out.set(in.get)
       }
       .tardy {
-        Thread.sleep(sleep.toNanos / 1000000L)
+        reactors.sleep(sleep)
         out.set(in.get)
       }
 
@@ -598,15 +594,10 @@ object FedPorts:
     val t = timer(Duration.Zero, 10.ms)
     val received = state(0)
     val count = output[Int]
-    reaction(startup) {
-      val h = a.handle
-      val th = Thread(() =>
-        for i <- 0 until 10 do
-          Thread.sleep(10)
-          h.schedule(i)
-      )
-      th.setDaemon(true)
-      th.start()
+    physicalSource(a) { h =>
+      for i <- 0 until 10 do
+        Thread.sleep(10)
+        h.schedule(i)
     }
     reaction(a).effects(out)(out.set(a.get))
     reaction(t) {}
@@ -774,7 +765,7 @@ object FedPorts:
     val t = timer(Duration.Zero, 10.ms)
     val ticks = output[Long]
     val late = output[Long]
-    reaction(t).effects(ticks, late) {
+    reaction(t).effects(ticks, late).withPhysicalTime {
       val ms = elapsed.toNanos / 1000000L
       ticks.set(ms)
       if physicalTime - startTime - elapsed.toNanos > 40000000L then late.set(ms)
@@ -796,7 +787,7 @@ object FedPorts:
   final class SlowWatchdog extends Reactor:
     val out = output[Int]
     val t = timer(Duration.Zero, 10.ms)
-    val wd = watchdog(5.ms)(Thread.sleep(8))
+    val wd = watchdog(5.ms)(sleep(8.ms))
     reaction(t).effects(wd)(wd.start())
     reaction(wd).effects(out)(out.set(1))
 

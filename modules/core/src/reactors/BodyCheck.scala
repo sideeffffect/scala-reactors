@@ -1,4 +1,4 @@
-package reactors.safe
+package reactors
 
 import scala.quoted.*
 
@@ -22,7 +22,11 @@ object BodyCheck:
     * parameter of a method inlined from another compilation unit, so a leaked context would pass. A
     * by-value argument is bound to a proxy `val`; the macro reads its tree.
     */
-  inline def inspect[A](body: A, decl: Any): String = ${ inspectImpl('body, 'decl) }
+  inline def inspect[A](body: A, decl: Any): String = ${ inspectImpl('body, 'decl, 'false) }
+
+  /** [[inspect]] for a watchdog handler: it has no triggers, so it reads no port or action. */
+  inline def inspectHandler[A](body: A, effects: Any): String =
+    ${ inspectImpl('body, 'effects, 'true) }
 
   /** Owners whose members are nondeterministic. */
   private val forbiddenOwners = Set(
@@ -56,10 +60,13 @@ object BodyCheck:
   /** Read methods of ports and actions. */
   private val reads =
     Set("get", "getOption", "isPresent", "values", "presentChannels", "intendedTag")
-  private val portClasses = Set("Port", "Input", "Output", "MultiPort", "BankPorts", "Interleaved")
-  private val actionClasses = Set("Action", "LogicalAction", "PhysicalAction")
+  private val portClasses =
+    Set("Port", "Input", "Output", "Channels", "MultiPort", "BankPorts", "Interleaved")
+  private val actionClasses = Set("Action")
 
-  private def inspectImpl[A](body: Expr[A], decl: Expr[Any])(using Quotes): Expr[String] =
+  private def inspectImpl[A](body: Expr[A], decl: Expr[Any], handler: Expr[Boolean])(using
+      Quotes
+  ): Expr[String] =
     import quotes.reflect.*
 
     /** A `val` that the inliner made: a proxy of an argument or of the prefix. */
@@ -87,7 +94,7 @@ object BodyCheck:
       case i: Ident      => bound(i.symbol).map(unwrap).getOrElse(i)
       case _             => t
 
-    val safePkg = "reactors.safe"
+    val safePkg = "reactors"
     def inSafe(s: Symbol): Boolean = !s.isNoSymbol && s.fullName.startsWith(safePkg + ".")
     def ownerClass(s: Symbol): String =
       val o = s.maybeOwner
@@ -95,12 +102,24 @@ object BodyCheck:
 
     /** The path of an element reference: `in` -> List(in), `child.out` -> List(child, out). */
     def path(t: Term): List[Symbol] = unwrap(t) match
-      case i: Ident                     => List(i.symbol)
-      case s @ Select(This(_), _)       => List(s.symbol)
-      case s @ Select(q, _)             => path(q) :+ s.symbol
-      case Apply(Select(q, "apply"), _) => path(q)
-      case TypeApply(f, _)              => path(f)
-      case _                            => Nil
+      case i: Ident                                       => List(i.symbol)
+      case s @ Select(This(_), _)                         => List(s.symbol)
+      case s @ Select(q, _)                               => path(q) :+ s.symbol
+      case Apply(Select(q, "apply"), _)                   => path(q)
+      case Apply(TypeApply(Select(q, "ports"), _), List(f)) => path(q) ++ selected(f).toList
+      case Apply(Select(q, "ports"), List(f))             => path(q) ++ selected(f).toList
+      case Apply(TypeApply(i: Ident, _), List(a)) if i.name == "interleaved" => path(a)
+      case Apply(i: Ident, List(a)) if i.name == "interleaved" => path(a)
+      case TypeApply(f, _)                                => path(f)
+      case _                                              => Nil
+
+    /** The member that a lambda `_.out` selects (bank ports `b.ports(_.out)`). */
+    def selected(f: Term): Option[Symbol] = unwrap(f) match
+      case Block(List(d: DefDef), _: Closure) =>
+        d.rhs.map(unwrap) match
+          case Some(s @ Select(_, _)) => Some(s.symbol)
+          case _                      => None
+      case _ => None
 
     def show(k: List[Symbol]): String = k.map(_.name).mkString(".")
 
@@ -133,7 +152,12 @@ object BodyCheck:
       case TypeApply(f, _) => collect(f)
       case Select(q, _)    => collect(q)
       case _               => ()
-    collect(decl.asTerm)
+    if handler.valueOrAbort then
+      rooted = true
+      unwrap(decl.asTerm) match
+        case Apply(_, as) => declaredKeys ++= args(as).map(path).filter(_.nonEmpty)
+        case _            => ()
+    else collect(decl.asTerm)
 
     val tree = unwrap(body.asTerm)
     val seen = scala.collection.mutable.Set.empty[Symbol]
@@ -149,7 +173,12 @@ object BodyCheck:
             if rooted && reads(name) && (portClasses(cls) || actionClasses(cls)) then
               val k = path(recv)
               val isAction = actionClasses(cls)
-              val ok = k.isEmpty || (if isAction then triggerKeys(k) else declaredKeys(k))
+              // A path from a local or a lambda parameter is unknown here: the engine checks it.
+              val local = k.headOption.exists(s =>
+                !s.maybeOwner.isClassDef && (s.flags.is(Flags.Param) || !isBinding(s))
+              )
+              val ok =
+                k.isEmpty || local || (if isAction then triggerKeys(k) else declaredKeys(k))
               if !ok then
                 val what =
                   if isAction then "is not among its triggers"
@@ -161,7 +190,7 @@ object BodyCheck:
             if cls == "State" then
               unwrap(recv) match
                 case Select(This(_), _)                                 => ()
-                case Select(q, _) if q.tpe <:< TypeRepr.of[SafeReactor] =>
+                case Select(q, _) if q.tpe <:< TypeRepr.of[Reactor] =>
                   val k = path(recv)
                   report.error(
                     s"state of another reactor: ${show(k)} belongs to ${show(k.init)}",
@@ -193,5 +222,5 @@ object BodyCheck:
       case _                => t.pos.sourceCode.filter(_.trim.nonEmpty)
     val text = find(tree).getOrElse("")
     Expr(
-      if text.trim.startsWith("{") then reactors.Code.strip(text) else reactors.Code.dedent(text)
+      if text.trim.startsWith("{") then Code.strip(text) else Code.dedent(text)
     )

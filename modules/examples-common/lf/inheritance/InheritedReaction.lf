@@ -16,7 +16,7 @@ reactor B extends A {
 
   reaction(a, b) -> out {=
     if !out.isPresent || out.get != 3 then
-      throw AssertionError("the inherited reaction did not set out to 3 before B")
+      throw ReactorError("the inherited reaction did not set out to 3 before B")
     out.set(a.get + b.get)
   =}
 }

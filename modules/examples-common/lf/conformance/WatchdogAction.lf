@@ -19,11 +19,11 @@ reactor Watcher(timeout: time = 1500 ms) {
   =}
 
   reaction(a) -> d {=
-    if elapsedTag != Tag(2500.ms.toNanos, 1) then throw AssertionError(s"Action at $elapsedTag.")
+    if elapsedTag != Tag(2500.ms.toNanos, 1) then throw ReactorError(s"Action at $elapsedTag.")
     d.set(1)
   =}
 
-  reaction(shutdown) {= if count.get != 1 then throw AssertionError(s"Expired ${count.get} times.") =}
+  reaction(shutdown) {= if count.get != 1 then throw ReactorError(s"Expired ${count.get} times.") =}
 }
 
 main reactor {
@@ -33,6 +33,6 @@ main reactor {
   reaction(w.d) {= got.set(got.get :+ w.d.get) =}
 
   reaction(shutdown) {=
-    if got.get != List(42, 42, 1, 42) then throw AssertionError(s"Got ${got.get}.")
+    if got.get != List(42, 42, 1, 42) then throw ReactorError(s"Got ${got.get}.")
   =}
 }

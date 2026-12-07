@@ -20,12 +20,12 @@ reactor testing_echo(bank_index: Int = 0) {
 
   reaction(resp) {=
     if resp.get != 42 + bank_index then
-      throw AssertionError(s"Expected ${42 + bank_index}, got ${resp.get}.")
+      throw ReactorError(s"Expected ${42 + bank_index}, got ${resp.get}.")
     received.set(true)
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("No response.")
+    if !received.get then throw ReactorError("No response.")
   =}
 }
 

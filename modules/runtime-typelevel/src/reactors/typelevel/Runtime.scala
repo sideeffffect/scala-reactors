@@ -271,28 +271,32 @@ object Runtime:
       }
     }
 
-/** Entry point used by generated `main` objects of the Typelevel runtime. */
+/** Entry point used by generated `main` objects of the Typelevel runtime. Generated code is
+  * compiled in safe mode; this launcher does I/O (command line, exit code) outside every reaction,
+  * so it is `@assumeSafe`.
+  */
+@caps.assumeSafe
 object LfMain:
-  def run(main: Reactor, base: RunConfig, args: Array[String]): Unit =
+  def run(main: Reactor, base: RunConfig, args: Seq[String]): Unit =
     import cats.effect.unsafe.implicits.global
-    LfOptions.main(base, args)(cfg => Runtime.run(main, cfg).unsafeRunSync())
+    LfOptions.main(base, args.toArray)(cfg => Runtime.run(main, cfg).unsafeRunSync())
 
   /** Generated `main` of a main reactor with parameters that the command line can set. */
   def run(
       params: Vector[LfOptions.Param],
       make: LfOptions.Overrides => Reactor,
       base: RunConfig,
-      args: Array[String]
+      args: Seq[String]
   ): Unit =
-    LfOptions.withParams(params, args)((o, rest) => run(make(o), base, rest))
+    LfOptions.withParams(params, args.toArray)((o, rest) => run(make(o), base, rest.toSeq))
 
   /** Generated `main` of a `federated reactor`: all in this process (in memory), or with `--rti` /
     * `--federate <i|name>` one node over TCP at the addresses of `at` (see [[TcpTransport]]).
     */
-  def runFederation(main: Federation, base: RunConfig, args: Array[String]): Unit =
+  def runFederation(main: Federation, base: RunConfig, args: Seq[String]): Unit =
     import cats.effect.unsafe.implicits.global
     import LfOptions.FederationRole
-    LfOptions.mainFederation(base, args) { (role, cfg) =>
+    LfOptions.mainFederation(base, args.toArray) { (role, cfg) =>
       role match
         case FederationRole.All => Some(Runtime.runFederation(main, cfg).unsafeRunSync())
         case FederationRole.Rti =>
@@ -316,9 +320,11 @@ object LfMain:
       params: Vector[LfOptions.Param],
       make: LfOptions.Overrides => Federation,
       base: RunConfig,
-      args: Array[String]
+      args: Seq[String]
   ): Unit =
-    LfOptions.withParams(params, args)((o, rest) => runFederation(make(o), base, rest))
+    LfOptions.withParams(params, args.toArray)((o, rest) =>
+      runFederation(make(o), base, rest.toSeq)
+    )
 
   /** Start time = last federate's clock + this, as LF (about 1 s): room for clock skew. */
   val startDelay: Duration = 1.sec

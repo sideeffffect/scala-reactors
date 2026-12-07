@@ -406,7 +406,8 @@ object LfExporter:
       val attrs = (x.body match
         case Body.Pure(_, _) => List(ast.Attribute("pure", Nil))
         case _               => Nil
-      ) ++ Option.when(x.deadlineIsFault)(ast.Attribute(SupervisionLf.deadlineFault, Nil))
+      ) ++ Option.when(x.deadlineIsFault)(ast.Attribute(SupervisionLf.deadlineFault, Nil)) ++
+        Option.when(x.readsPhysicalTime)(ast.Attribute("physical", Nil))
       val code = x.body match
         case Body.Empty => None
         case b          => Some(body(b.source))

@@ -1,88 +1,33 @@
 package reactors.features.steps
 
+import examples.Examples
 import reactors.*
 import reactors.features.*
-import reactors.safe.{Compile, SafeReactor}
+import reactors.lf.LfParser
+import reactors.tools.{LfProgram, ScalaGenerator}
 
 /** Programs of `features/033-safe-dsl`. */
 object SafeDslSteps:
 
   /** Keeps the context of its startup reaction and writes through it at 1 ms (`keep = true`), or
-    * writes through the context of the 1 ms reaction (`keep = false`).
+    * writes through the context of the 1 ms reaction (`keep = false`). A test without capture
+    * checking: with it, keeping the context does not compile.
     */
   final class Keeper(keep: Boolean) extends Reactor:
-    private var kept: Option[ReactionContext] = None
+    private var kept: Option[Ctx[Nothing]] = None
     val t = timer(1.ms)
     val out = output[Int]
-    reaction(startup).effects(out) { kept = Some(summon[ReactionContext]) }
+    reaction(startup).effects(out) { kept = Some(summon[Ctx[Nothing]]) }
     reaction(t).effects(out) {
-      val c = if keep then kept.getOrElse(summon[ReactionContext]) else summon[ReactionContext]
-      c.write(out, 1)
+      val c = if keep then kept.getOrElse(summon[Ctx[Nothing]]) else summon[Ctx[Nothing]]
+      c.rc.write(out, 1)
     }
 
-  /** Counts timer events and writes twice the count: a safe reactor. */
-  final class SafeCounter extends SafeReactor:
-    val t = timer(Duration.Zero, 1.ms)
-    val n = state(0)
+  /** A startup reaction with a dynamic effect list (`out` or nothing) that writes `out`. */
+  final class DynamicWriter(declare: Boolean) extends Reactor:
     val out = output[Int]
-    reaction(t).effects(out) {
-      n.update(_ + 1)
-      out.set(n.get * 2)
-    }
-
-  /** [[SafeCounter]] as a core reactor. */
-  final class CoreCounter extends Reactor:
-    val t = timer(Duration.Zero, 1.ms)
-    val n = state(0)
-    val out = output[Int]
-    reaction(t).effects(out) {
-      n.update(_ + 1)
-      out.set(n.get * 2)
-    }
-
-  /** Member `i` of a bank: writes `i + 1` at each tick of its timer. */
-  final class SafeGen(i: Int) extends SafeReactor:
-    val t = timer(Duration.Zero, 1.ms)
-    val out = output[Int]
-    reaction(t).effects(out)(out.set(i + 1))
-
-  /** Sums a multiport, counts the sums in a state, writes on two channels. */
-  final class SafeSum extends SafeReactor:
-    val in = multiInput[Int](3)
-    val outs = multiOutput[Int](2)
-    val n = state(0)
-    reaction(in).effects(outs) {
-      n.update(_ + 1)
-      val s = in.values.flatten.sum * 10 + n.get
-      for i <- 0 until outs.width do outs.set(i, s + i)
-    }
-
-  /** A bank of three generators into a sum: a bank, multiports, a bank port set. */
-  final class SafeFanIn extends SafeReactor:
-    val gens = bank(3)(i => SafeGen(i))
-    val sum = child(SafeSum())
-    connect(gens.ports(_.out), sum.in)
-
-  final class CoreGen(i: Int) extends Reactor:
-    val t = timer(Duration.Zero, 1.ms)
-    val out = output[Int]
-    reaction(t).effects(out)(out.set(i + 1))
-
-  final class CoreSum extends Reactor:
-    val in = multiInput[Int](3)
-    val outs = multiOutput[Int](2)
-    val n = state(0)
-    reaction(in).effects(outs) {
-      n.update(_ + 1)
-      val s = in.values.flatten.sum * 10 + n.get
-      for i <- 0 until outs.width do outs(i).set(s + i)
-    }
-
-  /** [[SafeFanIn]] as a core reactor. */
-  final class CoreFanIn extends Reactor:
-    val gens = bank(3)(i => CoreGen(i))
-    val sum = child(CoreSum())
-    connect(gens.ports(_.out), sum.in)
+    private val effs: Vector[EffectRef] = if declare then Vector(out) else Vector.empty
+    reaction(startup).dynamicEffects(effs*)(out.set(1))
 
 /** Steps of `features/033-safe-dsl`. */
 trait SafeDslSteps extends World:
@@ -91,14 +36,33 @@ trait SafeDslSteps extends World:
   private var source = ""
   private var errors = Vector.empty[String]
 
+  private def withImports(feature: String, body: String): String =
+    s"""import language.experimental.$feature
+       |import reactors.*
+       |
+       |$body
+       |""".stripMargin
+
   Given(
-    """a core reactor that keeps the context of its startup reaction and writes through it at 1 ms"""
+    """a reactor that keeps the context of its startup reaction and writes through it at 1 ms"""
   ) { () =>
     program = Some(() => Keeper(keep = true))
   }
 
-  Given("""a core reactor that writes through the context of its own reaction at 1 ms""") { () =>
+  Given("""a reactor that writes through the context of its own reaction at 1 ms""") { () =>
     program = Some(() => Keeper(keep = false))
+  }
+
+  Given(
+    """a reactor whose startup reaction has an empty dynamic effect list and writes its output"""
+  ) { () =>
+    program = Some(() => DynamicWriter(declare = false))
+  }
+
+  Given(
+    """a reactor whose startup reaction declares its output in a dynamic effect list and writes it"""
+  ) { () =>
+    program = Some(() => DynamicWriter(declare = true))
   }
 
   Then("""the run fails with an error that mentions {string}""") { (s: String) =>
@@ -113,26 +77,25 @@ trait SafeDslSteps extends World:
     Steps.check(text.contains(s), s"error does not mention '$s': $text")
   }
 
-  Given("""the safe source:""") { (text: String) => source = Compile.safe(text) }
+  Given("""the safe source:""") { (text: String) => source = withImports("safe", text) }
 
-  Given("""the capture-checked core source:""") { (text: String) =>
-    source = s"""import language.experimental.captureChecking
-                |import reactors.*
-                |
-                |$text
-                |""".stripMargin
+  Given("""the capture-checked source:""") { (text: String) =>
+    source = withImports("captureChecking", text)
   }
 
   Given("""the safe doubler source""") { () =>
-    source = Compile.safe("""class Doubler extends SafeReactor:
-                |  val in = input[Int]
-                |  val out = output[Int]
-                |  val count = state(0)
-                |  reaction(in).effects(out) {
-                |    count.update(_ + 1)
-                |    out.set(in.get * 2)
-                |  }
-                |""".stripMargin)
+    source = withImports(
+      "safe",
+      """class Doubler extends Reactor:
+        |  val in = input[Int]
+        |  val out = output[Int]
+        |  val count = state(0)
+        |  reaction(in).effects(out) {
+        |    count.update(_ + 1)
+        |    out.set(in.get * 2)
+        |  }
+        |""".stripMargin
+    )
   }
 
   When("""the source is compiled""") { () => errors = Compile.errors(source) }
@@ -146,17 +109,19 @@ trait SafeDslSteps extends World:
     Steps.check(errors.exists(_.contains(s)), s"no error mentions '$s':\n${errors.mkString("\n")}")
   }
 
-  private def sameTrace(safe: Reactor, core: Reactor, d: Duration): Unit =
-    val cfg = RunConfig(fast = true, timeout = Some(d))
-    val s = family.runSync(safe, cfg).trace.map(_.toString)
-    val c = family.runSync(core, cfg).trace.map(_.toString)
-    Steps.check(c.nonEmpty, "the core program wrote nothing")
-    Steps.equal(s, c, "trace")
-
-  Then("""the safe counter and the core counter give the same trace with timeout {duration}""") {
-    (d: Duration) => sameTrace(SafeCounter().reactor, CoreCounter(), d)
-  }
-
   Then(
-    """the safe fan-in and the core fan-in \(bank, multiports\) give the same trace with timeout {duration}"""
-  ) { (d: Duration) => sameTrace(SafeFanIn().reactor, CoreFanIn(), d) }
+    """every Scala file generated from the example LF files imports language.experimental.safe"""
+  ) { () =>
+    given LfParser = family.parser
+    val files = Examples.lfFiles(Examples.lfDir)
+    Steps.check(files.nonEmpty, "no example LF files")
+    val unsafe = files.filterNot { f =>
+      val prog = LfProgram.load(f).fold(ds => throw AssertionError(ds.mkString("\n")), identity)
+      ScalaGenerator
+        .generate(prog, ScalaGenerator.Options("rt"))
+        .fold(ds => throw AssertionError(ds.mkString("\n")), identity)
+        .linesIterator
+        .contains("import language.experimental.safe")
+    }
+    Steps.equal(unsafe, Vector.empty, "generated files without safe mode")
+  }

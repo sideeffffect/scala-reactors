@@ -8,7 +8,7 @@ reactor WithWatchdog {
 
   reaction(watch) {= cnt.set(cnt.get + 1) =}
 
-  reaction(shutdown) {= if cnt.get != 1 then throw AssertionError("Watchdog did not time out.") =}
+  reaction(shutdown) {= if cnt.get != 1 then throw ReactorError("Watchdog did not time out.") =}
 }
 
 main reactor {

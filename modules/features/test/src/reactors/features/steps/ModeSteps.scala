@@ -82,7 +82,7 @@ object ModeSteps:
 final class ModeProbe(modes: Vector[ModeSteps.ModeDef], switches: Vector[ModeSteps.Switch])
     extends Reactor:
   val next: Input[Vector[Int]] = inputNamed("next", "Vector[Int]")
-  val out: Output[String] = outputNamed("out", "String")
+  val out: Out[String] = outputNamed("out", "String")
   private val ms = modes.map(d => d.name -> modeNamed(d.name, d.initial)).toMap
 
   modes.foreach { d =>
@@ -94,7 +94,7 @@ final class ModeProbe(modes: Vector[ModeSteps.ModeDef], switches: Vector[ModeSte
         )
       d.timer.foreach { (o, p) =>
         val t = timerNamed(s"${d.name}_t", o, p)
-        reaction(t).named(s"${d.name}_timer").effects((Vector[EffectRef](out) ++ act)*) {
+        reaction(t).named(s"${d.name}_timer").dynamicEffects((Vector[EffectRef](out) ++ act)*) {
           count.update(_ + 1)
           out.set(count.get.toString)
           act.foreach(_.schedule(()))
@@ -110,7 +110,7 @@ final class ModeProbe(modes: Vector[ModeSteps.ModeDef], switches: Vector[ModeSte
         val effects =
           if !s.declared then Vector.empty
           else Vector(if s.history then target.history else target.reset)
-        reaction(next).named(s"switch_$i").effects(effects*) {
+        reaction(next).named(s"switch_$i").dynamicEffects(effects*) {
           if next.get.contains(i) then setMode(target)
         }
       }
@@ -137,7 +137,7 @@ final class ModeForeignTarget extends Reactor:
 
 /** Inner modal reactor: mode `x` (initial) and `y`, each with a 10 ms timer; `next` goes x -> y. */
 final class ModeInner extends Reactor:
-  val next: Input[Unit] = inputNamed("next", "Unit")
+  val next: In[Unit] = inputNamed("next", "Unit")
   val x: Mode = modeNamed("x", initial = true)
   val y: Mode = modeNamed("y", initial = false)
   inMode(x) {
@@ -154,12 +154,12 @@ final class ModeInner extends Reactor:
   * y, 3 = b -> a (history), 4 = a -> b with `reentry`.
   */
 final class ModeOuter(historyReentry: Boolean) extends Reactor:
-  val cmd: Input[Int] = inputNamed("cmd", "Int")
+  val cmd: In[Int] = inputNamed("cmd", "Int")
   val a: Mode = modeNamed("a", initial = true)
   val b: Mode = modeNamed("b", initial = false)
   inMode(a) {
     reaction(cmd).effects(b.reset)(if cmd.get == 1 then setMode(b))
-    reaction(cmd).effects(if historyReentry then b.history else b.reset)(
+    reaction(cmd).dynamicEffects(if historyReentry then b.history else b.reset)(
       if cmd.get == 4 then setMode(b)
     )
   }

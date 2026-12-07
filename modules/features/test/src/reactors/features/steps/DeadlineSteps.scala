@@ -9,19 +9,18 @@ import reactors.features.Steps
 
 /** A reaction to a timer at `offset` that writes "on time" to `out`. `deadline`: its deadline and
   * kind ("handler": the handler writes "late"; "hint": no handler). `slow`: an earlier reaction to
-  * the same timer that takes this long first: blocks on the real clock (`real`), or sleeps with LF
-  * `lf_sleep` (`sleep`, exact under a virtual clock).
+  * the same timer that sleeps this long first (LF `lf_sleep`: real time on a real clock, exact
+  * under a virtual clock).
   */
 final class DeadlineProbe(
     offset: Duration,
     deadline: Option[(Duration, String)],
-    slow: Option[Duration],
-    real: Boolean = true
+    slow: Option[Duration]
 ) extends Reactor:
-  val out: Output[String] = outputNamed[String]("out", "String")
+  val out: Out[String] = outputNamed[String]("out", "String")
   val t: Timer = timerNamed("t", offset, None)
   slow.foreach { d =>
-    reaction(t).named("slow")(if real then Thread.sleep(d.toNanos / 1000000L) else sleep(d))
+    reaction(t).named("slow").withPhysicalTime(sleep(d))
   }
   private val r = reaction(t).effects(out).named("r")(out.set("on time"))
   deadline.foreach {
@@ -39,11 +38,11 @@ final class SameLevelProbe(d: Duration, deadline: Duration, slowHint: Option[Dur
     extends Reactor:
   final class A extends Reactor:
     val t: Timer = timerNamed("t", Duration.Zero, None)
-    private val slow = reaction(t).named("slow")(sleep(d))
+    private val slow = reaction(t).named("slow").withPhysicalTime(sleep(d))
     slowHint.foreach(h => slow.deadlineHint(h))
   final class B extends Reactor:
     val t: Timer = timerNamed("t", Duration.Zero, None)
-    val out: Output[String] = outputNamed[String]("out", "String")
+    val out: Out[String] = outputNamed[String]("out", "String")
     reaction(t).named("first")(())
     reaction(t).effects(out).named("r")(out.set("on time")).deadline(deadline)(out.set("late"))
   val a: A = childNamed("a", A())
@@ -55,11 +54,11 @@ final class SameLevelProbe(d: Duration, deadline: Duration, slowHint: Option[Dur
 final class DeadlineZeroProbe extends Reactor:
   final class Generator extends Reactor:
     val t: Timer = timerNamed("t", Duration.Zero, Some(100.ms))
-    val pulse: Output[Int] = outputNamed[Int]("pulse", "Int")
+    val pulse: Out[Int] = outputNamed[Int]("pulse", "Int")
     reaction(t).effects(pulse)(pulse.set(0))
   final class Detector extends Reactor:
-    val trigger: Input[Int] = inputNamed[Int]("trigger", "Int")
-    val out: Output[String] = outputNamed[String]("out", "String")
+    val trigger: In[Int] = inputNamed[Int]("trigger", "Int")
+    val out: Out[String] = outputNamed[String]("out", "String")
     reaction(trigger).effects(out)(out.set("on time")).deadline(Duration.Zero)(out.set("late"))
   val g: Generator = childNamed("g", Generator())
   val d: Detector = childNamed("d", Detector())
@@ -71,14 +70,15 @@ final class DeadlineZeroProbe extends Reactor:
   * late: only the updated deadline makes it miss. `shutdown` writes the log to `log`.
   */
 final class DeadlineUpdateProbe extends Reactor:
-  val out: Output[String] = outputNamed[String]("log", "String")
+  val out: Out[String] = outputNamed[String]("log", "String")
   val log: State[Vector[String]] =
     stateNamed[Vector[String]]("log", () => Vector.empty, false, "Vector[String]", "Vector.empty")
   val decreased: State[Boolean] =
     stateNamed[Boolean]("decreased", () => false, false, "Boolean", "false")
   val t: Timer = timerNamed("t", Duration.Zero, Some(50.ms))
   reaction(t)
-    .named("r") {
+    .named("r")
+    .withPhysicalTime {
       if !decreased.get then
         updateDeadline(50.ms)
         sleep(60.ms)
@@ -104,13 +104,14 @@ final class CheckDeadlineProbe(
     invoke: Boolean,
     loop: Boolean
 ) extends Reactor:
-  val out: Output[String] = outputNamed[String]("log", "String")
+  val out: Out[String] = outputNamed[String]("log", "String")
   val log: State[Vector[String]] =
     stateNamed[Vector[String]]("log", () => Vector.empty, false, "Vector[String]", "Vector.empty")
   val a: Action[Int] = actionNamed[Int]("a", false, Duration.Zero, None, Policy.Defer, "Int")
   private val r = reaction(startup)
     .effects(a)
-    .named("r") {
+    .named("r")
+    .withPhysicalTime {
       if loop then while !checkDeadline(invoke) do sleep(d)
       else
         sleep(d)
@@ -132,11 +133,11 @@ final class CheckDeadlineProbe(
 final class InferenceProbe(a: Option[Duration], b: Option[Duration], delay: Option[Duration])
     extends Reactor:
   final class Src extends Reactor:
-    val out: Output[Int] = outputNamed[Int]("out", "Int")
+    val out: Out[Int] = outputNamed[Int]("out", "Int")
     private val r = reaction(startup).effects(out).named("a")(out.set(1))
     a.foreach(d => r.deadlineHint(d))
   final class Dst extends Reactor:
-    val in: Input[Int] = inputNamed[Int]("in", "Int")
+    val in: In[Int] = inputNamed[Int]("in", "Int")
     private val r = reaction(in).named("b")(())
     b.foreach(d => r.deadlineHint(d))
   val src: Src = childNamed("src", Src())
@@ -159,7 +160,7 @@ final class DeadlinePriorityProbe(inherited: Boolean, deadline: Boolean = true) 
     reaction(t).named("r")(globalCnt += 1)
   final class WithDeadline extends Reactor:
     val t: Timer = timerNamed("t", Duration.Zero, Some(100.ms))
-    val seen: Output[Int] = outputNamed[Int]("seen", "Int")
+    val seen: Out[Int] = outputNamed[Int]("seen", "Int")
     if inherited then reaction(t).named("first")(())
     private val r = reaction(t).effects(seen).named("r") {
       seen.set(globalCnt)
@@ -177,15 +178,15 @@ final class DeadlinePriorityProbe(inherited: Boolean, deadline: Boolean = true) 
 final class DeadlineAfterDelayProbe extends Reactor:
   private var globalCnt = 0
   final class Source extends Reactor:
-    val out: Output[Int] = outputNamed[Int]("out", "Int")
+    val out: Out[Int] = outputNamed[Int]("out", "Int")
     val t: Timer = timerNamed("t", Duration.Zero, Some(100.ms))
     reaction(t).effects(out).named("r") {
       out.set(1)
       globalCnt += 1
     }
   final class SinkWithDeadline extends Reactor:
-    val in: Input[Int] = inputNamed[Int]("in", "Int")
-    val seen: Output[Int] = outputNamed[Int]("seen", "Int")
+    val in: In[Int] = inputNamed[Int]("in", "Int")
+    val seen: Out[Int] = outputNamed[Int]("seen", "Int")
     reaction(in)
       .effects(seen)
       .named("r") {
@@ -207,8 +208,8 @@ final class DeadlineBanksProbe extends Reactor:
   private var globalCnt = 0
   final class Member(idx: Int) extends Reactor:
     val t: Timer = timerNamed("t", Duration.Zero, Some(100.ms))
-    val out: Output[Int] = outputNamed[Int]("out", "Int")
-    val seen: Output[Int] = outputNamed[Int]("seen", "Int")
+    val out: Out[Int] = outputNamed[Int]("out", "Int")
+    val seen: Out[Int] = outputNamed[Int]("seen", "Int")
     reaction(t).effects(out, seen).named("r") {
       seen.set(globalCnt)
       out.set(idx)
@@ -216,7 +217,7 @@ final class DeadlineBanksProbe extends Reactor:
       if idx == 0 then globalCnt = 0
     }
   final class Sink(dead: Duration) extends Reactor:
-    val in: Input[Int] = inputNamed[Int]("in", "Int")
+    val in: In[Int] = inputNamed[Int]("in", "Int")
     reaction(in).named("r")(()).deadline(dead)(())
   val rp: Bank[Member] = bankNamed("rp", 4)(Member(_))
   val sinks: Vector[Sink] =
@@ -232,7 +233,7 @@ final class EqualDeadlineProbe extends Reactor:
   private var globalCnt = 0
   final class A extends Reactor:
     val t: Timer = timerNamed("t", Duration.Zero, None)
-    val seen: Output[Int] = outputNamed[Int]("seen", "Int")
+    val seen: Out[Int] = outputNamed[Int]("seen", "Int")
     reaction(t).named("first")(())
     reaction(t).effects(seen).named("r")(seen.set(globalCnt)).deadline(10.ms)(())
   final class B extends Reactor:
@@ -247,14 +248,13 @@ trait DeadlineSteps extends VirtualClockSteps:
   private var dlOffset = Duration.Zero
   private var dl = Option.empty[(Duration, String)]
   private var dlSlow = Option.empty[Duration]
-  private var dlReal = true
   private var infA = Option.empty[Duration]
   private var infB = Option.empty[Duration]
   private var infDelay = Option.empty[Duration]
 
   private def useDeadline(): Unit =
-    val p = (dlOffset, dl, dlSlow, dlReal)
-    program = Some(() => DeadlineProbe(p._1, p._2, p._3, p._4))
+    val p = (dlOffset, dl, dlSlow)
+    program = Some(() => DeadlineProbe(p._1, p._2, p._3))
 
   private def useInference(): Unit =
     val p = (infA, infB, infDelay)
@@ -287,7 +287,6 @@ trait DeadlineSteps extends VirtualClockSteps:
 
   Given("""before it, a reaction to the same timer sleeps {duration}""") { (d: Duration) =>
     dlSlow = Some(d)
-    dlReal = false
     useDeadline()
   }
 
@@ -489,7 +488,7 @@ trait DeadlineSteps extends VirtualClockSteps:
       seed <- Gen.long
     yield (lag, d, seed)
     val prop = Prop.forAll(gen) { (lag, d, seed) =>
-      val p = DeadlineProbe(Duration.Zero, Some(d.ms -> "handler"), Some(lag.ms), real = false)
+      val p = DeadlineProbe(Duration.Zero, Some(d.ms -> "handler"), Some(lag.ms))
       val got = family.runVirtual(p, cfg, seed).result.valuesOf("main.out").map(_._2)
       val want = Vector(if lag > d then "late" else "on time")
       Prop(got == want) :| s"lag $lag ms, deadline $d ms, seed $seed: got $got"

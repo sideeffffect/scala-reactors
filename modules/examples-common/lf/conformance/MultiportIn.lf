@@ -27,12 +27,12 @@ reactor Destination {
 
   reaction(in) {=
     val sum = (0 until in.width).map(i => in(i).get).sum
-    if sum != s.get then throw AssertionError(s"Expected ${s.get}, got $sum.")
+    if sum != s.get then throw ReactorError(s"Expected ${s.get}, got $sum.")
     s.set(s.get + 4)
   =}
 
   reaction(shutdown) {=
-    if s.get == 0 then throw AssertionError("Destination received no input!")
+    if s.get == 0 then throw ReactorError("Destination received no input!")
   =}
 }
 

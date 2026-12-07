@@ -27,6 +27,10 @@ object Common:
     */
   val strictEquality = Seq("-language:strictEquality")
 
+  /** A classpath for `reactors.Compile` (`COMPILE_CLASSPATH`). */
+  def classpath(cp: Seq[PathRef]): String =
+    cp.map(_.path.toString).mkString(java.io.File.pathSeparator)
+
 /** Modules live under `modules/<name>`. */
 trait Common extends ScalaModule with ScalafmtModule:
   override def moduleDir = BuildCtx.workspaceRoot / "modules" / moduleSegments.parts.last
@@ -44,28 +48,18 @@ trait Common extends ScalaModule with ScalafmtModule:
       mvn"org.scalameta::munit-scalacheck:${Versions.munitScalacheck}"
     )
 
-/** Shared reactor core: DSL, assembly, time, effect-free engine. No dependencies. Its tests hold
-  * the test programs and generators that the feature steps use.
+/** Shared reactor core: DSL, assembly, time, effect-free engine. No dependencies. The DSL is
+  * capture-checked, its entry points are `@caps.assumeSafe` (generated LF code is compiled in safe
+  * mode), and `BodyCheck` checks reaction bodies at compile time; see
+  * `docs/features/033-safe-dsl.md`. Its tests hold the test programs and generators that the
+  * feature steps use, and compile snippets with the Scala 3 compiler (`Compile`).
   */
 object core extends Common:
-  object test extends CommonTests
-
-/** Safe Scala DSL on top of `core`: capture-checked signatures, `@caps.assumeSafe` entry points,
-  * typed effect handles, a determinism check. Code that uses it needs `-experimental`. See
-  * `docs/features/033-safe-dsl.md`.
-  */
-object safe extends Common:
-  def moduleDeps = Seq(core)
-  def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
-
-  /** Compiles safe snippets with the Scala 3 compiler and checks the errors. */
   object test extends CommonTests:
-    def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
     override def mvnDeps =
       super.mvnDeps() ++ Seq(mvn"org.scala-lang::scala3-compiler:${Versions.scala}")
     def forkEnv = Task {
-      super.forkEnv() ++
-        Map("SAFE_CLASSPATH" -> runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator))
+      super.forkEnv() ++ Map("COMPILE_CLASSPATH" -> Common.classpath(runClasspath()))
     }
 
 /** Reactor runtime on cats-effect and fs2: drives the engine with one fiber per enclave. */
@@ -174,11 +168,8 @@ object `examples-zio` extends ExamplesModule:
   * one glue class with its family and runs every scenario. The Allium coverage gate is here.
   */
 object features extends Common:
-  // The steps of 033 use the safe DSL, which is experimental.
-  def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(
-      safe.test,
       core.test,
       lfsyntax.test,
       lf,
@@ -207,7 +198,7 @@ trait FeaturesModule extends Common:
     def forkEnv = Task {
       super.forkEnv() ++ Map(
         "REPO_ROOT" -> BuildCtx.workspaceRoot.toString,
-        "SAFE_CLASSPATH" -> runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator)
+        "COMPILE_CLASSPATH" -> Common.classpath(runClasspath())
       )
     }
 
@@ -231,7 +222,7 @@ object crosscheck extends Common:
     def forkEnv = Task {
       super.forkEnv() ++ Map(
         "REPO_ROOT" -> BuildCtx.workspaceRoot.toString,
-        "SAFE_CLASSPATH" -> runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator)
+        "COMPILE_CLASSPATH" -> Common.classpath(runClasspath())
       )
     }
 

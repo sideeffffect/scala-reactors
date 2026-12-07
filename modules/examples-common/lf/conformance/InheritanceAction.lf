@@ -19,10 +19,10 @@ reactor Test {
 
   reaction(x) {=
     count.set(count.get + 1)
-    if x.get != 42 then throw AssertionError(s"Expected 42, got ${x.get}.")
+    if x.get != 42 then throw ReactorError(s"Expected 42, got ${x.get}.")
   =}
 
-  reaction(shutdown) {= if count.get == 0 then throw AssertionError("No data received.") =}
+  reaction(shutdown) {= if count.get == 0 then throw ReactorError("No data received.") =}
 }
 
 main reactor {

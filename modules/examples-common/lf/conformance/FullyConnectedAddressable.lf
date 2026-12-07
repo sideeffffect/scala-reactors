@@ -16,13 +16,13 @@ reactor Node(num_nodes: Int = 4, bank_index: Int = 0) {
     present.foreach(i => received.set(in(i).get))
     val expected = if bank_index == 0 then num_nodes - 1 else bank_index - 1
     if present.size != 1 then
-      throw AssertionError(s"Received ${present.size} messages, but expecting only one!")
+      throw ReactorError(s"Received ${present.size} messages, but expecting only one!")
     if received.get != expected then
-      throw AssertionError(s"Received ${received.get}, but expected $expected!")
+      throw ReactorError(s"Received ${received.get}, but expected $expected!")
   =}
 
   reaction(shutdown) {=
-    if !triggered.get then throw AssertionError("Received no input!")
+    if !triggered.get then throw ReactorError("Received no input!")
   =}
 }
 

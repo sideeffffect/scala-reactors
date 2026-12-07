@@ -17,11 +17,11 @@ reactor Destination(expected: Int = 0) {
 
   reaction(in) {=
     received.set(true)
-    if in.get != expected then throw AssertionError(s"Expected $expected, got ${in.get}.")
+    if in.get != expected then throw ReactorError(s"Expected $expected, got ${in.get}.")
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("Destination received no input!")
+    if !received.get then throw ReactorError("Destination received no input!")
   =}
 }
 

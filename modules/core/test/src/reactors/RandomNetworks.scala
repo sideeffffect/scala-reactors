@@ -280,7 +280,7 @@ object RandomNetworks:
   ) extends Reactor:
     override def className: String = s"N$idx"
     val ins: Vector[Input[Int]] = Vector.tabulate(width)(c => inputNamed[Int](s"in$c", "Int"))
-    val out: Output[Int] = outputNamed[Int]("out", "Int")
+    val out: Out[Int] = outputNamed[Int]("out", "Int")
     val t: Option[Timer] =
       spec.timer.map((o, p) => timerNamed("t", Duration.nanos(o), Option.when(p > 0)(p.ns)))
     val a: Option[Action[Int]] = spec.action.map(d =>
@@ -292,10 +292,10 @@ object RandomNetworks:
         rs.inputs.map(ins) ++ t.filter(_ => rs.timer) ++ a.filter(_ => rs.action)
       val uses = ins.indices.filterNot(rs.inputs.contains).map(ins)
       val effs: Seq[EffectRef] = out +: a.filter(_ => rs.schedules).toSeq
-      val b = reaction(trig*).uses(uses*).effects(effs*)
+      val b = reaction(trig*).uses(uses*).dynamicEffects(effs*)
       val sched = a.filter(_ => rs.schedules)
       def due(c: Int) = c % NetSpec.ScheduleEvery == 0
-      val rx: Reaction = if rs.pure then
+      val rx: Reaction.Of[EffectRef] = if rs.pure then
         b.pure { v =>
           delay()
           val c = v(count) + 1

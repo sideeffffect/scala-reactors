@@ -9,8 +9,10 @@ reactor E1 {
   timer t(0, 100 msec)
   state cnt: Int = 0
 
+  // `@physical`: the body reads physical time (`sleep`, LF `lf_sleep`); opt-in in this project.
+  @physical
   reaction(t) -> out {=
-    Thread.sleep(10)
+    sleep(10.ms)
     out.set(cnt.get)
     cnt.set(cnt.get + 1)
   =}
@@ -23,12 +25,12 @@ reactor E2 {
   state received: Int = 0
 
   reaction(in) {=
-    if in.get != cnt.get then throw AssertionError(s"Received ${in.get}, expected ${cnt.get}.")
+    if in.get != cnt.get then throw ReactorError(s"Received ${in.get}, expected ${cnt.get}.")
     received.set(received.get + 1)
   =}
 
   reaction(t) {=
-    if cnt.get != received.get - 1 then throw AssertionError(s"cnt ${cnt.get}, received ${received.get}.")
+    if cnt.get != received.get - 1 then throw ReactorError(s"cnt ${cnt.get}, received ${received.get}.")
     cnt.set(cnt.get + 1)
   =}
 }

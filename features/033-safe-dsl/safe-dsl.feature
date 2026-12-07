@@ -1,28 +1,40 @@
 Feature: Safe DSL
-  A reactor written in Safe Scala extends `reactors.safe.SafeReactor`. The compiler rejects
-  misuse: an undeclared effect, an undeclared read, the state of another reactor, a context or
-  handle kept after the reaction, hidden state, I/O, nondeterminism, and physical time in a
-  logical reaction. At run time every context, also of a
-  core reactor, closes when its reaction ends.
+  The core reactor DSL rejects misuse at compile time: an undeclared effect, an undeclared read,
+  the state of another reactor, a context kept after the reaction, nondeterminism, and physical
+  time in a logical reaction. In safe mode (every generated LF file) it also rejects hidden state
+  and I/O. At run time every context closes when its reaction ends, and effects that the compiler
+  cannot see are checked by the engine.
   Spec: specs/033-safe-dsl.allium. Document: docs/features/033-safe-dsl.md.
 
   @obligation:rule-success.ContextClosedAfterReaction @obligation:rule-entity-creation.ContextClosedAfterReaction.1
   Scenario: rule ContextClosedAfterReaction — a context kept after its reaction fails when it is used
-    Given a core reactor that keeps the context of its startup reaction and writes through it at 1 ms
+    Given a reactor that keeps the context of its startup reaction and writes through it at 1 ms
     When the program runs in fast mode with timeout 5 ms
     Then the run fails with an error that mentions "reaction context used after its reaction"
 
   @obligation:rule-failure.ContextClosedAfterReaction.1
   Scenario: rule ContextClosedAfterReaction — the context of the running reaction works
-    Given a core reactor that writes through the context of its own reaction at 1 ms
+    Given a reactor that writes through the context of its own reaction at 1 ms
     When the program runs in fast mode with timeout 5 ms
     Then the run succeeds
 
-  @obligation:rule-success.SafeReactorAccepted @obligation:rule-entity-creation.SafeReactorAccepted.1
-  Scenario: rule SafeReactorAccepted — a safe reactor with state, declared effects and a physical reaction compiles
+  @obligation:rule-success.DynamicEffectsCheckedAtRunTime @obligation:rule-entity-creation.DynamicEffectsCheckedAtRunTime.1
+  Scenario: rule DynamicEffectsCheckedAtRunTime — a write that the dynamic effect list does not declare fails the run
+    Given a reactor whose startup reaction has an empty dynamic effect list and writes its output
+    When the program runs in fast mode with timeout 5 ms
+    Then the run fails with an error that mentions "not among its effects"
+
+  @obligation:rule-failure.DynamicEffectsCheckedAtRunTime.1
+  Scenario: rule DynamicEffectsCheckedAtRunTime — a write that the dynamic effect list declares works
+    Given a reactor whose startup reaction declares its output in a dynamic effect list and writes it
+    When the program runs in fast mode with timeout 5 ms
+    Then the run succeeds
+
+  @obligation:rule-success.SafeSourceAccepted @obligation:rule-entity-creation.SafeSourceAccepted.1
+  Scenario: rule SafeSourceAccepted — a reactor with state, declared effects and a physical reaction compiles in safe mode
     Given the safe source:
       """
-      class Doubler extends SafeReactor:
+      class Doubler extends Reactor:
         val in = input[Int]
         val out = output[Int]
         val count = state(0)
@@ -31,7 +43,7 @@ Feature: Safe DSL
           out.set(in.get * 2)
         }
 
-      class Sensor extends SafeReactor:
+      class Sensor extends Reactor:
         val a = physicalAction[Int]()
         val lag = output[Long]
         physicalReaction(a).effects(lag) { lag.set(physicalNow - physicalTime) }
@@ -39,43 +51,39 @@ Feature: Safe DSL
     When the source is compiled
     Then it compiles without errors
 
-  @obligation:rule-success.SafeReactorAccepted
-  Scenario: rule SafeReactorAccepted — banks, multiports, watchdogs, supervisors, enclaves and mutations compile
+  @obligation:rule-success.SafeSourceAccepted
+  Scenario: rule SafeSourceAccepted — banks, multiports, watchdogs, supervisors, enclaves and mutations compile in safe mode
     Given the safe source:
       """
-      import reactors.safe.time.*
-      import reactors.safe.supervision.*
-      import reactors.safe.mutations
-
-      class Gen(i: Int) extends SafeReactor:
+      class Gen(i: Int) extends Reactor:
         val out = output[Int]
         val alarm = logicalAction[Int]()
-        val dog = watchdog(10.ms).effects(alarm) { alarm.schedule(1) }
+        val dog = watchdog(10.ms, alarm) { alarm.schedule(1) }
         reaction(startup).effects(out, dog) {
           out.set(i)
           dog.start()
         }
 
-      class Sum extends SafeReactor:
+      class Sum extends Reactor:
         val in = multiInput[Int](3)
         val total = output[Int]
         reaction(in).effects(total) { total.set(in.values.flatten.sum) }
 
-      class Top extends SafeReactor:
+      class Top extends Reactor:
         val gens = bank(3)(i => Gen(i))
         val sum = enclave(Sum())
-        val s = supervise(oneForOne.on(Crashed, Restart), sum)
+        val s = supervise(Strategy.oneForOne.on(FaultKind.Crashed, Directive.Restart), sum)
         connect(gens.ports(_.out), sum.in)
-        mutation(s.faults) { mutations.delete(sum) }
+        mutation(s.faults) { _ => Mutation.delete(sum) }
       """
     When the source is compiled
     Then it compiles without errors
 
-  @obligation:rule-failure.SafeReactorAccepted.1
-  Scenario: rule SafeReactorAccepted — a source outside the safe subset is not accepted
+  @obligation:rule-failure.SafeSourceAccepted.1
+  Scenario: rule SafeSourceAccepted — a source outside the safe subset is not accepted
     Given the safe source:
       """
-      class Shouter extends SafeReactor:
+      class Shouter extends Reactor:
         val in = input[Int]
         reaction(in) { println("now") }
       """
@@ -130,53 +138,53 @@ Feature: Safe DSL
     When the source is compiled
     Then it compiles without errors
 
-  @obligation:rule-success.HiddenStateRejected @obligation:rule-entity-creation.HiddenStateRejected.1
-  Scenario: rule HiddenStateRejected — a var in a safe reactor does not compile
-    Given the safe source:
-      """
-      class Counter extends SafeReactor:
-        val in = input[Int]
-        var n = 0
-        reaction(in) { n += 1 }
-      """
-    When the source is compiled
-    Then compilation fails with an error that mentions "Mutable variable n"
-
-  @obligation:rule-success.HiddenStateRejected
-  Scenario: rule HiddenStateRejected — a safe reactor cannot hold a mutable object, so two reactors cannot share one
-    Given the safe source:
-      """
-      class Cnt extends caps.Mutable:
-        var n = 0
-        update def inc(): Unit = n += 1
-
-      class Holder(c: Cnt^) extends SafeReactor:
-        val t = timer()
-        reaction(t) { c.inc() }
-      """
-    When the source is compiled
-    Then compilation fails with an error that mentions "self type of class Holder"
-
   @obligation:rule-success.UndeclaredEffectRejected @obligation:rule-entity-creation.UndeclaredEffectRejected.1
   Scenario: rule UndeclaredEffectRejected — a write to a port that is not a declared effect does not compile
-    Given the safe source:
+    Given the capture-checked source:
       """
-      class Undeclared extends SafeReactor:
+      class Undeclared extends Reactor:
         val in = input[Int]
         val out = output[Int]
         reaction(in) { out.set(1) }
       """
     When the source is compiled
-    Then compilation fails with an error that mentions "No given instance of type reactors.safe.Handle"
+    Then compilation fails with an error that mentions "No given instance of type reactors.Ctx"
+
+  @obligation:rule-success.UndeclaredEffectRejected
+  Scenario: rule UndeclaredEffectRejected — a write to a port of another bank does not compile
+    Given the capture-checked source:
+      """
+      class Node extends Reactor:
+        val in = input[Int]
+
+      class Top extends Reactor:
+        val xs = bank(2)(_ => Node())
+        val ys = bank(2)(_ => Node())
+        reaction(startup).effects(xs.ports(_.in)) { ys(0).in.set(1) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "No given instance of type reactors.Ctx"
+
+  @obligation:rule-success.UndeclaredEffectRejected
+  Scenario: rule UndeclaredEffectRejected — a watchdog that the reaction does not declare cannot be started
+    Given the capture-checked source:
+      """
+      class Dog extends Reactor:
+        val in = input[Int]
+        val w = watchdog(1.ms) { () }
+        reaction(in) { w.start() }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "No given instance of type reactors.Ctx"
 
   @obligation:rule-success.LeakRejected @obligation:rule-entity-creation.LeakRejected.1
   Scenario: rule LeakRejected — the context cannot be kept in a state
     Given the safe source:
       """
-      class LeakCtx extends SafeReactor:
+      class LeakCtx extends Reactor:
         val in = input[Int]
-        val box: State[Option[Ctx]] = state(None)
-        reaction(in) { box.set(Some(summon[Ctx])) }
+        val box = state[Option[Ctx[Nothing]]](None)
+        reaction(in) { box.set(Some(summon[Ctx[Nothing]])) }
       """
     When the source is compiled
     Then compilation fails with an error that mentions "cannot flow"
@@ -185,20 +193,59 @@ Feature: Safe DSL
   Scenario: rule LeakRejected — a closure that writes a port cannot be kept in a state
     Given the safe source:
       """
-      class LeakClosure extends SafeReactor:
+      class LeakClosure extends Reactor:
         val in = input[Int]
         val out = output[Int]
-        val later: State[Option[() -> Unit]] = state(None)
+        val later = state[Option[() -> Unit]](None)
         reaction(in).effects(out) { later.set(Some(() => out.set(1))) }
       """
     When the source is compiled
     Then compilation fails with an error that mentions "cannot flow"
 
-  @obligation:rule-success.UnsafeOperationRejected @obligation:rule-entity-creation.UnsafeOperationRejected.1
-  Scenario: rule UnsafeOperationRejected — I/O in a reaction body does not compile
+  @obligation:rule-success.LeakRejected
+  Scenario: rule LeakRejected — with capture checking only, the context cannot be kept in a field
+    Given the capture-checked source:
+      """
+      class Keep extends Reactor:
+        val in = input[Int]
+        var kept: Option[Ctx[Nothing]^] = None
+        reaction(in) { kept = Some(summon[Ctx[Nothing]]) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "cannot flow"
+
+  @obligation:rule-success.HiddenStateRejected @obligation:rule-entity-creation.HiddenStateRejected.1
+  Scenario: rule HiddenStateRejected — a var in a reactor does not compile in safe mode
     Given the safe source:
       """
-      class Printer extends SafeReactor:
+      class Counter extends Reactor:
+        val in = input[Int]
+        var n = 0
+        reaction(in) { n += 1 }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Mutable variable n"
+
+  @obligation:rule-success.HiddenStateRejected
+  Scenario: rule HiddenStateRejected — a reactor cannot hold a mutable object, so two reactors cannot share one
+    Given the safe source:
+      """
+      class Cnt extends caps.Mutable:
+        var n = 0
+        update def inc(): Unit = n += 1
+
+      class Holder(c: Cnt^) extends Reactor:
+        val t = timer()
+        reaction(t) { c.inc() }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "self type of class Holder"
+
+  @obligation:rule-success.UnsafeOperationRejected @obligation:rule-entity-creation.UnsafeOperationRejected.1
+  Scenario: rule UnsafeOperationRejected — I/O in a reaction body does not compile in safe mode
+    Given the safe source:
+      """
+      class Printer extends Reactor:
         val in = input[Int]
         reaction(in) { println(in.get) }
       """
@@ -206,19 +253,22 @@ Feature: Safe DSL
     Then compilation fails with an error that mentions "from safe code"
 
   @obligation:rule-success.UnsafeOperationRejected
-  Scenario: rule UnsafeOperationRejected — a core reactor cannot be defined in safe code
+  Scenario: rule UnsafeOperationRejected — a cast does not compile in safe mode
     Given the safe source:
       """
-      class Plain extends reactors.Reactor
+      class Caster extends Reactor:
+        val in = input[Any]
+        val out = output[Int]
+        reaction(in).effects(out) { out.set(in.get.asInstanceOf[Int]) }
       """
     When the source is compiled
-    Then compilation fails with an error that mentions "Cannot refer to class Reactor"
+    Then compilation fails with an error that mentions "asInstanceOf"
 
   @obligation:rule-success.NondeterminismRejected @obligation:rule-entity-creation.NondeterminismRejected.1
   Scenario: rule NondeterminismRejected — scala.util.Random in a reaction body does not compile
     Given the safe source:
       """
-      class Dice extends SafeReactor:
+      class Dice extends Reactor:
         val t = timer()
         val out = output[Int]
         reaction(t).effects(out) { out.set(scala.util.Random.nextInt(6)) }
@@ -230,7 +280,7 @@ Feature: Safe DSL
   Scenario: rule NondeterminismRejected — the physical clock of java.time in a reaction body does not compile
     Given the safe source:
       """
-      class Clock extends SafeReactor:
+      class Clock extends Reactor:
         val t = timer()
         val out = output[Long]
         reaction(t).effects(out) { out.set(java.time.Instant.now().toEpochMilli) }
@@ -238,11 +288,22 @@ Feature: Safe DSL
     When the source is compiled
     Then compilation fails with an error that mentions "reads the physical clock"
 
+  @obligation:rule-success.NondeterminismRejected
+  Scenario: rule NondeterminismRejected — Thread.sleep in a reaction body does not compile, also outside safe mode
+    Given the capture-checked source:
+      """
+      class Sleeper extends Reactor:
+        val t = timer()
+        reaction(t) { Thread.sleep(1) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "nondeterministic reaction body"
+
   @obligation:rule-success.PhysicalTimeOnlyInPhysicalReactions @obligation:rule-entity-creation.PhysicalTimeOnlyInPhysicalReactions.1
   Scenario: rule PhysicalTimeOnlyInPhysicalReactions — a timer reaction cannot read physical time
     Given the safe source:
       """
-      class Clocked extends SafeReactor:
+      class Clocked extends Reactor:
         val t = timer()
         val out = output[Long]
         reaction(t).effects(out) { out.set(physicalNow) }
@@ -250,11 +311,27 @@ Feature: Safe DSL
     When the source is compiled
     Then compilation fails with an error that mentions "PhysicalCtx"
 
+  @obligation:rule-success.PhysicalTimeOnlyInPhysicalReactions
+  Scenario: rule PhysicalTimeOnlyInPhysicalReactions — withPhysicalTime and handlers may sleep and read physical time
+    Given the safe source:
+      """
+      class Busy extends Reactor:
+        val t = timer()
+        val out = output[Long]
+        val w = watchdog(1.ms) { sleep(1.ms) }
+        reaction(t).effects(out).withPhysicalTime {
+          sleep(1.ms)
+          out.set(physicalNow)
+        }.deadline(1.ms) { out.set(physicalTime) }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
   @obligation:rule-success.UndeclaredReadRejected @obligation:rule-entity-creation.UndeclaredReadRejected.1
   Scenario: rule UndeclaredReadRejected — a read of a port that is not a trigger, a source or an effect does not compile
     Given the safe source:
       """
-      class Reader extends SafeReactor:
+      class Reader extends Reactor:
         val a = input[Int]
         val b = input[Int]
         val out = output[Int]
@@ -267,8 +344,7 @@ Feature: Safe DSL
   Scenario: rule UndeclaredReadRejected — a watchdog handler cannot read a port
     Given the safe source:
       """
-      import reactors.safe.time.*
-      class Dog extends SafeReactor:
+      class Dog extends Reactor:
         val in = input[Int]
         val n = state(0)
         val w = watchdog(1.ms) { n.set(in.get) }
@@ -280,10 +356,10 @@ Feature: Safe DSL
   Scenario: rule ForeignStateRejected — a reaction cannot update the state of a child
     Given the safe source:
       """
-      class Inner extends SafeReactor:
+      class Inner extends Reactor:
         val count = state(0)
 
-      class Outer extends SafeReactor:
+      class Outer extends Reactor:
         val c = child(Inner())
         val t = timer()
         reaction(t) { c.count.update(_ + 1) }
@@ -291,51 +367,6 @@ Feature: Safe DSL
     When the source is compiled
     Then compilation fails with an error that mentions "state of another reactor: c.count"
 
-  @obligation:rule-success.CoreLeakRejected @obligation:rule-entity-creation.CoreLeakRejected.1
-  Scenario: rule CoreLeakRejected — a capture-checked core reactor cannot keep its context in a state
-    Given the capture-checked core source:
-      """
-      class Keep extends Reactor:
-        val in = input[Int]
-        val box = state[Option[ReactionContext]](None)
-        reaction(in) { box.set(Some(summon[ReactionContext])) }
-      """
-    When the source is compiled
-    Then compilation fails with an error that mentions "cannot flow"
-
-  @obligation:rule-success.CoreLeakRejected
-  Scenario: rule CoreLeakRejected — a capture-checked core reactor cannot keep a closure that writes a port
-    Given the capture-checked core source:
-      """
-      class Later extends Reactor:
-        val in = input[Int]
-        val out = output[Int]
-        val later = state[Option[() -> Unit]](None)
-        reaction(in).effects(out) { later.set(Some(() => out.set(1))) }
-      """
-    When the source is compiled
-    Then compilation fails with an error that mentions "cannot flow"
-
-  @obligation:rule-failure.CoreLeakRejected.1
-  Scenario: rule CoreLeakRejected — a capture-checked core reactor that keeps to the rule compiles
-    Given the capture-checked core source:
-      """
-      class Doubler extends Reactor:
-        val in = input[Int]
-        val out = output[Int]
-        val n = state(0)
-        reaction(in).effects(out) {
-          n.update(_ + 1)
-          out.set(in.get * 2)
-        }
-      """
-    When the source is compiled
-    Then it compiles without errors
-
-  @obligation:invariant.SafeReactorRunsLikeCore
-  Scenario: invariant SafeReactorRunsLikeCore — a safe reactor gives the trace of the same core reactor
-    Then the safe counter and the core counter give the same trace with timeout 5 ms
-
-  @obligation:invariant.SafeReactorRunsLikeCore
-  Scenario: invariant SafeReactorRunsLikeCore — a safe bank of generators into a multiport gives the trace of the same core program
-    Then the safe fan-in and the core fan-in (bank, multiports) give the same trace with timeout 5 ms
+  @obligation:invariant.GeneratedCodeIsSafe
+  Scenario: invariant GeneratedCodeIsSafe — every generated example file is compiled in safe mode
+    Then every Scala file generated from the example LF files imports language.experimental.safe

@@ -13,27 +13,27 @@ object BankUpstream:
 
   /** `Source`: timer `t(0, 200 ms)` writes `s++` on each channel. */
   final class CountingSource(width: Int) extends Reactor:
-    val out: MultiPort[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
+    val out: Multi[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
     private val t = timerNamed("t", Duration.Zero, Some(200.ms))
     private val s = stateNamed[Int]("s", () => 0, false, "Int", "0")
-    reaction(t).effects(out)(out.channels.foreach { c =>
+    reaction(t).effects(out)(out.all.foreach { c =>
       c.set(s.get)
       s.update(_ + 1)
     })
 
   /** `Destination`: writes the sum of the present channels. */
   final class SumDestination(width: Int) extends Reactor:
-    val in: MultiPort[Int] = multiportNamed("in", "Int", isInput = true, width, width.toString)
-    val got: Output[Int] = outputNamed("got", "Int")
+    val in: Multi[Int] = multiportNamed("in", "Int", isInput = true, width, width.toString)
+    val got: Out[Int] = outputNamed("got", "Int")
     reaction(in).effects(got)(got.set(in.values.flatten.sum))
 
   final class InsideContainer(width: Int) extends Reactor:
-    val out: MultiPort[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
+    val out: Multi[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
     private val src = childNamed("src", CountingSource(width))
     connect(src.out, out)
 
   final class Container(width: Int) extends Reactor:
-    val out: MultiPort[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
+    val out: Multi[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
     private val src = childNamed("src", InsideContainer(width))
     connect(src.out, out)
 
@@ -45,18 +45,18 @@ object BankUpstream:
   // InterleavedHierarchy.lf
 
   final class TwoCounter extends Reactor:
-    val out: MultiPort[Int] = multiportNamed("out", "Int", isInput = false, 2, "2")
+    val out: Multi[Int] = multiportNamed("out", "Int", isInput = false, 2, "2")
     private val count = stateNamed[Int]("count", () => 0, false, "Int", "0")
     private val t = timerNamed("t", Duration.Zero, Some(10.ms))
-    reaction(t).effects(out)(out.channels.foreach { c =>
+    reaction(t).effects(out)(out.all.foreach { c =>
       c.set(count.get)
       count.update(_ + 1)
     })
 
   /** Writes the values of its multiport `in`. */
   final class Gather(width: Int) extends Reactor:
-    val in: MultiPort[Int] = multiportNamed("in", "Int", isInput = true, width, width.toString)
-    val got: Output[String] = outputNamed("got", "String")
+    val in: Multi[Int] = multiportNamed("in", "Int", isInput = true, width, width.toString)
+    val got: Out[String] = outputNamed("got", "String")
     reaction(in).effects(got)(got.set(show(in.values)))
 
   final class InterleavedHierarchy extends Reactor:
@@ -67,11 +67,11 @@ object BankUpstream:
   // NestedInterleavedBanks.lf
 
   final class NestedA(outer: Int, index: Int) extends Reactor:
-    val p: MultiPort[Int] = multiportNamed("p", "Int", isInput = false, 2, "2")
+    val p: Multi[Int] = multiportNamed("p", "Int", isInput = false, 2, "2")
     reaction(startup).effects(p)((0 until 2).foreach(i => p(i).set(outer * 4 + index * 2 + i + 1)))
 
   final class NestedB(index: Int) extends Reactor:
-    val q: MultiPort[Int] = multiportNamed("q", "Int", isInput = false, 4, "4")
+    val q: Multi[Int] = multiportNamed("q", "Int", isInput = false, 4, "4")
     private val a = bankNamed("a", 2)(i => NestedA(index, i))
     connect(interleaved(a.ports(_.p)), q)
 
@@ -83,13 +83,13 @@ object BankUpstream:
   // BroadcastAfter.lf, MultiportToBankAfter.lf
 
   final class Startup42 extends Reactor:
-    val out: Output[Int] = outputNamed("out", "Int")
+    val out: Out[Int] = outputNamed("out", "Int")
     reaction(startup).effects(out)(out.set(42))
 
   /** `Destination` with one input: writes the value it receives. */
   final class Echo extends Reactor:
-    val in: Input[Int] = inputNamed("in", "Int")
-    val got: Output[Int] = outputNamed("got", "Int")
+    val in: In[Int] = inputNamed("in", "Int")
+    val got: Out[Int] = outputNamed("got", "Int")
     reaction(in).effects(got)(got.set(in.get))
 
   final class BroadcastAfter extends Reactor:
@@ -99,7 +99,7 @@ object BankUpstream:
 
   /** `Source` of `MultiportToBankAfter` and `MultiportToMultiport2`: writes `i` on channel `i`. */
   final class IndexSource(width: Int) extends Reactor:
-    val out: MultiPort[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
+    val out: Multi[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
     reaction(startup).effects(out)((0 until width).foreach(i => out(i).set(i)))
 
   final class MultiportToBankAfter(width: Int) extends Reactor:
@@ -110,8 +110,8 @@ object BankUpstream:
   // DualBanks.lf: `Hello` and `World` extend `Base`.
 
   abstract class Base extends Reactor:
-    val i: Input[Boolean] = inputNamed("I", "Boolean")
-    val got: Output[String] = outputNamed("got", "String")
+    val i: In[Boolean] = inputNamed("I", "Boolean")
+    val got: Out[String] = outputNamed("got", "String")
 
   final class Hello extends Base:
     reaction(i).effects(got)(got.set(s"Hello ${bankIndex.getOrElse(-1)}"))
@@ -138,7 +138,7 @@ object BankUpstream:
   // BankIndexInitializer.lf: `value = table[bank_index]`.
 
   final class ValueSource(value: Int) extends Reactor:
-    val out: Output[Int] = outputNamed("out", "Int")
+    val out: Out[Int] = outputNamed("out", "Int")
     reaction(startup).effects(out)(out.set(value))
 
   final class BankIndexInitializer extends Reactor:
@@ -150,7 +150,7 @@ object BankUpstream:
   // NestedBanks.lf
 
   final class NestedBanksB(aIndex: Int, index: Int) extends Reactor:
-    val y: MultiPort[Int] = multiportNamed("y", "Int", isInput = false, 2, "2")
+    val y: Multi[Int] = multiportNamed("y", "Int", isInput = false, 2, "2")
     reaction(startup).effects(y) {
       val base = aIndex * 4 + index * 2
       y(0).set(base)
@@ -158,12 +158,12 @@ object BankUpstream:
     }
 
   final class NestedBanksA(index: Int) extends Reactor:
-    val x: MultiPort[Int] = multiportNamed("x", "Int", isInput = false, 4, "4")
+    val x: Multi[Int] = multiportNamed("x", "Int", isInput = false, 4, "4")
     private val b = bankNamed("b", 2)(NestedBanksB(index, _))
     connect(b.ports(_.y), x)
 
   final class NestedBanksC extends Reactor:
-    val z: MultiPort[Int] = multiportNamed("z", "Int", isInput = true, 2, "2")
+    val z: Multi[Int] = multiportNamed("z", "Int", isInput = true, 2, "2")
     val f: Echo = childNamed("f", Echo())
     val g: Echo = childNamed("g", Echo())
     connectAll(Vector(z), Vector(f.in, g.in), iterated = false, None, false)
@@ -185,8 +185,8 @@ object BankUpstream:
 
   /** `TestCount`: writes each value it receives, counted from 1. */
   final class TestCount extends Reactor:
-    val in: Input[Int] = inputNamed("in", "Int")
-    val got: Output[Int] = outputNamed("got", "Int")
+    val in: In[Int] = inputNamed("in", "Int")
+    val got: Out[Int] = outputNamed("got", "Int")
     reaction(in).effects(got)(got.set(in.get))
 
   final class ReactionToContainedBank(width: Int) extends Reactor:
@@ -216,7 +216,7 @@ object BankUpstream:
   // Sparse.lf: two channels per tag, the higher one written first.
 
   final class SparseSource(width: Int) extends Reactor:
-    val out: MultiPort[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
+    val out: Multi[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
     private val count = stateNamed[Int]("count", () => 0, false, "Int", "0")
     private val t = timerNamed("t", Duration.Zero, Some(1.ms))
     reaction(t).effects(out) {
@@ -228,8 +228,8 @@ object BankUpstream:
 
   /** Writes the present channels in the order the reaction sees them, as `channel=value`. */
   final class SparseSink(width: Int) extends Reactor:
-    val in: MultiPort[Int] = multiportNamed("in", "Int", isInput = true, width, width.toString)
-    val got: Output[String] = outputNamed("got", "String")
+    val in: Multi[Int] = multiportNamed("in", "Int", isInput = true, width, width.toString)
+    val got: Out[String] = outputNamed("got", "String")
     reaction(in).effects(got)(
       got.set(in.presentChannels.map(c => s"${c}=${in(c).get}").mkString(" "))
     )

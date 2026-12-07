@@ -3,6 +3,7 @@ package reactors
 /** One structural change requested by a mutation. The engine applies the changes of a mutation in
   * order, at the end of the level in which the mutation ran.
   */
+@caps.assumeSafe
 enum Change:
 
   /** Adds `reactor` as a new child of the mutation's reactor. */
@@ -33,7 +34,8 @@ enum Change:
   * }
   * }}}
   */
-final case class Mutation[+A](value: A, changes: Vector[Change], effects: Effects):
+@caps.assumeSafe
+final case class Mutation[+A](value: A, changes: Vector[Change], effects: Effects[Any]):
   def map[B](f: A => B): Mutation[B] = Mutation(f(value), changes, effects)
   def flatMap[B](f: A => Mutation[B]): Mutation[B] =
     val m = f(value)
@@ -45,6 +47,7 @@ final case class Mutation[+A](value: A, changes: Vector[Change], effects: Effect
   /** Sequences two mutations and keeps the value of the first. */
   def <*(next: Mutation[?]): Mutation[A] = flatMap(a => next.map(_ => a))
 
+@caps.assumeSafe
 object Mutation:
   val unit: Mutation[Unit] = Mutation((), Vector.empty, Effects.none)
   def pure[A](a: A): Mutation[A] = Mutation(a, Vector.empty, Effects.none)
@@ -82,7 +85,7 @@ object Mutation:
     change(Change.Supervise(supervisor, child))
 
   /** Ordinary effects (ports, actions, state) of the mutation. */
-  def effects(e: Effects): Mutation[Unit] = Mutation((), Vector.empty, e)
+  def effects(e: Effects[Any]): Mutation[Unit] = Mutation((), Vector.empty, e)
 
   /** Runs `f` for each element, in order, and collects the values. */
   def traverse[A, B](as: Iterable[A])(f: A => Mutation[B]): Mutation[Vector[B]] =
@@ -135,3 +138,7 @@ private[reactors] final class StructureLog:
   def since(v: Long): Set[Reactor] = synchronized {
     entries.iterator.filter(_._1 > v).flatMap(_._2).toSet
   }
+
+// Companions, so that safe code may use the cases and the synthetic `apply`.
+@caps.assumeSafe
+object Change

@@ -12,7 +12,7 @@ reactor E1 {
     if cnt.get == 5 then requestStop()
   =}
 
-  reaction(shutdown) {= if cnt.get != 5 then throw AssertionError("E1 shut down prematurely.") =}
+  reaction(shutdown) {= if cnt.get != 5 then throw ReactorError("E1 shut down prematurely.") =}
 }
 
 reactor E2 {
@@ -25,8 +25,8 @@ reactor E2 {
   reaction(t) {= cnt.set(cnt.get + 1) =}
 
   reaction(shutdown) {=
-    if cnt.get != 4 then throw AssertionError(s"E2 shut down with cnt ${cnt.get}.")
-    if elapsedTag != Tag(400.ms.toNanos, 1) then throw AssertionError(s"Stopped at $elapsedTag.")
+    if cnt.get != 4 then throw ReactorError(s"E2 shut down with cnt ${cnt.get}.")
+    if elapsedTag != Tag(400.ms.toNanos, 1) then throw ReactorError(s"Stopped at $elapsedTag.")
   =}
 }
 

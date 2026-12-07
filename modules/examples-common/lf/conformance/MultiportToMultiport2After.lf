@@ -17,12 +17,12 @@ reactor Destination(width: Int = 2) {
     for i <- 0 until in.width do
       if in(i).isPresent then
         received.set(true)
-        if in(i).get != i % 3 then throw AssertionError(s"Expected ${i % 3}, got ${in(i).get}.")
-    if elapsed != 1.sec then throw AssertionError(s"Expected input after 1 s, got $elapsed.")
+        if in(i).get != i % 3 then throw ReactorError(s"Expected ${i % 3}, got ${in(i).get}.")
+    if elapsed != 1.sec then throw ReactorError(s"Expected input after 1 s, got $elapsed.")
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("No input.")
+    if !received.get then throw ReactorError("No input.")
   =}
 }
 

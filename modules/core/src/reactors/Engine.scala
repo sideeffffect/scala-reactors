@@ -9,6 +9,7 @@ import scala.util.control.NonFatal
   * requested at tag g takes effect at g delayed by it (0: one microstep), and no enclave runs a tag
   * at or after another live enclave's earliest tag delayed by it (feature 015).
   */
+@caps.assumeSafe
 final case class RunConfig(
     fast: Boolean = false,
     timeout: Option[Duration] = None,
@@ -19,6 +20,7 @@ final case class RunConfig(
 )
 
 /** One executed reaction: relative tag, reaction name and the port values it set. */
+@caps.assumeSafe
 final case class TraceEntry(tag: Tag, reaction: String, writes: Vector[(String, Any)]):
   override def toString: String =
     val w = writes.map((p, v) => s"$p=$v").mkString(", ")
@@ -26,6 +28,7 @@ final case class TraceEntry(tag: Tag, reaction: String, writes: Vector[(String, 
 
 /** Result of a run. Tags are relative to the start time. */
 /** `unhandled`: faults without a supervisor in a federate; they stop the whole federation. */
+@caps.assumeSafe
 final case class RunResult(
     startTime: Long,
     finalTag: Tag,
@@ -1582,7 +1585,7 @@ object Engine:
       def present(b: Builtin): Boolean = builtinPresent(b)
       def present(w: Watchdog): Boolean = watchdogPresent(w)
 
-      def applyEffects(es: Effects): Unit = es.items.foreach {
+      def applyEffects(es: Effects[Any]): Unit = es.items.foreach {
         case Effect.SetPort(p, v)       => write(p, v)
         case Effect.Schedule(a, v, d)   => schedule(a, v, d)
         case Effect.SetState(s, v)      => stateSet(s, v)
@@ -2625,3 +2628,11 @@ object Engine:
           Next.Step(fin, last = true)
         case _ if pending || !coord.noMoreInput(me, None, now) || keepalive => Next.Await
         case _ => Next.Finish(current.nextMicrostep)
+
+// Companions, so that safe code may call the synthetic `apply`.
+@caps.assumeSafe
+object RunConfig
+@caps.assumeSafe
+object TraceEntry
+@caps.assumeSafe
+object RunResult

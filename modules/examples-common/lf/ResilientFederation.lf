@@ -57,12 +57,12 @@ reactor Bank(capacity: Int = 2) {
     val free = afterRelease.indices.filter(afterRelease(_).isEmpty).toVector
     val (now, later) = queue.splitAt(free.size)
     val n0 = v(spawned)
-    for
-      _ <- Mutation.traverse(freed)(i =>
-        v(slots)(i).fold(Mutation.unit)(r =>
-          Mutation.disconnect(r.response, gather.in(i)) *> Mutation.delete(r)
-        )
+    val removed = Mutation.traverse(freed)(i =>
+      v(slots)(i).fold(Mutation.unit)(r =>
+        Mutation.disconnect(r.response, gather.in(i)) *> Mutation.delete(r)
       )
+    )
+    removed *> (for
       made <- Mutation.traverse(now.zip(free).zipWithIndex) { case ((req, slot), k) =>
         for
           r <- Mutation.create(s"r${n0 + k}", Job(req))
@@ -73,7 +73,7 @@ reactor Bank(capacity: Int = 2) {
       _ <- Mutation.effects(
         (slots := next) ++ (pending := later) ++ (spawned := n0 + made.size)
       )
-    yield ()
+    yield ())
   =}
 
   reaction(gather.out) -> out, release {=

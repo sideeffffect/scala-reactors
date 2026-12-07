@@ -24,12 +24,12 @@ reactor Print(expected: Int = 6, value: Double = 3.14159) {
 
   reaction(in) {=
     count.set(count.get + 1)
-    if in.get != value then throw AssertionError(s"Expected $value but got ${in.get}.")
+    if in.get != value then throw ReactorError(s"Expected $value but got ${in.get}.")
   =}
 
   reaction(shutdown) -> total {=
     if count.get != expected then
-      throw AssertionError(s"Expected $expected firings but got ${count.get}.")
+      throw ReactorError(s"Expected $expected firings but got ${count.get}.")
     total.set(count.get)
   =}
 }

@@ -11,11 +11,11 @@ reactor Node(num_nodes: Int = 4, bank_index: Int = 0) {
     val count = in.presentChannels.size
     if count > 0 then received.set(true)
     if count != num_nodes then
-      throw AssertionError(s"Received $count messages, expected $num_nodes.")
+      throw ReactorError(s"Received $count messages, expected $num_nodes.")
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("Received no input!")
+    if !received.get then throw ReactorError("Received no input!")
   =}
 }
 

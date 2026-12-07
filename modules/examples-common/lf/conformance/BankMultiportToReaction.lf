@@ -21,12 +21,12 @@ main reactor {
     for i <- 0 until s.width; j <- 0 until s(0).out.width do
       if s(i).out(j).isPresent then
         if count.get != s(i).out(j).get then
-          throw AssertionError(s"Expected ${count.get}, got ${s(i).out(j).get}.")
+          throw ReactorError(s"Expected ${count.get}, got ${s(i).out(j).get}.")
         received.set(true)
     count.set(count.get + 1)
   =}
 
   reaction(shutdown) {=
-    if !received.get then throw AssertionError("No inputs present.")
+    if !received.get then throw ReactorError("No inputs present.")
   =}
 }

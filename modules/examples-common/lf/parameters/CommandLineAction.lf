@@ -16,14 +16,14 @@ reactor Spaced(min_delay: time = 1 ns, min_spacing: time = 10 ns) {
 
   reaction(a) -> elapsed_ns {=
     val expected = min_spacing * count.get + min_delay
-    if elapsed != expected then throw AssertionError(s"Expected $expected but got $elapsed")
+    if elapsed != expected then throw ReactorError(s"Expected $expected but got $elapsed")
     elapsed_ns.set(elapsed.toNanos)
     count.set(count.get + 1)
     if count.get == 10 then requestStop()
   =}
 
   reaction(shutdown) {=
-    if count.get != 10 then throw AssertionError(s"Expected 10 events but got ${count.get}")
+    if count.get != 10 then throw ReactorError(s"Expected 10 events but got ${count.get}")
   =}
 }
 

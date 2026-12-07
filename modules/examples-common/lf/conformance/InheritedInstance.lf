@@ -19,11 +19,11 @@ reactor Child extends Parent {
   reaction(startup) -> f.in {= f.in.set(42) =}
 
   reaction(f.out) {=
-    if f.out.get != 42 then throw AssertionError(s"Expected 42, got ${f.out.get}.")
+    if f.out.get != 42 then throw ReactorError(s"Expected 42, got ${f.out.get}.")
     got.set(true)
   =}
 
-  reaction(shutdown) {= if !got.get then throw AssertionError("No output received.") =}
+  reaction(shutdown) {= if !got.get then throw ReactorError("No output received.") =}
 }
 
 main reactor {

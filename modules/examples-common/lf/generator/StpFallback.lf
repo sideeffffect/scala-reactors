@@ -11,9 +11,10 @@ target Scala {
 reactor Slow {
   output out: Int
 
+  // `@physical`: the body reads physical time (`sleep`, LF `lf_sleep`); opt-in in this project.
+  @physical
   reaction(startup) -> out {=
-    val t0 = System.nanoTime()
-    while System.nanoTime() - t0 < 300000000L do ()
+    sleep(300.ms)
     out.set(1)
   =}
 }

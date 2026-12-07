@@ -66,7 +66,7 @@ object WatchdogSteps:
   /** A reaction that starts (or stops) a watchdog it does not declare. */
   final class UndeclaredUse(stop: Boolean) extends Reactor:
     val w = watchdog(3.ms)(())
-    reaction(startup)(if stop then w.stop() else w.start())
+    reaction(startup).dynamicEffects()(if stop then w.stop() else w.start())
 
   /** A watchdog whose handler names an output port as its effect. */
   final class PortEffect extends Reactor:
@@ -97,9 +97,9 @@ object WatchdogSteps:
       if phase.get != "startup done" then throw AssertionError(s"handler during ${phase.get}")
       phase.set("handled")
     }
-    reaction(startup).effects(w) {
+    reaction(startup).effects(w).withPhysicalTime {
       w.start()
-      Thread.sleep(100)
+      sleep(100.ms)
       phase.set("startup done")
     }
     reaction(w).effects(out)(out.set(phase.get))

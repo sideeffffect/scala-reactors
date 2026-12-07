@@ -2,13 +2,28 @@ package reactors
 
 import language.experimental.captureChecking
 
-/** What a running imperative reaction can see and do. Valid only during the call. */
-trait ReactionContext extends caps.SharedCapability:
+/** What a reaction body can do. `E` is the set of effects the reaction declares: writing a port,
+  * scheduling an action, starting a watchdog or switching a mode needs `Ctx[e.type]` for that
+  * element `e` (see [[Port.set]]). Contravariant, so `Ctx[a.type | b.type]` permits both and
+  * `Ctx[Nothing]` (any context) permits reads. A capability: it cannot outlive the reaction
+  * (capture checking), and a copy kept anyway fails at run time.
+  */
+@caps.assumeSafe
+trait Ctx[-E] extends caps.SharedCapability:
   def tag: Tag
   def startTime: Long
 
   /** Logical time since start. */
   def elapsed: Duration = Duration.nanos(tag.time - startTime)
+
+  private[reactors] def rc: ReactionContext
+
+/** The context of a body that may read physical time: a reaction declared with `withPhysicalTime`
+  * (or `physicalReaction`), and deadline, tardy and watchdog handlers (physical time triggers them
+  * anyway).
+  */
+@caps.assumeSafe
+trait PhysicalCtx[-E] extends Ctx[E]:
 
   /** Physical time (ns since epoch) when the reaction started. */
   def physicalTime: Long
@@ -28,6 +43,13 @@ trait ReactionContext extends caps.SharedCapability:
     * later tags. The inferred deadlines do not change.
     */
   def updateDeadline(d: Duration): Unit
+
+/** The engine side of a context: untyped access to everything. The typed DSL ([[Ctx]]) forwards to
+  * it; the engine still checks declarations at run time for code that calls it directly.
+  */
+@caps.assumeSafe
+trait ReactionContext extends PhysicalCtx[Any]:
+  private[reactors] final def rc: ReactionContext = this
   def read[T](p: Port[T]): Option[T]
   def write[T](p: Port[T], v: T): Unit
   def readAction[T](a: Action[T]): Option[T]
@@ -49,6 +71,7 @@ trait ReactionContext extends caps.SharedCapability:
   def intendedTag[T](p: Port[T]): Option[Tag] = read(p).map(_ => tag)
 
 /** Read-only snapshot given to a pure reaction. */
+@caps.assumeSafe
 trait View:
   def tag: Tag
   def elapsed: Duration
@@ -61,6 +84,7 @@ trait View:
   def present(w: Watchdog): Boolean
 
 /** One effect of a pure reaction. */
+@caps.assumeSafe
 enum Effect:
   case SetPort[T](port: Port[T], value: T)
   case Schedule[T](action: Action[T], value: T, extra: Duration)
@@ -70,49 +94,28 @@ enum Effect:
   case WatchdogStart(watchdog: Watchdog, extra: Duration)
   case WatchdogStop(watchdog: Watchdog)
 
-/** Effects of a pure reaction, applied in order. */
-final case class Effects(items: Vector[Effect]):
-  def ++(o: Effects): Effects = Effects(items ++ o.items)
+/** Effects of a pure reaction, applied in order. `K` is the set of elements they need declared as
+  * effects (covariant: `a := 1 ++ b := 2` needs `a` and `b`).
+  */
+@caps.assumeSafe
+final case class Effects[+K](items: Vector[Effect]):
+  def ++[K2](o: Effects[K2]): Effects[K | K2] = Effects(items ++ o.items)
 
+@caps.assumeSafe
 object Effects:
-  val none: Effects = Effects(Vector.empty)
-  def setMode(m: Mode): Effects = Effects(Vector(Effect.SetMode(m)))
-  val stop: Effects = Effects(Vector(Effect.RequestStop))
-  def all(es: IterableOnce[Effects]): Effects = Effects(es.iterator.flatMap(_.items).toVector)
+  val none: Effects[Nothing] = Effects(Vector.empty)
+  def setMode(m: Mode): Effects[m.reset.type & m.history.type] = Effects(Vector(Effect.SetMode(m)))
+  val stop: Effects[Nothing] = Effects(Vector(Effect.RequestStop))
+  def all[K](es: IterableOnce[Effects[K]]): Effects[K] = Effects(
+    es.iterator.flatMap(_.items).toVector
+  )
 
 /** Thread-safe entry point for a physical action, for callbacks on foreign threads. */
+@caps.assumeSafe
 trait PhysicalHandle[T]:
 
   /** Schedules at current physical time + min_delay + extra. Does not block. */
   def schedule(v: T, extra: Duration = Duration.Zero): Unit
-
-// Helpers usable inside imperative reaction bodies.
-
-def tag(using ctx: ReactionContext): Tag = ctx.tag
-def elapsed(using ctx: ReactionContext): Duration = ctx.elapsed
-def physicalTime(using ctx: ReactionContext): Long = ctx.physicalTime
-def setMode(m: Mode)(using ctx: ReactionContext): Unit = ctx.setMode(m)
-def requestStop()(using ctx: ReactionContext): Unit = ctx.requestStop()
-def startTime(using ctx: ReactionContext): Long = ctx.startTime
-
-/** LF `lf_time_physical()`. See [[ReactionContext.physicalNow]]. */
-def physicalNow(using ctx: ReactionContext): Long = ctx.physicalNow()
-
-/** LF `lf_sleep(d)`. See [[ReactionContext.sleep]]. */
-def sleep(d: Duration)(using ctx: ReactionContext): Unit = ctx.sleep(d)
-
-/** LF `lf_check_deadline(self, invoke)`. See [[ReactionContext.checkDeadline]]. */
-def checkDeadline(invokeHandler: Boolean = true)(using ctx: ReactionContext): Boolean =
-  ctx.checkDeadline(invokeHandler)
-
-/** LF `lf_update_deadline(self, d)`. See [[ReactionContext.updateDeadline]]. */
-def updateDeadline(d: Duration)(using ctx: ReactionContext): Unit = ctx.updateDeadline(d)
-
-/** LF `in->intended_tag`, absolute. See [[ReactionContext.intendedTag]]. */
-def intendedTag[T](p: Port[T])(using ctx: ReactionContext): Option[Tag] = ctx.intendedTag(p)
-
-/** Current tag relative to the start time. */
-def elapsedTag(using ctx: ReactionContext): Tag = ctx.tag.relativeTo(ctx.startTime)
 
 /** The context a body gets: it forwards to `c` (and `v`) only until [[close]], which the engine
   * calls when the body returns. A context kept after its reaction fails with a [[ReactorError]]
@@ -169,3 +172,7 @@ private[reactors] object LiveContext:
     val live = LiveContext(c, v)
     try f(live)
     finally live.close()
+
+// Companions, so that safe code may use the cases and the synthetic `apply`.
+@caps.assumeSafe
+object Effect

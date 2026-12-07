@@ -23,11 +23,11 @@ reactor Print {
 
   reaction(in) {=
     received.set(received.get + 1)
-    if in.get != count.get then throw AssertionError(s"Expected ${count.get}.")
+    if in.get != count.get then throw ReactorError(s"Expected ${count.get}.")
     count.set(count.get + 1)
   =}
 
-  reaction(shutdown) {= if received.get == 0 then throw AssertionError("No data received.") =}
+  reaction(shutdown) {= if received.get == 0 then throw ReactorError("No data received.") =}
 }
 
 main reactor ArrayAsParameter {

@@ -6,11 +6,11 @@ reactor R<T>(expected: T = {= ??? =}) {
   state got: Boolean = false
 
   reaction(in) {=
-    if in.get != expected then throw AssertionError(s"Expected $expected, got ${in.get}.")
+    if in.get != expected then throw ReactorError(s"Expected $expected, got ${in.get}.")
     got.set(true)
   =}
 
-  reaction(shutdown) {= if !got.get then throw AssertionError("No input.") =}
+  reaction(shutdown) {= if !got.get then throw ReactorError("No input.") =}
 }
 
 main reactor {

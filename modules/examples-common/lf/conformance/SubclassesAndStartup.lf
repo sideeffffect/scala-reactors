@@ -6,18 +6,18 @@ reactor Super {
 
   reaction(startup) {= count.set(count.get + 1) =}
 
-  reaction(shutdown) {= if count.get == 0 then throw AssertionError("No startup reaction was invoked!") =}
+  reaction(shutdown) {= if count.get == 0 then throw ReactorError("No startup reaction was invoked!") =}
 }
 
 reactor SubA(label: String = "SubA") extends Super {
   reaction(startup) {=
-    if count.get == 0 then throw AssertionError(s"$label: base class startup reaction was not invoked!")
+    if count.get == 0 then throw ReactorError(s"$label: base class startup reaction was not invoked!")
   =}
 }
 
 reactor SubB(label: String = "SubB") extends Super {
   reaction(startup) {=
-    if count.get == 0 then throw AssertionError(s"$label: base class startup reaction was not invoked!")
+    if count.get == 0 then throw ReactorError(s"$label: base class startup reaction was not invoked!")
   =}
 }
 

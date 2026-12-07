@@ -22,7 +22,7 @@ final class LogicalProbe(
     echo: Option[(Duration, Int)]
 ) extends Reactor:
   val a: Action[Int] = actionNamed[Int]("a", false, minDelay, spacing, policy, "Int")
-  val out: Output[Int] = outputNamed[Int]("out", "Int")
+  val out: Out[Int] = outputNamed[Int]("out", "Int")
   reaction(startup).effects(a)(extras.zipWithIndex.foreach((e, i) => a.schedule(i, e)))
   tick.foreach { (period, count) =>
     val t = timerNamed("tick", Duration.Zero, Some(period))
@@ -41,7 +41,7 @@ final class LogicalProbe(
   * `n` times.
   */
 final class ZeroDelayLoop(n: Int) extends Reactor:
-  val out: Output[Int] = outputNamed[Int]("out", "Int")
+  val out: Out[Int] = outputNamed[Int]("out", "Int")
   val a: Action[Int] = actionNamed[Int]("a", false, Duration.Zero, None, Policy.Defer, "Int")
   val count: State[Int] = stateNamed[Int]("count", () => 0, false, "Int", "0")
   reaction(startup, a).effects(a, out) {
@@ -59,7 +59,7 @@ final class DeferBehindProbe(hops: Int) extends Reactor:
     actionNamed[Int]("a", false, Duration.Zero, Some(Duration.Zero), Policy.Defer, "Int")
   val b: Action[Int] = actionNamed[Int]("b", false, Duration.Zero, None, Policy.Defer, "Int")
   val n: State[Int] = stateNamed[Int]("n", () => 0, false, "Int", "0")
-  val out: Output[Int] = outputNamed[Int]("out", "Int")
+  val out: Out[Int] = outputNamed[Int]("out", "Int")
   reaction(startup).effects(a)(a.schedule(0))
   reaction(a).effects(b, out) {
     out.set(a.get)
@@ -75,7 +75,7 @@ final class DeferBehindProbe(hops: Int) extends Reactor:
   */
 final class ActionPresenceProbe extends Reactor:
   val a: Action[Int] = actionNamed[Int]("a", false, Duration.Zero, None, Policy.Defer, "Int")
-  val out: Output[String] = outputNamed[String]("out", "String")
+  val out: Out[String] = outputNamed[String]("out", "String")
   reaction(startup, a).effects(a, out) {
     if a.isPresent then out.set(s"present at $elapsedTag")
     else
@@ -87,7 +87,7 @@ final class ActionPresenceProbe extends Reactor:
 final class PayloadProbe(payload: String, extra: Duration) extends Reactor:
   val a: Action[String] =
     actionNamed[String]("a", false, Duration.Zero, None, Policy.Defer, "String")
-  val out: Output[String] = outputNamed[String]("out", "String")
+  val out: Out[String] = outputNamed[String]("out", "String")
   reaction(startup).effects(a)(a.schedule(payload, extra))
   reaction(a).effects(out)(out.set(s"read ${a.get} at ${elapsedTag}"))
 

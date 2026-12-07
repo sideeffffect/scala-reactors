@@ -30,13 +30,13 @@ reactor Receiver {
   reaction(startup) -> a.x {= a.x.set(42) =}
 
   reaction(a.y) -> seen {=
-    if elapsed != 55.ms then throw AssertionError(s"Received at $elapsed, expected 55 ms.")
-    if a.y.get != 42 * 2 * 2 then throw AssertionError(s"Received ${a.y.get}.")
+    if elapsed != 55.ms then throw ReactorError(s"Received at $elapsed, expected 55 ms.")
+    if a.y.get != 42 * 2 * 2 then throw ReactorError(s"Received ${a.y.get}.")
     received.set(true)
     seen.set(a.y.get)
   =}
 
-  reaction(shutdown) {= if !received.get then throw AssertionError("Nothing received.") =}
+  reaction(shutdown) {= if !received.get then throw ReactorError("Nothing received.") =}
 }
 
 main reactor ImportCompositionLocal {

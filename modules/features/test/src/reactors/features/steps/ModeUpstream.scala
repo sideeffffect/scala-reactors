@@ -9,7 +9,7 @@ object ModeUpstream:
 
   /** `Counter` of `modal_models`: timer `t(0, period)` writes `curval++` (`reset state`). */
   final class Counter(period: Duration, resetState: Boolean = true) extends Reactor:
-    val value: Output[Int] = outputNamed("value", "Int")
+    val value: Out[Int] = outputNamed("value", "Int")
     private val t = timerNamed("t", Duration.Zero, Some(period))
     private val curval = stateNamed[Int]("curval", () => 0, resetState, "Int", "0")
     reaction(t).effects(value) {
@@ -21,8 +21,8 @@ object ModeUpstream:
     * `MultipleOutputFeeder_ReactionConnections` (`true`): both modes feed `count`.
     */
   final class Feeder(viaReaction: Boolean) extends Reactor:
-    val next: Input[Boolean] = inputNamed("next", "Boolean")
-    val count: Output[Int] = outputNamed("count", "Int")
+    val next: In[Boolean] = inputNamed("next", "Boolean")
+    val count: Out[Int] = outputNamed("count", "Int")
     private val one = modeNamed("One", initial = true)
     private val two = modeNamed("Two", initial = false)
     inMode(one) {
@@ -38,7 +38,7 @@ object ModeUpstream:
     }
 
   final class FeederMain(viaReaction: Boolean) extends Reactor:
-    val seen: Output[Int] = outputNamed("seen", "Int")
+    val seen: Out[Int] = outputNamed("seen", "Int")
     private val stepper = timerNamed("stepper", 500.ms, Some(500.ms))
     val m: Feeder = childNamed("m", Feeder(viaReaction))
     reaction(stepper).effects(m.next)(m.next.set(true))
@@ -48,8 +48,8 @@ object ModeUpstream:
     * (`where = "outside"`), or both sources in mode `One` (`"same mode"`).
     */
   final class FeederClash(where: String, second: String) extends Reactor:
-    val next: Input[Boolean] = inputNamed("next", "Boolean")
-    val count: Output[Int] = outputNamed("count", "Int")
+    val next: In[Boolean] = inputNamed("next", "Boolean")
+    val count: Out[Int] = outputNamed("count", "Int")
     private val one = modeNamed("One", initial = true)
     private val two = modeNamed("Two", initial = false)
     private def feed(c: Counter): Unit =
@@ -71,7 +71,7 @@ object ModeUpstream:
     * Reactions that only switch are named `switch_*`.
     */
   final class StartupShutdown extends Reactor:
-    val next: Input[Boolean] = inputNamed("next", "Boolean")
+    val next: In[Boolean] = inputNamed("next", "Boolean")
     private val one = modeNamed("One", initial = true)
     private val two = modeNamed("Two", initial = false)
     private val three = modeNamed("Three", initial = false)
@@ -110,18 +110,18 @@ object ModeUpstream:
 
   /** `Producer` of `ModalAfter`: timer `t(0, 750 ms)`. */
   final class Producer extends Reactor:
-    val product: Output[Int] = outputNamed("product", "Int")
+    val product: Out[Int] = outputNamed("product", "Int")
     private val t = timerNamed("t", Duration.Zero, Some(750.ms))
     reaction(t).effects(product)(product.set(1))
 
   final class Consumer extends Reactor:
-    val product: Input[Int] = inputNamed("product", "Int")
-    val report: Output[Int] = outputNamed("report", "Int")
+    val product: In[Int] = inputNamed("product", "Int")
+    val report: Out[Int] = outputNamed("report", "Int")
     reaction(product).effects(report)(report.set(1))
 
   /** `ModalAfter`: a connection `after 500 ms` inside each mode. */
   final class After extends Reactor:
-    val next: Input[Boolean] = inputNamed("next", "Boolean")
+    val next: In[Boolean] = inputNamed("next", "Boolean")
     private val one = modeNamed("One", initial = true)
     private val two = modeNamed("Two", initial = false)
     inMode(one) {
@@ -146,9 +146,9 @@ object ModeUpstream:
     * `reaction(in1) -> out` of mode `One`. Without modes this is a causality loop.
     */
   final class CycleBreaker extends Reactor:
-    val in1: Input[Int] = inputNamed("in1", "Int")
-    val in2: Input[Int] = inputNamed("in2", "Int")
-    val out: Output[Int] = outputNamed("out", "Int")
+    val in1: In[Int] = inputNamed("in1", "Int")
+    val in2: In[Int] = inputNamed("in2", "Int")
+    val out: Out[Int] = outputNamed("out", "Int")
     private val two = modeNamed("Two", initial = false)
     private val one = modeNamed("One", initial = true)
     inMode(two) {
@@ -162,7 +162,7 @@ object ModeUpstream:
     }
 
   final class CycleBreakerMain extends Reactor:
-    val seen: Output[Int] = outputNamed("seen", "Int")
+    val seen: Out[Int] = outputNamed("seen", "Int")
     val counter: Counter = childNamed("counter", Counter(100.ms, resetState = false))
     val m: CycleBreaker = childNamed("m", CycleBreaker())
     connect(counter.value, m.in1)
@@ -171,8 +171,8 @@ object ModeUpstream:
 
   /** `Destination` of `ModalMultiport`: echoes each present channel. */
   final class Destination(n: Int) extends Reactor:
-    val req: MultiPort[Int] = multiportNamed("req", "Int", isInput = true, n, n.toString)
-    val rsp: MultiPort[Int] = multiportNamed("rsp", "Int", isInput = false, n, n.toString)
+    val req: Multi[Int] = multiportNamed("req", "Int", isInput = true, n, n.toString)
+    val rsp: Multi[Int] = multiportNamed("rsp", "Int", isInput = false, n, n.toString)
     reaction(req).effects(rsp)(req.channels.indices.foreach { i =>
       req(i).getOption.foreach(v => rsp(i).set(v))
     })
@@ -180,9 +180,9 @@ object ModeUpstream:
   /** `Source` of `ModalMultiport`: writes `i` on channel `i` every 1 ms; `got` lists the replies.
     */
   final class Source(n: Int) extends Reactor:
-    val req: MultiPort[Int] = multiportNamed("req", "Int", isInput = false, n, n.toString)
-    val rsp: MultiPort[Int] = multiportNamed("rsp", "Int", isInput = true, n, n.toString)
-    val got: Output[String] = outputNamed("got", "String")
+    val req: Multi[Int] = multiportNamed("req", "Int", isInput = false, n, n.toString)
+    val rsp: Multi[Int] = multiportNamed("rsp", "Int", isInput = true, n, n.toString)
+    val got: Out[String] = outputNamed("got", "String")
     private val t = timerNamed("t", Duration.Zero, Some(1.ms))
     reaction(t).effects(req)((0 until n).foreach(i => req(i).set(i)))
     reaction(rsp).effects(got)(got.set(rsp.values.map(_.fold("-")(_.toString)).mkString(", ")))
@@ -191,8 +191,8 @@ object ModeUpstream:
     * routes the multiport through its own destination (bank); startup switches to `DST_2`.
     */
   final class Selector(n: Int, bank: Int) extends Reactor:
-    val inReq: MultiPort[Int] = multiportNamed("in_req", "Int", isInput = true, n, n.toString)
-    val outRsp: MultiPort[Int] = multiportNamed("out_rsp", "Int", isInput = false, n, n.toString)
+    val inReq: Multi[Int] = multiportNamed("in_req", "Int", isInput = true, n, n.toString)
+    val outRsp: Multi[Int] = multiportNamed("out_rsp", "Int", isInput = false, n, n.toString)
     private val dst1Mode = modeNamed("DST_1", initial = true)
     private val dst2Mode = modeNamed("DST_2", initial = false)
     private def route(name: String): Unit =
@@ -220,10 +220,10 @@ object ModeUpstream:
     * `ModalStateResetAuto` (`auto = true`: `reset state`).
     */
   final class StateReset(auto: Boolean) extends Reactor:
-    val next: Input[Boolean] = inputNamed("next", "Boolean")
-    val count0: Output[Int] = outputNamed("count0", "Int")
-    val count1: Output[Int] = outputNamed("count1", "Int")
-    val count2: Output[Int] = outputNamed("count2", "Int")
+    val next: In[Boolean] = inputNamed("next", "Boolean")
+    val count0: Out[Int] = outputNamed("count0", "Int")
+    val count1: Out[Int] = outputNamed("count1", "Int")
+    val count2: Out[Int] = outputNamed("count2", "Int")
     private val counter0 = stateNamed[Int]("counter0", () => 0, false, "Int", "0")
     reaction(next).effects(count0) {
       count0.set(counter0.get)
@@ -262,9 +262,9 @@ object ModeUpstream:
 
   /** `concurrent/ModesWithWatchdog`: the watchdog (outside the modes) expires in `Primary`. */
   final class Arbitrator extends Reactor:
-    val in1: Input[Double] = inputNamed("in1", "Double")
-    val in2: Input[Double] = inputNamed("in2", "Double")
-    val expired: Output[Int] = outputNamed("expired", "Int")
+    val in1: In[Double] = inputNamed("in1", "Double")
+    val in2: In[Double] = inputNamed("in2", "Double")
+    val expired: Out[Int] = outputNamed("expired", "Int")
     private val handled = stateNamed[Int]("handled", () => 0, false, "Int", "0")
     private val watcher = watchdogNamed("watcher", 100.ms)(handled.update(_ + 1))
     private val primary = modeNamed("Primary", initial = true)
