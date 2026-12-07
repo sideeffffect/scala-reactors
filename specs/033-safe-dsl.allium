@@ -144,6 +144,17 @@ rule ForeignStateRejected {
     ensures: Compilation.created(source: source, accepted: false, error: "state of another reactor")
 }
 
+-- The core DSL is capture-checked too (`Context.scala`, `Model.scala`): `ReactionContext` is a
+-- capability, `Reactor` extends `caps.Pure` and bodies are pure context functions taken by value.
+-- So in a source compiled with capture checking (not safe mode; every generated LF file has the
+-- import), a core reactor cannot keep its context in a state, a field or a closure. Sources without
+-- capture checking get the run-time check (ContextClosedAfterReaction).
+rule CoreLeakRejected {
+    when: Compiled(source)
+    requires: capture_checked_core_reactor_keeps_context(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "cannot flow")
+}
+
 ------------------------------------------------------------
 -- Invariants
 ------------------------------------------------------------

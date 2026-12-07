@@ -1,7 +1,7 @@
 # Safe Scala for scala-reactors: Research and Roadmap
 
 > Sources: first-hand compile experiments against `modules/core` (8407a5f) and a model DSL, Scala 3.10.1 and 3.11.0-RC1 nightly, 2026-12-07; Scala 3 Reference (safe mode, capture checking), 2026; Odersky et al. (arXiv:2603.00991), 2026-03-01
-> Raw: [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
+> Raw: [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Project-wide flags and core cc](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
 
 ## Overview
 
@@ -19,9 +19,12 @@ item. General facts on the features: [Safe Mode and Capture Checking](../scala/s
 **Status 2026-12-07: implemented** as feature 033
 ([doc](../../docs/features/033-safe-dsl.md), [spec](../../specs/033-safe-dsl.allium)): module
 `safe` (`modules/safe/src/reactors/safe/`, `SafeReactor`, `Ctx`, `PhysicalCtx`, `Handle`,
-`Determinism`, `time`) and the run-time close in core (`Context.scala` `LiveContext`,
-`Engine.scala` `runBody`). The owner accepted that users of `safe` need `-experimental`. See
-[Implementation](#implementation-2026-12-07) for where it differs from the plan below.
+`BodyCheck`, `time`, `policy`, `supervision`, `mutations`) and the run-time close in core
+(`Context.scala` `LiveContext`, `Engine.scala` `runBody`). The owner accepted `-experimental`
+everywhere ("we're not afraid of experimental"). Second round (same day): the safe DSL covers
+nearly all reactor concepts, reads are checked at compile time, the core DSL itself is
+capture-checked, and `strictEquality` is on for all main code. See
+[Implementation](#implementation-2026-12-07) and [Project-wide](#project-wide-2026-12-07).
 
 ## Misuse Today (what the runtime or nobody checks)
 
@@ -135,11 +138,26 @@ that it calls.
 | 2 | cc-compile the DSL (second artifact) | the `safe` module itself is cc-compiled; `core` is not. Enough for leak errors: the user-facing signatures are cc. Bodies must be by-value params of inline methods (E11). |
 | 3 | typed effect handles | `effects(out)` infers `out.type`; the body gets `Handle[out.type]^` as a context parameter; `out.set` needs it (E12). |
 | 4 | separation checking | not needed: `SafeReactor extends caps.Pure` rejects any capability field (E15). Separation checking stays research (parallel reactions of one reactor). |
-| 5 | determinism | `Determinism.inspect` macro (E16) plus `PhysicalCtx` only for `physicalReaction`. |
+| 5 | determinism | `BodyCheck.inspect` macro (E16) plus `PhysicalCtx` only for `physicalReaction` and `withPhysicalTime`. |
+| 3+ | typed reads | `BodyCheck` also rejects reads of undeclared ports and actions and `child.state` (E22): the macro reads the builder expression through the inliner's `_this` val. |
 
-Not covered by the safe DSL yet: banks, multiports, watchdogs, supervisors, mutations, enclaves,
-federation, tardy handlers, LF-export parameters. Reads of undeclared inputs and of another
-reactor's state stay run-time checks.
+The safe DSL covers multiports, banks (`ports`, `interleaved`), enclaves, physical and broadcast
+connections, watchdogs (start/stop as effects), supervisors (`supervision` object), mutations
+(`mutations` object), tardy handlers, deadline hints and faults, params, action policies, `sleep`,
+`checkDeadline`, `updateDeadline`. Left out on purpose: federation (harness: a core `Federation`
+takes `safe.reactor`), pure-style bodies (effects not checked against declarations).
+
+## Project-wide (2026-12-07)
+
+| Item | Result | Why |
+|------|--------|-----|
+| `-language:strictEquality` | on for hand-written main code (`Common.strictEquality`) | E18: ~15 fixes; tests compare `Any` traces, generated LF code compares generic `T`, so those are excluded |
+| `-Wvalue-discard` | rejected | E19: false positives for DSL users (`if c then connect(a, b)`) |
+| capture checking in `core` | on for `Context.scala` and `Model.scala` (file import); not `Engine.scala` | E20: the engine's callbacks and threads give 50 errors and gain nothing |
+| `ReactionContext extends caps.SharedCapability`, `Reactor extends caps.Pure` | done | a cc-compiled core reactor cannot keep its context (state, field, closure): E21 |
+| core bodies by value (`?->`), `SourceText.ofValue` | done | inline arguments are not capture-checked (E11, E21) |
+| generated LF code | `import language.experimental.captureChecking` in every generated file | LF target code is checked for leaks too |
+| `-experimental` | in `Common` (all modules) | `core` uses experimental features; the flag spreads |
 
 ## Decisions and Open Questions
 
@@ -147,8 +165,9 @@ reactor's state stay run-time checks.
   acceptable.
 - Decision: physical time is hidden from logical reactions only (`PhysicalCtx` in
   `physicalReaction`), as LF reactions to physical actions legitimately read it.
-- Open: cover the remaining core features in the safe DSL; typed reads (input handles) to make
-  undeclared reads a compile error too.
+- Decision (owner, 2026-12-07): bring safe mode and cc to the whole project where it helps; the
+  table above records what was kept and what was rejected, with the experiment.
+- Open: separation checking for two reactions of one reactor; a typed `Federation` facade.
 
 ## See Also
 

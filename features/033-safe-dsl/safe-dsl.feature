@@ -291,6 +291,47 @@ Feature: Safe DSL
     When the source is compiled
     Then compilation fails with an error that mentions "state of another reactor: c.count"
 
+  @obligation:rule-success.CoreLeakRejected @obligation:rule-entity-creation.CoreLeakRejected.1
+  Scenario: rule CoreLeakRejected — a capture-checked core reactor cannot keep its context in a state
+    Given the capture-checked core source:
+      """
+      class Keep extends Reactor:
+        val in = input[Int]
+        val box = state[Option[ReactionContext]](None)
+        reaction(in) { box.set(Some(summon[ReactionContext])) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "cannot flow"
+
+  @obligation:rule-success.CoreLeakRejected
+  Scenario: rule CoreLeakRejected — a capture-checked core reactor cannot keep a closure that writes a port
+    Given the capture-checked core source:
+      """
+      class Later extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        val later = state[Option[() -> Unit]](None)
+        reaction(in).effects(out) { later.set(Some(() => out.set(1))) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "cannot flow"
+
+  @obligation:rule-failure.CoreLeakRejected.1
+  Scenario: rule CoreLeakRejected — a capture-checked core reactor that keeps to the rule compiles
+    Given the capture-checked core source:
+      """
+      class Doubler extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        val n = state(0)
+        reaction(in).effects(out) {
+          n.update(_ + 1)
+          out.set(in.get * 2)
+        }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
   @obligation:invariant.SafeReactorRunsLikeCore
   Scenario: invariant SafeReactorRunsLikeCore — a safe reactor gives the trace of the same core reactor
     Then the safe counter and the core counter give the same trace with timeout 5 ms

@@ -202,6 +202,8 @@ object ScalaGenerator:
       )
       line(0, s"package ${o.pkg}")
       line(0, "")
+      // Capture checking: a body that keeps its `ReactionContext` does not compile.
+      line(0, "import language.experimental.captureChecking")
       line(0, "import reactors.*")
       m.imports.foreach { imp =>
         imp.reactors.foreach { ir =>

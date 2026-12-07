@@ -251,8 +251,8 @@ final class Mode private[safe] (val core: reactors.Mode):
 final class Reaction private[safe] (val core: reactors.Reaction, physical: Boolean):
 
   /** LF `deadline(d) {= handler =}`: the handler runs instead of the body when it is late. */
-  inline def deadline(d: Duration)(handler: Ctx ?=> Unit): Reaction =
-    withDeadline(d, handler, BodyCheck.inspect[Ctx ?=> Unit](handler, this))
+  inline def deadline(d: Duration)(handler: Ctx ?-> Unit): Reaction =
+    withDeadline(d, handler, BodyCheck.inspect[Ctx ?-> Unit](handler, this))
 
   /** LF `deadline(d)` without a handler: a scheduling hint only. */
   def deadlineHint(d: Duration): Reaction =
@@ -265,25 +265,25 @@ final class Reaction private[safe] (val core: reactors.Reaction, physical: Boole
     this
 
   /** LF `tardy {= handler =}`: runs instead of the body when an input is tardy. */
-  inline def tardy(handler: Ctx ?=> Unit): Reaction =
-    withTardy(handler, BodyCheck.inspect[Ctx ?=> Unit](handler, this))
+  inline def tardy(handler: Ctx ?-> Unit): Reaction =
+    withTardy(handler, BodyCheck.inspect[Ctx ?-> Unit](handler, this))
 
   private def ctx(rc: ReactionContext): Ctx = if physical then PhysicalCtx(rc) else Ctx(rc)
 
-  private[safe] def withDeadline(d: Duration, handler: Ctx ?=> Unit, code: String): Reaction =
-    val run: ReactionContext => Unit = rc => handler(using ctx(rc))
+  private[safe] def withDeadline(d: Duration, handler: Ctx ?-> Unit, code: String): Reaction =
+    val run: ReactionContext -> Unit = rc => handler(using ctx(rc))
     val _ = core.setDeadline(reactors.Deadline(d, Some(reactors.Body.Imperative(run, code))))
     this
 
-  private[safe] def withTardy(handler: Ctx ?=> Unit, code: String): Reaction =
-    val run: ReactionContext => Unit = rc => handler(using ctx(rc))
+  private[safe] def withTardy(handler: Ctx ?-> Unit, code: String): Reaction =
+    val run: ReactionContext -> Unit = rc => handler(using ctx(rc))
     val _ = core.setTardy(reactors.Body.Imperative(run, code))
     this
 
 private[safe] object Bodies:
 
   /** A core body that gives `body` a fresh context of type `C`. */
-  def imperative[K <: Clock](physical: Boolean, body: CtxOf[K]^ ?=> Unit, code: String): reactors.Body =
+  def imperative[K <: Clock](physical: Boolean, body: CtxOf[K]^ ?-> Unit, code: String): reactors.Body =
     reactors.Body.Imperative(
       rc =>
         val c = if physical then PhysicalCtx(rc) else Ctx(rc)

@@ -45,7 +45,7 @@ are one `trait LfsModule` in `build.mill`, `examples-typelevel` and `examples-zi
 `trait ExamplesModule`.
 
 Shared settings are in traits: `Common` (Scala version, flags, `ScalafmtModule`, `moduleDir`),
-`CommonTests` (munit, munit-scalacheck), `FeaturesModule` (a family's feature runner). Flags: `-deprecation -feature -unchecked -Wunused:all -Werror`.
+`CommonTests` (munit, munit-scalacheck), `FeaturesModule` (a family's feature runner). Flags: `-deprecation -feature -unchecked -Wunused:all -Werror -language:strictEquality -experimental` (since 2026-12-07). `strictEquality` is filtered out in `CommonTests` and `ExamplesModule` (dynamically typed traces; generated LF code compares generic `T`). `-experimental` is everywhere because `core` uses capture checking in its DSL files (`Context.scala`, `Model.scala`) and the flag spreads to users ([Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md)).
 
 ## Commands
 

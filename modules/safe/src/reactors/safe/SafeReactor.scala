@@ -211,7 +211,7 @@ object SafeReactor:
         policy: reactors.Policy,
         t: String
     ): reactors.Action[T] = actionNamed(n, physical, d, spacing, policy, t)
-    def mkState[T](n: String, init: () => T, t: String, src: String): reactors.State[T] =
+    def mkState[T](n: String, init: () -> T, t: String, src: String): reactors.State[T] =
       stateNamed(n, init, reset = false, t, src)
     def mkParam[T](n: String, t: String, v: T): T = paramNamed(n, t, v, ShowValue(v))
     def mkMode(n: String, initial: Boolean): reactors.Mode = modeNamed(n, initial)
@@ -285,7 +285,7 @@ sealed trait BodyTarget[K <: Clock, R]:
   ](e1: E1, e2: E2, e3: E3, e4: E4): Effects4[K, R, E1, E2, E3, E4] =
     Effects4(this, e1, e2, e3, e4)
 
-  private[safe] def registerPlain(body: CtxOf[K]^ ?=> Unit, code: String): R =
+  private[safe] def registerPlain(body: CtxOf[K]^ ?-> Unit, code: String): R =
     register(Vector.empty, Bodies.imperative[K](physical, body, code))
 
 /** Builder returned by `reaction(triggers*)`. `K` says which context the body gets: [[CtxOf]]. */
@@ -308,8 +308,8 @@ final class ReactionBuilder[K <: Clock] private[safe] (
     ReactionBuilder(node, triggers, sources, label, physical = true)
 
   /** Body without effects. Checked at compile time: see [[BodyCheck]]. */
-  inline def apply(body: CtxOf[K]^ ?=> Unit): Reaction =
-    registerPlain(body, BodyCheck.inspect[CtxOf[K]^ ?=> Unit](body, this))
+  inline def apply(body: CtxOf[K]^ ?-> Unit): Reaction =
+    registerPlain(body, BodyCheck.inspect[CtxOf[K]^ ?-> Unit](body, this))
 
   private[safe] def register(effects: Vector[reactors.EffectRef], body: reactors.Body): Reaction =
     Reaction(
@@ -324,8 +324,8 @@ final class WatchdogBuilder private[safe] (node: SafeReactor.Node, name: String,
   private[safe] def physical: Boolean = false
 
   /** Handler without effects. */
-  inline def apply(handler: Ctx^ ?=> Unit): Watchdog =
-    registerPlain(handler, BodyCheck.inspect[Ctx^ ?=> Unit](handler, this))
+  inline def apply(handler: Ctx^ ?-> Unit): Watchdog =
+    registerPlain(handler, BodyCheck.inspect[Ctx^ ?-> Unit](handler, this))
 
   private[safe] def register(effects: Vector[reactors.EffectRef], body: reactors.Body): Watchdog =
     Watchdog(node.mkWatchdog(name, timeout, effects, body))
@@ -341,11 +341,11 @@ final class MutationBuilder private[safe] (
 ):
   def uses(s: Source*): MutationBuilder = MutationBuilder(node, triggers, sources ++ s)
 
-  inline def apply(body: Ctx^ ?=> reactors.Mutation[Any]): Reaction =
-    register(body, BodyCheck.inspect[Ctx^ ?=> reactors.Mutation[Any]](body, this))
+  inline def apply(body: Ctx^ ?-> reactors.Mutation[Any]): Reaction =
+    register(body, BodyCheck.inspect[Ctx^ ?-> reactors.Mutation[Any]](body, this))
 
-  private[safe] def register(body: Ctx^ ?=> reactors.Mutation[Any], code: String): Reaction =
-    val run: reactors.View => reactors.Mutation[Any] = {
+  private[safe] def register(body: Ctx^ ?-> reactors.Mutation[Any], code: String): Reaction =
+    val run: reactors.View -> reactors.Mutation[Any] = {
       case rc: ReactionContext => body(using Ctx(rc))
       case v                   => throw reactors.ReactorError(s"mutation view $v is not a context")
     }
@@ -362,10 +362,10 @@ final class MutationBuilder private[safe] (
 
 @caps.assumeSafe
 final class Effects1[K <: Clock, R, E1 <: Effect] private[safe] (b: BodyTarget[K, R], e1: E1):
-  inline def apply(body: (CtxOf[K]^, Handle[E1]^) ?=> Unit): R =
-    register(body, BodyCheck.inspect[(CtxOf[K]^, Handle[E1]^) ?=> Unit](body, this))
+  inline def apply(body: (CtxOf[K]^, Handle[E1]^) ?-> Unit): R =
+    register(body, BodyCheck.inspect[(CtxOf[K]^, Handle[E1]^) ?-> Unit](body, this))
 
-  private[safe] def register(body: (CtxOf[K]^, Handle[E1]^) ?=> Unit, code: String): R =
+  private[safe] def register(body: (CtxOf[K]^, Handle[E1]^) ?-> Unit, code: String): R =
     b.register(
       Vector(e1.effectRef),
       Bodies.imperative[K](b.physical, c ?=> body(using c, Handle(c.rc)), code)
@@ -377,11 +377,11 @@ final class Effects2[K <: Clock, R, E1 <: Effect, E2 <: Effect] private[safe] (
     e1: E1,
     e2: E2
 ):
-  inline def apply(body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^) ?=> Unit): R =
-    register(body, BodyCheck.inspect[(CtxOf[K]^, Handle[E1]^, Handle[E2]^) ?=> Unit](body, this))
+  inline def apply(body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^) ?-> Unit): R =
+    register(body, BodyCheck.inspect[(CtxOf[K]^, Handle[E1]^, Handle[E2]^) ?-> Unit](body, this))
 
   private[safe] def register(
-      body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^) ?=> Unit,
+      body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^) ?-> Unit,
       code: String
   ): R =
     b.register(
@@ -396,14 +396,14 @@ final class Effects3[K <: Clock, R, E1 <: Effect, E2 <: Effect, E3 <: Effect] pr
     e2: E2,
     e3: E3
 ):
-  inline def apply(body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^) ?=> Unit): R =
+  inline def apply(body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^) ?-> Unit): R =
     register(
       body,
-      BodyCheck.inspect[(CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^) ?=> Unit](body, this)
+      BodyCheck.inspect[(CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^) ?-> Unit](body, this)
     )
 
   private[safe] def register(
-      body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^) ?=> Unit,
+      body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^) ?-> Unit,
       code: String
   ): R =
     b.register(
@@ -420,18 +420,18 @@ final class Effects4[K <: Clock, R, E1 <: Effect, E2 <: Effect, E3 <: Effect, E4
   safe
 ] (b: BodyTarget[K, R], e1: E1, e2: E2, e3: E3, e4: E4):
   inline def apply(
-      body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^, Handle[E4]^) ?=> Unit
+      body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^, Handle[E4]^) ?-> Unit
   ): R =
     register(
       body,
-      BodyCheck.inspect[(CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^, Handle[E4]^) ?=> Unit](
+      BodyCheck.inspect[(CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^, Handle[E4]^) ?-> Unit](
         body,
         this
       )
     )
 
   private[safe] def register(
-      body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^, Handle[E4]^) ?=> Unit,
+      body: (CtxOf[K]^, Handle[E1]^, Handle[E2]^, Handle[E3]^, Handle[E4]^) ?-> Unit,
       code: String
   ): R =
     b.register(

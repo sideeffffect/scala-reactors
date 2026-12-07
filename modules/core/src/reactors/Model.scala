@@ -1,5 +1,7 @@
 package reactors
 
+import language.experimental.captureChecking
+
 import scala.collection.mutable.ArrayBuffer
 
 // Reference kinds used in reaction signatures.
@@ -235,7 +237,7 @@ final class State[T] private[reactors] (
     val name: String,
     val owner: Reactor,
     val mode: Option[Mode],
-    val init: () => T,
+    val init: () -> T,
     val reset: Boolean,
     val typeName: String,
     val initSource: String
@@ -275,14 +277,14 @@ final class Builtin private[reactors] (val kind: BuiltinKind, val owner: Reactor
 
 /** A reaction body. */
 enum Body:
-  case Imperative(run: ReactionContext => Unit, code: String)
-  case Pure(run: View => Effects, code: String)
+  case Imperative(run: ReactionContext -> Unit, code: String)
+  case Pure(run: View -> Effects, code: String)
 
   /** Declared without a body (LF reaction declaration). Does nothing. */
   case Empty
 
   /** Body of a mutation: a pure function from a view to a [[reactors.Mutation]]. */
-  case Mutate(run: View => reactors.Mutation[Any], code: String)
+  case Mutate(run: View -> reactors.Mutation[Any], code: String)
 
   def source: String = this match
     case Imperative(_, s) => s
@@ -314,9 +316,9 @@ final class Reaction private[reactors] (
     * tardy message (it came after its federate passed its tag). An empty handler only silences the
     * error. `intendedTag(port)` gives the original tag.
     */
-  inline def tardy(inline handler: ReactionContext ?=> Unit): Reaction =
+  inline def tardy(handler: ReactionContext ?-> Unit): Reaction =
     setTardy(
-      Body.Imperative(c => handler(using c), SourceText.of[ReactionContext ?=> Unit](handler))
+      Body.Imperative(c => handler(using c), SourceText.ofValue[ReactionContext ?-> Unit](handler))
     )
 
   private[reactors] def setTardy(b: Body): Reaction =
@@ -336,12 +338,15 @@ final class Reaction private[reactors] (
     this
 
   /** LF `deadline(d) {= handler =}`. */
-  inline def deadline(d: Duration)(inline handler: ReactionContext ?=> Unit): Reaction =
+  inline def deadline(d: Duration)(handler: ReactionContext ?-> Unit): Reaction =
     setDeadline(
       Deadline(
         d,
         Some(
-          Body.Imperative(c => handler(using c), SourceText.of[ReactionContext ?=> Unit](handler))
+          Body.Imperative(
+            c => handler(using c),
+            SourceText.ofValue[ReactionContext ?-> Unit](handler)
+          )
         )
       )
     )
@@ -385,12 +390,12 @@ final class ReactionBuilder private[reactors] (
     ReactionBuilder(owner, triggers, sources, effectRefs, Some(n))
 
   /** Imperative body: reads and writes through the reaction context. */
-  inline def apply(inline body: ReactionContext ?=> Unit): Reaction =
-    register(Body.Imperative(c => body(using c), SourceText.of[ReactionContext ?=> Unit](body)))
+  inline def apply(body: ReactionContext ?-> Unit): Reaction =
+    register(Body.Imperative(c => body(using c), SourceText.ofValue[ReactionContext ?-> Unit](body)))
 
   /** Pure body: a function from a read-only view to effects. */
-  inline def pure(inline f: View => Effects): Reaction =
-    register(Body.Pure(f, SourceText.of(f)))
+  inline def pure(f: View -> Effects): Reaction =
+    register(Body.Pure(f, SourceText.ofValue(f)))
 
   /** Reaction declaration without a body. */
   def declared: Reaction = register(Body.Empty)
@@ -414,8 +419,8 @@ final class MutationBuilder private[reactors] (
     MutationBuilder(owner, triggers, sources, effectRefs, Some(n))
 
   /** The body: a pure function from a read-only view to a [[Mutation]]. */
-  inline def apply(inline f: View => Mutation[Any]): Reaction =
-    register(Body.Mutate(f, SourceText.of(f)))
+  inline def apply(f: View -> Mutation[Any]): Reaction =
+    register(Body.Mutate(f, SourceText.ofValue(f)))
 
   def register(body: Body): Reaction =
     owner.addReaction(label, triggers, sources, effectRefs, body)
@@ -478,7 +483,7 @@ object Reactor:
   /** Reactors compare by identity. */
   given CanEqual[Reactor, Reactor] = CanEqual.derived
 
-abstract class Reactor:
+abstract class Reactor extends caps.Pure:
   private var instName: String = "main"
   private var parentRef: Option[Reactor] = None
   private var parentModeRef: Option[Mode] = None
@@ -488,10 +493,11 @@ abstract class Reactor:
   private var maxwaitOpt: Option[Duration] = None
   private var currentMode: Option[Mode] = None
   private var sealedFlag = false
-  private val declBuf = ArrayBuffer.empty[Decl]
+  // Internal buffers: not capabilities of the reactor (capture checking).
+  @caps.unsafe.untrackedCaptures private val declBuf = ArrayBuffer.empty[Decl]
   private var declaredDecls: Option[Vector[Decl]] = None
   private var structureLogRef: StructureLog | Null = null
-  private val sources = java.util.IdentityHashMap[AnyRef, Map[String, String]]()
+  @caps.unsafe.untrackedCaptures private val sources = java.util.IdentityHashMap[AnyRef, Map[String, String]]()
   private var reactionCount = 0
 
   /** LF class name; defaults to the Scala class name. */
@@ -656,18 +662,23 @@ abstract class Reactor:
 
   /** Watchdog with a handler; `effects` are actions of this reactor the handler may schedule. */
   protected inline def watchdog(timeout: Duration, effects: EffectRef*)(
-      inline handler: ReactionContext ?=> Unit
+      handler: ReactionContext ?-> Unit
   )(using n: ValName): Watchdog =
-    watchdogNamed(n.value, timeout, effects*)(handler)
+    watchdogWith(
+      n.value,
+      timeout,
+      effects.toVector,
+      Body.Imperative(c => handler(using c), SourceText.ofValue[ReactionContext ?-> Unit](handler))
+    )
 
   protected inline def watchdogNamed(name: String, timeout: Duration, effects: EffectRef*)(
-      inline handler: ReactionContext ?=> Unit
+      handler: ReactionContext ?-> Unit
   ): Watchdog =
     watchdogWith(
       name,
       timeout,
       effects.toVector,
-      Body.Imperative(c => handler(using c), SourceText.of[ReactionContext ?=> Unit](handler))
+      Body.Imperative(c => handler(using c), SourceText.ofValue[ReactionContext ?-> Unit](handler))
     )
 
   protected def watchdogWith(
@@ -718,7 +729,7 @@ abstract class Reactor:
 
   protected def stateNamed[T](
       name: String,
-      init: () => T,
+      init: () -> T,
       reset: Boolean,
       typeName: String,
       initSource: String

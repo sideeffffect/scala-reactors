@@ -113,10 +113,18 @@ trait SafeDslSteps extends World:
     Steps.check(text.contains(s), s"error does not mention '$s': $text")
   }
 
-  Given("""the safe source:""") { (text: String) => source = text }
+  Given("""the safe source:""") { (text: String) => source = Compile.safe(text) }
+
+  Given("""the capture-checked core source:""") { (text: String) =>
+    source = s"""import language.experimental.captureChecking
+                |import reactors.*
+                |
+                |$text
+                |""".stripMargin
+  }
 
   Given("""the safe doubler source""") { () =>
-    source = """class Doubler extends SafeReactor:
+    source = Compile.safe("""class Doubler extends SafeReactor:
                 |  val in = input[Int]
                 |  val out = output[Int]
                 |  val count = state(0)
@@ -124,10 +132,10 @@ trait SafeDslSteps extends World:
                 |    count.update(_ + 1)
                 |    out.set(in.get * 2)
                 |  }
-                |""".stripMargin
+                |""".stripMargin)
   }
 
-  When("""the source is compiled""") { () => errors = Compile.errors(Compile.safe(source)) }
+  When("""the source is compiled""") { () => errors = Compile.errors(source) }
 
   Then("""it compiles without errors""") { () =>
     Steps.equal(errors, Vector.empty, "compile errors")

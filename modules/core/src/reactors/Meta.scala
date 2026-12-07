@@ -39,8 +39,36 @@ object TypeName:
 object SourceText:
   inline def of[A](inline a: A): String = ${ sourceImpl('a) }
 
+  /** As [[of]], for a by-value parameter `body` of an inline builder: `body` is bound to a proxy
+    * `val` (`body$proxy1`) whose tree has the source; a context function is passed on as a closure
+    * that applies the proxy. Builders take reaction bodies by value because capture checking skips
+    * inline arguments inlined from another compilation unit.
+    */
+  inline def ofValue[A](inline a: A): String = ${ sourceImpl('a) }
+
   private def sourceImpl[A](a: Expr[A])(using Quotes): Expr[String] =
     import quotes.reflect.*
+    // Proxy vals of inline arguments: bound in `Inlined` nodes, or reachable by `symbol.tree`.
+    val bound = scala.collection.mutable.Map.empty[Symbol, Term]
+    def proxyRhs(i: Ident): Option[Term] =
+      if i.symbol.isValDef && i.symbol.name.contains("$proxy") then
+        bound
+          .get(i.symbol)
+          .orElse(i.symbol.tree match
+            case v: ValDef => v.rhs
+            case _         => None)
+      else None
+    // The eta-expansion of a proxy: `(c) ?=> body$proxy1.apply(c)`.
+    def applied(t: Term): Option[Term] = t match
+      case Inlined(_, _, e)       => applied(e)
+      case Apply(Select(q, _), _) => ident(q).flatMap(proxyRhs)
+      case Apply(q, _)            => ident(q).flatMap(proxyRhs)
+      case _                      => None
+    def ident(t: Term): Option[Ident] = t match
+      case Inlined(_, _, e) => ident(e)
+      case Typed(e, _)      => ident(e)
+      case i: Ident         => Some(i)
+      case _                => None
     // Without braces the first line keeps its column: nested lines keep their relative indent.
     def src(t: Term): Option[String] =
       t.pos.sourceCode.filter(_.trim.nonEmpty).map { c =>
@@ -48,8 +76,13 @@ object SourceText:
       }
     // Context-function literals are synthetic closures: use the body of the closure.
     def find(t: Term): Option[String] = t match
-      case Inlined(_, _, e)                                      => find(e)
-      case Typed(e, _)                                           => find(e)
+      case Inlined(_, bs, e) =>
+        bs.foreach { case v: ValDef => v.rhs.foreach(bound(v.symbol) = _); case _ => () }
+        find(e)
+      case Typed(e, _)                       => find(e)
+      case i: Ident if proxyRhs(i).isDefined => proxyRhs(i).flatMap(find)
+      case Block(List(d: DefDef), _: Closure) if d.rhs.exists(applied(_).isDefined) =>
+        d.rhs.flatMap(applied).flatMap(find)
       case Block(List(d: DefDef), _: Closure) if d.rhs.isDefined =>
         src(t).orElse(d.rhs.flatMap(find))
       case _ => src(t)

@@ -394,3 +394,15 @@ class SafeDslSuite extends munit.FunSuite:
       "PhysicalCtx"
     )
   }
+
+  test("the source text of a safe body is kept for LF export") {
+    import time.*
+    class Doubler extends SafeReactor:
+      val in = input[Int]
+      val out = output[Int]
+      val r = reaction(in).effects(out) { out.set(in.get * 2) }
+      val d = reaction(in) { () }.deadline(1.ms) { requestStop() }
+    val d = Doubler()
+    assertEquals(d.r.core.body.source, "out.set(in.get * 2)")
+    assertEquals(d.d.core.deadline.flatMap(_.handler).map(_.source), Some("requestStop()"))
+  }

@@ -32,7 +32,7 @@ trait Common extends ScalaModule with ScalafmtModule:
   override def moduleDir = BuildCtx.workspaceRoot / "modules" / moduleSegments.parts.last
   def scalaVersion = Versions.scala
   def scalacOptions = Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Werror") ++
-    Common.strictEquality
+    Common.strictEquality ++ Seq("-experimental")
 
   /** munit and ScalaCheck; no effect system. Tests compare dynamically typed traces
     * (`Vector[(String, Any)]`), so they do not use `strictEquality`.

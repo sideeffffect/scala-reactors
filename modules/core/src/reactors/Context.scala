@@ -1,7 +1,9 @@
 package reactors
 
+import language.experimental.captureChecking
+
 /** What a running imperative reaction can see and do. Valid only during the call. */
-trait ReactionContext:
+trait ReactionContext extends caps.SharedCapability:
   def tag: Tag
   def startTime: Long
 

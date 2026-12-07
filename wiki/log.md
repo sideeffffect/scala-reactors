@@ -939,3 +939,12 @@
 ## [2026-12-07] lint | safe DSL: 0 errors, 0 auto-fixed
 - Script: `python3 scripts/wiki-lint.py` clean.
 - Heuristic: "Scala Design Options" says experimental flags stay out of `core`: still true (`safe` is separate; `core` gained only `LiveContext` and `CanEqual`). The research article's old "open questions" are now decisions. No orphans.
+
+## [2026-12-07] learn | Safe Scala and capture checking project-wide
+- Raw: raw/scala/2026-12-07-project-wide-safety-flags-experiments.md (E18–E24).
+- Updated: Safe Scala for scala-reactors (project-wide table, safe DSL scope, typed reads), Safe Mode and Capture Checking (gotchas: `this` of open classes, pure body types, per-file cc, eta-expanded proxies), Scala Project Setup (flags), Allium Features (033).
+
+## [2026-12-07] lint | project-wide safety: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean.
+- Heuristic: "Scala Design Options" and the old research layers said cc must stay out of `core`; superseded by the owner's decision, recorded in Safe Scala for scala-reactors ("Project-wide"). The `-Wvalue-discard` advice in Layer 0 stays as advice for users only (rejected for the build, E19). No orphans: the new raw file is linked from two articles.
+

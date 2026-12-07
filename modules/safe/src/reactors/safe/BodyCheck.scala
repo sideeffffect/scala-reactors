@@ -64,22 +64,28 @@ object BodyCheck:
 
     /** A `val` that the inliner made: a proxy of an argument or of the prefix. */
     def isBinding(s: Symbol): Boolean =
-      s.isValDef && !s.owner.isClassDef &&
-        (s.name.contains("$proxy") || s.name.endsWith("_this") || s.flags.is(Flags.Synthetic))
+      s.isValDef &&
+        (s.name.contains("$proxy") || s.name.endsWith("_this") ||
+          (s.flags.is(Flags.Synthetic) && !s.owner.isClassDef))
 
+    val bindings = scala.collection.mutable.Map.empty[Symbol, Term]
     def bound(s: Symbol): Option[Term] =
       if isBinding(s) then
-        s.tree match
-          case v: ValDef => v.rhs
-          case _         => None
+        bindings
+          .get(s)
+          .orElse(s.tree match
+            case v: ValDef => v.rhs
+            case _         => None)
       else None
 
     def unwrap(t: Term): Term = t match
-      case Inlined(_, _, e) => unwrap(e)
-      case Typed(e, _)      => unwrap(e)
-      case Block(Nil, e)    => unwrap(e)
-      case i: Ident         => bound(i.symbol).map(unwrap).getOrElse(i)
-      case _                => t
+      case Inlined(_, bs, e) =>
+        bs.foreach { case v: ValDef => v.rhs.foreach(bindings(v.symbol) = _); case _ => () }
+        unwrap(e)
+      case Typed(e, _)   => unwrap(e)
+      case Block(Nil, e) => unwrap(e)
+      case i: Ident      => bound(i.symbol).map(unwrap).getOrElse(i)
+      case _             => t
 
     val safePkg = "reactors.safe"
     def inSafe(s: Symbol): Boolean = !s.isNoSymbol && s.fullName.startsWith(safePkg + ".")
@@ -176,10 +182,15 @@ object BodyCheck:
     traverser.traverseTree(tree)(Symbol.spliceOwner)
 
     // Context-function literals are synthetic closures: use the body of the closure.
+    // A closure that only applies a proxy is the eta-expansion of a by-value body: follow it.
+    def applied(t: Term): Option[Term] = unwrap(t) match
+      case Apply(Select(q, _), _) if unwrap(q) ne q => Some(unwrap(q))
+      case _                                        => None
     def find(t: Term): Option[String] = t match
-      case Block(List(d: DefDef), _: Closure) => d.rhs.flatMap(find)
-      case Inlined(_, _, e)                   => find(e)
-      case _                                  => t.pos.sourceCode.filter(_.trim.nonEmpty)
+      case Block(List(d: DefDef), _: Closure) =>
+        d.rhs.flatMap(r => applied(r).fold(find(r))(find))
+      case Inlined(_, _, e) => find(e)
+      case _                => t.pos.sourceCode.filter(_.trim.nonEmpty)
     val text = find(tree).getOrElse("")
     Expr(
       if text.trim.startsWith("{") then reactors.Code.strip(text) else reactors.Code.dedent(text)

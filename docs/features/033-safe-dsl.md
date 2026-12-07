@@ -108,6 +108,29 @@ a trigger, a source or an effect, of an action that is not a trigger, and any us
 port. The macro follows the inliner's proxy `val`s to see the builder; a builder kept in a `val`
 of the user's own is not seen, and then only the run-time check applies.
 
+## Capture checking in the core DSL
+
+The core DSL is capture-checked too. `Context.scala` and `Model.scala` have
+`import language.experimental.captureChecking` (the engine does not): `ReactionContext` extends
+`caps.SharedCapability`, `Reactor` extends `caps.Pure`, `Body` holds pure functions, and the
+builders take bodies by value as pure context functions (`ReactionContext ?-> Unit`). So a core
+reactor in a capture-checked source cannot keep its context:
+
+```scala
+import language.experimental.captureChecking
+import reactors.*
+
+class Keep extends Reactor:
+  val in = input[Int]
+  val box = state[Option[ReactionContext]](None)
+  reaction(in) { box.set(Some(summon[ReactionContext])) } // error: ... cannot flow ...
+```
+
+Every Scala file generated from LF has this import, so LF target code is checked as well. A
+reactor parameter of function type must be pure (`In -> Out`): `In => Out` may capture anything,
+and a reactor holds no capability. Sources without the import compile as before and get the
+run-time check. All modules compile with `-experimental` because `core` uses capture checking.
+
 ## Scope of the safe DSL
 
 Covered: inputs, outputs, multiports, timers, logical and physical actions (min delay, min
