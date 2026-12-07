@@ -196,6 +196,13 @@ declaring it (`reaction(a) -> out, late` now).
   stay as backstop. Recorded as deviations in [033](../../docs/features/033-safe-dsl.md).
 - Open: separation checking for two reactions of one reactor; report the `Vector` refinement
   quirk (E30) upstream; typed effects for `Mutation.effects`.
+- Found (2026-12-08, probe with `scala-cli` against `out/core/compile.dest/classes`): `connect`,
+  `connectPhysical`, `broadcast` take `PortSet[?]`, so `connect(s.out /* Output[Int] */, d.in /*
+  Input[String] */)` and a reversed `connect(d.in, s.out)` both compile; `Assembly.scala` has no
+  element-type check. Candidate fix: `connect[T](from: PortSet[? <: T], to: PortSet[T])`.
+- Candidates (not done): immutable payloads across reactors (upstream: LF `mutable input`,
+  reactor-cpp `ImmutableValuePtr`); `Codec` required by type on federated connections;
+  connection direction by `Group`/`Member` types; opaque physical-time type (today `Long`).
 
 ## See Also
 

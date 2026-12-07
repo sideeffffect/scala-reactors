@@ -968,3 +968,9 @@
 ## [2026-12-08] lint | core safe DSL: 0 errors, 0 auto-fixed
 - Script: `python3 scripts/wiki-lint.py` clean.
 - Heuristic: Safe Scala for scala-reactors still describes module `safe` in its 2026-12-07 sections; kept as history under a status note that points to the new section. Safe Mode and Capture Checking says safe mode is not a determinism check: still true (BodyCheck does that). Scala Design Options and Runtime Implementation do not mention module `safe`: nothing to fix.
+
+## [2026-12-08] learn | connections are untyped
+- Probe: a connection from `Output[Int]` to `Input[String]`, and a reversed one, compile; recorded with further candidates in Safe Scala for scala-reactors.
+
+## [2026-12-08] lint | connections note: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean. Heuristic: no contradiction; the note is in the open list.
