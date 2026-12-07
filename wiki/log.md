@@ -894,6 +894,13 @@
 ## [2026-12-07] lint | update and coordination default
 - Script clean. Heuristic: Reactor Theory: Gaps (archive) still lists both points as weak; left as a snapshot, the log records the change. 016 TagStartsAfterMaxwait failed once on ZIO under load (45 ms latency vs 60 ms wait), unrelated (explicit decentralized); known open 016 flakes.
 
+## [2026-12-07] learn | Fast-mode stop window for enclaves
+- Owner decision (point 3): fast mode stops at the request tag delayed by `RunConfig.stopLookahead` (default 0), and no enclave starts a tag at or after another live enclave's earliest tag delayed by it. Spec 015 rules FastStopAfterLookahead, EnclaveStartsTag (new requires), StopAllEnclaves now real time only.
+- Mutation check: with the window off, 1 of 40 parallel fast runs gave another trace, and lookahead 10 ms ran to the timeout (1 s): the scenarios see the old bug.
+- Updated: Runtime Implementation (enclave stop, determinism notes, stale `update` note).
+## [2026-12-07] lint | stop window
+- Script clean; heuristic: Runtime Implementation no longer claims a fast-mode stop race or an `update` spacing gap.
+
 ## [2026-12-07] learn | LevelPool spin-then-park
 - Gap of heavyW4 (2.6×, not 4×): the bound for 10 equal reactions on 4 threads is 3.3×. Probe on a quiet machine: 105 µs per level vs ideal 93 µs; helper start 7 µs, end barrier 4.3 µs. Fix: helpers and driver spin 50 µs before they park (`LevelPool.Spin`, project addition; reactor-c/cpp use a semaphore). Probe 96 µs; JMH heavyW4 16.8 → 13.7 (Typelevel), 15.0 → 12.8 ms (zio), 2.8× over 1 worker; trivial shapes unchanged within noise.
 - Under load 50 on 16 CPUs levels go serial (a woken helper takes the driver's CPU). Runtime Implementation (Parallel levels, Benchmarks, Open questions).

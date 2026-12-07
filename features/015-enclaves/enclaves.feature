@@ -19,11 +19,23 @@ Feature: Enclaves
   Scenario: invariant OneTracePerProgram — in real time enclaves give the values and tags of fast mode
     Then with both enclaves and a 10 ms delay, real time gives the values and tags of fast mode without enclaves
 
-  @obligation:rule-success.StopAllEnclaves
-  Scenario: rule StopAllEnclaves — enclaves stop at the first requested stop tag (C EnclaveRequestStop)
+  @obligation:rule-success.StopAllEnclaves @obligation:rule-failure.FastStopAfterLookahead.1
+  Scenario: rule StopAllEnclaves, FastStopAfterLookahead — in real time enclaves stop at the first requested stop tag (C EnclaveRequestStop)
     Given two enclaves that request stop at 500 ms and at 50 ms
     When the program runs in real time with timeout 1000 ms
     Then both enclaves stop at 50 ms microstep 1, and so does the program
+
+  @obligation:rule-success.FastStopAfterLookahead @obligation:rule-failure.StopAllEnclaves.1
+  @obligation:rule-failure.EnclaveStartsTag.2
+  Scenario: rule FastStopAfterLookahead, StopAllEnclaves, EnclaveStartsTag — in fast mode a free-running enclave never runs past a stop of another enclave
+    # reactor-c: the stop tag is the largest tag the free runner reached, plus one microstep.
+    Given a stopper enclave that requests stop at 50 ms and a free-running enclave with a 1 ms timer
+    Then in fast mode, 40 runs, 8 at a time, all stop at 50 ms microstep 1 with one trace, the trace without enclaves
+
+  @obligation:rule-success.FastStopAfterLookahead
+  Scenario: rule FastStopAfterLookahead — with a stop lookahead of 10 ms the stop is 10 ms after the request
+    Given a stopper enclave that requests stop at 50 ms and a free-running enclave with a 1 ms timer
+    Then in fast mode with stop lookahead 10 ms, 40 runs, 8 at a time, all stop at 60 ms microstep 0 with one trace
 
   @obligation:rule-success.EnclaveStartsTag
   Scenario: rule EnclaveStartsTag — a cycle between enclaves with a delay runs

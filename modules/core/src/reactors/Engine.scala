@@ -5,13 +5,17 @@ import java.util.concurrent.atomic.{AtomicBoolean, AtomicLong, AtomicReference}
 import scala.collection.mutable
 import scala.util.control.NonFatal
 
-/** Run options. Names follow LF target properties. */
+/** Run options. Names follow LF target properties, except `stopLookahead`: in fast mode a stop
+  * requested at tag g takes effect at g delayed by it (0: one microstep), and no enclave runs a tag
+  * at or after another live enclave's earliest tag delayed by it (feature 015).
+  */
 final case class RunConfig(
     fast: Boolean = false,
     timeout: Option[Duration] = None,
     keepalive: Boolean = false,
     workers: Int = 1,
-    trace: Boolean = true
+    trace: Boolean = true,
+    stopLookahead: Duration = Duration.Zero
 )
 
 /** One executed reaction: relative tag, reaction name and the port values it set. */
@@ -477,9 +481,29 @@ object Engine:
             done(u) || ltc(u).exists(l => lt(t, plus(l.nextMicrostep, d))) ||
             e(u).forall(x => lt(t, plus(x, d)))
           }
-        } || maxwaitPassed(me, t, now))
+        } || maxwaitPassed(me, t, now)) && stopWindowAllows(me, t, now)
       }
     }
+
+    /** Fast mode with several local enclaves: a stop acts as a connection with delay
+      * `stopLookahead` from every enclave to every other one, so the stop tag of a request does not
+      * depend on how far other enclaves got (feature 015, FastStopAfterLookahead).
+      */
+    val stopWindow: Boolean = cfg.fast && link.isEmpty && n > 1
+    private val stopDelay = Some(cfg.stopLookahead)
+
+    private def stopWindowAllows(me: Int, t: Tag, now: Long): Boolean =
+      !stopWindow || {
+        val e = eot(now)
+        (0 until n).forall(u =>
+          u == me || done(u) || ltc(u).exists(l => lt(t, plus(l.nextMicrostep, stopDelay))) ||
+            e(u).forall(x => lt(t, plus(x, stopDelay)))
+        )
+      }
+
+    /** The tag that a stop requested at `current` asks for. */
+    def stopRequestTag(current: Tag): Tag =
+      if stopWindow then current.delay(cfg.stopLookahead) else current.nextMicrostep
 
     /** Called after the physical wait: `me` starts `t` unless a message or a stop came first. */
     def begin(me: Int, t: Tag): Boolean = synchronized {
@@ -1302,7 +1326,10 @@ object Engine:
       def timerPresent(t: Timer): Boolean = false
       def builtinPresent(b: Builtin): Boolean = false
       def setMode(m: Mode): Unit = no(s"set mode $m")
-      def requestStop(): Unit = ops += (() => coord.requestStop(Tag(0, 0)))
+      def requestStop(): Unit =
+        // Fast mode runs the handler in the loop at the expiry tag: the stop window applies.
+        val at = if coord.stopWindow then coord.stopRequestTag(tag) else Tag(0, 0)
+        ops += (() => coord.requestStop(at))
       def physicalHandle[T](a: Action[T]): PhysicalHandle[T] =
         if !a.physical then no(s"use $a, which is not a physical action")
         new PhysicalHandle[T]:
@@ -1645,7 +1672,7 @@ object Engine:
       tardyNow = None
       buf.schedules.foreach((a, v, d) => scheduleAction(a, v, d, None))
       buf.mode.foreach(t => modeRequests(ri.reaction.owner) = t)
-      if buf.stop then coord.requestStop(current.nextMicrostep)
+      if buf.stop then coord.requestStop(coord.stopRequestTag(current))
       buf.watchdogs.foreach {
         case (i, Some(extra)) => startWatchdogLogical(i, extra)
         case (i, None)        => stopWatchdogLogical(i)

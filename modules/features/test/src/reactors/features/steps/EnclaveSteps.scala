@@ -35,6 +35,19 @@ object EnclaveSteps:
     reaction(t)(requestStop())
     reaction(shutdown).effects(stopped)(stopped.set(tag.microstep))
 
+  /** Counts 1 ms timer ticks; reports the count at shutdown. */
+  final class Runner extends Reactor:
+    val t = timer(Duration.Zero, 1.ms)
+    val n = state(0)
+    val ticks = output[Int]
+    reaction(t)(n.update(_ + 1))
+    reaction(shutdown).effects(ticks)(ticks.set(n.get))
+
+  /** A stopper at 50 ms and a free-running 1 ms runner; both enclaves or both children. */
+  final class StopAndRun(enclaves: Boolean) extends Reactor:
+    val s = if enclaves then enclave(Stopper(50.ms)) else child(Stopper(50.ms))
+    val f = if enclaves then enclave(Runner()) else child(Runner())
+
   final class TwoStoppers extends Reactor:
     val s1 = enclave(Stopper(500.ms))
     val s2 = enclave(Stopper(50.ms))
@@ -171,6 +184,35 @@ trait EnclaveSteps extends World:
     )
     val rt = seen(family.runSync(Pair(true, true, Some(10.ms)), RunConfig(timeout = Some(300.ms))))
     Steps.equal(rt, ref, "real time with enclaves")
+  }
+
+  Given(
+    """a stopper enclave that requests stop at 50 ms and a free-running enclave with a 1 ms timer"""
+  ) { () => program = Some(() => StopAndRun(enclaves = true)) }
+
+  private def stopRuns(cfg: RunConfig) =
+    parallel(40)(() => family.runSync(StopAndRun(enclaves = true), cfg).trace.map(_.toString))
+
+  Then(
+    """in fast mode, 40 runs, 8 at a time, all stop at 50 ms microstep 1 with one trace, the trace without enclaves"""
+  ) { () =>
+    val cfg = RunConfig(fast = true, timeout = Some(1.sec))
+    val twin = family.runSync(StopAndRun(enclaves = false), cfg)
+    Steps.equal(twin.finalTag, Tag(50000000L, 1), "final tag without enclaves")
+    Steps.equal(twin.valuesOf("main.f.ticks").map(_._2), Vector(51), "ticks without enclaves")
+    val ref = twin.trace.map(_.toString)
+    stopRuns(cfg).zipWithIndex.foreach((r, i) => Steps.equal(r, ref, s"run $i"))
+  }
+
+  Then(
+    """in fast mode with stop lookahead 10 ms, 40 runs, 8 at a time, all stop at 60 ms microstep 0 with one trace"""
+  ) { () =>
+    val cfg = RunConfig(fast = true, timeout = Some(1.sec), stopLookahead = 10.ms)
+    val one = family.runSync(StopAndRun(enclaves = true), cfg)
+    Steps.equal(one.finalTag, Tag(60000000L, 0), "final tag")
+    Steps.equal(one.valuesOf("main.f.ticks").map(_._2), Vector(61), "ticks")
+    val ref = one.trace.map(_.toString)
+    stopRuns(cfg).zipWithIndex.foreach((r, i) => Steps.equal(r, ref, s"run $i"))
   }
 
   Given("""two enclaves that request stop at 500 ms and at 50 ms""") { () =>

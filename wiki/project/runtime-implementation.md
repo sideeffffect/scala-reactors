@@ -251,9 +251,18 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
   `completed`. A connection without `after` keeps the tag (microstep 0, C `ConnectionNoDelay`).
 - Stop, as reactor-c `lf_request_stop`: the max started tag over all enclaves, plus one
   microstep, and not earlier than the requested tag
-  ([raw](../../raw/runtimes/2026-12-02-reactor-c-enclave-stop.md)). In fast mode a free-running
-  enclave can be far ahead, so this stop tag depends on timing; in real time it matches C
-  `EnclaveRequestStop` (stop at `(50 ms, 1)`).
+  ([raw](../../raw/runtimes/2026-12-02-reactor-c-enclave-stop.md)), in real time; it matches C
+  `EnclaveRequestStop` (stop at `(50 ms, 1)`). In fast mode that tag depended on timing (a
+  free-running enclave could be far ahead; reproduced: 1 of 40 parallel runs differed). Since
+  2026-12-07 (owner decision) fast mode has a **stop window**: a request at g stops at
+  g delayed by `RunConfig.stopLookahead` (default 0: g + 1 microstep), and `canProcess` lets no
+  enclave start a tag at or after another live enclave's earliest tag (`eot`, or LTC + 1
+  microstep) delayed by it, as if a connection with that delay ran from every enclave to every
+  other one (`Coordinator.stopWindow`, `stopWindowAllows`, `stopRequestTag` in
+  `modules/core/src/reactors/Engine.scala`). Deadlock-free: the enclave with the least tag is
+  always allowed. Only local enclaves (`link.isEmpty`): federations stop by RTI consensus.
+  Rejected: lockstep (same as lookahead 0 but without a knob); failing runs whose enclaves passed
+  the stop (deterministic verdict, but valid programs fail).
 - Races found with a parallel stress test (300 runs, 8 at a time) and fixed:
   1. `net` started as `None` ("no events"), so a receiver ran the start tag before its sender
      published a tag. Fix: every `net` starts at the start tag.
@@ -400,8 +409,8 @@ shape=chainW4,fan,fanW4,heavy,heavyW4 'ReactionBench.(zio|typelevelReal)'`; mean
   same trace as fast mode, for random scheduler seeds and 1/2/4 workers (property test).
 - Delayed connections pile up: an event that meets an event of the same edge at the same tag moves
   to the next free microstep (`pileUp` in `flushDelayed`), as the handbook says for actions.
-- Enclaves in fast mode give the same trace as one enclave (stress test), except the tag of a
-  `requestStop()` when another enclave runs ahead (same as reactor-c).
+- Enclaves in fast mode give the same trace as one enclave (stress test), also with
+  `requestStop()` (stop window, since 2026-12-07).
 - Physical actions and real-time waits are the only source of nondeterminism, as in LF
   ([Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md)).
 
@@ -422,9 +431,8 @@ shape=chainW4,fan,fanW4,heavy,heavyW4 'ReactionBench.(zio|typelevelReal)'`; mean
 - Resolved 2026-12-02: `min_spacing` plus a collision piles up to the next microstep. This is
   Lohstroh's thesis, Algorithm 2; reactor-c and reactor-uc merge the events and lose a value;
   C++, Rust and TS overwrite. See [Action Collision Semantics](../reactors/action-collision-semantics.md).
-  Still open: `update` landing on an older pending event piles up, so min_spacing does not hold
-  there (no source defines this case).
-- Enclaves: the fast-mode stop tag depends on timing when an enclave runs ahead.
+  `update` now keeps min_spacing (it defers against the event before the removed one, since
+  2026-12-07).
 - Enclaves do not scale: `eot` is a fixed point over all enclaves and runs on each
   `canProcess` / `noMoreInput`. A chain of 1000 enclaves for 5 ms of 1 ms ticks (fast mode) takes
   42 s on cats-effect and 81 s on zio-blocks; 3000 do not finish in 120 s. Fix idea: only the
