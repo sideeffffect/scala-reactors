@@ -893,3 +893,10 @@
 - Updated: Action Collision Semantics, Actions and Timers, LF Tools, Federation Implementation.
 ## [2026-12-07] lint | update and coordination default
 - Script clean. Heuristic: Reactor Theory: Gaps (archive) still lists both points as weak; left as a snapshot, the log records the change. 016 TagStartsAfterMaxwait failed once on ZIO under load (45 ms latency vs 60 ms wait), unrelated (explicit decentralized); known open 016 flakes.
+
+## [2026-12-07] learn | Fast-mode stop window for enclaves
+- Owner decision (point 3): fast mode stops at the request tag delayed by `RunConfig.stopLookahead` (default 0), and no enclave starts a tag at or after another live enclave's earliest tag delayed by it. Spec 015 rules FastStopAfterLookahead, EnclaveStartsTag (new requires), StopAllEnclaves now real time only.
+- Mutation check: with the window off, 1 of 40 parallel fast runs gave another trace, and lookahead 10 ms ran to the timeout (1 s): the scenarios see the old bug.
+- Updated: Runtime Implementation (enclave stop, determinism notes, stale `update` note).
+## [2026-12-07] lint | stop window
+- Script clean; heuristic: Runtime Implementation no longer claims a fast-mode stop race or an `update` spacing gap.

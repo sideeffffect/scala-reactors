@@ -18,6 +18,14 @@
 -- `_EnclaveConnection` and its physical action, so an enclave connection does not turn keepalive on
 -- (raw/lingua-franca/2026-12-06-lfc-generator-order-keepalive-enclaves.md; C ConnectionNoDelay.lf
 -- has an enclave connection, no timeout and no keepalive, and ends).
+--
+-- Deviation from reactor-c (decision 2026-12-07): in fast mode reactor-c's stop tag (the largest
+-- tag any enclave started, plus one microstep) depends on how far free-running enclaves got,
+-- i.e. on thread timing. Here, in fast mode, a stop requested at tag g takes effect at
+-- g delayed by `stop_lookahead` (RunConfig, default 0: one microstep), and no enclave starts a
+-- tag at or after the earliest tag of another live enclave delayed by `stop_lookahead`: a stop
+-- acts as an implicit connection from every enclave to every other one. The stop tag is then a
+-- function of the program alone. Real time keeps reactor-c's rule.
 
 ------------------------------------------------------------
 -- External Entities
@@ -27,6 +35,8 @@
 external entity Program {
     fast: Boolean
     keepalive: Boolean
+    -- RunConfig.stopLookahead: how far a stop request reaches ahead in fast mode.
+    stop_lookahead: Duration
     -- The tag at which all enclaves stop; null until a stop is requested or the timeout is set.
     stop_time: Duration?
     stop_microstep: Integer?
@@ -88,8 +98,8 @@ entity Message {
     delivered_microstep: Integer
 }
 
--- One run of a program without physical inputs and without `requestStop()`, for the determinism
--- invariant. Runs differ in whether reactors are enclaves, fast or real-time mode, and in how
+-- One run of a program without physical inputs, and with `requestStop()` only in fast mode, for
+-- the determinism invariant. Runs differ in whether reactors are enclaves, fast or real-time mode, and in how
 -- many runs execute at the same time.
 entity EnclaveRun {
     program_text: String
@@ -110,6 +120,10 @@ entity EnclaveRun {
 rule EnclaveStartsTag {
     when: EnclaveReadyFor(enclave, time, microstep)
     requires: upstream_allows(enclave, time, microstep) or maxwait_passed(enclave, time)
+    -- Fast mode: t is before the earliest tag of every other live enclave delayed by
+    -- stop_lookahead (with 0: t is at most that tag), so a stop from it cannot come for a tag
+    -- this enclave has passed. Real time: always true.
+    requires: not enclave.program.fast or stop_window_allows(enclave, time, microstep)
     ensures: enclave.current_time = time
     ensures: enclave.current_microstep = microstep
 }
@@ -167,13 +181,32 @@ rule EnclaveStarves {
     ensures: EnclaveShutsDown(enclave, time, microstep + 1)
 }
 
--- `requestStop()` in any enclave stops all enclaves at one tag: the maximum tag that any
--- enclave started, plus one microstep, and not earlier than the requested tag (reactor-c
--- `lf_request_stop`).
+-- Real time: `requestStop()` in any enclave stops all enclaves at one tag: the maximum tag that
+-- any enclave started, plus one microstep, and not earlier than the requested tag (reactor-c
+-- `lf_request_stop`). It depends on physical timing, as everything in real time.
 rule StopAllEnclaves {
     when: StopRequested(program, time, microstep)
+    requires: not program.fast
     ensures: program.stop_time = max_started_time(program, time, microstep)
     ensures: program.stop_microstep = max_started_microstep(program, time, microstep) + 1
+}
+
+-- Fast mode: a stop requested at tag (t, m) stops all enclaves at (t, m) delayed by
+-- stop_lookahead: (t, m + 1) with 0, else (t + stop_lookahead, 0). EnclaveStartsTag keeps every
+-- enclave below it, so the tag does not depend on thread timing (deviation, see header).
+rule FastStopAfterLookahead {
+    when: StopRequested(program, time, microstep)
+    requires: program.fast
+    ensures:
+        if program.stop_lookahead = 0.seconds:
+            program.stop_time = time
+        else:
+            program.stop_time = time + program.stop_lookahead
+    ensures:
+        if program.stop_lookahead = 0.seconds:
+            program.stop_microstep = microstep + 1
+        else:
+            program.stop_microstep = 0
 }
 
 ------------------------------------------------------------

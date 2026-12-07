@@ -106,10 +106,34 @@ flowchart TD
   U -- no --> X["starve: shut down at (t, m + 1)"]
 ```
 
-`requestStop()` in any enclave stops all enclaves at one tag: the maximum tag any enclave
-started, plus one microstep, and not earlier than the requested tag (reactor-c
-`lf_request_stop`). Two enclaves that request stop at 500 ms and at 50 ms both stop at
+`requestStop()` in any enclave stops all enclaves at one tag. In real time that tag is the
+maximum tag any enclave started, plus one microstep, and not earlier than the requested tag
+(reactor-c `lf_request_stop`). Two enclaves that request stop at 500 ms and at 50 ms both stop at
 (50 ms, 1), in real time, as the C test `EnclaveRequestStop`.
+
+**Fast mode: a stop window.** In fast mode the reactor-c rule depends on thread timing: a
+free-running enclave may be far ahead when another one requests stop. So in fast mode a stop
+requested at tag g takes effect at g delayed by `RunConfig.stopLookahead` (default 0: g plus one
+microstep, as `lf_request_stop` in a program without enclaves), and no enclave starts a tag at or
+after the earliest tag of another live enclave delayed by `stopLookahead`. A stop acts as an
+implicit connection with that delay from every enclave to every other one. The stop tag is then
+a function of the program: with lookahead 0, the trace equals the trace without enclaves. A
+larger lookahead lets enclaves run further apart (more parallelism) and moves the stop later.
+
+```mermaid
+sequenceDiagram
+  participant S as stopper (timer 50 ms)
+  participant C as coordinator
+  participant F as free runner (timer 1 ms)
+  F->>C: may I start (50 ms, 0)?
+  C-->>F: yes: S's earliest tag is (50 ms, 0)
+  F->>C: may I start (51 ms, 0)?
+  Note over C: 51 ms is after (50 ms, 0) delayed by 0
+  C-->>F: wait
+  S->>C: requestStop at (50 ms, 0)
+  C-->>S: stop tag (50 ms, 1)
+  C-->>F: stop tag (50 ms, 1): shutdown there
+```
 
 ## maxwait
 
@@ -129,10 +153,14 @@ version slept 200 ms and needed the receiver to lag less than 110 ms.)
 
 - **EnclaveStartsTag**: an enclave starts tag t only when every upstream enclave is done, or
   completed a tag that covers t, or cannot send for a tag at or before t (EOT); or, with maxwait
-  in real time, when physical time passed t + maxwait.
+  in real time, when physical time passed t + maxwait. In fast mode also: t is before the
+  earliest tag of every other live enclave delayed by `stopLookahead`.
 - **MessageCrosses**: a value crosses at the end of the sender's tag, to the tag that the
   connection delay gives; late only when the receiver passed that tag (maxwait).
-- **StopAllEnclaves**: all enclaves stop at the maximum started tag plus one microstep.
+- **StopAllEnclaves**: in real time, all enclaves stop at the maximum started tag plus one
+  microstep.
+- **FastStopAfterLookahead**: in fast mode, all enclaves stop at the request tag delayed by
+  `stopLookahead`; EnclaveStartsTag keeps every enclave below it.
 - **PhysicalMessageCrosses**: a value on `~>` is a physical event in the receiver at its arrival
   time.
 - **EnclaveStarves**: an enclave starves alone, at (t, m + 1), only without keepalive, only
@@ -163,9 +191,14 @@ Variants (not in LF): `ShutdownStarvation1` with a 1 s timeout, with and without
 
 ## Deviations from upstream
 
-- **Stop tag in fast mode.** As in reactor-c, the stop tag is the maximum started tag plus one
-  microstep. In fast mode a free-running enclave can be far ahead, so this tag depends on thread
-  timing. The scenarios check the stop tag in real time only, where it matches the C test.
+- **Stop tag in fast mode** (decision 2026-12-07). reactor-c's stop tag, the maximum started tag
+  plus one microstep, depends on thread timing in fast mode. Here fast mode bounds every enclave
+  by a stop window and stops at the request tag delayed by `stopLookahead`, so the stop tag and
+  the trace do not depend on timing. Cost: with lookahead 0 an enclave does not run ahead of the
+  earliest tag of another live enclave, so independent enclaves overlap only within one tag.
+  Real time keeps the reactor-c rule (there the tag depends on physical time anyway, and a
+  window would let a blocking enclave delay an independent one, against
+  `EnclaveBlockingReaction.lf`).
 - **Coordination is a local RTI with EOT**, as centralized federated execution, not the
   generated connection reactors of reactor-c. Both give the same tags; ours also allows a zero
   delay connection without a cycle at microstep 0 (C `ConnectionNoDelay`).
