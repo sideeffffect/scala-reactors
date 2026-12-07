@@ -129,7 +129,7 @@ fault. The old enclave-bank test compared only milliseconds; the scenario pins t
   `claimExpired`; see [Runtime Implementation](runtime-implementation.md)). Test "(real time): a
   blocked watchdog timer thread neither loses nor moves expiries" blocks `Engine.watchdogTimer`
   for the whole run; it fails without the fix.
-- `LfExporter` left out `coordination: decentralized` (this generator's default) although
+- `LfExporter` left out `coordination: decentralized` (the generator's default until 2026-12-07; now centralized) although
   upstream LF defaults to centralized. Now always explicit.
 
 ## Flakiness runs (2026-12-06, after 886b64a)

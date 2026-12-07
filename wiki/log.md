@@ -915,3 +915,9 @@
 - Updated: Federation Implementation (pull on demand; open question resolved), Feature Interplay (mutations), Reactor Theory: Gaps (status note after the snapshot).
 ## [2026-12-07] lint | pull on demand
 - Script clean. Heuristic: no wiki page or doc still claims a 5 ms heartbeat except as history; index dates updated.
+
+## [2026-12-07] lint | update policy, centralized default, fast stop window, pull horizons (2ce10a6..13a7c5f)
+- Reactor Theory Gaps got a status note that all four "not the best" items changed, but two rows still contradicted it: the `update` gap said the defer fallback is "implemented nowhere", and the decision table said "min_spacing not kept; open". Updated both.
+- Feature Interplay called decentralized "this generator's default"; it is centralized since dd87151. Fixed.
+- No other article still mentions the 5 ms heartbeat as current; Federation Implementation and Runtime Implementation were updated upstream (`stopLookahead`, `Frame.Pull`/`PullNet` exist in core).
+- Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
