@@ -844,6 +844,9 @@ object Engine:
     private var actEpoch = Array.fill(asm.actions.size)(-1L)
     private var timerEpoch = Array.fill(asm.timers.size)(-1L)
     private var lastTag = Array.fill[Option[Tag]](asm.actions.size)(None)
+
+    /** Tag of the event scheduled before `lastTag` (P); `update` falls back to it. */
+    private var priorTag = Array.fill[Option[Tag]](asm.actions.size)(None)
     private var stateVal: Array[Any] = asm.states.map(_.init()).toArray
     private val builtins = mutable.Set.empty[(Reactor, BuiltinKind)]
     private var queue = mutable.TreeMap.empty[Tag, mutable.LinkedHashMap[Key, Any]]
@@ -1005,28 +1008,35 @@ object Engine:
         case Some(now) => Tag(math.max(now + delay.toNanos, startTime), 0)
         case None      => current.delay(delay)
       var drop = false
-      a.minSpacing match
-        case None     => t = pileUp(t, key)
-        case Some(ms) =>
-          lastTag(aid).foreach { last =>
-            val earliest = last.time + ms.toNanos
-            // Thesis Algorithm 2 line 26: max(L + (s, 0), L + (0, 1)).
-            val deferred = Ordering[Tag].max(Tag(earliest, 0), last.nextMicrostep)
-            if earliest > t.time || (earliest == t.time && ms.isZero) then
-              a.policy match
-                case Policy.Drop    => drop = true
-                case Policy.Replace =>
-                  if has(last, key) then
-                    insert(last, key, value)
-                    drop = true
-                  else t = deferred
-                case Policy.Update => remove(last, key)
-                case Policy.Defer  => t = deferred
-          }
+      a.minSpacing.foreach { ms =>
+        def tooClose(l: Tag) =
+          val earliest = l.time + ms.toNanos
+          earliest > t.time || (earliest == t.time && ms.isZero)
+        // Thesis Algorithm 2 line 26: max(L + (s, 0), L + (0, 1)).
+        def deferred(l: Tag) = Ordering[Tag].max(Tag(l.time + ms.toNanos, 0), l.nextMicrostep)
+        lastTag(aid).filter(tooClose).foreach { last =>
+          a.policy match
+            case Policy.Drop    => drop = true
+            case Policy.Replace =>
+              if has(last, key) then
+                insert(last, key, value)
+                drop = true
+              else t = deferred(last)
+            case Policy.Update =>
+              // Remove a queued L, then defer against P (reactor-c keeps the proposed tag).
+              if has(last, key) then
+                remove(last, key)
+                lastTag(aid) = priorTag(aid)
+                priorTag(aid).filter(tooClose).foreach(p => t = deferred(p))
+              else t = deferred(last)
+            case Policy.Defer => t = deferred(last)
+        }
+      }
       if !drop then
         if Ordering[Tag].lteq(t, current) then t = current.nextMicrostep
         t = pileUp(t, key)
         if !afterStop(t) then
+          priorTag(aid) = lastTag(aid)
           lastTag(aid) = Some(t)
           insert(t, key, value)
 
@@ -1950,6 +1960,7 @@ object Engine:
       actVal = moved(n.actions, actVal, o.findAction, _ => null)
       actEpoch = moved(n.actions, actEpoch, o.findAction, _ => -1L)
       lastTag = moved(n.actions, lastTag, o.findAction, _ => None)
+      priorTag = moved(n.actions, priorTag, o.findAction, _ => None)
       timerEpoch = moved(n.timers, timerEpoch, o.findTimer, _ => -1L)
       stateVal = moved(n.states, stateVal, o.findState, _.init())
       val oldRid = o.reactions.map(ri => ri.reaction -> ri.rid).toMap
@@ -2262,7 +2273,11 @@ object Engine:
           if m.initial then activeMode(m.owner) = m
       }
       markEverActive()
-      asm.actions.indices.foreach(i => if in(asm.actions(i).owner) then lastTag(i) = None)
+      asm.actions.indices.foreach(i =>
+        if in(asm.actions(i).owner) then
+          lastTag(i) = None
+          priorTag(i) = None
+      )
       asm.supervisors.indices.foreach(si =>
         if in(asm.supervisors(si).owner) then restarts(si) = Nil
       )

@@ -122,40 +122,53 @@ object LogicalActionSteps:
     yield Calls(s, p, es.toVector)
 
   /** Calls that once made the model disagree with the engine (a deferred event with min_spacing 0
-    * went to (L.time, 0) instead of L + (0, 1)). The property checks them first.
+    * went to (L.time, 0) instead of L + (0, 1)), and `update` against the event before L (case F; a
+    * chain of removals). The property checks them first.
     */
   val edgeCalls: Vector[Calls] = Vector(
     Calls(Some(0L), Policy.Defer, Vector(0L, 0L)),
     Calls(Some(0L), Policy.Defer, Vector(0L, 0L, 0L)),
-    Calls(Some(0L), Policy.Replace, Vector(0L, 0L))
+    Calls(Some(0L), Policy.Replace, Vector(0L, 0L)),
+    Calls(Some(10L), Policy.Update, Vector(20L, 50L, 20L)),
+    Calls(Some(0L), Policy.Update, Vector(0L, 0L, 0L))
   )
 
-  /** The expected events: Lohstroh's thesis, Algorithm 2, plus `update`. A deferred event moves to
-    * max(L + (s, 0), L + (0, 1)); a tag at or before the current tag moves to its next microstep;
-    * without min_spacing and after every policy, a collision piles up (next free microstep).
+  /** The expected events: Lohstroh's thesis, Algorithm 2, plus `update` (removes a queued L, then
+    * defers against the event before L). A deferred event moves to max(L + (s, 0), L + (0, 1)); a
+    * tag at or before the current tag moves to its next microstep; without min_spacing and after
+    * every policy, a collision piles up (next free microstep).
     */
   def model(c: Calls): Vector[(Tag, Int)] =
     val current = Tag(0, 0)
     val queue = mutable.TreeMap.empty[Tag, Int](using Ordering[Tag])
     var last: Option[Tag] = None
+    var prior: Option[Tag] = None
     c.extrasMs.zipWithIndex.foreach { (e, i) =>
       var t: Option[Tag] = Some(current.delay(e.ms))
       for l <- last; s <- c.spacing do
-        val earliest = l.time + s * 1000000L
-        val deferred = Ordering[Tag].max(Tag(earliest, 0), l.nextMicrostep)
-        if earliest > t.get.time || (earliest == t.get.time && s == 0) then
+        def tooClose(x: Tag) =
+          val earliest = x.time + s * 1000000L
+          earliest > t.get.time || (earliest == t.get.time && s == 0)
+        def deferred(x: Tag) = Ordering[Tag].max(Tag(x.time + s * 1000000L, 0), x.nextMicrostep)
+        if tooClose(l) then
           c.policy match
-            case Policy.Defer   => t = Some(deferred)
+            case Policy.Defer   => t = Some(deferred(l))
             case Policy.Drop    => t = None
             case Policy.Replace =>
               if queue.contains(l) then
                 queue(l) = i
                 t = None
-              else t = Some(deferred)
-            case Policy.Update => queue.remove(l)
+              else t = Some(deferred(l))
+            case Policy.Update =>
+              if queue.contains(l) then
+                queue.remove(l)
+                last = prior
+                prior.filter(tooClose).foreach(p => t = Some(deferred(p)))
+              else t = Some(deferred(l))
       t.foreach { t0 =>
         val settled = if Ordering[Tag].lteq(t0, current) then current.nextMicrostep else t0
         val t1 = Iterator.iterate(settled)(_.nextMicrostep).find(!queue.contains(_)).get
+        prior = last
         last = Some(t1)
         queue(t1) = i
       }
@@ -275,7 +288,7 @@ trait LogicalActionSteps extends World:
           family.runSync(probe, fast).valuesOf("main.out").map((t, v) => t -> v.asInstanceOf[Int])
         val tags = got.map(_._1)
         val spaced = c.spacing.forall(s =>
-          c.policy == Policy.Update || tags
+          tags
             .zip(tags.drop(1))
             .forall((a, b) =>
               if s == 0 then Ordering[Tag].lt(a, b) else b.time - a.time >= s * 1000000L

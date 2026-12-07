@@ -51,9 +51,13 @@ flowchart TD
   pol -- drop --> x["discard the new event"]
   pol -- "replace, L queued" --> r["L gets the new payload"]
   pol -- "replace, L gone" --> d
-  pol -- update --> u["remove L if queued;<br/>keep the proposed tag"]
+  pol -- "update, L queued" --> u["remove L;<br/>L := P (event before L)"]
+  pol -- "update, L gone" --> d
+  u --> up{"P exists and<br/>proposed too close to P?"}
+  up -- yes --> dp["max((P.time + min_spacing, 0), P + (0, 1))"]
+  up -- no --> chosen
   d --> chosen
-  u --> chosen
+  dp --> chosen
   chosen --> cur{"at or before<br/>the current tag?"}
   cur -- yes --> next["next microstep of the current tag"]
   cur -- no --> pile
@@ -99,10 +103,12 @@ gantt
 | `defer` (default) | moves to max((L.time + min_spacing, 0), L + (0, 1)), then pile-up | never |
 | `drop` | the new event is discarded | the new one |
 | `replace` | L still queued: L gets the new payload. L gone: as `defer` | the old payload |
-| `update` | L still queued: L is removed; the new event keeps its own tag | the old one |
+| `update` | L still queued: L is removed; the new event keeps its tag, or is deferred against the event before L (P). L gone: as `defer` | the old one |
 
 `update` (reactor-c, test `LastTimeUpdate.lf`): action `a(101 ms, 300 ms, "update")` scheduled at
-0, 100 and 200 ms gives one event, at 301 ms, with the third payload.
+0, 100 and 200 ms gives one event, at 301 ms, with the third payload. With min_spacing this is
+the only policy that can move an event *earlier* than L: that is its purpose (newest value wins).
+The fallback to P keeps min_spacing between the events that remain.
 
 A min_spacing of 0 is not the same as no min_spacing: with 0, a call at the time of L is a
 violation, and the policy applies.
@@ -119,7 +125,7 @@ The scenarios check all cases of the cross-runtime experiment of the wiki
 | C | (0, 0, drop) | 100→0, 100→1 | 0@(100, 0) |
 | D | (0, 0, replace) | 100→0, 100→1 | 1@(100, 0) |
 | E | (0, 10 ms, defer) | 100→0, 100→1 | 0@(100, 0), 1@(110, 0) |
-| F | (0, 10 ms, update) | 20→0, 50→1, 20→2 | 0@(20, 0), 2@(20, 1) |
+| F | (0, 10 ms, update) | 20→0, 50→1, 20→2 | 0@(20, 0), 2@(30, 0) |
 | G | (0, 0, update) | 100→0, 100→1 | 1@(100, 0) |
 | H | (0, 0, defer) | 0→0, 0→1 | 0@(0, 1), 1@(0, 2) |
 | I | default | 0→0, 0→1 | 0@(0, 1), 1@(0, 2) |
@@ -132,7 +138,8 @@ The scenarios check all cases of the cross-runtime experiment of the wiki
   first event, when the proposed time is before L.time + min_spacing (or equal to L.time with
   min_spacing 0).
 - **DeferMovesEvent**, **DropDiscardsEvent**, **ReplaceOverwritesQueued**,
-  **ReplaceDefersWhenGone**, **UpdateRemovesPrevious**: the policies above. A deferred event
+  **ReplaceDefersWhenGone**, **UpdateRemovesPrevious**, **UpdateKeepsTag**,
+  **UpdateDefersFromPrior**, **UpdateDefersWhenGone**: the policies above. A deferred event
   goes to max((L.time + min_spacing, 0), L + (0, 1)) (thesis Algorithm 2 line 26): with
   min_spacing 0, one microstep after L.
 - **TagAfterCurrent** / **TagMovedAfterCurrent**: a chosen tag at or before the current tag
@@ -147,8 +154,8 @@ algorithm, 200 cases per family):
 
 - **OneEventPerTag**: no two events of one action share a tag.
 - **NoEventLost**: without min_spacing, or with `defer`, every call gives an event.
-- **SpacingHolds**: under `defer`, `drop` and `replace`, successive events are at least
-  min_spacing apart. `update` does not keep this (open question in the wiki).
+- **SpacingHolds**: under every policy, events are at least min_spacing apart (with 0: their
+  tags increase).
 
 ## Deviations from upstream
 
@@ -168,5 +175,10 @@ algorithm, 200 cases per family):
   the program ("earlier than the current tag",
   [raw excerpt](../../raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md)). Here
   such a tag moves to the next microstep of the current tag (TagMovedAfterCurrent).
-- **`update`** is not in the thesis. It follows reactor-c (remove L if still queued) and then
-  piles up (case F keeps both events, 0 ms apart). So min_spacing does not hold under `update`.
+- **`update` keeps min_spacing** (decision 2026-12-07). `update` is not in the thesis.
+  reactor-c removes L if still queued and puts the new event at its proposed tag: min_spacing
+  then breaks against the event before L (case F: reactor-c merges the third call into the
+  first event and loses its value) and against L when L has already run. Here `update` removes a
+  queued L and defers against the event before it; with L gone it defers against L. min_spacing
+  then holds for all four policies, as lsk567 proposes in lf-lang.github.io PR #327 ("fall back
+  to defer"). `LastTimeUpdate.lf` and case G give the reactor-c result.

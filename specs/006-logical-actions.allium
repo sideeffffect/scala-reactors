@@ -11,8 +11,13 @@
 -- would take the tag of an event already queued for the same action moves to the next free
 -- microstep ("pile-up", thesis Algorithm 2 line 26). reactor-c and reactor-uc put it at
 -- (earliest, 0) without a collision check and lose one value. Decision 2026-12-02,
--- wiki/reactors/action-collision-semantics.md. `update` is not in the thesis; it follows
--- reactor-c (remove the previous event if still queued) and then piles up.
+-- wiki/reactors/action-collision-semantics.md.
+--
+-- Deviation from reactor-c (decision 2026-12-07): `update` is not in the thesis. reactor-c removes
+-- L if still queued and puts the new event at its proposed tag, so min_spacing breaks against the
+-- event before L (P), and against L when L has already run. Here `update` removes a queued L and
+-- then defers against P; with L gone it defers against L. min_spacing holds for all four policies
+-- (lsk567's TODO in lf-lang.github.io PR #327). LastTimeUpdate.lf gives the same result.
 --
 -- Deviation from reactor-c (aligned with the thesis): a deferred event goes to
 -- max((L.time + min_spacing, 0), L + (0, 1)) (thesis Algorithm 2 line 26). reactor-c uses
@@ -47,6 +52,9 @@ entity LogicalAction {
     -- Tag of the last scheduled event (L in the thesis); null before the first schedule.
     last_time: Duration?
     last_microstep: Integer?
+    -- Tag of the event scheduled before L (P); null if none. `update` falls back to it.
+    prior_time: Duration?
+    prior_microstep: Integer?
     -- The last scheduled event is still in the event queue (its tag has not been processed).
     last_queued: Boolean
     -- Schedule calls whose tag is not after the final tag of the run.
@@ -155,15 +163,61 @@ rule ReplaceDefersWhenGone {
                 microstep: 0, payload: payload)
 }
 
--- update (reactor-c, LastTimeUpdate.lf): L is removed if still queued; the new event keeps its
--- proposed tag. min_spacing then does not hold between the remaining events.
+-- update, L still queued: L is removed and P becomes the last event again. The new event is then
+-- proposed against P (UpdateKeepsTag, UpdateDefersFromPrior). LastTimeUpdate.lf.
 rule UpdateRemovesPrevious {
     when: SpacingViolation(action, time, microstep, payload)
     requires: action.policy = update
+    requires: action.last_queued
     ensures:
         for e in action.events where e.time = action.last_time and e.microstep = action.last_microstep:
             not exists e
+    ensures: action.last_time = action.prior_time
+    ensures: action.last_microstep = action.prior_microstep
+    ensures: UpdateProposed(action: action, time: time, microstep: microstep, payload: payload)
+}
+
+-- The new event of an update keeps its proposed tag if it respects min_spacing against P (or
+-- there is no P).
+rule UpdateKeepsTag {
+    when: UpdateProposed(action, time, microstep, payload)
+    requires:
+        action.last_time = null
+            or (time >= action.last_time + action.min_spacing
+                and not (action.min_spacing = 0.seconds and time = action.last_time))
     ensures: ActionTagChosen(action: action, time: time, microstep: microstep, payload: payload)
+}
+
+-- The new event of an update that is too close to P is deferred against P, as defer.
+-- reactor-c keeps the proposed tag here (case F: two events 0 ms apart).
+rule UpdateDefersFromPrior {
+    when: UpdateProposed(action, time, microstep, payload)
+    requires: action.last_time != null
+    requires:
+        time < action.last_time + action.min_spacing
+            or (action.min_spacing = 0.seconds and time = action.last_time)
+    ensures:
+        if action.min_spacing = 0.seconds:
+            ActionTagChosen(action: action, time: action.last_time,
+                microstep: action.last_microstep + 1, payload: payload)
+        else:
+            ActionTagChosen(action: action, time: action.last_time + action.min_spacing,
+                microstep: 0, payload: payload)
+}
+
+-- update, L already processed: nothing to remove, so as defer against L. reactor-c keeps the
+-- proposed tag here.
+rule UpdateDefersWhenGone {
+    when: SpacingViolation(action, time, microstep, payload)
+    requires: action.policy = update
+    requires: not action.last_queued
+    ensures:
+        if action.min_spacing = 0.seconds:
+            ActionTagChosen(action: action, time: action.last_time,
+                microstep: action.last_microstep + 1, payload: payload)
+        else:
+            ActionTagChosen(action: action, time: action.last_time + action.min_spacing,
+                microstep: 0, payload: payload)
 }
 
 -- A chosen tag after the current tag stands.
@@ -201,6 +255,8 @@ rule EventQueued {
         program.final_time = null or time < program.final_time
             or (time = program.final_time and m <= program.final_microstep)
     ensures: ActionEvent.created(action: action, time: time, microstep: m, payload: payload)
+    ensures: action.prior_time = action.last_time
+    ensures: action.prior_microstep = action.last_microstep
     ensures: action.last_time = time
     ensures: action.last_microstep = m
     ensures: action.last_queued = true
@@ -232,13 +288,11 @@ invariant NoEventLost {
         a.min_spacing = null or a.policy = defer implies a.events.count = a.calls_in_run
 }
 
--- Under defer, drop and replace, two successive events of an action are at least min_spacing
--- apart (with min_spacing 0, their tags still increase). update does not keep this (open question
--- in wiki/reactors/action-collision-semantics.md).
+-- Under every policy, two events of an action are at least min_spacing apart (with min_spacing 0,
+-- their tags still increase). reactor-c does not keep this under update.
 invariant SpacingHolds {
     for a in ActionEvents:
         for b in ActionEvents:
-            a.action = b.action and a.action.min_spacing != null and a.action.policy != update
-                and a.time < b.time
+            a.action = b.action and a.action.min_spacing != null and a.time < b.time
                 implies b.time >= a.time + a.action.min_spacing
 }
