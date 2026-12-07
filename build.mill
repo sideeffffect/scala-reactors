@@ -40,6 +40,24 @@ trait Common extends ScalaModule with ScalafmtModule:
 object core extends Common:
   object test extends CommonTests
 
+/** Safe Scala DSL on top of `core`: capture-checked signatures, `@caps.assumeSafe` entry points,
+  * typed effect handles, a determinism check. Code that uses it needs `-experimental`. See
+  * `docs/features/033-safe-dsl.md`.
+  */
+object safe extends Common:
+  def moduleDeps = Seq(core)
+  def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
+
+  /** Compiles safe snippets with the Scala 3 compiler and checks the errors. */
+  object test extends CommonTests:
+    def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
+    override def mvnDeps =
+      super.mvnDeps() ++ Seq(mvn"org.scala-lang::scala3-compiler:${Versions.scala}")
+    def forkEnv = Task {
+      super.forkEnv() ++
+        Map("SAFE_CLASSPATH" -> runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator))
+    }
+
 /** Reactor runtime on cats-effect and fs2: drives the engine with one fiber per enclave. */
 object `runtime-typelevel` extends Common:
   def moduleDeps = Seq(core)
@@ -145,8 +163,11 @@ object `examples-zio` extends ExamplesModule:
   * one glue class with its family and runs every scenario. The Allium coverage gate is here.
   */
 object features extends Common:
+  // The steps of 033 use the safe DSL, which is experimental.
+  def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(
+      safe.test,
       core.test,
       lfsyntax.test,
       lf,
@@ -173,11 +194,15 @@ trait FeaturesModule extends Common:
     def moduleDeps = super.moduleDeps ++ Seq(features.test, family(), family().lfs())
     override def mvnDeps = super.mvnDeps() ++ familyTestDeps
     def forkEnv = Task {
-      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
+      super.forkEnv() ++ Map(
+        "REPO_ROOT" -> BuildCtx.workspaceRoot.toString,
+        "SAFE_CLASSPATH" -> runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator)
+      )
     }
 
 object `features-typelevel` extends FeaturesModule:
   def family = ModuleRef(`examples-typelevel`)
+  def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
   override def familyTestDeps =
     Seq(mvn"org.typelevel::cats-effect-testkit:${Versions.catsEffect}")
 
@@ -193,7 +218,10 @@ object crosscheck extends Common:
     def moduleDeps = super.moduleDeps ++ Seq(`features-typelevel`.test, `features-zio`.test)
     def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
     def forkEnv = Task {
-      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
+      super.forkEnv() ++ Map(
+        "REPO_ROOT" -> BuildCtx.workspaceRoot.toString,
+        "SAFE_CLASSPATH" -> runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator)
+      )
     }
 
 /** JMH benchmarks of both runtimes (`./mill bench.runJmh`); compares the families, like

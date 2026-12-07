@@ -35,6 +35,7 @@ trait AllSteps
     with PhysicalActionSteps
     with PrecedenceSteps
     with ReactionSteps
+    with SafeDslSteps
     with SupervisionSteps
     with TimerSteps
     with TransportSteps

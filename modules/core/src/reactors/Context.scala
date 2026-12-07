@@ -111,3 +111,59 @@ def intendedTag[T](p: Port[T])(using ctx: ReactionContext): Option[Tag] = ctx.in
 
 /** Current tag relative to the start time. */
 def elapsedTag(using ctx: ReactionContext): Tag = ctx.tag.relativeTo(ctx.startTime)
+
+/** The context a body gets: it forwards to `c` (and `v`) only until [[close]], which the engine
+  * calls when the body returns. A context kept after its reaction fails with a [[ReactorError]]
+  * instead of writing into a finished reaction.
+  */
+private[reactors] final class LiveContext(c: ReactionContext, v: Option[View])
+    extends ReactionContext
+    with View:
+  @volatile private var open = true
+  def close(): Unit = open = false
+  private def ctx: ReactionContext =
+    if !open then throw ReactorError("reaction context used after its reaction")
+    c
+  private def view: View =
+    ctx
+    v.getOrElse(throw ReactorError("this context has no view"))
+
+  def tag: Tag = ctx.tag
+  def startTime: Long = ctx.startTime
+  override def elapsed: Duration = ctx.elapsed
+  def physicalTime: Long = ctx.physicalTime
+  def physicalNow(): Long = ctx.physicalNow()
+  def sleep(d: Duration): Unit = ctx.sleep(d)
+  def checkDeadline(invokeHandler: Boolean): Boolean = ctx.checkDeadline(invokeHandler)
+  def updateDeadline(d: Duration): Unit = ctx.updateDeadline(d)
+  def read[T](p: Port[T]): Option[T] = ctx.read(p)
+  def write[T](p: Port[T], v: T): Unit = ctx.write(p, v)
+  def readAction[T](a: Action[T]): Option[T] = ctx.readAction(a)
+  def schedule[T](a: Action[T], v: T, extra: Duration): Unit = ctx.schedule(a, v, extra)
+  def stateGet[T](s: State[T]): T = ctx.stateGet(s)
+  def stateSet[T](s: State[T], v: T): Unit = ctx.stateSet(s, v)
+  def timerPresent(t: Timer): Boolean = ctx.timerPresent(t)
+  def builtinPresent(b: Builtin): Boolean = ctx.builtinPresent(b)
+  def setMode(m: Mode): Unit = ctx.setMode(m)
+  def requestStop(): Unit = ctx.requestStop()
+  def physicalHandle[T](a: Action[T]): PhysicalHandle[T] = ctx.physicalHandle(a)
+  def watchdogStart(w: Watchdog, extra: Duration): Unit = ctx.watchdogStart(w, extra)
+  def watchdogStop(w: Watchdog): Unit = ctx.watchdogStop(w)
+  def watchdogPresent(w: Watchdog): Boolean = ctx.watchdogPresent(w)
+  override def intendedTag[T](p: Port[T]): Option[Tag] = ctx.intendedTag(p)
+
+  def apply[T](p: Port[T]): Option[T] = view(p)
+  def apply[T](s: State[T]): T = view(s)
+  def apply[T](a: Action[T]): Option[T] = view(a)
+  def values[T](m: MultiPort[T]): Vector[Option[T]] = view.values(m)
+  def present(t: Timer): Boolean = view.present(t)
+  def present(b: Builtin): Boolean = view.present(b)
+  def present(w: Watchdog): Boolean = view.present(w)
+
+private[reactors] object LiveContext:
+
+  /** Runs `f` with a context that closes when `f` returns. */
+  def using[A](c: ReactionContext, v: Option[View])(f: LiveContext => A): A =
+    val live = LiveContext(c, v)
+    try f(live)
+    finally live.close()

@@ -15,7 +15,7 @@ object Host:
   val local: Host = Host("localhost", 0)
 
 /** LF target property `coordination`. */
-enum Coordination:
+enum Coordination derives CanEqual:
   /** Federates talk directly; `maxwait` and `absent_after` bound the waits (PTIDES style). */
   case Decentralized
 
@@ -49,7 +49,7 @@ object Codec:
   given Codec[Unit] = instance(_ => Array.emptyByteArray, _ => ())
 
 /** What a fault that no supervisor handles does in a federate. */
-enum OnUnhandledFault:
+enum OnUnhandledFault derives CanEqual:
   /** The whole federation stops at one tag (stop consensus; feature 019, this project's default).
     */
   case StopFederation

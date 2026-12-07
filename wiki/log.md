@@ -931,3 +931,11 @@
 ## [2026-12-07] lint | safe-mode ingest: 0 errors, 0 auto-fixed
 - Script: `python3 scripts/wiki-lint.py` clean.
 - Heuristic: Scala 3 Features for a Reactor DSL still shows the 3.10.1 cc experiment with `ExclusiveCapability`; still valid (rerun not needed), now points to the new article for current syntax. Design Options says cc must stay out of core; the new article agrees (second artifact). No orphans: both new articles are linked from older ones.
+
+## [2026-12-07] learn | Safe DSL implemented (feature 033)
+- Raw: raw/scala/2026-12-07-safe-dsl-implementation-experiments.md (E11–E17).
+- Updated: Safe Scala for scala-reactors (status, implementation table, decisions), Safe Mode and Capture Checking (gotchas), Scala Project Setup (module `safe`, `-experimental` on features), Allium Features (033).
+
+## [2026-12-07] lint | safe DSL: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean.
+- Heuristic: "Scala Design Options" says experimental flags stay out of `core`: still true (`safe` is separate; `core` gained only `LiveContext` and `CanEqual`). The research article's old "open questions" are now decisions. No orphans.

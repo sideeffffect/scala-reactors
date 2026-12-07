@@ -1343,7 +1343,7 @@ object Engine:
         w.handler match
           case Body.Imperative(f, _) =>
             val ctx = HandlerCtx(w, t, physNow)
-            f(ctx)
+            LiveContext.using(ctx, None)(f)
             (None, ctx.applyAll(), ctx.queued.toVector)
           case Body.Pure(_, _) | Body.Mutate(_, _) =>
             throw ReactorError(s"watchdog $w: pure handlers are not supported")
@@ -1592,12 +1592,13 @@ object Engine:
         case Effect.WatchdogStop(w)     => watchdogStop(w)
       }
 
+    /** The body gets a [[LiveContext]]: it fails if used after the body returned. */
     private def runBody(b: Body, ctx: Ctx): Unit = b match
-      case Body.Imperative(f, _) => f(ctx)
-      case Body.Pure(f, _)       => ctx.applyEffects(f(ctx))
+      case Body.Imperative(f, _) => LiveContext.using(ctx, Some(ctx))(f)
+      case Body.Pure(f, _)       => ctx.applyEffects(LiveContext.using(ctx, Some(ctx))(f))
       case Body.Empty            => ()
       case Body.Mutate(f, _)     =>
-        val m = f(ctx)
+        val m = LiveContext.using(ctx, Some(ctx))(f)
         ctx.applyEffects(m.effects)
         ctx.changes(m.changes)
 

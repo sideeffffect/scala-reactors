@@ -1,0 +1,134 @@
+-- allium: 3
+-- Safe DSL: reactors written in Safe Scala (`import language.experimental.safe`), with misuse
+-- caught at compile time where the type system can catch it, and at run time otherwise. This is a
+-- feature of this project, not of upstream Lingua Franca: upstream targets (C, C++, Rust, TS)
+-- trust the reaction body. Deviation: none in semantics; a safe reactor assembles to the same
+-- core reactor and runs on the same engine.
+-- Sources: Scala 3 reference, safe mode and capture checking (raw/scala/2026-02-24-scala3-ref-
+-- safe-mode.md, raw/scala/2026-12-07-scala3-ref-cc-howto-polymorphism-scoped.md); Odersky et al.
+-- 2026 "Tracking Capabilities for Safer Agents" (raw/scala/2026-03-01-arxiv-tracking-capabilities-
+-- for-safer-agents.md); compile experiments (raw/scala/2026-12-07-safe-mode-reactor-dsl-
+-- experiments.md).
+-- Implementation: modules/core/src/reactors/Context.scala (`LiveContext`), Engine.scala
+-- (`runBody`); modules/safe/src/reactors/safe/ (`SafeReactor`, `Ctx`, `PhysicalCtx`, `Handle`,
+-- `Determinism`).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A Scala source that defines reactors. `safe_mode`: it has `import language.experimental.safe`.
+external entity Source {
+    name: String
+    safe_mode: Boolean
+}
+
+-- The context that the engine gives to one run of a reaction body (also a watchdog handler, a
+-- deadline handler or a tardy handler).
+external entity Context {
+    reaction: String
+    finished: Boolean
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- The result of compiling a source: accepted, or rejected with an error that names the cause.
+entity Compilation {
+    source: Source
+    accepted: Boolean
+    error: String
+}
+
+-- The failure of a run.
+entity RunFailure {
+    context: Context
+    message: String
+}
+
+------------------------------------------------------------
+-- Rules: run time (core, every reactor)
+------------------------------------------------------------
+
+-- A context kept after its reaction (in a field, a closure, another thread) fails when it is used.
+-- Before, its writes went into the buffer of a finished reaction and were lost without an error.
+rule ContextClosedAfterReaction {
+    when: ContextUsed(context)
+    requires: context.finished
+    ensures: RunFailure.created(context: context, message: "reaction context used after its reaction")
+}
+
+------------------------------------------------------------
+-- Rules: compile time (safe DSL)
+------------------------------------------------------------
+
+-- A reactor that extends `SafeReactor` and keeps to the rules below compiles in safe mode. It
+-- declares ports, timers, actions, state, modes, children, connections and reactions; its reactions
+-- read through the context and write only the effects they declare.
+rule SafeReactorAccepted {
+    when: Compiled(source)
+    requires: within_safe_subset(source)
+    ensures: Compilation.created(source: source, accepted: true, error: "")
+}
+
+-- A write, schedule or mode switch needs the handle of that effect. Only a reaction that declares
+-- the effect gets the handle (capture checking: handles are capabilities). Before, an undeclared
+-- write failed at run time.
+rule UndeclaredEffectRejected {
+    when: Compiled(source)
+    requires: uses_undeclared_effect(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.safe.Handle")
+}
+
+-- The context and the handles cannot leave the reaction: not in a state, not in a closure kept in
+-- a state (capture checking).
+rule LeakRejected {
+    when: Compiled(source)
+    requires: keeps_capability(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "cannot flow")
+}
+
+-- A reactor has no `var` and no field that holds a mutable object or a capability: all its state is
+-- in `State` (safe mode: strict mutability; `SafeReactor` extends `caps.Pure`). So two reactors
+-- cannot share a mutable object.
+rule HiddenStateRejected {
+    when: Compiled(source)
+    requires: has_hidden_state(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "hidden state")
+}
+
+-- No I/O, threads, reflection or casts in safe code (safe mode).
+rule UnsafeOperationRejected {
+    when: Compiled(source)
+    requires: uses_unsafe_operation(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "safe code")
+}
+
+-- A reaction body cannot use a source of nondeterminism that safe mode allows: random numbers or
+-- the physical clock (`scala.util.Random`, `java.time.*.now`, ...). The check sees the body, not
+-- the methods it calls.
+rule NondeterminismRejected {
+    when: Compiled(source)
+    requires: body_uses_nondeterminism(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "nondeterministic reaction body")
+}
+
+-- Physical time is readable only in a reaction triggered by a physical action
+-- (`physicalReaction`): its context is a `PhysicalCtx`.
+rule PhysicalTimeOnlyInPhysicalReactions {
+    when: Compiled(source)
+    requires: logical_reaction_reads_physical_time(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "PhysicalCtx")
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- A safe reactor runs like the core reactor with the same declarations: same trace on both
+-- library families.
+invariant SafeReactorRunsLikeCore {
+    for c in Compilations:
+        c.accepted implies trace_of(c.source) = trace_of(core_equivalent(c.source))
+}

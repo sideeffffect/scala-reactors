@@ -28,7 +28,11 @@ object TypeName:
 
   private def typeNameImpl[T: Type](using Quotes): Expr[TypeName[T]] =
     import quotes.reflect.*
-    val shown = TypeRepr.of[T].dealias.show(using Printer.TypeReprShortCode)
+    val t = TypeRepr.of[T].dealias
+    // The printer fails on capture-checked types (`Ctx^`); fall back to the class name.
+    val shown =
+      try t.show(using Printer.TypeReprShortCode)
+      catch case _: MatchError => t.typeSymbol.name
     '{ TypeName[T](${ Expr(shown) }) }
 
 /** Source text of a code argument, captured at compile time. */
@@ -50,7 +54,10 @@ object SourceText:
         src(t).orElse(d.rhs.flatMap(find))
       case _ => src(t)
     // Constants lose their position after inlining: print the tree instead.
-    val text = find(a.asTerm).getOrElse(a.asTerm.show(using Printer.TreeShortCode))
+    val text = find(a.asTerm).getOrElse(
+      try a.asTerm.show(using Printer.TreeShortCode)
+      catch case _: MatchError => "" // the printer fails on capture-checked types
+    )
     Expr(if text.trim.startsWith("{") then Code.strip(text) else Code.dedent(text))
 
 /** Helpers for captured code. */

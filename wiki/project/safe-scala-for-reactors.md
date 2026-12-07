@@ -1,7 +1,7 @@
 # Safe Scala for scala-reactors: Research and Roadmap
 
 > Sources: first-hand compile experiments against `modules/core` (8407a5f) and a model DSL, Scala 3.10.1 and 3.11.0-RC1 nightly, 2026-12-07; Scala 3 Reference (safe mode, capture checking), 2026; Odersky et al. (arXiv:2603.00991), 2026-03-01
-> Raw: [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
+> Raw: [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
 
 ## Overview
 
@@ -15,6 +15,13 @@ state must go through `State[T]`. (3) Compiling the DSL with capture checking ma
 two reactors. Safe mode does not give determinism: `scala.util.Random`, `java.time.Instant.now` and
 the physical-time methods of `ReactionContext` stay callable, so a determinism check is a separate
 item. General facts on the features: [Safe Mode and Capture Checking](../scala/safe-mode-and-capture-checking.md).
+
+**Status 2026-12-07: implemented** as feature 033
+([doc](../../docs/features/033-safe-dsl.md), [spec](../../specs/033-safe-dsl.allium)): module
+`safe` (`modules/safe/src/reactors/safe/`, `SafeReactor`, `Ctx`, `PhysicalCtx`, `Handle`,
+`Determinism`, `time`) and the run-time close in core (`Context.scala` `LiveContext`,
+`Engine.scala` `runBody`). The owner accepted that users of `safe` need `-experimental`. See
+[Implementation](#implementation-2026-12-07) for where it differs from the plan below.
 
 ## Misuse Today (what the runtime or nobody checks)
 
@@ -119,11 +126,29 @@ typed tree via `SourceText.of`) that rejects `scala.util.Random`, `*.now()` and
 `PhysicalContext` capability given only to such reactions. A macro sees only the body, not methods
 that it calls.
 
+## Implementation (2026-12-07)
+
+| Layer | Plan | Built |
+|-------|------|-------|
+| 0 | close ctx; `CanEqual`; lint advice | `LiveContext` (every body, watchdog and deadline handler); `CanEqual` for `Duration`, `Tag`, `Mode`, `Policy`, `BuiltinKind`, `Coordination`, `OnUnhandledFault`, `FaultKind`, `RestartScope`; lint advice in the doc. `-Wsafe-init` not done (noise). |
+| 1 | `@assumeSafe` facade | `SafeReactor` wraps a core `Reactor` (`Node`, composition, not inheritance: the core builders have other return types); own element classes (`Input`, `Output`, `State`, ...). Givens `ValName`/`TypeName` and time literals re-exported (implicit references are checked too, E13). |
+| 2 | cc-compile the DSL (second artifact) | the `safe` module itself is cc-compiled; `core` is not. Enough for leak errors: the user-facing signatures are cc. Bodies must be by-value params of inline methods (E11). |
+| 3 | typed effect handles | `effects(out)` infers `out.type`; the body gets `Handle[out.type]^` as a context parameter; `out.set` needs it (E12). |
+| 4 | separation checking | not needed: `SafeReactor extends caps.Pure` rejects any capability field (E15). Separation checking stays research (parallel reactions of one reactor). |
+| 5 | determinism | `Determinism.inspect` macro (E16) plus `PhysicalCtx` only for `physicalReaction`. |
+
+Not covered by the safe DSL yet: banks, multiports, watchdogs, supervisors, mutations, enclaves,
+federation, tardy handlers, LF-export parameters. Reads of undeclared inputs and of another
+reactor's state stay run-time checks.
+
 ## Decisions and Open Questions
 
-- Conjecture: layers 0 and 1 are worth doing now; layer 2 after a decision on a second artifact.
-- Open for the owner: is a second (`-experimental`) artifact acceptable? Should physical time be
-  hidden from safe code or only from logical reactions?
+- Decision (owner, 2026-12-07): implement all layers; `-experimental` for users of `safe` is
+  acceptable.
+- Decision: physical time is hidden from logical reactions only (`PhysicalCtx` in
+  `physicalReaction`), as LF reactions to physical actions legitimately read it.
+- Open: cover the remaining core features in the safe DSL; typed reads (input handles) to make
+  undeclared reads a compile error too.
 
 ## See Also
 

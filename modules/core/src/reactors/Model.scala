@@ -128,7 +128,7 @@ final class Timer private[reactors] (
   override def toString: String = fqn
 
 /** Spacing policy of an action with a `min_spacing`. */
-enum Policy:
+enum Policy derives CanEqual:
   case Defer, Drop, Replace, Update
 
 final class Action[T] private[reactors] (
@@ -248,7 +248,7 @@ final class State[T] private[reactors] (
 
 /** A mode of a modal reactor. */
 final class Mode private[reactors] (val name: String, val owner: Reactor, val initial: Boolean)
-    extends Element:
+    extends Element derives CanEqual:
   def mode: Option[Mode] = None
 
   /** Effect: reset transition (LF `reset(M)`, the default). */
@@ -260,7 +260,7 @@ final class Mode private[reactors] (val name: String, val owner: Reactor, val in
 
 final case class ModeTransition(mode: Mode, history: Boolean) extends EffectRef
 
-enum BuiltinKind:
+enum BuiltinKind derives CanEqual:
   case Startup, Shutdown, Reset
 
 /** `startup`, `shutdown` or `reset` of one reactor. */

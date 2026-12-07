@@ -1,7 +1,7 @@
 package reactors
 
 /** Kinds of [[Fault]], for the rules of a [[Strategy]]. */
-enum FaultKind:
+enum FaultKind derives CanEqual:
   case Crashed, DeadlineMissed, WatchdogExpired, Tardy, TooManyRestarts, Escalated
 
 /** A fault of a supervised reactor, delivered to its supervisor as a logical event. Plain data (no
@@ -71,7 +71,7 @@ enum Directive:
   case Switch(transition: ModeTransition)
 
 /** Which children a `Restart` or `Stop` affects (Erlang/OTP restart strategies). */
-enum RestartScope:
+enum RestartScope derives CanEqual:
   /** Only the child that failed. */
   case OneForOne
 
