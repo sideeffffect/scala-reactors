@@ -40,6 +40,50 @@ object SafeDslSteps:
       out.set(n.get * 2)
     }
 
+  /** Member `i` of a bank: writes `i + 1` at each tick of its timer. */
+  final class SafeGen(i: Int) extends SafeReactor:
+    val t = timer(Duration.Zero, 1.ms)
+    val out = output[Int]
+    reaction(t).effects(out)(out.set(i + 1))
+
+  /** Sums a multiport, counts the sums in a state, writes on two channels. */
+  final class SafeSum extends SafeReactor:
+    val in = multiInput[Int](3)
+    val outs = multiOutput[Int](2)
+    val n = state(0)
+    reaction(in).effects(outs) {
+      n.update(_ + 1)
+      val s = in.values.flatten.sum * 10 + n.get
+      for i <- 0 until outs.width do outs.set(i, s + i)
+    }
+
+  /** A bank of three generators into a sum: a bank, multiports, a bank port set. */
+  final class SafeFanIn extends SafeReactor:
+    val gens = bank(3)(i => SafeGen(i))
+    val sum = child(SafeSum())
+    connect(gens.ports(_.out), sum.in)
+
+  final class CoreGen(i: Int) extends Reactor:
+    val t = timer(Duration.Zero, 1.ms)
+    val out = output[Int]
+    reaction(t).effects(out)(out.set(i + 1))
+
+  final class CoreSum extends Reactor:
+    val in = multiInput[Int](3)
+    val outs = multiOutput[Int](2)
+    val n = state(0)
+    reaction(in).effects(outs) {
+      n.update(_ + 1)
+      val s = in.values.flatten.sum * 10 + n.get
+      for i <- 0 until outs.width do outs(i).set(s + i)
+    }
+
+  /** [[SafeFanIn]] as a core reactor. */
+  final class CoreFanIn extends Reactor:
+    val gens = bank(3)(i => CoreGen(i))
+    val sum = child(CoreSum())
+    connect(gens.ports(_.out), sum.in)
+
 /** Steps of `features/033-safe-dsl`. */
 trait SafeDslSteps extends World:
   import SafeDslSteps.*
@@ -94,11 +138,17 @@ trait SafeDslSteps extends World:
     Steps.check(errors.exists(_.contains(s)), s"no error mentions '$s':\n${errors.mkString("\n")}")
   }
 
+  private def sameTrace(safe: Reactor, core: Reactor, d: Duration): Unit =
+    val cfg = RunConfig(fast = true, timeout = Some(d))
+    val s = family.runSync(safe, cfg).trace.map(_.toString)
+    val c = family.runSync(core, cfg).trace.map(_.toString)
+    Steps.check(c.nonEmpty, "the core program wrote nothing")
+    Steps.equal(s, c, "trace")
+
   Then("""the safe counter and the core counter give the same trace with timeout {duration}""") {
-    (d: Duration) =>
-      val cfg = RunConfig(fast = true, timeout = Some(d))
-      val safe = family.runSync(SafeCounter().reactor, cfg).trace.map(_.toString)
-      val core = family.runSync(CoreCounter(), cfg).trace.map(_.toString)
-      Steps.check(core.nonEmpty, "the core counter wrote nothing")
-      Steps.equal(safe, core, "trace")
+    (d: Duration) => sameTrace(SafeCounter().reactor, CoreCounter(), d)
   }
+
+  Then(
+    """the safe fan-in and the core fan-in \(bank, multiports\) give the same trace with timeout {duration}"""
+  ) { (d: Duration) => sameTrace(SafeFanIn().reactor, CoreFanIn(), d) }

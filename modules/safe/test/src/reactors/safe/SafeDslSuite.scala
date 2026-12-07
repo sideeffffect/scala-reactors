@@ -210,3 +210,187 @@ class SafeDslSuite extends munit.FunSuite:
       "safe"
     )
   }
+
+  test("multiports, banks, broadcast and interleaved compile in safe mode") {
+    accepts(safe("""
+      |class Gen(i: Int) extends SafeReactor:
+      |  val out = output[Int]
+      |  val k = param(i)
+      |  reaction(startup).effects(out) { out.set(k) }
+      |class Sum extends SafeReactor:
+      |  val in = multiInput[Int](3)
+      |  val total = output[Int]
+      |  reaction(in).effects(total) {
+      |    total.set(in.values.flatten.sum + in.presentChannels.size)
+      |  }
+      |class Fan extends SafeReactor:
+      |  val in = input[Int]
+      |  val outs = multiOutput[Int](2)
+      |  reaction(in).effects(outs) { for i <- 0 until outs.width do outs.set(i, in.get) }
+      |class Top extends SafeReactor:
+      |  val gens = bank(3)(i => Gen(i))
+      |  val sum = child(Sum())
+      |  val more = bank(2)(_ => Sum())
+      |  connect(gens.ports(_.out), sum.in)
+      |  broadcast(sum.total, more.ports(_.in).interleaved)
+      |  reaction(gens.ports(_.out)) { val _ = gens.ports(_.out).values }
+      |""".stripMargin))
+  }
+
+  test("watchdogs and supervisors compile in safe mode") {
+    accepts(safe("""
+      |import reactors.safe.time.*
+      |import reactors.safe.supervision.*
+      |class Worker extends SafeReactor:
+      |  val in = input[Int]
+      |  val alarm = logicalAction[Int]()
+      |  val dog = watchdog(10.ms).effects(alarm) { alarm.schedule(1) }
+      |  reaction(in).effects(dog) { dog.start() }
+      |  reaction(alarm, dog).effects(dog) { if dog.isPresent then dog.stop() }
+      |class Boss extends SafeReactor:
+      |  val w = child(Worker())
+      |  val s = supervise(oneForOne.on(Crashed, Restart).restartAfter(1.ms), w)
+      |  val crashes = state(0)
+      |  reaction(s.faults) { crashes.update(_ + s.faults.get.count(_.kind == Crashed)) }
+      |""".stripMargin))
+  }
+
+  test("mutations, enclaves, physical connections, tardy handlers and policies compile") {
+    accepts(safe("""
+      |import reactors.safe.time.*
+      |import reactors.safe.mutations
+      |class Worker extends SafeReactor:
+      |  val in = input[Int]
+      |  val out = output[Int]
+      |  reaction(in).effects(out) { out.set(in.get + 1) }.tardy { () }
+      |class Collector extends SafeReactor:
+      |  val in = input[Int]
+      |  reaction(in).withPhysicalTime { if checkDeadline(false) then sleep(1.ms) }
+      |    .deadlineHint(3.ms)
+      |class Pool extends SafeReactor:
+      |  val spawn = logicalAction[Int](1.ms, Some(2.ms), policy.Drop)
+      |  val e = enclave(Worker(), 5.ms)
+      |  val col = child(Collector())
+      |  connectPhysical(e.out, col.in)
+      |  reaction(startup).effects(spawn) { spawn.schedule(0) }
+      |  mutation(spawn) {
+      |    for
+      |      w <- mutations.create(s"w${spawn.get}", Worker())
+      |      _ <- mutations.connect(w.out, col.in)
+      |    yield ()
+      |  }
+      |""".stripMargin))
+  }
+
+  test("a read through uses compiles") {
+    accepts(safe("""
+      |class Reader extends SafeReactor:
+      |  val a = input[Int]
+      |  val b = input[Int]
+      |  val out = output[Int]
+      |  reaction(a).uses(b).effects(out) { out.set(a.get + b.getOption.getOrElse(0) + out.getOption.getOrElse(0)) }
+      |""".stripMargin))
+  }
+
+  test("a read of a port that the reaction does not declare does not compile") {
+    rejects(
+      safe("""
+        |class Reader extends SafeReactor:
+        |  val a = input[Int]
+        |  val b = input[Int]
+        |  val out = output[Int]
+        |  reaction(a).effects(out) { out.set(a.get + b.get) }
+        |""".stripMargin),
+      "undeclared read: the reaction reads b"
+    )
+  }
+
+  test("a read of a port of a child that the reaction does not declare does not compile") {
+    rejects(
+      safe("""
+        |class Inner extends SafeReactor:
+        |  val out = output[Int]
+        |class Outer extends SafeReactor:
+        |  val c = child(Inner())
+        |  val t = timer()
+        |  reaction(t) { val _ = c.out.isPresent }
+        |""".stripMargin),
+      "undeclared read: the reaction reads c.out"
+    )
+  }
+
+  test("a read of an action that is only an effect does not compile") {
+    rejects(
+      safe("""
+        |class Looper extends SafeReactor:
+        |  val a = logicalAction[Int]()
+        |  val t = timer()
+        |  reaction(t).effects(a) { a.schedule(a.getOption.getOrElse(0)) }
+        |""".stripMargin),
+      "undeclared read: the reaction reads a"
+    )
+  }
+
+  test("a watchdog handler cannot read a port") {
+    rejects(
+      safe("""
+        |import reactors.safe.time.*
+        |class Dog extends SafeReactor:
+        |  val in = input[Int]
+        |  val n = state(0)
+        |  val w = watchdog(1.ms) { n.set(in.get) }
+        |""".stripMargin),
+      "undeclared read: the reaction reads in"
+    )
+  }
+
+  test("the state of another reactor cannot be used") {
+    rejects(
+      safe("""
+        |class Inner extends SafeReactor:
+        |  val count = state(0)
+        |class Outer extends SafeReactor:
+        |  val c = child(Inner())
+        |  val t = timer()
+        |  reaction(t) { c.count.update(_ + 1) }
+        |""".stripMargin),
+      "state of another reactor"
+    )
+  }
+
+  test("a write to a multiport that is not a declared effect does not compile") {
+    rejects(
+      safe("""
+        |class Fan extends SafeReactor:
+        |  val in = input[Int]
+        |  val outs = multiOutput[Int](2)
+        |  reaction(in) { outs.set(0, in.get) }
+        |""".stripMargin),
+      "No given instance of type reactors.safe.Handle"
+    )
+  }
+
+  test("a watchdog cannot be started without declaring it") {
+    rejects(
+      safe("""
+        |import reactors.safe.time.*
+        |class Dog extends SafeReactor:
+        |  val in = input[Int]
+        |  val w = watchdog(1.ms) { () }
+        |  reaction(in) { w.start() }
+        |""".stripMargin),
+      "No given instance of type reactors.safe.Handle"
+    )
+  }
+
+  test("sleep needs physical time") {
+    rejects(
+      safe("""
+        |import reactors.safe.time.*
+        |class Sleeper extends SafeReactor:
+        |  val t = timer()
+        |  reaction(t) { sleep(1.ms) }
+        |""".stripMargin),
+      "PhysicalCtx"
+    )
+  }

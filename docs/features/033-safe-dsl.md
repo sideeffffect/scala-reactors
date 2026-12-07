@@ -9,7 +9,7 @@ when its reaction ends.
 |---|---|
 | Spec | [`specs/033-safe-dsl.allium`](../../specs/033-safe-dsl.allium) |
 | Scenarios | [`features/033-safe-dsl/`](../../features/033-safe-dsl/) |
-| Code | `modules/core/src/reactors/Context.scala` (`LiveContext`), `Engine.scala` (`runBody`, `fireWatchdog`); `modules/safe/src/reactors/safe/` (`SafeReactor`, `ReactionBuilder`, `Effects1..3`, `Ctx`, `PhysicalCtx`, `Handle`, `Determinism`); tests `modules/safe/test/src/reactors/safe/SafeDslSuite.scala` |
+| Code | `modules/core/src/reactors/Context.scala` (`LiveContext`), `Engine.scala` (`runBody`, `fireWatchdog`); `modules/safe/src/reactors/safe/` (`SafeReactor`, `ReactionBuilder`, `Effects1..4`, `WatchdogBuilder`, `MutationBuilder`, `Ctx`, `PhysicalCtx`, `Handle`, `BodyCheck`); tests `modules/safe/test/src/reactors/safe/SafeDslSuite.scala` |
 | Wiki | [Safe Scala for scala-reactors](../../wiki/project/safe-scala-for-reactors.md), [Safe Mode and Capture Checking](../../wiki/scala/safe-mode-and-capture-checking.md) |
 
 ## Example
@@ -47,13 +47,14 @@ flowchart LR
   src[Safe source] --> safe[Safe mode]
   src --> cc[Capture checking]
   src --> types[Typed handles]
-  src --> det[Determinism macro]
+  src --> det[Body check macro]
   safe --> e1[no var, no I/O, no threads, no casts, no reflection]
   cc --> e2[context and handles cannot leave the reaction]
   cc --> e3[SafeReactor is caps.Pure: no mutable object in a field]
   types --> e4[write only declared effects]
   types --> e5[physical time only in physicalReaction]
   det --> e6[no Random, no java.time now in a body]
+  det --> e8[read only declared ports and actions; own state only]
   run[Run time, every reactor] --> e7[context closes after its reaction]
 ```
 
@@ -63,9 +64,11 @@ flowchart LR
 | keep the context or a handle (in a state, in a closure) | lost writes, no error | compile error (capture checking); run time: `ReactorError` |
 | `var` or a mutable object in a reactor | allowed; not reset on restart | compile error (safe mode; `caps.Pure`) |
 | I/O, threads, `Future`, casts, reflection in a body | allowed | compile error (safe mode) |
-| `scala.util.Random`, `java.time.*.now` in a body | allowed | compile error (`Determinism`) |
+| `scala.util.Random`, `java.time.*.now` in a body | allowed | compile error (`BodyCheck`) |
 | physical time in a logical reaction | allowed | compile error: needs `PhysicalCtx` |
-| read an undeclared input, state of another reactor | `ReactorError` at run time | `ReactorError` at run time (not changed) |
+| read an undeclared port or action | `ReactorError` at run time | compile error: `undeclared read` (`BodyCheck`) |
+| use the state of another reactor | `ReactorError` at run time | compile error: `state of another reactor` (`BodyCheck`) |
+| start or stop an undeclared watchdog, write an undeclared multiport channel | `ReactorError` at run time | compile error: no `Handle` |
 
 ### Effects and handles
 
@@ -89,24 +92,45 @@ sequenceDiagram
 ### Clocks
 
 `reaction(...)` gives a `Ctx`: logical time only (`tag`, `elapsed`). `physicalReaction(a, ...)`,
-whose first trigger is a physical action, gives a `PhysicalCtx` with `physicalTime` and
-`physicalNow`. The determinism macro also rejects `scala.util.Random`, `java.util.Random`,
+whose first trigger is a physical action, and `reaction(...).withPhysicalTime` give a
+`PhysicalCtx` with `physicalTime`, `physicalNow`, `sleep`, `checkDeadline` and `updateDeadline`.
+The body check macro also rejects `scala.util.Random`, `java.util.Random`,
 `ThreadLocalRandom`, `SecureRandom`, `java.time.Clock`, any `java.time.*.now`, `System`, `Thread`
 and `UUID.randomUUID` in a body. It sees only the body, not the methods that the body calls.
 
+### Declared reads
+
+`BodyCheck.inspect` gets the body and the builder expression (`reaction(a).uses(b).effects(out)`).
+It collects the declared elements by their paths (`in`, `child.out`) and rejects a read
+(`get`, `getOption`, `isPresent`, `values`, `presentChannels`, `intendedTag`) of a port that is not
+a trigger, a source or an effect, of an action that is not a trigger, and any use of
+`child.state`. These are the rules that the engine checks at run time; a watchdog handler reads no
+port. The macro follows the inliner's proxy `val`s to see the builder; a builder kept in a `val`
+of the user's own is not seen, and then only the run-time check applies.
+
 ## Scope of the safe DSL
 
-Covered: inputs, outputs, timers, logical and physical actions, state, modes (`inMode`, reset and
-history transitions as effects), children, connections (with `after`), reactions with up to three
-effects, `uses`, deadlines, `startup`, `shutdown`, `requestStop`. Not yet covered (use a core
-reactor as parent or child): banks, multiports, watchdogs, supervisors, mutations, enclaves,
-federation, tardy handlers, parameters for LF export, `sleep`, `checkDeadline`.
+Covered: inputs, outputs, multiports, timers, logical and physical actions (min delay, min
+spacing, policy via `reactors.safe.policy`), state, parameters (`param`), modes (`inMode`, reset
+and history transitions as effects), children, banks (`bank`, `ports`, `interleaved`), enclaves
+(`enclave`, `enclaveBank`), connections (`after`, `connectPhysical`, `broadcast`), reactions with
+up to four effects, `uses`, `named`, deadlines (handler, hint, fault), tardy handlers, watchdogs
+(`watchdog(t).effects(a) { ... }`, `start`/`stop` as effects), supervisors
+(`supervise(strategy, children*)`, `reactors.safe.supervision`), mutations (`mutation(t) { ... }`
+with `reactors.safe.mutations`), `startup`, `shutdown`, `reset`, `requestStop`, `sleep`,
+`checkDeadline`, `updateDeadline`, `intendedTag`.
+
+Not covered, on purpose: **federation** stays in the trusted harness (a core `Federation` takes
+`safe.reactor` as a federate; codecs and hosts are deployment, not reactor logic); pure-style
+bodies (`:=`, `Effects`), because their effects are not checked against the declaration at compile
+time; methods and preambles for LF export. Inside a safe reactor, call mutation operations
+qualified (`mutations.connect`): the reactor's own `connect` would shadow an imported one.
 
 ## Implementation notes
 
 - **Inline bodies are not capture-checked.** Capture checking skips the argument of an `inline`
   parameter of a method inlined from another compilation unit: a leaked context compiled. So the
-  builders take the body as a by-value parameter of an `inline` method; `Determinism.inspect`
+  builders take the body as a by-value parameter of an `inline` method; `BodyCheck.inspect`
   reads the tree of the argument through its proxy `val`, checks it and returns its source text.
 - **No curried body types.** `Ctx ?=> Handle => Unit` failed capture checking (the inner function
   type gets the root capability of the proxy); `(h) => Ctx ?->{h} Unit` hits "curried dependent
@@ -123,7 +147,8 @@ federation, tardy handlers, parameters for LF export, `sleep`, `checkDeadline`.
 ## Invariant
 
 `SafeReactorRunsLikeCore`: a safe reactor assembles to a core reactor with the same declarations,
-so its trace equals the trace of the same reactor written with the core DSL, on both families.
+so its trace equals the trace of the same reactor written with the core DSL, on both families
+(tested with a counter and with a bank of generators into a multiport).
 
 ## Deviations from upstream
 

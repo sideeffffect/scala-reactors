@@ -1,7 +1,8 @@
 Feature: Safe DSL
   A reactor written in Safe Scala extends `reactors.safe.SafeReactor`. The compiler rejects
-  misuse: an undeclared effect, a context or handle kept after the reaction, hidden state, I/O,
-  nondeterminism, and physical time in a logical reaction. At run time every context, also of a
+  misuse: an undeclared effect, an undeclared read, the state of another reactor, a context or
+  handle kept after the reaction, hidden state, I/O, nondeterminism, and physical time in a
+  logical reaction. At run time every context, also of a
   core reactor, closes when its reaction ends.
   Spec: specs/033-safe-dsl.allium. Document: docs/features/033-safe-dsl.md.
 
@@ -34,6 +35,38 @@ Feature: Safe DSL
         val a = physicalAction[Int]()
         val lag = output[Long]
         physicalReaction(a).effects(lag) { lag.set(physicalNow - physicalTime) }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.SafeReactorAccepted
+  Scenario: rule SafeReactorAccepted — banks, multiports, watchdogs, supervisors, enclaves and mutations compile
+    Given the safe source:
+      """
+      import reactors.safe.time.*
+      import reactors.safe.supervision.*
+      import reactors.safe.mutations
+
+      class Gen(i: Int) extends SafeReactor:
+        val out = output[Int]
+        val alarm = logicalAction[Int]()
+        val dog = watchdog(10.ms).effects(alarm) { alarm.schedule(1) }
+        reaction(startup).effects(out, dog) {
+          out.set(i)
+          dog.start()
+        }
+
+      class Sum extends SafeReactor:
+        val in = multiInput[Int](3)
+        val total = output[Int]
+        reaction(in).effects(total) { total.set(in.values.flatten.sum) }
+
+      class Top extends SafeReactor:
+        val gens = bank(3)(i => Gen(i))
+        val sum = enclave(Sum())
+        val s = supervise(oneForOne.on(Crashed, Restart), sum)
+        connect(gens.ports(_.out), sum.in)
+        mutation(s.faults) { mutations.delete(sum) }
       """
     When the source is compiled
     Then it compiles without errors
@@ -75,6 +108,18 @@ Feature: Safe DSL
 
   @obligation:rule-failure.NondeterminismRejected.1
   Scenario: rule NondeterminismRejected — the safe doubler, which keeps to the rule, compiles
+    Given the safe doubler source
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-failure.UndeclaredReadRejected.1
+  Scenario: rule UndeclaredReadRejected — the safe doubler, which keeps to the rule, compiles
+    Given the safe doubler source
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-failure.ForeignStateRejected.1
+  Scenario: rule ForeignStateRejected — the safe doubler, which keeps to the rule, compiles
     Given the safe doubler source
     When the source is compiled
     Then it compiles without errors
@@ -205,6 +250,51 @@ Feature: Safe DSL
     When the source is compiled
     Then compilation fails with an error that mentions "PhysicalCtx"
 
+  @obligation:rule-success.UndeclaredReadRejected @obligation:rule-entity-creation.UndeclaredReadRejected.1
+  Scenario: rule UndeclaredReadRejected — a read of a port that is not a trigger, a source or an effect does not compile
+    Given the safe source:
+      """
+      class Reader extends SafeReactor:
+        val a = input[Int]
+        val b = input[Int]
+        val out = output[Int]
+        reaction(a).effects(out) { out.set(a.get + b.get) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "undeclared read: the reaction reads b"
+
+  @obligation:rule-success.UndeclaredReadRejected
+  Scenario: rule UndeclaredReadRejected — a watchdog handler cannot read a port
+    Given the safe source:
+      """
+      import reactors.safe.time.*
+      class Dog extends SafeReactor:
+        val in = input[Int]
+        val n = state(0)
+        val w = watchdog(1.ms) { n.set(in.get) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "undeclared read: the reaction reads in"
+
+  @obligation:rule-success.ForeignStateRejected @obligation:rule-entity-creation.ForeignStateRejected.1
+  Scenario: rule ForeignStateRejected — a reaction cannot update the state of a child
+    Given the safe source:
+      """
+      class Inner extends SafeReactor:
+        val count = state(0)
+
+      class Outer extends SafeReactor:
+        val c = child(Inner())
+        val t = timer()
+        reaction(t) { c.count.update(_ + 1) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "state of another reactor: c.count"
+
   @obligation:invariant.SafeReactorRunsLikeCore
   Scenario: invariant SafeReactorRunsLikeCore — a safe reactor gives the trace of the same core reactor
     Then the safe counter and the core counter give the same trace with timeout 5 ms
+
+  @obligation:invariant.SafeReactorRunsLikeCore
+  Scenario: invariant SafeReactorRunsLikeCore — a safe bank of generators into a multiport gives the trace of the same core program
+    Then the safe fan-in and the core fan-in (bank, multiports) give the same trace with timeout 5 ms

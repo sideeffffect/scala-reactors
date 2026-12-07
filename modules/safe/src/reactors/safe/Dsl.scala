@@ -15,7 +15,9 @@ sealed class Ctx private[safe] (private[safe] val rc: ReactionContext)
   /** Logical time since start. */
   def elapsed: Duration = rc.elapsed
 
-/** The context of a reaction triggered by a physical action: it can also read physical time. */
+/** The context of a reaction that may read physical time: triggered by a physical action
+  * (`physicalReaction`) or declared with `withPhysicalTime`.
+  */
 @caps.assumeSafe
 final class PhysicalCtx private[safe] (rc: ReactionContext) extends Ctx(rc):
 
@@ -24,6 +26,17 @@ final class PhysicalCtx private[safe] (rc: ReactionContext) extends Ctx(rc):
 
   /** Physical time (ns since epoch) now. */
   def physicalNow(): Long = rc.physicalNow()
+
+  /** LF `lf_sleep(d)`: the body takes `d` more physical time. */
+  def sleep(d: Duration): Unit = rc.sleep(d)
+
+  /** LF `lf_check_deadline(self, invoke)`: true if physical time is past the tag plus the deadline
+    * of this reaction; with `invokeHandler` the deadline handler runs at once.
+    */
+  def checkDeadline(invokeHandler: Boolean): Boolean = rc.checkDeadline(invokeHandler)
+
+  /** LF `lf_update_deadline(self, d)`. */
+  def updateDeadline(d: Duration): Unit = rc.updateDeadline(d)
 
 /** Permission to use effect `e`, given (as a context parameter) only to the reactions that
   * declare `e`; `E` is the singleton type of `e`. A capability: it cannot leave the reaction.
@@ -51,15 +64,21 @@ sealed trait Source:
 sealed trait Effect:
   private[safe] def effectRef: reactors.EffectRef
 
+/** Ports that a connection can join: a port, a multiport, the ports of a bank. */
+@caps.assumeSafe
+sealed trait PortSet[T] extends Trigger with Source with Effect:
+  private[safe] def coreSet: reactors.PortSet[T]
+  private[safe] def triggerRef = coreSet
+  private[safe] def sourceRef = coreSet
+  private[safe] def effectRef = coreSet
+
+  /** Number of channels. */
+  def width: Int = coreSet.width
+
 /** A port of a safe reactor. */
 @caps.assumeSafe
-sealed abstract class Port[T] private[safe] (val core: reactors.Port[T])
-    extends Trigger
-    with Source
-    with Effect:
-  private[safe] def triggerRef = core
-  private[safe] def sourceRef = core
-  private[safe] def effectRef = core
+sealed abstract class Port[T] private[safe] (val core: reactors.Port[T]) extends PortSet[T]:
+  private[safe] def coreSet = core
   def name: String = core.name
 
   /** Value at the current tag, if present. */
@@ -68,6 +87,9 @@ sealed abstract class Port[T] private[safe] (val core: reactors.Port[T])
   /** Value at the current tag. Fails if absent. */
   def get(using c: Ctx): T = core.get(using c.rc)
   def isPresent(using c: Ctx): Boolean = c.rc.read(core).isDefined
+
+  /** LF `in->intended_tag`: the tag the value was sent for (differs for a tardy message). */
+  def intendedTag(using c: Ctx): Option[Tag] = c.rc.intendedTag(core)
 
   /** Makes the port present with value `v` at the current tag. Only in a reaction that declares
     * this port as an effect.
@@ -81,13 +103,63 @@ final class Input[T] private[safe] (core: reactors.Input[T]) extends Port[T](cor
 @caps.assumeSafe
 final class Output[T] private[safe] (core: reactors.Output[T]) extends Port[T](core)
 
+/** Channels read or written by index: a multiport, or the same port of all members of a bank. */
+@caps.assumeSafe
+sealed abstract class Channels[T] private[safe] extends PortSet[T]:
+
+  /** Values of all channels at the current tag. */
+  def values(using c: Ctx): Vector[Option[T]] = coreSet.channels.map(c.rc.read)
+  def isPresent(using c: Ctx): Boolean = coreSet.channels.exists(c.rc.read(_).isDefined)
+
+  /** Indices of the present channels. */
+  def presentChannels(using c: Ctx): Vector[Int] =
+    coreSet.channels.indices.filter(i => c.rc.read(coreSet.channels(i)).isDefined).toVector
+  def getOption(i: Int)(using c: Ctx): Option[T] = c.rc.read(coreSet.channels(i))
+  def get(i: Int)(using c: Ctx): T = coreSet.channels(i).get(using c.rc)
+
+  /** Sets channel `i`. Only in a reaction that declares this port set as an effect. */
+  def set(i: Int, v: T)(using h: Handle[this.type]^): Unit = h.rc.write(coreSet.channels(i), v)
+  override def toString: String = coreSet.toString
+
+/** LF `input[w] in: T` / `output[w] out: T`. */
+@caps.assumeSafe
+final class MultiPort[T] private[safe] (val core: reactors.MultiPort[T]) extends Channels[T]:
+  private[safe] def coreSet = core
+
+/** LF `b.out` for a bank `b`: the port `out` of every member, bank-major. */
+@caps.assumeSafe
+final class BankPorts[T] private[safe] (val core: reactors.BankPorts[T]) extends Channels[T]:
+  private[safe] def coreSet = core
+
+  /** LF `interleaved(b.out)`: port-major order. */
+  def interleaved: Interleaved[T] = Interleaved(reactors.interleaved(core))
+
+/** LF `interleaved(b.out)`. */
+@caps.assumeSafe
+final class Interleaved[T] private[safe] (val core: reactors.Interleaved[T]) extends Channels[T]:
+  private[safe] def coreSet = core
+
+/** A bank of safe reactors: LF `b = new[w] R()`. */
+@caps.assumeSafe
+final class Bank[R <: SafeReactor] private[safe] (
+    val core: reactors.Bank[reactors.Reactor],
+    val members: Vector[R]
+):
+  def width: Int = members.size
+  def apply(i: Int): R = members(i)
+
+  /** The same port of every member: LF `b.out`. */
+  def ports[T](f: R -> PortSet[T]): BankPorts[T] =
+    BankPorts(core.ports(n => f(members(n.bankIndex.getOrElse(0))).coreSet))
+  override def toString: String = core.name
+
 @caps.assumeSafe
 final class Timer private[safe] (val core: reactors.Timer) extends Trigger:
   private[safe] def triggerRef = core
   def isPresent(using c: Ctx): Boolean = c.rc.timerPresent(core)
   override def toString: String = core.toString
 
-/** `startup` or `shutdown` of a safe reactor. */
+/** `startup`, `shutdown` or `reset` of a safe reactor. */
 @caps.assumeSafe
 final class Builtin private[safe] (val core: reactors.Builtin) extends Trigger:
   private[safe] def triggerRef = core
@@ -120,6 +192,31 @@ final class LogicalAction[T] private[safe] (core: reactors.Action[T]) extends Ac
   */
 @caps.assumeSafe
 final class PhysicalAction[T] private[safe] (core: reactors.Action[T]) extends Action[T](core)
+
+/** LF `watchdog w(timeout) {= handler =}`. A trigger (its expiry) and an effect (start, stop). */
+@caps.assumeSafe
+final class Watchdog private[safe] (val core: reactors.Watchdog) extends Trigger with Effect:
+  private[safe] def triggerRef = core
+  private[safe] def effectRef = core
+
+  /** Arms the watchdog: it expires `timeout + extra` after the current tag. */
+  def start(extra: Duration = Duration.Zero)(using h: Handle[this.type]^): Unit =
+    h.rc.watchdogStart(core, extra)
+
+  /** Disarms the watchdog. */
+  def stop()(using h: Handle[this.type]^): Unit = h.rc.watchdogStop(core)
+
+  /** True in a reaction triggered by the expiry. */
+  def isPresent(using c: Ctx): Boolean = c.rc.watchdogPresent(core)
+  override def toString: String = core.toString
+
+/** A supervisor of children of a safe reactor. `faults` triggers reactions with the faults of a
+  * tag. See [[supervision]] for strategies.
+  */
+@caps.assumeSafe
+final class Supervisor private[safe] (val core: reactors.Supervisor):
+  val faults: LogicalAction[Vector[reactors.Fault]] = LogicalAction(core.faults)
+  override def toString: String = core.toString
 
 /** State of a safe reactor: the only mutable state it has. */
 @caps.assumeSafe
@@ -155,13 +252,32 @@ final class Reaction private[safe] (val core: reactors.Reaction, physical: Boole
 
   /** LF `deadline(d) {= handler =}`: the handler runs instead of the body when it is late. */
   inline def deadline(d: Duration)(handler: Ctx ?=> Unit): Reaction =
-    withDeadline(d, handler, Determinism.inspect[Ctx ?=> Unit](handler))
+    withDeadline(d, handler, BodyCheck.inspect[Ctx ?=> Unit](handler, this))
+
+  /** LF `deadline(d)` without a handler: a scheduling hint only. */
+  def deadlineHint(d: Duration): Reaction =
+    val _ = core.deadlineHint(d)
+    this
+
+  /** A deadline whose violation is a fault for the supervisor: the body does not run. */
+  def deadlineFault(d: Duration): Reaction =
+    val _ = core.deadlineFault(d)
+    this
+
+  /** LF `tardy {= handler =}`: runs instead of the body when an input is tardy. */
+  inline def tardy(handler: Ctx ?=> Unit): Reaction =
+    withTardy(handler, BodyCheck.inspect[Ctx ?=> Unit](handler, this))
+
+  private def ctx(rc: ReactionContext): Ctx = if physical then PhysicalCtx(rc) else Ctx(rc)
 
   private[safe] def withDeadline(d: Duration, handler: Ctx ?=> Unit, code: String): Reaction =
-    val run: ReactionContext => Unit = rc =>
-      val c = if physical then PhysicalCtx(rc) else Ctx(rc)
-      handler(using c)
+    val run: ReactionContext => Unit = rc => handler(using ctx(rc))
     val _ = core.setDeadline(reactors.Deadline(d, Some(reactors.Body.Imperative(run, code))))
+    this
+
+  private[safe] def withTardy(handler: Ctx ?=> Unit, code: String): Reaction =
+    val run: ReactionContext => Unit = rc => handler(using ctx(rc))
+    val _ = core.setTardy(reactors.Body.Imperative(run, code))
     this
 
 private[safe] object Bodies:
@@ -191,6 +307,7 @@ type CtxOf[K <: Clock] = K match
 @caps.assumeSafe
 object time:
   type Duration = reactors.Duration
+  type Tag = reactors.Tag
   val Zero: Duration = reactors.Duration.Zero
 
   extension (n: Long)
@@ -211,6 +328,86 @@ object time:
     def toNanos: Long = reactors.Duration.toNanos(d)
     def +(o: Duration): Duration = reactors.Duration.+(d)(o)
     def -(o: Duration): Duration = reactors.Duration.-(d)(o)
+    def *(k: Long): Duration = reactors.Duration.nanos(reactors.Duration.toNanos(d) * k)
     def <(o: Duration): Boolean = reactors.Duration.<(d)(o)
     def <=(o: Duration): Boolean = reactors.Duration.<=(d)(o)
+    def >(o: Duration): Boolean = reactors.Duration.<(o)(d)
+    def >=(o: Duration): Boolean = reactors.Duration.<=(o)(d)
     def isZero: Boolean = reactors.Duration.isZero(d)
+
+/** Action policies for safe code: LF `logical action a(min_delay, min_spacing, policy)`. */
+@caps.assumeSafe
+object policy:
+  type Policy = reactors.Policy
+  val Defer: Policy = reactors.Policy.Defer
+  val Drop: Policy = reactors.Policy.Drop
+  val Replace: Policy = reactors.Policy.Replace
+  val Update: Policy = reactors.Policy.Update
+
+/** Supervision for safe code: strategies, directives and fault kinds (see [[reactors.Strategy]]).
+  * `import reactors.safe.supervision.*`.
+  */
+@caps.assumeSafe
+object supervision:
+  type Strategy = reactors.Strategy
+  type Directive = reactors.Directive
+  type FaultKind = reactors.FaultKind
+  type Fault = reactors.Fault
+
+  val oneForOne: Strategy = reactors.Strategy.oneForOne
+  val oneForAll: Strategy = reactors.Strategy.oneForAll
+  val restForOne: Strategy = reactors.Strategy.restForOne
+
+  val Resume: Directive = reactors.Directive.Resume
+  val Restart: Directive = reactors.Directive.Restart
+  val Stop: Directive = reactors.Directive.Stop
+  val Escalate: Directive = reactors.Directive.Escalate
+
+  /** On a fault, take transition `t` of the supervisor's reactor. */
+  def switchTo(t: ModeTransition): Directive =
+    reactors.Directive.Switch(t.effectRef.asInstanceOf[reactors.ModeTransition])
+
+  val Crashed: FaultKind = reactors.FaultKind.Crashed
+  val DeadlineMissed: FaultKind = reactors.FaultKind.DeadlineMissed
+  val WatchdogExpired: FaultKind = reactors.FaultKind.WatchdogExpired
+  val Tardy: FaultKind = reactors.FaultKind.Tardy
+  val TooManyRestarts: FaultKind = reactors.FaultKind.TooManyRestarts
+  val Escalated: FaultKind = reactors.FaultKind.Escalated
+
+  extension (s: Strategy)
+    /** Watchdogs whose expiry counts as a fault of their reactor. */
+    def watchingAll(ws: Watchdog*): Strategy = s.watching(ws.map(_.core)*)
+
+/** Structural changes for safe mutations: `import reactors.safe.mutations.*`. */
+@caps.assumeSafe
+object mutations:
+  type Mutation[+A] = reactors.Mutation[A]
+
+  val unit: Mutation[Unit] = reactors.Mutation.unit
+  def pure[A](a: A): Mutation[A] = reactors.Mutation.pure(a)
+
+  /** Creates `r` as a child named `name`; its startup reactions run at the current tag. */
+  def create[R <: SafeReactor](name: String, r: R): Mutation[R] =
+    reactors.Mutation.create(name, r.reactor).map(_ => r)
+
+  /** Deletes a child at the end of the tag. */
+  def delete(r: SafeReactor): Mutation[Unit] = reactors.Mutation.delete(r.reactor)
+
+  def connect(from: PortSet[?], to: PortSet[?]): Mutation[Unit] =
+    reactors.Mutation.connect(from.coreSet, to.coreSet)
+
+  def connect(from: PortSet[?], to: PortSet[?], after: Duration): Mutation[Unit] =
+    reactors.Mutation.connect(from.coreSet, to.coreSet, after)
+
+  def connectPhysical(from: PortSet[?], to: PortSet[?]): Mutation[Unit] =
+    reactors.Mutation.connectPhysical(from.coreSet, to.coreSet)
+
+  def disconnect(from: PortSet[?], to: PortSet[?]): Mutation[Unit] =
+    reactors.Mutation.disconnect(from.coreSet, to.coreSet)
+
+  /** Adds child `r` to supervisor `s` (OTP `start_child`). */
+  def supervise(s: Supervisor, r: SafeReactor): Mutation[Unit] =
+    reactors.Mutation.supervise(s.core, r.reactor)
+
+  def traverse[A, B](as: Iterable[A])(f: A => Mutation[B]): Mutation[Vector[B]] =
+    reactors.Mutation.traverse(as)(f)

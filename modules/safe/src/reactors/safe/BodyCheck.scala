@@ -1,0 +1,186 @@
+package reactors.safe
+
+import scala.quoted.*
+
+/** Compile-time checks of a reaction body (also a deadline, tardy or watchdog handler and a
+  * mutation):
+  *
+  *   - **determinism**: no source of nondeterminism that safe mode allows (`scala.util.Random`,
+  *     `java.time.*.now`, ...); outputs must depend only on inputs and state;
+  *   - **declared reads**: a port is read only if it is a trigger, a source or an effect of the
+  *     reaction, an action only if it is a trigger; a state only if it belongs to this reactor.
+  *
+  * The checks see only the body, not the methods it calls; the engine still checks at run time.
+  */
+@caps.assumeSafe
+object BodyCheck:
+
+  /** Checks `body` against the declarations in `decl` (the builder expression, for example
+    * `reaction(in).effects(out)`) and returns the source text of `body` (for LF export).
+    *
+    * `body` is a by-value parameter on purpose: capture checking skips the argument of an `inline`
+    * parameter of a method inlined from another compilation unit, so a leaked context would pass. A
+    * by-value argument is bound to a proxy `val`; the macro reads its tree.
+    */
+  inline def inspect[A](body: A, decl: Any): String = ${ inspectImpl('body, 'decl) }
+
+  /** Owners whose members are nondeterministic. */
+  private val forbiddenOwners = Set(
+    "scala.util.Random",
+    "scala.util.Random$",
+    "java.util.Random",
+    "java.util.concurrent.ThreadLocalRandom",
+    "java.security.SecureRandom",
+    "java.time.Clock",
+    "java.time.InstantSource",
+    "java.lang.System",
+    "java.lang.System$",
+    "java.lang.Runtime",
+    "java.lang.Thread",
+    "java.lang.Thread$"
+  )
+
+  /** A reason if `fullName` (of a symbol and its owner) is nondeterministic. */
+  def reason(fullName: String, ownerName: String, name: String): Option[String] =
+    if forbiddenOwners.contains(ownerName) || forbiddenOwners.contains(fullName) then
+      Some(s"$fullName is nondeterministic")
+    else if name == "now" && ownerName.startsWith("java.time.") then
+      Some(s"$fullName reads the physical clock")
+    else if fullName == "java.util.UUID.randomUUID" then Some(s"$fullName is random")
+    else None
+
+  /** Builder methods whose arguments declare triggers; `uses` and `effects` declare more. */
+  private val roots = Set("reaction", "physicalReaction", "mutation", "watchdog")
+  private val declaring = roots ++ Set("uses", "effects")
+
+  /** Read methods of ports and actions. */
+  private val reads =
+    Set("get", "getOption", "isPresent", "values", "presentChannels", "intendedTag")
+  private val portClasses = Set("Port", "Input", "Output", "MultiPort", "BankPorts", "Interleaved")
+  private val actionClasses = Set("Action", "LogicalAction", "PhysicalAction")
+
+  private def inspectImpl[A](body: Expr[A], decl: Expr[Any])(using Quotes): Expr[String] =
+    import quotes.reflect.*
+
+    /** A `val` that the inliner made: a proxy of an argument or of the prefix. */
+    def isBinding(s: Symbol): Boolean =
+      s.isValDef && !s.owner.isClassDef &&
+        (s.name.contains("$proxy") || s.name.endsWith("_this") || s.flags.is(Flags.Synthetic))
+
+    def bound(s: Symbol): Option[Term] =
+      if isBinding(s) then
+        s.tree match
+          case v: ValDef => v.rhs
+          case _         => None
+      else None
+
+    def unwrap(t: Term): Term = t match
+      case Inlined(_, _, e) => unwrap(e)
+      case Typed(e, _)      => unwrap(e)
+      case Block(Nil, e)    => unwrap(e)
+      case i: Ident         => bound(i.symbol).map(unwrap).getOrElse(i)
+      case _                => t
+
+    val safePkg = "reactors.safe"
+    def inSafe(s: Symbol): Boolean = !s.isNoSymbol && s.fullName.startsWith(safePkg + ".")
+    def ownerClass(s: Symbol): String =
+      val o = s.maybeOwner
+      if o.isNoSymbol || !inSafe(o) then "" else o.name.stripSuffix("$")
+
+    /** The path of an element reference: `in` -> List(in), `child.out` -> List(child, out). */
+    def path(t: Term): List[Symbol] = unwrap(t) match
+      case i: Ident                     => List(i.symbol)
+      case s @ Select(This(_), _)       => List(s.symbol)
+      case s @ Select(q, _)             => path(q) :+ s.symbol
+      case Apply(Select(q, "apply"), _) => path(q)
+      case TypeApply(f, _)              => path(f)
+      case _                            => Nil
+
+    def show(k: List[Symbol]): String = k.map(_.name).mkString(".")
+
+    def args(ts: List[Term]): List[Term] = ts.flatMap { a =>
+      unwrap(a) match
+        case Repeated(es, _) => es.flatMap(e => args(List(e)))
+        case NamedArg(_, v)  => args(List(v))
+        case u               => List(u)
+    }
+
+    // Declarations: paths of triggers (`reaction(...)`), and of all readable ports.
+    var rooted = false
+    val triggerKeys = scala.collection.mutable.Set.empty[List[Symbol]]
+    val declaredKeys = scala.collection.mutable.Set.empty[List[Symbol]]
+    def collect(t: Term): Unit = unwrap(t) match
+      case Apply(fun, as) =>
+        val name = fun match
+          case Select(_, n)               => n
+          case TypeApply(Select(_, n), _) => n
+          case i: Ident                   => i.name
+          case TypeApply(i: Ident, _)     => i.name
+          case _                          => ""
+        if declaring(name) && inSafe(fun.symbol) then
+          val ks = args(as).map(path).filter(_.nonEmpty)
+          declaredKeys ++= ks
+          if roots(name) then
+            rooted = true
+            triggerKeys ++= ks
+        collect(fun)
+      case TypeApply(f, _) => collect(f)
+      case Select(q, _)    => collect(q)
+      case _               => ()
+    collect(decl.asTerm)
+
+    val tree = unwrap(body.asTerm)
+    val seen = scala.collection.mutable.Set.empty[Symbol]
+    val traverser = new TreeTraverser:
+      override def traverseTree(t: Tree)(owner: Symbol): Unit =
+        t match
+          case i: Ident if isBinding(i.symbol) && seen.add(i.symbol) =>
+            bound(i.symbol).foreach(traverseTree(_)(owner))
+          case _ => ()
+        t match
+          case s @ Select(recv, name) if !s.symbol.isNoSymbol =>
+            val cls = ownerClass(s.symbol)
+            if rooted && reads(name) && (portClasses(cls) || actionClasses(cls)) then
+              val k = path(recv)
+              val isAction = actionClasses(cls)
+              val ok = k.isEmpty || (if isAction then triggerKeys(k) else declaredKeys(k))
+              if !ok then
+                val what =
+                  if isAction then "is not among its triggers"
+                  else "is not among its triggers, sources or effects"
+                report.error(
+                  s"undeclared read: the reaction reads ${show(k)}, which $what",
+                  recv.pos
+                )
+            if cls == "State" then
+              unwrap(recv) match
+                case Select(This(_), _)                                 => ()
+                case Select(q, _) if q.tpe <:< TypeRepr.of[SafeReactor] =>
+                  val k = path(recv)
+                  report.error(
+                    s"state of another reactor: ${show(k)} belongs to ${show(k.init)}",
+                    recv.pos
+                  )
+                case _ => ()
+          case _ => ()
+        t match
+          case r: Ref if !r.symbol.isNoSymbol =>
+            val s = r.symbol
+            val o = s.maybeOwner
+            val on = if o.isNoSymbol then "" else o.fullName
+            reason(s.fullName, on, s.name).foreach(m =>
+              report.error(s"nondeterministic reaction body: $m", r.pos)
+            )
+          case _ => ()
+        super.traverseTree(t)(owner)
+    traverser.traverseTree(tree)(Symbol.spliceOwner)
+
+    // Context-function literals are synthetic closures: use the body of the closure.
+    def find(t: Term): Option[String] = t match
+      case Block(List(d: DefDef), _: Closure) => d.rhs.flatMap(find)
+      case Inlined(_, _, e)                   => find(e)
+      case _                                  => t.pos.sourceCode.filter(_.trim.nonEmpty)
+    val text = find(tree).getOrElse("")
+    Expr(
+      if text.trim.startsWith("{") then reactors.Code.strip(text) else reactors.Code.dedent(text)
+    )

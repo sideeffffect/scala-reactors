@@ -11,7 +11,7 @@
 -- experiments.md).
 -- Implementation: modules/core/src/reactors/Context.scala (`LiveContext`), Engine.scala
 -- (`runBody`); modules/safe/src/reactors/safe/ (`SafeReactor`, `Ctx`, `PhysicalCtx`, `Handle`,
--- `Determinism`).
+-- `BodyCheck`).
 
 ------------------------------------------------------------
 -- External Entities
@@ -64,8 +64,11 @@ rule ContextClosedAfterReaction {
 ------------------------------------------------------------
 
 -- A reactor that extends `SafeReactor` and keeps to the rules below compiles in safe mode. It
--- declares ports, timers, actions, state, modes, children, connections and reactions; its reactions
--- read through the context and write only the effects they declare.
+-- declares ports, multiports, timers, actions (with min spacing and policy), state, parameters,
+-- modes, children, banks, enclaves, connections (delayed, physical, broadcast, interleaved),
+-- watchdogs, supervisors, reactions with deadlines and tardy handlers, and mutations; its
+-- reactions read what they declare and write only the effects they declare. Federation stays in
+-- the trusted harness: a core `Federation` takes safe reactors as federates.
 rule SafeReactorAccepted {
     when: Compiled(source)
     requires: within_safe_subset(source)
@@ -114,12 +117,31 @@ rule NondeterminismRejected {
     ensures: Compilation.created(source: source, accepted: false, error: "nondeterministic reaction body")
 }
 
--- Physical time is readable only in a reaction triggered by a physical action
--- (`physicalReaction`): its context is a `PhysicalCtx`.
+-- Physical time (also `sleep`, `checkDeadline`, `updateDeadline`) is readable only in a reaction
+-- triggered by a physical action (`physicalReaction`) or declared `withPhysicalTime`: its context
+-- is a `PhysicalCtx`. LF does not restrict this; the restriction makes the nondeterminism visible.
 rule PhysicalTimeOnlyInPhysicalReactions {
     when: Compiled(source)
     requires: logical_reaction_reads_physical_time(source)
     ensures: Compilation.created(source: source, accepted: false, error: "PhysicalCtx")
+}
+
+-- A reaction body reads a port only if the port is a trigger, a source (`uses`) or an effect of
+-- the reaction, and an action only if it is a trigger (a macro on the body tree, the same rule as
+-- the engine's run-time check). A watchdog handler reads no port. Before, an undeclared read
+-- failed at run time. The check sees the body, not the methods it calls.
+rule UndeclaredReadRejected {
+    when: Compiled(source)
+    requires: reads_undeclared_element(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "undeclared read")
+}
+
+-- A reaction body uses only the state of its own reactor (`child.count` is rejected). Before, this
+-- failed at run time.
+rule ForeignStateRejected {
+    when: Compiled(source)
+    requires: uses_state_of_another_reactor(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "state of another reactor")
 }
 
 ------------------------------------------------------------
