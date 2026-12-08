@@ -1,5 +1,7 @@
 package reactors
 
+import language.experimental.modularity
+
 /** One structural change requested by a mutation. The engine applies the changes of a mutation in
   * order, at the end of the level in which the mutation ran.
   */
@@ -22,8 +24,10 @@ enum Change:
   case Supervise(supervisor: Supervisor, child: Reactor)
 
 /** The result of a mutation: a value (typically handles of created reactors), structural changes,
-  * and ordinary [[Effects]]. A pure description; the engine interprets it at the tag of the
-  * mutation, after its level. Compose with `for` comprehensions:
+  * and ordinary [[Effects]]. `N` is what the effects need: `Mutation.Needs[K]` for effects on `K`
+  * (contravariant, so `Needs[a] & Needs[b]` is `Needs[a | b]`). The mutation builder accepts only a
+  * body whose needs its `effects(...)` cover, as for a pure reaction. A pure description; the
+  * engine interprets it at the tag of the mutation, after its level. Compose with `for`:
   * {{{
   * mutation(spawn).effects(sink.in) { v =>
   *   for
@@ -35,62 +39,70 @@ enum Change:
   * }}}
   */
 @caps.assumeSafe
-final case class Mutation[+A](value: A, changes: Vector[Change], effects: Effects[Any]):
-  def map[B](f: A => B): Mutation[B] = Mutation(f(value), changes, effects)
-  def flatMap[B](f: A => Mutation[B]): Mutation[B] =
+final case class Mutation[+A, -N](value: A, changes: Vector[Change], effects: Effects[Any]):
+  def map[B](f: A => B): Mutation[B, N] = Mutation(f(value), changes, effects)
+  def flatMap[B, N2](f: A => Mutation[B, N2]): Mutation[B, N & N2] =
     val m = f(value)
     Mutation(m.value, changes ++ m.changes, effects ++ m.effects)
 
   /** Sequences two mutations and keeps the value of the second. */
-  def *>[B](next: Mutation[B]): Mutation[B] = flatMap(_ => next)
+  def *>[B, N2](next: Mutation[B, N2]): Mutation[B, N & N2] = flatMap(_ => next)
 
   /** Sequences two mutations and keeps the value of the first. */
-  def <*(next: Mutation[?]): Mutation[A] = flatMap(a => next.map(_ => a))
+  def <*[N2](next: Mutation[?, N2]): Mutation[A, N & N2] = flatMap(a => next.map(_ => a))
 
 @caps.assumeSafe
 object Mutation:
-  val unit: Mutation[Unit] = Mutation((), Vector.empty, Effects.none)
-  def pure[A](a: A): Mutation[A] = Mutation(a, Vector.empty, Effects.none)
 
-  private def change(c: Change): Mutation[Unit] = Mutation((), Vector(c), Effects.none)
+  /** Phantom: a mutation of type `Mutation[?, Needs[K]]` has effects on `K`. */
+  final abstract class Needs[-K]
+
+  val unit: Mutation[Unit, Any] = Mutation((), Vector.empty, Effects.none)
+  def pure[A](a: A): Mutation[A, Any] = Mutation(a, Vector.empty, Effects.none)
+
+  private def change(c: Change): Mutation[Unit, Any] = Mutation((), Vector(c), Effects.none)
 
   /** Creates `reactor` as a child named `name`; its startup reactions run at the current tag. The
     * value is the reactor itself, a typed handle for later changes.
     */
-  def create[R <: Reactor](name: String, reactor: R): Mutation[R] =
+  def create[R <: Reactor](name: String, reactor: R): Mutation[R, Any] =
     Mutation(reactor, Vector(Change.Create(name, reactor)), Effects.none)
 
   /** Deletes a child: its shutdown reactions run at the current tag; it is gone after the tag. */
-  def delete(reactor: Reactor): Mutation[Unit] = change(Change.Delete(reactor))
+  def delete(reactor: Reactor): Mutation[Unit, Any] = change(Change.Delete(reactor))
 
   /** Typed as `Reactor.connect`: the value types match. The assembly checks the direction. */
-  def connect[T](from: PortSet[? <: T], to: PortSet[T]): Mutation[Unit] =
+  def connect[T](from: PortSet[? <: T], to: PortSet[T]): Mutation[Unit, Any] =
     change(Change.Connect(from, to, None, physical = false))
 
   /** LF `from -> to after d`. */
-  def connect[T](from: PortSet[? <: T], to: PortSet[T], after: Duration): Mutation[Unit] =
+  def connect[T](from: PortSet[? <: T], to: PortSet[T], after: Duration): Mutation[Unit, Any] =
     change(Change.Connect(from, to, Some(after), physical = false))
 
   /** LF `from ~> to`. */
-  def connectPhysical[T](from: PortSet[? <: T], to: PortSet[T]): Mutation[Unit] =
+  def connectPhysical[T](from: PortSet[? <: T], to: PortSet[T]): Mutation[Unit, Any] =
     change(Change.Connect(from, to, None, physical = true))
 
-  def disconnect(from: PortSet[?], to: PortSet[?]): Mutation[Unit] =
+  def disconnect(from: PortSet[?], to: PortSet[?]): Mutation[Unit, Any] =
     change(Change.Disconnect(from, to))
 
   /** Puts `child` (a child of the mutation's reactor, e.g. one it creates) under `supervisor` of
     * the same reactor, after its declared children (OTP `supervisor:start_child`). A restart of an
     * ancestor restores the declared children only.
     */
-  def supervise(supervisor: Supervisor, child: Reactor): Mutation[Unit] =
+  def supervise(supervisor: Supervisor, child: Reactor): Mutation[Unit, Any] =
     change(Change.Supervise(supervisor, child))
 
-  /** Ordinary effects (ports, actions, state) of the mutation. */
-  def effects(e: Effects[Any]): Mutation[Unit] = Mutation((), Vector.empty, e)
+  /** Ordinary effects (ports, actions, state) of the mutation: `K` must be declared. `Precise`
+    * keeps singleton and union types (`out.type | a.type`, not their join).
+    */
+  def effects[K: Precise](e: Effects[K]): Mutation[Unit, Needs[K]] = Mutation((), Vector.empty, e)
 
   /** Runs `f` for each element, in order, and collects the values. */
-  def traverse[A, B](as: Iterable[A])(f: A => Mutation[B]): Mutation[Vector[B]] =
-    as.foldLeft(pure(Vector.empty[B]))((acc, a) => acc.flatMap(bs => f(a).map(bs :+ _)))
+  def traverse[A, B, N](as: Iterable[A])(f: A => Mutation[B, N]): Mutation[Vector[B], N] =
+    as.foldLeft[Mutation[Vector[B], N]](pure(Vector.empty[B]))((acc, a) =>
+      acc.flatMap(bs => f(a).map(bs :+ _))
+    )
 
 /** Structural changes made by mutations to one program (shared by its enclaves and, in one JVM, its
   * federates). Reassemblies are serialized on this object; each records the reactors it touched, so

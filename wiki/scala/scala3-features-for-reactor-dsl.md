@@ -1,7 +1,7 @@
 # Scala 3 Features for a Reactor DSL
 
 > Sources: Scala 3 Reference (scala/scala3 main, release 3.10.1), Unknown; first-hand compile experiments with Scala 3.10.1, 2026-12-02
-> Raw: [Context functions](../../raw/scala/scala3-ref-context-functions.md); [Match types](../../raw/scala/scala3-ref-match-types.md); [Opaque types](../../raw/scala/scala3-ref-opaques.md); [Named tuples](../../raw/scala/scala3-ref-named-tuples.md); [Inline](../../raw/scala/scala3-ref-inline.md); [Macros](../../raw/scala/scala3-ref-macros.md); [Capture checking overview](../../raw/scala/scala3-ref-capture-checking-overview.md); [Stateful capabilities](../../raw/scala/scala3-ref-capture-checking-mutability.md); [Separation checking](../../raw/scala/scala3-ref-capture-checking-separation-checking.md); [Classifiers](../../raw/scala/scala3-ref-capture-checking-classifiers.md); [How to use cc](../../raw/scala/scala3-ref-capture-checking-how-to-use.md); [-experimental flag](../../raw/scala/scala3-ref-experimental-flag.md)
+> Raw: [Context functions](../../raw/scala/scala3-ref-context-functions.md); [Match types](../../raw/scala/scala3-ref-match-types.md); [Opaque types](../../raw/scala/scala3-ref-opaques.md); [Named tuples](../../raw/scala/scala3-ref-named-tuples.md); [Inline](../../raw/scala/scala3-ref-inline.md); [Macros](../../raw/scala/scala3-ref-macros.md); [Capture checking overview](../../raw/scala/scala3-ref-capture-checking-overview.md); [Stateful capabilities](../../raw/scala/scala3-ref-capture-checking-mutability.md); [Separation checking](../../raw/scala/scala3-ref-capture-checking-separation-checking.md); [Classifiers](../../raw/scala/scala3-ref-capture-checking-classifiers.md); [How to use cc](../../raw/scala/scala3-ref-capture-checking-how-to-use.md); [-experimental flag](../../raw/scala/scala3-ref-experimental-flag.md); [Typed mutation effects experiments](../../raw/scala/2026-12-08-typed-mutation-effects-experiments.md)
 
 ## Overview
 
@@ -87,6 +87,15 @@ this.reactionN((in = in), (out = out, log = log)) { (t, e) =>
   `F` did not reduce inside a pattern match: `ins.head match { case Some(x) => x * 2 }` typed
   `x` as `Any`. Member calls (`ins.head.map(_ * 2)`) worked. Explicit type arguments also work.
 - `-Wunused:all` + `-Werror` rejects unused explicit parameters, also in sketches.
+- Type inference widens a type variable instantiated from a lower bound: singletons (`out.type`
+  becomes `Port[Int]`) and unions (to their join). Fix: the context bound `[X: scala.Precise]`
+  (experimental; needs `import language.experimental.modularity`, else "Illegal context bound:
+  Precise does not take type parameters"). Used by `Mutation.effects[K: Precise]`.
+- A covariant effect parameter combined as `E | E2` in `flatMap` breaks a nested `for`: `E2`
+  occurs only covariantly in the lambda type and becomes `Nothing` before the lambda is typed.
+  Encode the set contravariantly instead (`Mutation[+A, -N]`, `Needs[-K]`, `N & N2`): intersection
+  of contravariant needs is the union of effects. See
+  [Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md).
 
 ## Context Functions for Reaction Bodies
 

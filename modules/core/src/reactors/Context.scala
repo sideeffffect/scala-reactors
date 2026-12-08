@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.modularity
 
 /** What a reaction body can do. `E` is the set of effects the reaction declares: writing a port,
   * scheduling an action, starting a watchdog or switching a mode needs `Ctx[e.type]` for that
@@ -99,7 +100,7 @@ enum Effect:
   */
 @caps.assumeSafe
 final case class Effects[+K](items: Vector[Effect]):
-  def ++[K2](o: Effects[K2]): Effects[K | K2] = Effects(items ++ o.items)
+  def ++[K2: Precise](o: Effects[K2]): Effects[K | K2] = Effects(items ++ o.items)
 
 @caps.assumeSafe
 object Effects:

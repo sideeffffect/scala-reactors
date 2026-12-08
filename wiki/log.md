@@ -993,3 +993,9 @@
 
 ## [2026-12-08] lint | codec derivation: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: 016 doc lists the new givens; no article says a case class needs a hand-written codec.
+
+## [2026-12-08] learn | typed mutation effects: Mutation[+A, -N], Needs[-K], scala.Precise (E40-E42)
+- Raw: raw/scala/2026-12-08-typed-mutation-effects-experiments.md. Updated: project/safe-scala-for-reactors.md, scala/scala3-features-for-reactor-dsl.md, index.md.
+
+## [2026-12-08] lint | typed mutation effects: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 033 and 012 docs name the new rule; no article says mutation effects are checked only at run time.

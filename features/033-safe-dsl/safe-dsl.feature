@@ -501,6 +501,42 @@ Feature: Safe DSL
     When the source is compiled
     Then it compiles without errors
 
+  @obligation:rule-success.UndeclaredMutationEffectRejected @obligation:rule-entity-creation.UndeclaredMutationEffectRejected.1
+  Scenario: rule UndeclaredMutationEffectRejected — a mutation that writes an undeclared port does not compile
+    Given the safe source:
+      """
+      class Grower extends Reactor:
+        val t = timer()
+        val out = output[Int]
+        val other = output[Int]
+        mutation(t).effects(out) { v => Mutation.effects(other := 1) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Required: reactors.Effects"
+
+  @obligation:rule-failure.UndeclaredMutationEffectRejected.1
+  Scenario: rule UndeclaredMutationEffectRejected — a mutation with declared effects in a for comprehension compiles
+    Given the safe source:
+      """
+      class Worker extends Reactor:
+        val out = output[Int]
+
+      class Grower extends Reactor:
+        val t = timer()
+        val out = output[Int]
+        val a = logicalAction[Int]()
+        val n = state(0)
+        mutation(t).effects(out, a) { v =>
+          for
+            w <- Mutation.create(s"w${v(n)}", Worker())
+            _ <- Mutation.effects((out := 1) ++ (n := v(n) + 1))
+            _ <- Mutation.effects(a.scheduled(2))
+          yield ()
+        }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
   @obligation:rule-success.LinkWithoutCodecRejected @obligation:rule-entity-creation.LinkWithoutCodecRejected.1
   Scenario: rule LinkWithoutCodecRejected — a link of a class without a codec does not compile
     Given the safe source:

@@ -48,7 +48,7 @@ reactor Spawner {
 | `delete(r)` | the child `r` and every reactor inside it run shutdown at this tag and are gone after it |
 | `connect(a, b)` (also `after`, `connectPhysical`) | adds a connection in the mutation's reactor |
 | `disconnect(a, b)` | removes that connection |
-| `effects(e)` | ordinary effects: ports, states, actions |
+| `effects(e)` | ordinary effects: ports, states, actions; only declared ones compile (033 `UndeclaredMutationEffectRejected`) |
 
 ## When the changes apply
 

@@ -971,7 +971,7 @@ object ScalaGenerator:
         case ast.Effect.Transition(ast.TransitionKind.Reset, m)   => s"${ident(m)}.reset"
         case ast.Effect.Transition(ast.TransitionKind.History, m) => s"${ident(m)}.history"
       }
-      // A mutation body is `View => Mutation[?]`, like a `@pure` body returns `Effects`.
+      // A mutation body is `View => Mutation[?, Needs[E]]`, like a `@pure` body returns `Effects`.
       val head = StringBuilder(
         s"${if r.mutation then "mutation" else "reaction"}(${trig.mkString(", ")})"
       )

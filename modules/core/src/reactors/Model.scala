@@ -387,7 +387,7 @@ enum Body:
   case Empty
 
   /** Body of a mutation: a pure function from a view to a [[reactors.Mutation]]. */
-  case Mutate(run: View -> reactors.Mutation[Any], code: String)
+  case Mutate(run: View -> reactors.Mutation[Any, Nothing], code: String)
 
   def source: String = this match
     case Imperative(_, s) => s
@@ -582,26 +582,49 @@ final class ReactionBuilder[E, K <: Clock] private[reactors] (
     val r = owner.addReaction(label, triggers, sources, effectRefs, body)
     if physical then r.markPhysical() else r
 
-/** Builder returned by `mutation(triggers*)`. */
+/** Builder returned by `mutation(triggers*)`. `E`: the declared effects; the body's
+  * [[Mutation]] may produce only these ([[Mutation.effects]]).
+  */
 @caps.assumeSafe
-final class MutationBuilder private[reactors] (
+final class MutationBuilder[E] private[reactors] (
     owner: Reactor,
     triggers: Vector[TriggerRef],
     sources: Vector[SourceRef],
     effectRefs: Vector[EffectRef],
     label: Option[String]
 ):
-  def uses(s: SourceRef*): MutationBuilder =
+  def uses(s: SourceRef*): MutationBuilder[E] =
     MutationBuilder(owner, triggers, sources ++ s, effectRefs, label)
-  def effects(e: EffectRef*): MutationBuilder =
-    MutationBuilder(owner, triggers, sources, effectRefs ++ e, label)
-  def named(n: String): MutationBuilder =
+
+  /** Declares effects, as [[ReactionBuilder.effects]]. */
+  def effects(e1: EffectRef): MutationBuilder[E | e1.Key] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1), label)
+  def effects(e1: EffectRef, e2: EffectRef): MutationBuilder[E | e1.Key | e2.Key] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2), label)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3), label)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4), label)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5), label)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6), label)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7), label)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef, e8: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key | e8.Key] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7, e8), label)
+
+  /** Effects chosen at run time: the engine checks the effects of the mutation. */
+  def dynamicEffects(es: EffectRef*): MutationBuilder[E | EffectRef] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ es, label)
+  def named(n: String): MutationBuilder[E] =
     MutationBuilder(owner, triggers, sources, effectRefs, Some(n))
 
-  /** The body: a pure function from a read-only view to a [[Mutation]]. */
-  inline def apply(f: View -> Mutation[Any]): Reaction =
+  /** The body: a pure function from a read-only view to a [[Mutation]] whose effects are declared.
+    */
+  inline def apply(f: View -> Mutation[Any, Mutation.Needs[E]]): Reaction =
     // The check only; the source text keeps the lambda parameter (`v => ...`).
-    val _ = BodyCheck.inspect[View -> Mutation[Any]](f, this)
+    val _ = BodyCheck.inspect[View -> Mutation[Any, Mutation.Needs[E]]](f, this)
     register(Body.Mutate(f, SourceText.ofValue(f)))
 
   def register(body: Body): Reaction =
@@ -1313,7 +1336,7 @@ abstract class Reactor extends caps.Pure:
     addReaction(None, Vector(startup), Vector.empty, Vector(a), Body.Imperative(run, code))
 
   /** LF `mutation(triggers)`: a reaction that may create, delete, connect and disconnect. */
-  protected def mutation(triggers: TriggerRef*): MutationBuilder =
+  protected def mutation(triggers: TriggerRef*): MutationBuilder[Nothing] =
     MutationBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None)
 
   private[reactors] def addReaction(

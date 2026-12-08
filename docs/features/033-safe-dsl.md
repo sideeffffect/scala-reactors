@@ -55,6 +55,7 @@ flowchart LR
 | Misuse | Before | Now |
 |---|---|---|
 | write an undeclared port, schedule an undeclared action, start an undeclared watchdog, undeclared mode switch | `ReactorError` at run time | compile error: `No given instance of type reactors.Ctx[...]` |
+| a mutation writes an undeclared port, schedules an undeclared action | `ReactorError` at run time | compile error: `Required: reactors.Effects[...]` (`UndeclaredMutationEffectRejected`) |
 | read an undeclared port or action | `ReactorError` at run time | compile error: `undeclared read` (`BodyCheck`) |
 | use the state of another reactor | `ReactorError` at run time | compile error: `state of another reactor` (`BodyCheck`) |
 | `scala.util.Random`, `java.time.*.now`, `System`, `Thread.sleep` in a body | allowed | compile error: `nondeterministic reaction body` (`BodyCheck`) |
@@ -88,6 +89,25 @@ of another bank does not compile. Which port of the group is written is checked 
 the body widens the union. `dynamicEffects(es*)` takes a computed list: it gives
 `Ctx[EffectRef]`, which permits every write, and the engine checks the writes at run time
 (`DynamicEffectsCheckedAtRunTime`).
+
+### Mutations
+
+A mutation body is a pure value, so it has no context. Its effects are in its type instead:
+`Mutation[A, N]`, where `N` is what the effects need (`UndeclaredMutationEffectRejected`).
+
+- `Mutation.effects(out := 1)` has type `Mutation[Unit, Needs[out.type & out.Group]]`;
+- structural changes (`create`, `connect`, ...) need nothing: `Mutation[A, Any]`;
+- `flatMap` intersects the needs. `Needs[-K]` is contravariant, so `Needs[a] & Needs[b]` is
+  `Needs[a | b]`;
+- `mutation(t).effects(out, a) { v => ... }` accepts only a `Mutation[?, Needs[out.Key | a.Key]]`.
+
+Two Scala details make this infer well:
+
+- `K` in `Mutation.effects[K: Precise]` uses `scala.Precise` (experimental, needs
+  `language.experimental.modularity`): the compiler keeps `out.type | a.type` and does not widen it
+  to `Port[Int]`;
+- `Needs` is contravariant because a covariant `Mutation[+A, +E]` with `E | E2` in `flatMap`
+  instantiates `E2` to `Nothing` before it types the nested lambda of a `for`.
 
 ```mermaid
 sequenceDiagram

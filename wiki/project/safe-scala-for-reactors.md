@@ -222,6 +222,14 @@ per element), givens for tuples, `Option`, `List`, `Vector`, `Duration`. Inline 
 summons; casts stay in non-inline helpers, so derivation works in safe mode. 033 rule
 `LinkWithoutCodecRejected`; 016 `CodecRoundTrip` checks derived codecs.
 
+Mutation effects ([E40-E42](../../raw/scala/2026-12-08-typed-mutation-effects-experiments.md)):
+`Mutation[+A, -N]`, with the phantom `Mutation.Needs[-K]`; `Mutation.effects[K: Precise]` gives
+`Needs[K]`; `flatMap` intersects needs; `mutation(...).effects(...)` accepts only
+`Mutation[?, Needs[E]]`. 033 rule `UndeclaredMutationEffectRejected`. Lessons: `scala.Precise`
+(with `language.experimental.modularity`) stops singleton and union widening; a covariant
+`E | E2` in `flatMap` fails because `E2` becomes `Nothing` before a nested lambda is typed, while
+the contravariant intersection infers.
+
 Gotchas: unstable prefixes (`b(i).in`) keep a dealiasable member (`Up`) but not a bound on
 `Owner`; refinements must be spelled inline in `Channels.apply`; aliases named `Source`/`Parent`
 in `Reactor` shadow user classes. Explicit child field types drop `Enclosing`.
