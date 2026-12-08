@@ -179,16 +179,21 @@ rule PhysicalTimeIsNotLogicalTime {
     ensures: Compilation.created(source: source, accepted: false, error: "PhysicalTime")
 }
 
--- A mutation produces ordinary effects only on its declared effects: `Mutation.effects(e)` has type
--- `Mutation[Unit, Needs[K]]` for the effect set `K` of `e`; `flatMap` intersects the needs (the
--- phantom `Needs[-K]` is contravariant, so `Needs[a] & Needs[b]` is `Needs[a | b]`), and the
--- builder of `mutation(...).effects(...)` accepts only a body of type `Mutation[?, Needs[E]]` for
--- its declared `E`. `K` is inferred with `Precise`, so singleton and union types are not widened.
--- `dynamicEffects` permits every effect; the engine checks them at run time.
+-- A mutation body is direct style, like a reaction body: it gets `MutCtx[E]`, a `Ctx[E]` that
+-- also permits structural changes. So a write to an undeclared element fails as in a reaction (no
+-- `Ctx` for it). `dynamicEffects` permits every effect; the engine checks them at run time.
 rule UndeclaredMutationEffectRejected {
     when: Compiled(source)
     requires: mutation_has_undeclared_effect(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "Required: reactors.Effects")
+    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.Ctx")
+}
+
+-- `Mutation.create`, `delete`, `connect`, `disconnect` and `supervise` need a `MutCtx`, which only
+-- a mutation body gets: a reaction that changes the structure does not compile.
+rule StructuralChangeOutsideMutationRejected {
+    when: Compiled(source)
+    requires: reaction_changes_structure(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.MutCtx")
 }
 
 -- Messages are immutable by default. Under separation checking (`import

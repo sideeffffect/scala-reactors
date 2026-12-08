@@ -34,13 +34,12 @@ object InterplayPrograms:
     val t = timer(Duration.Zero, 10.ms)
     val n = state(0)
     val last = state(Option.empty[Reactor])
-    mutation(t).named("nurse") { v =>
-      val i = v(n)
-      for
-        _ <- v(last).fold(Mutation.unit)(Mutation.delete)
-        k <- Mutation.create(s"k$i", WdKid(i, if i % 2 == 0 then 5.ms else 15.ms))
-        _ <- Mutation.effects((n := i + 1) ++ (last := Some(k)))
-      yield ()
+    mutation(t).named("nurse") {
+      val i = n.get
+      last.get.foreach(Mutation.delete(_))
+      val k = Mutation.create(s"k$i", WdKid(i, if i % 2 == 0 then 5.ms else 15.ms))
+      n.set(i + 1)
+      last.set(Some(k))
     }
 
   // Mutations and enclaves
@@ -67,21 +66,21 @@ object InterplayPrograms:
   final class CrossConnect extends Reactor:
     val w = child(mworker(1))
     val e = enclave(mworker(2))
-    mutation(startup)(_ => Mutation.connect(w.out, e.in))
+    mutation(startup)(Mutation.connect(w.out, e.in))
 
   /** Deletes a child that is connected to an enclave. */
   final class DeleteLinked extends Reactor:
     val w = child(mworker(1))
     val e = enclave(mworker(2))
     connect(w.out, e.in)
-    mutation(startup)(_ => Mutation.delete(w))
+    mutation(startup)(Mutation.delete(w))
 
   final class Nest extends Reactor:
     val e = enclave(mworker(1))
 
   /** Creates a reactor that contains an enclave. */
   final class CreateEnclave extends Reactor:
-    mutation(startup)(_ => Mutation.create("n", Nest()))
+    mutation(startup)(Mutation.create("n", Nest()): Unit)
 
   // Mutations and supervision
 
@@ -101,17 +100,14 @@ object InterplayPrograms:
     reaction(sup.faults).effects(log)(log.set(sup.faults.get))
     val made = state(Option.empty[Reactor])
     val t = timer(10.ms, 5.ms)
-    mutation(t).named("hatch") { v =>
-      if v.elapsed == 10.ms && v(made).isEmpty then
-        for
-          d <- Mutation.create("d", sworker(dFail))
-          _ <- Mutation.supervise(sup, d)
-          _ <- Mutation.effects(made := Some(d))
-        yield ()
-      else if deleteAt.contains(v.elapsed) then
+    mutation(t).named("hatch") {
+      if elapsed == 10.ms && made.get.isEmpty then
+        val d = Mutation.create("d", sworker(dFail))
+        Mutation.supervise(sup, d)
+        made.set(Some(d))
+      else if deleteAt.contains(elapsed) then
         if deleteDeclared then Mutation.delete(s0)
-        else v(made).fold(Mutation.unit)(Mutation.delete)
-      else Mutation.unit
+        else made.get.foreach(Mutation.delete(_))
     }
 
   /** Every 10 ms creates worker `w<n>`. Throws at `throwAt`; at `dupAt` creates `w0` again, which
@@ -120,11 +116,12 @@ object InterplayPrograms:
   final class Fickle(throwAt: Duration, dupAt: Duration) extends Reactor:
     val t = timer(Duration.Zero, 10.ms)
     val n = state(0)
-    mutation(t).named("spawn") { v =>
-      val first = v.tag.microstep == 0
-      if v.elapsed == throwAt && first then throw IllegalStateException("mutation boom")
-      val name = if v.elapsed == dupAt && first then "w0" else s"w${v(n)}"
-      Mutation.create(name, mworker(v(n))) *> Mutation.effects(n := v(n) + 1)
+    mutation(t).named("spawn") {
+      val first = tag.microstep == 0
+      if elapsed == throwAt && first then throw IllegalStateException("mutation boom")
+      val name = if elapsed == dupAt && first then "w0" else s"w${n.get}"
+      val _ = Mutation.create(name, mworker(n.get))
+      n.set(n.get + 1)
     }
 
   final class FickleHost extends Reactor:
@@ -140,13 +137,11 @@ object InterplayPrograms:
     val fixed = child(mworker(7))
     val t = timer(Duration.Zero, 10.ms)
     val n = state(0)
-    mutation(t).named("grow") { v =>
-      val i = v(n)
-      for
-        _ <- if i == 1 then Mutation.delete(fixed) else Mutation.unit
-        _ <- Mutation.create(s"w$i", mworker(i))
-        _ <- Mutation.effects(n := i + 1)
-      yield ()
+    mutation(t).named("grow") {
+      val i = n.get
+      if i == 1 then Mutation.delete(fixed)
+      val _ = Mutation.create(s"w$i", mworker(i))
+      n.set(i + 1)
     }
     reaction(t)(if elapsed == failAt && tag.microstep == 0 then throw IllegalStateException("pool"))
 
@@ -163,13 +158,9 @@ object InterplayPrograms:
     val sup = supervise(Strategy.restForOne.intensity(5, 1.sec), a, b)
     val log = output[Vector[Fault]]
     reaction(sup.faults).effects(log)(log.set(sup.faults.get))
-    mutation(startup).named("crew") { _ =>
-      for
-        d1 <- Mutation.create("d1", sworker(failD1))
-        _ <- Mutation.supervise(sup, d1)
-        d2 <- Mutation.create("d2", sworker(Set.empty))
-        _ <- Mutation.supervise(sup, d2)
-      yield ()
+    mutation(startup).named("crew") {
+      Mutation.supervise(sup, Mutation.create("d1", sworker(failD1)))
+      Mutation.supervise(sup, Mutation.create("d2", sworker(Set.empty)))
     }
 
   /** As [[Doubling]], but request 13 crashes at startup. */
@@ -228,7 +219,7 @@ object InterplayPrograms:
   /** Connects a port of another federate to its child at startup. */
   final class Thief(victim: Output[Int]) extends Reactor:
     val w = child(mworker(1))
-    mutation(startup).named("steal")(_ => Mutation.connect(victim, w.in))
+    mutation(startup).named("steal")(Mutation.connect(victim, w.in))
 
   final class ThiefFed(c: Coordination) extends Federation(c):
     val src = federate(FedPrograms.Source(10.ms, 100))

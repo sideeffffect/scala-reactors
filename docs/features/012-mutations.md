@@ -21,12 +21,10 @@ final class Spawner extends Reactor:
   val t = timer(Duration.Zero, 10.ms)
   val n = state(0)
   val sink = child(Sink())
-  mutation(t) { v =>
-    for
-      w <- Mutation.create(s"w${v(n)}", Worker(v(n)))   // the created reactor is its own handle
-      _ <- Mutation.connect(w.out, sink.in)
-      _ <- Mutation.effects(n := v(n) + 1)              // ordinary effects
-    yield ()
+  mutation(t) {
+    val w = Mutation.create(s"w${n.get}", Worker(n.get)) // the created reactor is its own handle
+    Mutation.connect(w.out, sink.in)
+    n.set(n.get + 1)                                     // ordinary effects, as in a reaction
   }
 ```
 
@@ -36,8 +34,9 @@ reactor Spawner {
   timer t(0, 10 ms)
   state n: Int = 0
   sink = new Sink()
-  mutation(t) -> sink.in {= v =>
-    Mutation.create(s"w${v(n)}", Worker(v(n))).flatMap(w => Mutation.connect(w.out, sink.in))
+  mutation(t) -> sink.in {=
+    val w = Mutation.create(s"w${n.get}", Worker(n.get))
+    Mutation.connect(w.out, sink.in)
   =}
 }
 ```
@@ -48,7 +47,13 @@ reactor Spawner {
 | `delete(r)` | the child `r` and every reactor inside it run shutdown at this tag and are gone after it |
 | `connect(a, b)` (also `after`, `connectPhysical`) | adds a connection in the mutation's reactor |
 | `disconnect(a, b)` | removes that connection |
-| `effects(e)` | ordinary effects: ports, states, actions; only declared ones compile (033 `UndeclaredMutationEffectRejected`) |
+| `out.set(v)`, `a.schedule(v)`, `s.set(v)` | ordinary effects, as in a reaction; only declared ones compile (033 `UndeclaredMutationEffectRejected`) |
+
+The body is direct style, like a reaction body. It gets a `MutCtx[E]`: a `Ctx[E]` that also
+permits the structural changes above. Each change call adds one `Change` to a buffer; the engine
+applies the buffer after the level, in call order. A reaction gets no `MutCtx`, so a structural
+change there does not compile (033 `StructuralChangeOutsideMutationRejected`). If the body throws,
+the whole buffer is dropped: a mutation applies all its changes or none.
 
 ## When the changes apply
 

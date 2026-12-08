@@ -26,14 +26,13 @@ final class Spawner(keep: Option[Int]) extends Reactor:
   val t = timer(Duration.Zero, 10.ms)
   val n = state(0)
   val live = state(Vector.empty[Worker])
-  mutation(t) { v =>
-    val i = v(n)
-    for
-      w <- Mutation.create(s"w$i", Worker(i))
-      old = keep.fold(Vector.empty[Worker])(k => v(live).dropRight(k - 1))
-      _ <- Mutation.traverse(old)(Mutation.delete)
-      _ <- Mutation.effects((n := i + 1) ++ (live := v(live).drop(old.size) :+ w))
-    yield ()
+  mutation(t) {
+    val i = n.get
+    val w = Mutation.create(s"w$i", Worker(i))
+    val old = keep.fold(Vector.empty[Worker])(k => live.get.dropRight(k - 1))
+    old.foreach(Mutation.delete(_))
+    n.set(i + 1)
+    live.set(live.get.drop(old.size) :+ w)
   }
 
 /** On its first input, creates a worker and connects its own input to it (the value is already
@@ -42,14 +41,11 @@ final class Spawner(keep: Option[Int]) extends Reactor:
 final class Lazy extends Reactor:
   val in = input[Int]
   val made = state(false)
-  mutation(in) { v =>
-    if v(made) then Mutation.unit
-    else
-      for
-        w <- Mutation.create("w", Worker(100))
-        _ <- Mutation.connect(in, w.in)
-        _ <- Mutation.effects(made := true)
-      yield ()
+  mutation(in) {
+    if !made.get then
+      val w = Mutation.create("w", Worker(100))
+      Mutation.connect(in, w.in)
+      made.set(true)
   }
 
 final class LazyTop extends Reactor:
@@ -61,30 +57,30 @@ final class LazyTop extends Reactor:
 final class Rewire extends Reactor:
   val g = child(Ticker(10.ms))
   val w = state(Option.empty[Worker])
-  mutation(startup).named("wire") { v =>
-    v(w) match
-      case Some(_) => Mutation.unit
-      case None    =>
-        Mutation.create("w", Worker(1)).flatMap { x =>
-          Mutation.connect(g.out, x.in) *> Mutation.effects(w := Some(x))
-        }
+  mutation(startup).named("wire") {
+    if w.get.isEmpty then
+      val x = Mutation.create("w", Worker(1))
+      Mutation.connect(g.out, x.in)
+      w.set(Some(x))
   }
   val t = timer(20.ms)
-  mutation(t).named("unwire") { v =>
-    v(w).fold(Mutation.unit)(x => Mutation.disconnect(g.out, x.in))
+  mutation(t).named("unwire") {
+    w.get.foreach(x => Mutation.disconnect(g.out, x.in))
   }
 
 /** Connects a new worker's output back to its input: a causality loop. */
 final class Loop extends Reactor:
-  mutation(startup) { _ =>
-    Mutation.create("w", Worker(1)).flatMap(w => Mutation.connect(w.out, w.in))
+  mutation(startup) {
+    val w = Mutation.create("w", Worker(1))
+    Mutation.connect(w.out, w.in)
   }
 
 /** Connects a new worker to an own output without declaring it. */
 final class Undeclared extends Reactor:
   val out = output[Int]
-  mutation(startup) { _ =>
-    Mutation.create("w", Worker(1)).flatMap(w => Mutation.connect(w.out, out))
+  mutation(startup) {
+    val w = Mutation.create("w", Worker(1))
+    Mutation.connect(w.out, out)
   }
 
 /** Emits `from`, `from + 1`, ... one per millisecond. */
@@ -117,16 +113,14 @@ final class Sieve extends Reactor:
   val last = state(Option.empty[Filter])
   connect(numbers.out, found.in)
   reaction(found.out).effects(prime)(prime.schedule(found.out.get))
-  mutation(prime) { v =>
-    val p = v(prime).getOrElse(0)
-    val tail: PortSet[Int] = v(last).fold(numbers.out)(_.out)
-    for
-      f <- Mutation.create(s"f$p", Filter(p))
-      _ <- Mutation.disconnect(tail, found.in)
-      _ <- Mutation.connect(tail, f.in)
-      _ <- Mutation.connect(f.out, found.in)
-      _ <- Mutation.effects(last := Some(f))
-    yield ()
+  mutation(prime) {
+    val p = prime.getOption.getOrElse(0)
+    val tail: PortSet[Int] = last.get.fold(numbers.out)(_.out)
+    val f = Mutation.create(s"f$p", Filter(p))
+    Mutation.disconnect(tail, found.in)
+    Mutation.connect(tail, f.in)
+    Mutation.connect(f.out, found.in)
+    last.set(Some(f))
   }
 
 /** Answers `2 * req` after `req` milliseconds (at startup when `req` is 0). */

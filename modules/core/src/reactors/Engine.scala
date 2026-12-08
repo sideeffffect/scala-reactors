@@ -1395,6 +1395,7 @@ object Engine:
       def timerPresent(t: Timer): Boolean = false
       def builtinPresent(b: Builtin): Boolean = false
       def setMode(m: Mode): Unit = no(s"set mode $m")
+      def change(c: Change): Unit = no("change the structure")
       def requestStop(): Unit =
         // Fast mode runs the handler in the loop at the expiry tag: the stop window applies.
         val at = if coord.stopWindow then coord.stopRequestTag(tag) else Tag(0, 0)
@@ -1548,7 +1549,10 @@ object Engine:
 
       def requestStop(): Unit = buf.stop = true
 
-      def changes(cs: Vector[Change]): Unit = buf.changes = cs
+      def change(c: Change): Unit =
+        if !r.isMutation then
+          throw ReactorError(s"$r changes the structure, but it is not a mutation")
+        buf.changes = buf.changes :+ c
 
       private def ownWatchdog(w: Watchdog, what: String): Int =
         val i = asm.watchdogId(w)
@@ -1600,10 +1604,7 @@ object Engine:
       case Body.Imperative(f, _) => LiveContext.using(ctx, Some(ctx))(f)
       case Body.Pure(f, _)       => ctx.applyEffects(LiveContext.using(ctx, Some(ctx))(f))
       case Body.Empty            => ()
-      case Body.Mutate(f, _)     =>
-        val m = LiveContext.using(ctx, Some(ctx))(f)
-        ctx.applyEffects(m.effects)
-        ctx.changes(m.changes)
+      case Body.Mutate(f, _)     => LiveContext.using(ctx, Some(ctx))(f)
 
     /** Runs reaction `rid` at physical time `now`. Reactions of one batch may run in parallel. A
       * supervised reaction that throws (or misses a `deadlineFault`) returns a failed buffer: no

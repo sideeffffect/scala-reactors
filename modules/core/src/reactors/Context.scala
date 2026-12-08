@@ -1,7 +1,6 @@
 package reactors
 
 import language.experimental.captureChecking
-import language.experimental.modularity
 
 /** What a reaction body can do. `E` is the set of effects the reaction declares: writing a port,
   * scheduling an action, starting a watchdog or switching a mode needs `Ctx[e.type]` for that
@@ -45,6 +44,13 @@ trait PhysicalCtx[-E] extends Ctx[E]:
     */
   def updateDeadline(d: Duration): Unit
 
+/** The context of a mutation body: a [[Ctx]] that may also change the structure of the program
+  * ([[Mutation.create]], [[Mutation.connect]], ...). The changes take effect after the level of the
+  * mutation, in call order.
+  */
+@caps.assumeSafe
+trait MutCtx[-E] extends Ctx[E]
+
 /** The engine side of a context: untyped access to everything. The typed DSL ([[Ctx]]) forwards to
   * it; the engine still checks declarations at run time for code that calls it directly.
   */
@@ -65,6 +71,9 @@ trait ReactionContext extends PhysicalCtx[Any]:
   def watchdogStart(w: Watchdog, extra: Duration): Unit
   def watchdogStop(w: Watchdog): Unit
   def watchdogPresent(w: Watchdog): Boolean
+
+  /** Records a structural change of a mutation. */
+  def change(c: Change): Unit
 
   /** LF `in->intended_tag`: the tag a message on `p` was sent for. It differs from [[tag]] only for
     * a tardy message. None if `p` is absent.
@@ -100,7 +109,7 @@ enum Effect:
   */
 @caps.assumeSafe
 final case class Effects[+K](items: Vector[Effect]):
-  def ++[K2: Precise](o: Effects[K2]): Effects[K | K2] = Effects(items ++ o.items)
+  def ++[K2](o: Effects[K2]): Effects[K | K2] = Effects(items ++ o.items)
 
 @caps.assumeSafe
 object Effects:
@@ -124,6 +133,7 @@ trait PhysicalHandle[T]:
   */
 private[reactors] final class LiveContext(c: ReactionContext, v: Option[View])
     extends ReactionContext
+    with MutCtx[Any]
     with View:
   @volatile private var open = true
   def close(): Unit = open = false
@@ -156,6 +166,7 @@ private[reactors] final class LiveContext(c: ReactionContext, v: Option[View])
   def watchdogStart(w: Watchdog, extra: Duration): Unit = ctx.watchdogStart(w, extra)
   def watchdogStop(w: Watchdog): Unit = ctx.watchdogStop(w)
   def watchdogPresent(w: Watchdog): Boolean = ctx.watchdogPresent(w)
+  def change(c: Change): Unit = ctx.change(c)
   override def intendedTag[T](p: Port[T]): Option[Tag] = ctx.intendedTag(p)
 
   def apply[T](p: Port[T]): Option[T] = view(p)

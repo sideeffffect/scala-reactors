@@ -90,11 +90,13 @@ this.reactionN((in = in), (out = out, log = log)) { (t, e) =>
 - Type inference widens a type variable instantiated from a lower bound: singletons (`out.type`
   becomes `Port[Int]`) and unions (to their join). Fix: the context bound `[X: scala.Precise]`
   (experimental; needs `import language.experimental.modularity`, else "Illegal context bound:
-  Precise does not take type parameters"). Used by `Mutation.effects[K: Precise]`.
+  Precise does not take type parameters"). Was used by `Mutation.effects[K: Precise]` until
+  mutations moved to the `MutCtx` capability (2026-12-08).
 - A covariant effect parameter combined as `E | E2` in `flatMap` breaks a nested `for`: `E2`
   occurs only covariantly in the lambda type and becomes `Nothing` before the lambda is typed.
   Encode the set contravariantly instead (`Mutation[+A, -N]`, `Needs[-K]`, `N & N2`): intersection
-  of contravariant needs is the union of effects. See
+  of contravariant needs is the union of effects. Better still: avoid the effect monad and use a
+  capability (`MutCtx`), as reaction bodies do. See
   [Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md).
 
 ## Context Functions for Reaction Bodies

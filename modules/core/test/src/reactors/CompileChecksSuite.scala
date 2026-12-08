@@ -117,11 +117,9 @@ class CompileChecksSuite extends munit.FunSuite:
       |  connectPhysical(sensor.lag, w.slow)
       |  reaction(startup).effects(spawn) { spawn.schedule(0) }
       |  reaction(s.faults) { val _ = s.faults.get.size }
-      |  mutation(spawn) { v =>
-      |    for
-      |      x <- Mutation.create(s"w${v(spawn)}", Worker())
-      |      _ <- Mutation.connect(x.out, w.in)
-      |    yield ()
+      |  mutation(spawn) {
+      |    val x = Mutation.create(s"w${spawn.get}", Worker())
+      |    Mutation.connect(x.out, w.in)
       |  }
       |""".stripMargin))
   }

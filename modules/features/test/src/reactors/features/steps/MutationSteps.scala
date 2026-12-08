@@ -19,8 +19,9 @@ final class BankOf(capacity: Int, requests: Vector[Int]) extends Reactor:
 
 /** At startup, creates two children with the same name. */
 final class MutTwiceNamed extends Reactor:
-  mutation(startup) { _ =>
-    Mutation.create("w", Worker(1)) *> Mutation.create("w", Worker(2)).map(_ => ())
+  mutation(startup) {
+    val _ = Mutation.create("w", Worker(1))
+    val _ = Mutation.create("w", Worker(2))
   }
 
 /** A static child that contains a worker; at startup, the mutation deletes that grandchild. */
@@ -29,7 +30,7 @@ final class MutHolder extends Reactor:
 
 final class MutDeleteGrandchild extends Reactor:
   val h = childNamed("h", MutHolder())
-  mutation(startup)(_ => Mutation.delete(h.w))
+  mutation(startup)(Mutation.delete(h.w))
 
 /** A child with a child of its own (a [[Worker]]) and a shutdown reaction. */
 final class MutDeepHolder extends Reactor:
@@ -40,33 +41,34 @@ final class MutDeepHolder extends Reactor:
 final class MutDeleteSubtree extends Reactor:
   val h = childNamed("h", MutDeepHolder())
   private val t = timerNamed("t", 10.ms, None)
-  mutation(t)(_ => Mutation.delete(h))
+  mutation(t)(Mutation.delete(h))
   private val k = timerNamed("k", 30.ms, None)
   reaction(k)(())
 
 /** At startup, the mutation deletes a member of a static bank. */
 final class MutDeleteBankMember extends Reactor:
   val b = bankNamed("b", 2)(Worker(_))
-  mutation(startup)(_ => Mutation.delete(b(0)))
+  mutation(startup)(Mutation.delete(b(0)))
 
 /** A ticker feeds worker `s`; at startup a new worker is connected to `s.in` too. */
 final class MutSecondSource extends Reactor:
   val g = childNamed("g", Ticker(10.ms))
   val s = childNamed("s", Worker(1))
   connect(g.out, s.in)
-  mutation(startup) { _ =>
-    Mutation.create("w", Worker(2)).flatMap(w => Mutation.connect(w.out, s.in))
+  mutation(startup) {
+    val w = Mutation.create("w", Worker(2))
+    Mutation.connect(w.out, s.in)
   }
 
 /** At startup, disconnects a connection that does not exist. */
 final class MutDisconnectMissing extends Reactor:
   val g = childNamed("g", Ticker(10.ms))
   val s = childNamed("s", Worker(1))
-  mutation(startup)(_ => Mutation.disconnect(g.out, s.in))
+  mutation(startup)(Mutation.disconnect(g.out, s.in))
 
 /** A container whose structure the "for any" property changes from outside. */
 final class MutContainer extends Reactor:
-  mutation(startup)(_ => Mutation.unit)
+  mutation(startup)(())
 
 /** Runs one random structural change per tick (every 5 ms): [[MutationSteps.Op]]s on workers that a
   * ticker feeds. Undelayed connections go only from older to newer workers (no causality loop); a
@@ -80,44 +82,37 @@ final class MutScript(ops: Vector[MutationSteps.Op]) extends Reactor:
   private val live = stateNamed[Vector[Worker]]("live", () => Vector.empty, false, "Vector", "")
   private val fed =
     stateNamed[Vector[(PortSet[Int], Worker)]]("fed", () => Vector.empty, false, "Vector", "")
-  mutation(t) { v =>
-    val k = v(step)
-    val ws = v(live)
-    val cs = v(fed)
+  mutation(t) {
+    val k = step.get
+    val ws = live.get
+    val cs = fed.get
     def free(w: Worker) = !cs.exists(_._2 eq w)
-    val next = Mutation.effects(step := k + 1)
-    if k >= ops.size then Mutation.unit
-    else
+    if k < ops.size then
+      step.set(k + 1)
       ops(k) match
         case Op.Create =>
-          for
-            w <- Mutation.create(s"w$k", Worker(k))
-            feed = k % 3 == 0
-            _ <- if feed then Mutation.connect(g.out, w.in) else Mutation.unit
-            _ <- Mutation.effects(
-              (live := ws :+ w) ++ (fed := (if feed then cs :+ (g.out -> w) else cs))
-            )
-            _ <- next
-          yield ()
+          val w = Mutation.create(s"w$k", Worker(k))
+          val feed = k % 3 == 0
+          if feed then Mutation.connect(g.out, w.in)
+          live.set(ws :+ w)
+          fed.set(if feed then cs :+ (g.out -> w) else cs)
         case Op.Connect(i, j, delayed) if ws.nonEmpty =>
           val (a, b) = (ws(i % ws.size), ws(j % ws.size))
           val forward = ws.indexWhere(_ eq a) < ws.indexWhere(_ eq b)
-          if !free(b) then next
-          else if delayed || !forward then
-            Mutation.connect(a.out, b.in, 1.ms) *> Mutation.effects(fed := cs :+ (a.out -> b)) *>
-              next
-          else Mutation.connect(a.out, b.in) *> Mutation.effects(fed := cs :+ (a.out -> b)) *> next
+          if free(b) then
+            if delayed || !forward then Mutation.connect(a.out, b.in, 1.ms)
+            else Mutation.connect(a.out, b.in)
+            fed.set(cs :+ (a.out -> b))
         case Op.Disconnect(c) if cs.nonEmpty =>
           val (from, to) = cs(c % cs.size)
-          Mutation.disconnect(from, to.in) *>
-            Mutation.effects(fed := cs.filterNot((f, w) => (f eq from) && (w eq to))) *> next
+          Mutation.disconnect(from, to.in)
+          fed.set(cs.filterNot((f, w) => (f eq from) && (w eq to)))
         case Op.Delete(c) if ws.nonEmpty =>
           val w = ws(c % ws.size)
-          Mutation.delete(w) *> Mutation.effects(
-            (live := ws.filterNot(_ eq w)) ++
-              (fed := cs.filterNot((f, x) => (x eq w) || f.channels.exists(_.owner eq w)))
-          ) *> next
-        case _ => next
+          Mutation.delete(w)
+          live.set(ws.filterNot(_ eq w))
+          fed.set(cs.filterNot((f, x) => (x eq w) || f.channels.exists(_.owner eq w)))
+        case _ => ()
   }
 
 object MutationSteps:
@@ -232,7 +227,7 @@ trait MutationSteps extends World:
     program = Some { () =>
       new Reactor:
         val g = childNamed("g", Ticker(10.ms))
-        mutation(g.out)(_ => Mutation.unit)
+        mutation(g.out)(())
     }
   }
 

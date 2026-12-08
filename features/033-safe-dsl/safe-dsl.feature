@@ -74,7 +74,7 @@ Feature: Safe DSL
         val sum = enclave(Sum())
         val s = supervise(Strategy.oneForOne.on(FaultKind.Crashed, Directive.Restart), sum)
         connect(gens.ports(_.out), sum.in)
-        mutation(s.faults) { _ => Mutation.delete(sum) }
+        mutation(s.faults) { Mutation.delete(sum) }
       """
     When the source is compiled
     Then it compiles without errors
@@ -509,13 +509,13 @@ Feature: Safe DSL
         val t = timer()
         val out = output[Int]
         val other = output[Int]
-        mutation(t).effects(out) { v => Mutation.effects(other := 1) }
+        mutation(t).effects(out) { other.set(1) }
       """
     When the source is compiled
-    Then compilation fails with an error that mentions "Required: reactors.Effects"
+    Then compilation fails with an error that mentions "No given instance of type reactors.Ctx"
 
   @obligation:rule-failure.UndeclaredMutationEffectRejected.1
-  Scenario: rule UndeclaredMutationEffectRejected — a mutation with declared effects in a for comprehension compiles
+  Scenario: rule UndeclaredMutationEffectRejected — a direct-style mutation with declared effects compiles
     Given the safe source:
       """
       class Worker extends Reactor:
@@ -526,13 +526,41 @@ Feature: Safe DSL
         val out = output[Int]
         val a = logicalAction[Int]()
         val n = state(0)
-        mutation(t).effects(out, a) { v =>
-          for
-            w <- Mutation.create(s"w${v(n)}", Worker())
-            _ <- Mutation.effects((out := 1) ++ (n := v(n) + 1))
-            _ <- Mutation.effects(a.scheduled(2))
-          yield ()
+        mutation(t).effects(out, a) {
+          val w = Mutation.create(s"w${n.get}", Worker())
+          Mutation.connect(w.out, out)
+          out.set(1)
+          n.set(n.get + 1)
+          a.schedule(2)
         }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.StructuralChangeOutsideMutationRejected @obligation:rule-entity-creation.StructuralChangeOutsideMutationRejected.1
+  Scenario: rule StructuralChangeOutsideMutationRejected — a reaction that creates a reactor does not compile
+    Given the safe source:
+      """
+      class Worker extends Reactor:
+        val out = output[Int]
+
+      class Grower extends Reactor:
+        val t = timer()
+        reaction(t) { val _ = Mutation.create("w", Worker()) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "No given instance of type reactors.MutCtx"
+
+  @obligation:rule-failure.StructuralChangeOutsideMutationRejected.1
+  Scenario: rule StructuralChangeOutsideMutationRejected — a mutation that creates a reactor compiles
+    Given the safe source:
+      """
+      class Worker extends Reactor:
+        val out = output[Int]
+
+      class Grower extends Reactor:
+        val t = timer()
+        mutation(t) { val _ = Mutation.create("w", Worker()) }
       """
     When the source is compiled
     Then it compiles without errors

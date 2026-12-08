@@ -195,7 +195,7 @@ declaring it (`reaction(a) -> out, late` now).
   escape hatch (also generated code); safe mode always on for generated LF code; run-time checks
   stay as backstop. Recorded as deviations in [033](../../docs/features/033-safe-dsl.md).
 - Open: separation checking for two reactions of one reactor; report the `Vector` refinement
-  quirk (E30) upstream; typed effects for `Mutation.effects`.
+  quirk (E30) upstream; typed effects for mutations (now through `MutCtx`).
 - Decision (owner, 2026-12-08): implement typed connections, direction by types (assembly check
   kept), immutable messages (both `mutableInput` copies and `consume`), codec derivation, opaque
   physical time, typed mutation effects and separation checking, all in PR #8.
@@ -222,13 +222,14 @@ per element), givens for tuples, `Option`, `List`, `Vector`, `Duration`. Inline 
 summons; casts stay in non-inline helpers, so derivation works in safe mode. 033 rule
 `LinkWithoutCodecRejected`; 016 `CodecRoundTrip` checks derived codecs.
 
-Mutation effects ([E40-E42](../../raw/scala/2026-12-08-typed-mutation-effects-experiments.md)):
-`Mutation[+A, -N]`, with the phantom `Mutation.Needs[-K]`; `Mutation.effects[K: Precise]` gives
-`Needs[K]`; `flatMap` intersects needs; `mutation(...).effects(...)` accepts only
-`Mutation[?, Needs[E]]`. 033 rule `UndeclaredMutationEffectRejected`. Lessons: `scala.Precise`
-(with `language.experimental.modularity`) stops singleton and union widening; a covariant
-`E | E2` in `flatMap` fails because `E2` becomes `Nothing` before a nested lambda is typed, while
-the contravariant intersection infers.
+Mutation effects ([E40-E42](../../raw/scala/2026-12-08-typed-mutation-effects-experiments.md),
+[E47](../../raw/scala/2026-12-08-mutctx-and-canthrow-experiments.md)): first a writer monad
+`Mutation[+A, -N]` with the phantom `Needs[-K]` and `Mutation.effects[K: Precise]`; then (same day)
+replaced by the capability `MutCtx[-E] extends Ctx[E]`. The body is direct style
+(`MutCtx[E] ?-> Unit`), effects are checked as in a reaction, and `Mutation.create`/`connect`/...
+need `MutCtx`. 033 rules `UndeclaredMutationEffectRejected` (error now "No given instance of type
+reactors.Ctx") and `StructuralChangeOutsideMutationRejected`. Lesson: once reactions use a
+capability, a separate effect monad for mutations only adds `for`, `Precise` and a phantom type.
 
 Messages ([E43-E46](../../raw/scala/2026-12-08-separation-checking-messages-experiments.md)):
 immutable by default under separation checking (`in.get` is read-only); `in.take` gives a copy

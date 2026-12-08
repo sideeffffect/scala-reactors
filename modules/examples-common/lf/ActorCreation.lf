@@ -35,16 +35,17 @@ main reactor ActorCreation(n: Int = 10) {
   state made: Int = 0
   state current: {= Option[Actor] =} = {= None =}
 
-  mutation(t) {= v =>
-    val i = v(made)
-    val drop = v(current).fold(Mutation.unit)(a => Mutation.disconnect(a.out, sink.in) *> Mutation.delete(a))
-    if i >= n then drop *> Mutation.effects(current := None)
+  mutation(t) {=
+    val i = made.get
+    current.get.foreach { a =>
+      Mutation.disconnect(a.out, sink.in)
+      Mutation.delete(a)
+    }
+    if i >= n then current.set(None)
     else
-      for
-        _ <- drop
-        a <- Mutation.create(s"a$i", Actor(i))
-        _ <- Mutation.connect(a.out, sink.in)
-        _ <- Mutation.effects((made := i + 1) ++ (current := Some(a)))
-      yield ()
+      val a = Mutation.create(s"a$i", Actor(i))
+      Mutation.connect(a.out, sink.in)
+      made.set(i + 1)
+      current.set(Some(a))
   =}
 }

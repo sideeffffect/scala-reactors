@@ -23,30 +23,27 @@ final class DynamicBank[I, O](capacity: Int, make: I => Responder[O]) extends Re
   private val pending = state(Vector.empty[I])
   private val spawned = state(0L)
 
-  mutation(in, release).named("spawn") { v =>
-    val freed = v(release).getOrElse(Vector.empty)
-    val afterRelease = v(slots).zipWithIndex.map((s, i) => if freed.contains(i) then None else s)
-    val queue = v(pending) ++ v(in).toVector
+  mutation(in, release).named("spawn") {
+    val freed = release.getOption.getOrElse(Vector.empty)
+    val afterRelease = slots.get.zipWithIndex.map((s, i) => if freed.contains(i) then None else s)
+    val queue = pending.get ++ in.getOption.toVector
     val free = afterRelease.indices.filter(afterRelease(_).isEmpty).toVector
     val (now, later) = queue.splitAt(free.size)
-    val n0 = v(spawned)
-    for
-      _ <- Mutation.traverse(freed)(i =>
-        v(slots)(i).fold(Mutation.unit)(r =>
-          Mutation.disconnect(r.response, gather.in(i)) *> Mutation.delete(r)
-        )
-      )
-      made <- Mutation.traverse(now.zip(free).zipWithIndex) { case ((req, slot), k) =>
-        for
-          r <- Mutation.create(s"r${n0 + k}", make(req))
-          _ <- Mutation.connect(r.response, gather.in(slot))
-        yield slot -> r
+    val n0 = spawned.get
+    freed.foreach(i =>
+      slots.get(i).foreach { r =>
+        Mutation.disconnect(r.response, gather.in(i))
+        Mutation.delete(r)
       }
-      next = made.foldLeft(afterRelease)((s, sr) => s.updated(sr._1, Some(sr._2)))
-      _ <- Mutation.effects(
-        (slots := next) ++ (pending := later) ++ (spawned := n0 + made.size)
-      )
-    yield ()
+    )
+    val made = now.zip(free).zipWithIndex.map { case ((req, slot), k) =>
+      val r = Mutation.create(s"r${n0 + k}", make(req))
+      Mutation.connect(r.response, gather.in(slot))
+      slot -> r
+    }
+    slots.set(made.foldLeft(afterRelease)((s, sr) => s.updated(sr._1, Some(sr._2))))
+    pending.set(later)
+    spawned.set(n0 + made.size)
   }
 
   reaction(gather.out).effects(out, release) {

@@ -386,8 +386,8 @@ enum Body:
   /** Declared without a body (LF reaction declaration). Does nothing. */
   case Empty
 
-  /** Body of a mutation: a pure function from a view to a [[reactors.Mutation]]. */
-  case Mutate(run: View -> reactors.Mutation[Any, Nothing], code: String)
+  /** Body of a mutation: as [[Imperative]], with a [[MutCtx]] for structural changes. */
+  case Mutate(run: ReactionContext -> Unit, code: String)
 
   def source: String = this match
     case Imperative(_, s) => s
@@ -582,8 +582,8 @@ final class ReactionBuilder[E, K <: Clock] private[reactors] (
     val r = owner.addReaction(label, triggers, sources, effectRefs, body)
     if physical then r.markPhysical() else r
 
-/** Builder returned by `mutation(triggers*)`. `E`: the declared effects; the body's
-  * [[Mutation]] may produce only these ([[Mutation.effects]]).
+/** Builder returned by `mutation(triggers*)`. `E`: the declared effects (the body gets
+  * `MutCtx[E]`, so it can also call [[Mutation.create]] and the other structural changes).
   */
 @caps.assumeSafe
 final class MutationBuilder[E] private[reactors] (
@@ -620,12 +620,16 @@ final class MutationBuilder[E] private[reactors] (
   def named(n: String): MutationBuilder[E] =
     MutationBuilder(owner, triggers, sources, effectRefs, Some(n))
 
-  /** The body: a pure function from a read-only view to a [[Mutation]] whose effects are declared.
+  /** Direct-style body, checked as [[ReactionBuilder.apply]]. By value on purpose (see
+    * [[BodyCheck.inspect]]).
     */
-  inline def apply(f: View -> Mutation[Any, Mutation.Needs[E]]): Reaction =
-    // The check only; the source text keeps the lambda parameter (`v => ...`).
-    val _ = BodyCheck.inspect[View -> Mutation[Any, Mutation.Needs[E]]](f, this)
-    register(Body.Mutate(f, SourceText.ofValue(f)))
+  inline def apply(body: MutCtx[E] ?-> Unit): Reaction =
+    register(
+      Body.Mutate(
+        c => body(using c.asInstanceOf[MutCtx[E]]),
+        BodyCheck.inspect[MutCtx[E] ?-> Unit](body, this)
+      )
+    )
 
   def register(body: Body): Reaction =
     owner.addReaction(label, triggers, sources, effectRefs, body)

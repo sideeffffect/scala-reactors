@@ -46,15 +46,13 @@ main reactor Sieve {
     prime.schedule(found.out.get)
   =}
 
-  mutation(prime) {= v =>
-    val p = v(prime).getOrElse(0)
-    val tail: PortSet[Int] = v(last).fold(numbers.out)(_.out)
-    for
-      f <- Mutation.create(s"f$p", Filter(p))
-      _ <- Mutation.disconnect(tail, found.in)
-      _ <- Mutation.connect(tail, f.in)
-      _ <- Mutation.connect(f.out, found.in)
-      _ <- Mutation.effects(last := Some(f))
-    yield ()
+  mutation(prime) {=
+    val p = prime.getOption.getOrElse(0)
+    val tail: PortSet[Int] = last.get.fold(numbers.out)(_.out)
+    val f = Mutation.create(s"f$p", Filter(p))
+    Mutation.disconnect(tail, found.in)
+    Mutation.connect(tail, f.in)
+    Mutation.connect(f.out, found.in)
+    last.set(Some(f))
   =}
 }

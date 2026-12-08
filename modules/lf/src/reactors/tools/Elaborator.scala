@@ -94,7 +94,7 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
       deadlineFault: Boolean = false
   ): Unit =
     val body =
-      if mutation then Body.Mutate(_ => Mutation.unit, code)
+      if mutation then Body.Mutate(_ => (), code)
       else if code.isEmpty then Body.Empty
       else Body.Imperative(_ => (), code)
     val r = addReaction(label, t, s, e, body)

@@ -1005,3 +1005,9 @@
 
 ## [2026-12-08] lint | separation checking: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: 023 and 033 docs name the new import; the limits (explicit field types, no element read in a pure body, unchecked `set`) are in the 033 doc and the project article.
+
+## [2026-12-08] learn | mutations as a capability (MutCtx) instead of a monad; CanThrow probes (E47-E48)
+- Raw: raw/scala/2026-12-08-mutctx-and-canthrow-experiments.md. Updated: reactors/mutations.md, project/safe-scala-for-reactors.md, scala/scala3-features-for-reactor-dsl.md, index.md.
+
+## [2026-12-08] lint | MutCtx: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: no article still shows a `for`/`yield` mutation or `Mutation.effects`; 012 and 033 docs show direct style; the Precise lesson is kept as history.

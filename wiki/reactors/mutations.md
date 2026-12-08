@@ -6,8 +6,8 @@
 ## Overview
 
 The Scala runtime supports **mutations**: reactions that create and delete child reactors and
-add or remove connections at run time. A mutation returns a pure `Mutation[A]` value. The engine
-applies it at the tag of the mutation, after the mutation's level. It then reassembles the
+add or remove connections at run time. A mutation body is direct style: each change call adds a
+`Change` to a buffer. The engine applies the buffer at the tag of the mutation, after the mutation's level. It then reassembles the
 program and moves all run-time state to the new element ids. Levels are recomputed
 incrementally: only downstream of the change, on a DAG of reactions and ports. Created reactors
 run startup at the same tag. Deleted reactors run shutdown at that tag and vanish after it.
@@ -16,30 +16,35 @@ Both runtimes and any worker count give the same trace.
 ## API
 
 Code: `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`),
-`modules/core/src/reactors/Model.scala` (`Reactor.mutation`, `MutationBuilder`, `Body.Mutate`).
+`modules/core/src/reactors/Model.scala` (`Reactor.mutation`, `MutationBuilder`, `Body.Mutate`),
+`modules/core/src/reactors/Context.scala` (`MutCtx`, `ReactionContext.change`).
 
 ```scala
 final class Spawner extends Reactor:
   val t = timer(Duration.Zero, 10.ms)
   val n = state(0)
   val sink = child(Sink())
-  mutation(t) { v =>
-    for
-      w <- Mutation.create(s"w${v(n)}", Worker(v(n)))   // typed handle: the Worker itself
-      _ <- Mutation.connect(w.out, sink.in)
-      _ <- Mutation.effects(n := v(n) + 1)              // ordinary effects
-    yield ()
+  mutation(t) {
+    val w = Mutation.create(s"w${n.get}", Worker(n.get)) // typed handle: the Worker itself
+    Mutation.connect(w.out, sink.in)
+    n.set(n.get + 1)                                     // ordinary effects
   }
 ```
 
 - `mutation(triggers*)` has the same `uses`, `effects` and `named` as `reaction`. The body is
-  `View => Mutation[Any]`: pure, like `reaction(...).pure`.
-- `Mutation[A](value, changes, effects)` is a writer monad. `create(name, r)` returns `r`, so a
-  created reactor is its own typed handle (no `getReactor` lookup as in reactor-ts). Other
-  constructors: `delete`, `connect` (also `after`, `connectPhysical`), `disconnect`, `effects`,
-  `traverse`, `unit`, `pure`; `*>` and `<*` sequence.
-- Capability scoping comes from the type: a normal reaction returns `Effects`, which cannot
-  carry a `Change`. Only a mutation body may return a `Mutation`.
+  `MutCtx[E] ?-> Unit`, direct style like a reaction body. `MutCtx[-E] extends Ctx[E]`.
+- `Mutation.create(name, r)` returns `r`, so a created reactor is its own typed handle (no
+  `getReactor` lookup as in reactor-ts). Others: `delete`, `connect` (also `after`,
+  `connectPhysical`), `disconnect`, `supervise`. Each needs `MutCtx` and calls
+  `ReactionContext.change`, which appends to the reaction's buffer.
+- Capability scoping comes from the type: a normal reaction gets only `Ctx`, so a structural
+  change there does not compile (033 `StructuralChangeOutsideMutationRejected`). The engine also
+  rejects `change` from a non-mutation at run time.
+- A throw drops the whole buffer (the reaction returns a failed buffer): all changes or none.
+- History (2026-12-08): the first API was a writer monad `Mutation[A, N]` composed with `for`, with
+  typed effects in a phantom `Needs[-K]` and `scala.Precise`. Replaced by `MutCtx`, which gives the
+  same checks with ordinary Scala ([E47](../../raw/scala/2026-12-08-mutctx-and-canthrow-experiments.md)).
+  It is also closer to reactor-ts, whose mutation sandbox has imperative `connect`/`delete`.
 
 ## Semantics
 
