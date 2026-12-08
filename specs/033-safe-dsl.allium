@@ -37,6 +37,7 @@ external entity Source {
     name: String
     safe_mode: Boolean
     capture_checked: Boolean
+    separation_checked: Boolean
 }
 
 -- The context that the engine gives to one run of a reaction body (also a watchdog handler, a
@@ -55,6 +56,12 @@ entity Compilation {
     source: Source
     accepted: Boolean
     error: String
+}
+
+-- A message as another reader of it sees it.
+entity MessageSeen {
+    message: String
+    unchanged: Boolean
 }
 
 -- The failure of a run.
@@ -184,6 +191,31 @@ rule UndeclaredMutationEffectRejected {
     ensures: Compilation.created(source: source, accepted: false, error: "Required: reactors.Effects")
 }
 
+-- Messages are immutable by default. Under separation checking (`import
+-- language.experimental.separationChecking`) the value of `get` is read-only: changing a received
+-- array is a compile error, so one reader cannot change what another reader sees.
+rule ReceivedMessageIsReadOnly {
+    when: Compiled(source)
+    requires: changes_received_message(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "Cannot call update method")
+}
+
+-- `out.give(v)` sends a mutable value without a copy. Its parameter is `consume`: the sender cannot
+-- use `v` after it (separation checking), so no reader sees a later change, also across enclaves.
+rule UseAfterGiveRejected {
+    when: Compiled(source)
+    requires: uses_value_after_give(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "Separation failure")
+}
+
+-- `in.take` (LF `mutable input`) gives the reader a fresh copy that it may change, made by the
+-- given `Copy[T]` (deep for arrays and collections). Other readers of the same message see the
+-- value that was sent. A `take` is a read: the port must be declared (`UndeclaredReadRejected`).
+rule TakeGivesPrivateCopy {
+    when: CopyChanged(reader, message)
+    ensures: MessageSeen.created(message: message, unchanged: true)
+}
+
 -- A reaction body reads a port only if the port is a trigger, a source (`uses`) or an effect of
 -- the reaction, and an action only if it is a trigger (a macro on the body tree, the same rule as
 -- the engine's run-time check). A watchdog handler reads no port. The check sees the body, not
@@ -225,8 +257,9 @@ rule ConnectionLevelRejected {
 -- Invariants
 ------------------------------------------------------------
 
--- Every Scala file that the LF generator writes is compiled in safe mode.
+-- Every Scala file that the LF generator writes is compiled in safe mode, with separation checking
+-- (a received message is read-only).
 invariant GeneratedCodeIsSafe {
     for s in Sources:
-        generated_from_lf(s) implies s.safe_mode
+        generated_from_lf(s) implies s.safe_mode and s.separation_checked
 }

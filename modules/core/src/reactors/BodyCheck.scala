@@ -59,7 +59,9 @@ object BodyCheck:
 
   /** Read methods of ports and actions. */
   private val reads =
-    Set("get", "getOption", "isPresent", "values", "presentChannels", "intendedTag")
+    Set("get", "getOption", "take", "isPresent", "values", "presentChannels", "intendedTag")
+  /** Read methods that are extensions on ports (`Ownership.scala`). */
+  private val extensionReads = Set("take")
   private val portClasses =
     Set("Port", "Input", "Output", "Channels", "MultiPort", "BankPorts", "Interleaved")
   private val actionClasses = Set("Action")
@@ -159,6 +161,20 @@ object BodyCheck:
         case _            => ()
     else collect(decl.asTerm)
 
+    def checkRead(recv: Term, isAction: Boolean): Unit =
+      val k = path(recv)
+      // A path from a local or a lambda parameter is unknown here: the engine checks it.
+      val local = k.headOption.exists(s =>
+        !s.maybeOwner.isClassDef && (s.flags.is(Flags.Param) || !isBinding(s))
+      )
+      val ok = !rooted || k.isEmpty || local ||
+        (if isAction then triggerKeys(k) else declaredKeys(k))
+      if !ok then
+        val what =
+          if isAction then "is not among its triggers"
+          else "is not among its triggers, sources or effects"
+        report.error(s"undeclared read: the reaction reads ${show(k)}, which $what", recv.pos)
+
     val tree = unwrap(body.asTerm)
     val seen = scala.collection.mutable.Set.empty[Symbol]
     val traverser = new TreeTraverser:
@@ -168,25 +184,13 @@ object BodyCheck:
             bound(i.symbol).foreach(traverseTree(_)(owner))
           case _ => ()
         t match
+          case Apply(f, List(recv))
+              if extensionReads(f.symbol.name) && ownerClass(f.symbol) == "Ownership$package" =>
+            checkRead(recv, isAction = false)
           case s @ Select(recv, name) if !s.symbol.isNoSymbol =>
             val cls = ownerClass(s.symbol)
             if rooted && reads(name) && (portClasses(cls) || actionClasses(cls)) then
-              val k = path(recv)
-              val isAction = actionClasses(cls)
-              // A path from a local or a lambda parameter is unknown here: the engine checks it.
-              val local = k.headOption.exists(s =>
-                !s.maybeOwner.isClassDef && (s.flags.is(Flags.Param) || !isBinding(s))
-              )
-              val ok =
-                k.isEmpty || local || (if isAction then triggerKeys(k) else declaredKeys(k))
-              if !ok then
-                val what =
-                  if isAction then "is not among its triggers"
-                  else "is not among its triggers, sources or effects"
-                report.error(
-                  s"undeclared read: the reaction reads ${show(k)}, which $what",
-                  recv.pos
-                )
+              checkRead(recv, actionClasses(cls))
             if cls == "State" then
               unwrap(recv) match
                 case Select(This(_), _)                                 => ()

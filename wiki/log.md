@@ -999,3 +999,9 @@
 
 ## [2026-12-08] lint | typed mutation effects: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: 033 and 012 docs name the new rule; no article says mutation effects are checked only at run time.
+
+## [2026-12-08] learn | immutable messages with separation checking: take, give, Copy (E43-E46)
+- Raw: raw/scala/2026-12-08-separation-checking-messages-experiments.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, index.md.
+
+## [2026-12-08] lint | separation checking: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 023 and 033 docs name the new import; the limits (explicit field types, no element read in a pure body, unchecked `set`) are in the 033 doc and the project article.

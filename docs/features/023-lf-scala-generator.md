@@ -51,6 +51,8 @@ state, and a reaction body that keeps its context does not compile. Each port, a
 supervisor field has an explicit type (`Out[Int]`, `State[T]`): safe mode cannot infer some of them
 (a `Vector` element type gives "needs an explicit type"). The `main` method passes `args.toList`:
 an `Array` is mutable, so safe code cannot pass it on.
+Each file also imports `language.experimental.separationChecking`: a received message is
+read-only; `in.take` copies it and `out.give(v)` sends without a copy (033).
 
 ## Rules
 

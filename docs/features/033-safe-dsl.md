@@ -64,6 +64,8 @@ flowchart LR
 | keep the context (in a state, a field, a closure) | lost writes, no error | compile error with capture checking; run time: `ReactorError` |
 | `var` or a mutable object in a reactor | allowed; not reset on restart | compile error in safe mode |
 | I/O, threads, casts, reflection in a body | allowed | compile error in safe mode |
+| change a received array (separation checking) | allowed: other readers see the change | compile error: `Cannot call update method` (`in.take` gives a copy) |
+| change an array after it was sent with `give` | allowed | compile error: `Separation failure` |
 | connect an `Int` output to a `String` input | cast error in the reader | compile error: `Required: reactors.Reactor.Target[...]` |
 | a link of a type without a `Codec` | compile error (already) | compile error; case classes, enums and sealed traits get one with `derives Codec` (016) |
 | reversed connection, one that skips a level, `connect` between federates | assembly error at start | compile error: `Required: reactors.Reactor.Source[...]` (assembly check kept for `connectDynamic`) |
@@ -175,6 +177,37 @@ Every generated LF file has `import language.experimental.safe` (`GeneratedCodeI
 generated port, action, state and supervisor field has an explicit type: safe mode cannot infer a
 field type that contains `Vector` ("needs an explicit type ... captures a root capability"). LF
 code throws `ReactorError` instead of `AssertionError`, which safe mode does not allow.
+
+## Messages: immutable by default
+
+With `import language.experimental.separationChecking` (every generated LF file has it), the value
+that `in.get` returns is read-only. Two ways give a mutable message (`Ownership.scala`):
+
+| Need | API | Check |
+|---|---|---|
+| change a received value | `in.take`: a fresh copy, made by the given `Copy[T]` (LF `mutable input`) | `ReceivedMessageIsReadOnly`, `TakeGivesPrivateCopy` |
+| send a mutable value without a copy | `out.give(v)`: `v` is a `consume` parameter | `UseAfterGiveRejected` |
+
+```mermaid
+flowchart LR
+  S[Sender: val a = Array 1 2] -- "out.give(a): a is consumed" --> M[(message)]
+  M -- "in.get: read-only" --> O[Observer]
+  M -- "in.take: Copy.array" --> C[Changer: own copy]
+  C -. "a(0) = 9 not seen" .-> O
+```
+
+`Copy` has givens for primitives, `String`, `Duration`, `Option`, `Vector`, `List` and `Array`
+(deep: the elements are copied too). For an immutable class, `given Copy[Point] = Copy.immutable`.
+A `take` is a read: the port must be declared (`UndeclaredReadRejected`).
+
+Limits (Scala 3.10.1):
+
+- a port of a mutable type needs an explicit field type (`val in: In[Array[Int]] = ...`): the
+  inferred type has a capture set (`Array[Int]^{any.rd}`);
+- in safe mode a body cannot read an element of a received array (`in.get(0)`): the read capability
+  of the message makes the body impure. `in.take(0)` reads a copy;
+- `out.set(a)` of a local mutable array still compiles; only `give` is checked. Readers run after
+  the writer, so this matters only across enclaves.
 
 ## Connections
 

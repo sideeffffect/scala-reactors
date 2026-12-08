@@ -369,7 +369,7 @@ Feature: Safe DSL
 
   @obligation:invariant.GeneratedCodeIsSafe
   Scenario: invariant GeneratedCodeIsSafe — every generated example file is compiled in safe mode
-    Then every Scala file generated from the example LF files imports language.experimental.safe
+    Then every Scala file generated from the example LF files imports language.experimental.safe and separationChecking
 
   @obligation:rule-success.ConnectionTypeMismatchRejected @obligation:rule-entity-creation.ConnectionTypeMismatchRejected.1
   Scenario: rule ConnectionTypeMismatchRejected — a connection from an Int output to a String input does not compile
@@ -536,6 +536,83 @@ Feature: Safe DSL
       """
     When the source is compiled
     Then it compiles without errors
+
+  @obligation:rule-success.ReceivedMessageIsReadOnly @obligation:rule-entity-creation.ReceivedMessageIsReadOnly.1
+  Scenario: rule ReceivedMessageIsReadOnly — a reaction that changes a received array does not compile
+    Given the separation-checked safe source:
+      """
+      class Changer extends Reactor:
+        val in: In[Array[Int]] = input[Array[Int]]
+        reaction(in) { in.get(0) = 1 }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Cannot call update method"
+
+  @obligation:rule-failure.ReceivedMessageIsReadOnly.1
+  Scenario: rule ReceivedMessageIsReadOnly — a reaction that changes its own copy compiles
+    Given the separation-checked safe source:
+      """
+      class Changer extends Reactor:
+        val in: In[Array[Int]] = input[Array[Int]]
+        val out: Out[Int] = output[Int]
+        reaction(in).effects(out) {
+          val a = in.take
+          a(0) = 1
+          out.set(a(0))
+        }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.UseAfterGiveRejected @obligation:rule-entity-creation.UseAfterGiveRejected.1
+  Scenario: rule UseAfterGiveRejected — a change of an array after it was given does not compile
+    Given the separation-checked safe source:
+      """
+      class Sender extends Reactor:
+        val out: Out[Array[Int]] = output[Array[Int]]
+        reaction(startup).effects(out) {
+          val a = Array(1, 2)
+          out.give(a)
+          a(0) = 9
+        }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Separation failure"
+
+  @obligation:rule-failure.UseAfterGiveRejected.1
+  Scenario: rule UseAfterGiveRejected — an array changed before it is given compiles
+    Given the separation-checked safe source:
+      """
+      class Sender extends Reactor:
+        val out: Out[Array[Int]] = output[Array[Int]]
+        reaction(startup).effects(out) {
+          val a = Array(1, 2)
+          a(0) = 9
+          out.give(a)
+        }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.TakeGivesPrivateCopy @obligation:rule-entity-creation.TakeGivesPrivateCopy.1
+  Scenario: rule TakeGivesPrivateCopy — a reader's change to its copy is not seen by another reader
+    Given a sender that gives an array to a reader that changes its copy and to a reader that only reads
+    When the program runs in fast mode with timeout 5 ms
+    Then the first value of port "main.c.got" is 9 at the tag (0 ms, 0)
+    And the first value of port "main.o.got" is 1 at the tag (0 ms, 0)
+
+  @obligation:rule-success.UndeclaredReadRejected
+  Scenario: rule UndeclaredReadRejected — a take of a port that is not declared does not compile
+    Given the separation-checked safe source:
+      """
+      class Reader extends Reactor:
+        val in: In[Array[Int]] = input[Array[Int]]
+        val other: In[Array[Int]] = input[Array[Int]]
+        val got: Out[Int] = output[Int]
+        reaction(in).effects(got)(got.set(other.take(0)))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "undeclared read"
 
   @obligation:rule-success.LinkWithoutCodecRejected @obligation:rule-entity-creation.LinkWithoutCodecRejected.1
   Scenario: rule LinkWithoutCodecRejected — a link of a class without a codec does not compile

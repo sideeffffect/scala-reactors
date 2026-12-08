@@ -205,6 +205,8 @@ object ScalaGenerator:
       // Safe mode (implies capture checking): no casts, no I/O, no hidden mutable state, and a body
       // that keeps its context does not compile.
       line(0, "import language.experimental.safe")
+      // Separation checking: a received message is read-only; `take` copies, `give` consumes.
+      line(0, "import language.experimental.separationChecking")
       line(0, "import reactors.*")
       m.imports.foreach { imp =>
         imp.reactors.foreach { ir =>

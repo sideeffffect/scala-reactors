@@ -29,6 +29,35 @@ object SafeDslSteps:
     private val effs: Vector[EffectRef] = if declare then Vector(out) else Vector.empty
     reaction(startup).dynamicEffects(effs*)(out.set(1))
 
+  /** Sends a mutable array without a copy (`give`). */
+  final class ArraySender extends Reactor:
+    val out = output[Array[Int]]
+    reaction(startup).effects(out)(out.give(Array(1, 2)))
+
+  /** Changes its own copy (`take`) and writes the changed element. */
+  final class ArrayChanger extends Reactor:
+    val in = input[Array[Int]]
+    val got = output[Int]
+    reaction(in).effects(got) {
+      val a = in.take
+      a(0) = 9
+      got.set(a(0))
+    }
+
+  /** Writes the first element of the message it receives. */
+  final class ArrayObserver extends Reactor:
+    val in = input[Array[Int]]
+    val got = output[Int]
+    reaction(in).effects(got)(got.set(in.get(0)))
+
+  /** One array message to two readers; the changer runs first. */
+  final class SharedArray extends Reactor:
+    val s = child(ArraySender())
+    val c = child(ArrayChanger())
+    val o = child(ArrayObserver())
+    connect(s.out, c.in)
+    connect(s.out, o.in)
+
 /** Steps of `features/033-safe-dsl`. */
 trait SafeDslSteps extends World:
   import SafeDslSteps.*
@@ -79,6 +108,16 @@ trait SafeDslSteps extends World:
 
   Given("""the safe source:""") { (text: String) => source = withImports("safe", text) }
 
+  Given("""the separation-checked safe source:""") { (text: String) =>
+    source = withImports("safe\nimport language.experimental.separationChecking", text)
+  }
+
+  Given(
+    """a sender that gives an array to a reader that changes its copy and to a reader that only reads"""
+  ) { () =>
+    program = Some(() => SharedArray())
+  }
+
   Given("""the capture-checked source:""") { (text: String) =>
     source = withImports("captureChecking", text)
   }
@@ -110,7 +149,7 @@ trait SafeDslSteps extends World:
   }
 
   Then(
-    """every Scala file generated from the example LF files imports language.experimental.safe"""
+    """every Scala file generated from the example LF files imports language.experimental.safe and separationChecking"""
   ) { () =>
     given LfParser = family.parser
     val files = Examples.lfFiles(Examples.lfDir)
@@ -121,7 +160,14 @@ trait SafeDslSteps extends World:
         .generate(prog, ScalaGenerator.Options("rt"))
         .fold(ds => throw AssertionError(ds.mkString("\n")), identity)
         .linesIterator
-        .contains("import language.experimental.safe")
+        .toSet
+        .intersect(
+          Set(
+            "import language.experimental.safe",
+            "import language.experimental.separationChecking"
+          )
+        )
+        .size == 2
     }
     Steps.equal(unsafe, Vector.empty, "generated files without safe mode")
   }

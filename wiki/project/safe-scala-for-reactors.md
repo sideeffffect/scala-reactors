@@ -230,6 +230,15 @@ Mutation effects ([E40-E42](../../raw/scala/2026-12-08-typed-mutation-effects-ex
 `E | E2` in `flatMap` fails because `E2` becomes `Nothing` before a nested lambda is typed, while
 the contravariant intersection infers.
 
+Messages ([E43-E46](../../raw/scala/2026-12-08-separation-checking-messages-experiments.md)):
+immutable by default under separation checking (`in.get` is read-only); `in.take` gives a copy
+through `Copy[T]` (LF `mutable input`); `out.give(v)` sends without a copy, `v` is `consume`d.
+Both are extensions in `Ownership.scala` (separation checking in `Model.scala` rejects the engine's
+`var`s). Generated LF code imports `separationChecking`. 033 rules `ReceivedMessageIsReadOnly`,
+`UseAfterGiveRejected`, `TakeGivesPrivateCopy`. Limits: explicit field types for mutable message
+ports; a pure body cannot read an element of a received array (use `take`); `set` of a mutable
+value is not checked.
+
 Gotchas: unstable prefixes (`b(i).in`) keep a dealiasable member (`Up`) but not a bound on
 `Owner`; refinements must be spelled inline in `Channels.apply`; aliases named `Source`/`Parent`
 in `Reactor` shadow user classes. Explicit child field types drop `Enclosing`.
