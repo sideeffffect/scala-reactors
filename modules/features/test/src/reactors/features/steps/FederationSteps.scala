@@ -293,7 +293,8 @@ trait FederationSteps extends World:
     final class Bad extends Federation():
       val a = federate(FedPrograms.Relay())
       val b = federate(FedPrograms.Relay())
-      connect(a.reactor.out, b.reactor.in)
+      // `connect` does not compile here (a federate is not a typed child); the run-time check.
+      connectDynamic(Vector(a.reactor.out), Vector(b.reactor.in), false, None, physical = false)
     asmResult =
       try Right(Assembly.of(if badFederation then Bad() else federation()))
       catch case e: Exception => Left(e)

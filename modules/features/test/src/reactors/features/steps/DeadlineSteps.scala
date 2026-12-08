@@ -45,8 +45,8 @@ final class SameLevelProbe(d: Duration, deadline: Duration, slowHint: Option[Dur
     val out: Out[String] = outputNamed[String]("out", "String")
     reaction(t).named("first")(())
     reaction(t).effects(out).named("r")(out.set("on time")).deadline(deadline)(out.set("late"))
-  val a: A = childNamed("a", A())
-  val b: B = childNamed("b", B())
+  val a = childNamed("a", A())
+  val b = childNamed("b", B())
 
 /** LF test DeadlineZero.lf: a generator `timer t(0, 100 ms)` sends to a detector whose reaction has
   * `deadline(0)`. The body writes "on time", the handler "late".
@@ -60,8 +60,8 @@ final class DeadlineZeroProbe extends Reactor:
     val trigger: In[Int] = inputNamed[Int]("trigger", "Int")
     val out: Out[String] = outputNamed[String]("out", "String")
     reaction(trigger).effects(out)(out.set("on time")).deadline(Duration.Zero)(out.set("late"))
-  val g: Generator = childNamed("g", Generator())
-  val d: Detector = childNamed("d", Detector())
+  val g = childNamed("g", Generator())
+  val d = childNamed("d", Detector())
   connect(g.pulse, d.trigger)
 
 /** LF test DeadlineUpdateDecrease.lf: a reaction to `timer t(0, 50 ms)` with `deadline(100 ms)`. At
@@ -140,8 +140,8 @@ final class InferenceProbe(a: Option[Duration], b: Option[Duration], delay: Opti
     val in: In[Int] = inputNamed[Int]("in", "Int")
     private val r = reaction(in).named("b")(())
     b.foreach(d => r.deadlineHint(d))
-  val src: Src = childNamed("src", Src())
-  val dst: Dst = childNamed("dst", Dst())
+  val src = childNamed("src", Src())
+  val dst = childNamed("dst", Dst())
   delay match
     case Some(d) => connect(src.out, dst.in, d)
     case None    => connect(src.out, dst.in)
@@ -167,8 +167,8 @@ final class DeadlinePriorityProbe(inherited: Boolean, deadline: Boolean = true) 
       globalCnt -= 1
     }
     if deadline then r.deadline(100.sec)(())
-  val a: NoDeadline = childNamed("a", NoDeadline())
-  val b: WithDeadline = childNamed("b", WithDeadline())
+  val a = childNamed("a", NoDeadline())
+  val b = childNamed("b", WithDeadline())
 
 /** LF test DeadlineWithAfterDelay.lf: `a` sends 1 every 100 ms `after 100 ms` to `b` and increments
   * the shared counter; `b` (`deadline(100 sec)`) decrements it and writes it to `b.seen`. The delay
@@ -194,8 +194,8 @@ final class DeadlineAfterDelayProbe extends Reactor:
         seen.set(globalCnt)
       }
       .deadline(100.sec)(())
-  val a: Source = childNamed("a", Source())
-  val b: SinkWithDeadline = childNamed("b", SinkWithDeadline())
+  val a = childNamed("a", Source())
+  val b = childNamed("b", SinkWithDeadline())
   connect(a.out, b.in, 100.ms)
 
 /** LF test DeadlineWithBanks.lf: a bank `rp` of 4 reactors, each with `timer t(0, 100 ms)` and a
@@ -219,8 +219,8 @@ final class DeadlineBanksProbe extends Reactor:
   final class Sink(dead: Duration) extends Reactor:
     val in: In[Int] = inputNamed[Int]("in", "Int")
     reaction(in).named("r")(()).deadline(dead)(())
-  val rp: Bank[Member] = bankNamed("rp", 4)(Member(_))
-  val sinks: Vector[Sink] =
+  val rp = bankNamed("rp", 4)(Member(_))
+  val sinks =
     Vector(14, 12, 11, 13).zipWithIndex.map((d, i) => childNamed(s"s${i + 1}", new Sink(d.ms)))
   connectAll(Vector(rp.ports(_.out)), sinks.map(_.in), iterated = false, None, physical = false)
 
@@ -239,8 +239,8 @@ final class EqualDeadlineProbe extends Reactor:
   final class B extends Reactor:
     val t: Timer = timerNamed("t", Duration.Zero, None)
     reaction(t).named("r")(globalCnt += 1).deadline(10.ms)(())
-  val a: A = childNamed("a", A())
-  val b: B = childNamed("b", B())
+  val a = childNamed("a", A())
+  val b = childNamed("b", B())
 
 /** Steps of `features/009-deadlines`. */
 trait DeadlineSteps extends VirtualClockSteps:

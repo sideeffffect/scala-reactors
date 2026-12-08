@@ -365,19 +365,23 @@ object RandomNetworks:
       val e = spec.edges(k)
       nodes(e.to).ins(spec.inEdges(e.to).indexOf(e))
 
+    // The graph comes from data: connections are dynamic (the assembly checks them).
+    private def link(a: PortSet[?], b: PortSet[?], d: Option[Duration]): Unit =
+      val _ = connectDynamic(Vector(a), Vector(b), iterated = false, d, physical = false)
+
     order.foreach { k =>
       val (up, lca, down) = routes(k)
       if lca == scope then
         val src = up.lastOption.fold(source(k))(g => subs(g).xout(k))
         val dst = down.headOption.fold(sink(k))(g => subs(g).xin(k))
         spec.edges(k).delay match
-          case None    => connect(src, dst)
-          case Some(d) => connect(src, dst, d.ns)
+          case None    => link(src, dst, None)
+          case Some(d) => link(src, dst, Some(d.ns))
       val u = up.indexOf(scope)
-      if u >= 0 then connect(if u == 0 then source(k) else subs(up(u - 1)).xout(k), xout(k))
+      if u >= 0 then link(if u == 0 then source(k) else subs(up(u - 1)).xout(k), xout(k), None)
       val d = down.indexOf(scope)
       if d >= 0 then
-        connect(xin(k), if d == down.size - 1 then sink(k) else subs(down(d + 1)).xin(k))
+        link(xin(k), if d == down.size - 1 then sink(k) else subs(down(d + 1)).xin(k), None)
     }
 
   /** Composite `g<id>` of a nested network. */

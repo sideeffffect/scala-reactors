@@ -58,10 +58,18 @@ flowchart TB
 - **ConnectionAccepted**: the source is an input of the container or an output of a child. The
   destination is an output of the container or an input of a child. A destination has at most one
   source: one connection, or the reactions of one reactor.
-  - `connect(s.in, t.in)`: `main.s.in cannot be a source here`.
-  - `connect(a.out, b.out)`: `main.b.out cannot be a destination here`.
+
+  `connect`, `connectPhysical`, `broadcast` and `connectAll` check the direction, the level and
+  the value types at **compile time** (feature
+  [033](033-safe-dsl.md), rules `ConnectionLevelRejected` and `ConnectionTypeMismatchRejected`):
+  each port type carries its direction (`Dir`), its owner (`Owner`) and the owner's container
+  (`Up`, set by `child`, `bank` and `enclave`). `connectDynamic` takes untyped ends, for programs
+  built from data (the LF elaborator, random networks); the assembly checks it with the errors below.
+  The scenarios of this feature use `connectDynamic` to reach these run-time checks.
+  - `connectDynamic(Vector(s.in), Vector(t.in), ...)`: `main.s.in cannot be a source here`.
+  - `connect(a.out, b.out)` through `connectDynamic`: `main.b.out cannot be a destination here`.
   - two connections into `s.in`: `port main.s.in has 2 sources; at most one is allowed`.
-  - `connect(e.out, m.d.in)` (a grandchild's input): `main.m.d.in cannot be a destination here`.
+  - `e.out` to `m.d.in` (a grandchild's input): `main.m.d.in cannot be a destination here`.
     A connection never skips a level; the composite `m` must pass the value on.
 
 A composite passes a value down and up at the same tag (LF `Hierarchy.lf`, `SendingInside.lf`):

@@ -20,12 +20,12 @@ final class BankValueSource(value: Int) extends Reactor:
 
 /** At startup writes `10 * index + j` on each channel `j` of `out` that is in `only`. */
 final class BankMultiSource(index: Int, width: Int, only: Set[Int]) extends Reactor:
-  val out: Multi[Int] = multiportNamed("out", "Int", isInput = false, width, width.toString)
+  val out: MultiOut[Int] = multiOutputNamed("out", "Int", width, width.toString)
   reaction(startup).effects(out)(only.foreach(j => out(j).set(10 * index + j)))
 
 /** Reads a multiport: writes the channel values (`-` when absent) and the present channels. */
 final class BankGather(width: Int) extends Reactor:
-  val in: Multi[Int] = multiportNamed("in", "Int", isInput = true, width, width.toString)
+  val in: MultiIn[Int] = multiInputNamed("in", "Int", width, width.toString)
   val got: Out[String] = outputNamed("got", "String")
   val present: Out[String] = outputNamed("present", "String")
   reaction(in).effects(got, present) {
@@ -35,8 +35,8 @@ final class BankGather(width: Int) extends Reactor:
 
 /** A member of a mesh: sends `10 * idx + j` on channel `j`, writes what it receives. */
 final class BankNode(idx: Int, n: Int) extends Reactor:
-  val in: Multi[Int] = multiportNamed("in", "Int", isInput = true, n, n.toString)
-  val out: Multi[Int] = multiportNamed("out", "Int", isInput = false, n, n.toString)
+  val in: MultiIn[Int] = multiInputNamed("in", "Int", n, n.toString)
+  val out: MultiOut[Int] = multiOutputNamed("out", "Int", n, n.toString)
   val got: Out[String] = outputNamed("got", "String")
   reaction(startup).effects(out)((0 until n).foreach(j => out(j).set(10 * idx + j)))
   reaction(in).effects(got)(got.set(in.values.map(_.fold("-")(_.toString)).mkString(", ")))
@@ -49,33 +49,34 @@ final class BankTopology(
     gatherWidth: Int,
     broadcastIt: Boolean
 ) extends Reactor:
-  val b: Bank[Reactor] = bankNamed("b", width)(make)
-  val g: BankGather = childNamed("g", BankGather(gatherWidth))
-  if broadcastIt then broadcast(b.ports(port), g.in) else connect(b.ports(port), g.in)
+  val b = bankNamed("b", width)(make)
+  val g = childNamed("g", BankGather(gatherWidth))
+  // The port is chosen by the scenario: a dynamic connection (the assembly checks it).
+  val _ = connectDynamic(Vector(b.ports(port)), Vector(g.in), broadcastIt, None, physical = false)
 
 /** A bank of [[BankNode]]s connected to itself: `nodes.out -> interleaved(nodes.in)`. */
 final class BankMesh(n: Int) extends Reactor:
-  val nodes: Bank[BankNode] = bankNamed("nodes", n)(BankNode(_, n))
+  val nodes = bankNamed("nodes", n)(BankNode(_, n))
   connect(nodes.ports(_.out), interleaved(nodes.ports(_.in)))
 
 /** `k` copies of a random network in a bank, one level deeper. */
 final class BankOfNetworks(spec: NetSpec, k: Int) extends Reactor:
-  val b: Bank[RNet] = bankNamed("b", k)(_ => RNet(spec))
+  val b = bankNamed("b", k)(_ => RNet(spec))
 
 /** A child that holds a bank of [[BankUpstream.TestCount]]. */
 final class BankHolder extends Reactor:
-  val test: Bank[BankUpstream.TestCount] = bankNamed("test", 2)(_ => BankUpstream.TestCount())
+  val test = bankNamed("test", 2)(_ => BankUpstream.TestCount())
 
 /** A reaction that writes the inputs of the bank of its child [[BankHolder]]. */
 final class BankGrandchildWriter extends Reactor:
-  val h: BankHolder = childNamed("h", BankHolder())
+  val h = childNamed("h", BankHolder())
   reaction(startup).effects(h.test.ports(_.in))(h.test.members.foreach(_.in.set(1)))
 
 /** A reaction that writes the inputs of its child bank without declaring them. The compiler rejects
   * that for a static effect list; with `dynamicEffects` only the engine checks it.
   */
 final class BankUndeclaredWriter extends Reactor:
-  val test: Bank[BankUpstream.TestCount] = bankNamed("test", 2)(_ => BankUpstream.TestCount())
+  val test = bankNamed("test", 2)(_ => BankUpstream.TestCount())
   reaction(startup).dynamicEffects()(test.members.foreach(_.in.set(1)))
 
 /** Steps of `features/011-banks-and-multiports`. */

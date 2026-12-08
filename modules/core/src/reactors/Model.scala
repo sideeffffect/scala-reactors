@@ -36,11 +36,30 @@ object Element:
   /** Elements compare by identity. */
   given CanEqual[Element, Element] = CanEqual.derived
 
+/** Direction of a port set at the type level (see [[Reactor.Source]]). */
+@caps.assumeSafe
+sealed trait PortDirection
+@caps.assumeSafe
+final abstract class InputDir extends PortDirection
+@caps.assumeSafe
+final abstract class OutputDir extends PortDirection
+
 /** One or more port channels, in connection order. */
 @caps.assumeSafe
 sealed trait PortSet[T] extends TriggerRef with SourceRef with EffectRef:
   def channels: Vector[Port[T]]
   def width: Int = channels.size
+
+  /** [[InputDir]] or [[OutputDir]]; abstract if the direction is known only at run time. */
+  type Dir <: PortDirection
+
+  /** The reactor that owns the channels (for a bank: a reactor with the bank's parent). The
+    * declaring builders refine it, so that `connect` can check the level of hierarchy.
+    */
+  type Owner <: Reactor
+
+  /** The reactor that contains [[Owner]] (its [[Reactor.Enclosing]]). */
+  type Up
 
 /** Several channels, read and written by index: a multiport, the ports of a bank. */
 @caps.assumeSafe
@@ -49,13 +68,27 @@ sealed trait Channels[T] extends PortSet[T]:
   /** What else permits writing all channels (see [[Port.Group]]). */
   type Group
 
-  /** Channel `i`: declaring this set (or its [[Group]]) as an effect permits writing it. */
-  def apply(i: Int): Port[T] { type Group = Channels.this.Key & Channels.this.Group } =
-    channels(i).asInstanceOf[Port[T] { type Group = Channels.this.Key & Channels.this.Group }]
+  /** Channel `i`: declaring this set (or its [[Group]]) as an effect permits writing it. (The
+    * refinement is spelled out: an alias would not survive an unstable prefix such as `b(i).m`.)
+    */
+  def apply(i: Int): Port[T] {
+    type Group = Channels.this.Key & Channels.this.Group; type Dir = Channels.this.Dir
+    type Owner = Channels.this.Owner; type Up = Channels.this.Up
+  } =
+    channels(i).asInstanceOf[Port[T] {
+    type Group = Channels.this.Key & Channels.this.Group; type Dir = Channels.this.Dir
+    type Owner = Channels.this.Owner; type Up = Channels.this.Up
+  }]
 
   /** All channels, as [[apply]] gives them. */
-  def all: Vector[Port[T] { type Group = Channels.this.Key & Channels.this.Group }] =
-    channels.asInstanceOf[Vector[Port[T] { type Group = Channels.this.Key & Channels.this.Group }]]
+  def all: Vector[Port[T] {
+    type Group = Channels.this.Key & Channels.this.Group; type Dir = Channels.this.Dir
+    type Owner = Channels.this.Owner; type Up = Channels.this.Up
+  }] =
+    channels.asInstanceOf[Vector[Port[T] {
+    type Group = Channels.this.Key & Channels.this.Group; type Dir = Channels.this.Dir
+    type Owner = Channels.this.Owner; type Up = Channels.this.Up
+  }]]
 
   /** Values of all channels at the current tag. */
   def values(using c: Ctx[Nothing]): Vector[Option[T]] = channels.map(c.rc.read)
@@ -116,6 +149,7 @@ final class Input[T] private[reactors] (
     typeName: String,
     multiport: Option[(MultiPort[T], Int)] = None
 ) extends Port[T](name, owner, typeName, multiport):
+  type Dir = InputDir
   def isInput = true
 
 @caps.assumeSafe
@@ -125,6 +159,7 @@ final class Output[T] private[reactors] (
     typeName: String,
     multiport: Option[(MultiPort[T], Int)] = None
 ) extends Port[T](name, owner, typeName, multiport):
+  type Dir = OutputDir
   def isInput = false
 
 /** A multiport: `input[4] in: T`. */
@@ -154,6 +189,14 @@ final class BankPorts[T] private[reactors] (
     val channels: Vector[Port[T]]
 ) extends Channels[T]:
   type Key = this.type
+
+  /** LF `interleaved(b.out)`. */
+  def interleaved: Interleaved[T] {
+    type Dir = BankPorts.this.Dir; type Owner = BankPorts.this.Owner; type Up = BankPorts.this.Up
+  } =
+    Interleaved(this).asInstanceOf[Interleaved[T] {
+      type Dir = BankPorts.this.Dir; type Owner = BankPorts.this.Owner; type Up = BankPorts.this.Up
+    }]
   override def toString: String = s"${bank.name}.$portName"
 
 /** LF `interleaved(b.out)`: port-major order of a bank port set. */
@@ -569,23 +612,32 @@ final class MutationBuilder private[reactors] (
 final class Bank[R <: Reactor] private[reactors] (val name: String, ms: Vector[R]):
   def width: Int = ms.size
 
+  /** The reactor that declares the bank ([[Reactor.Enclosing]] of the members). */
+  type Enclosing
+
+  /** A member, as [[apply]] gives it. */
+  type MemberOf = R { type Member = Bank.this.type; type Enclosing = Bank.this.Enclosing }
+
   /** Member `i`: declaring a port set of this bank as an effect permits writing its ports. */
-  def apply(i: Int): R { type Member = Bank.this.type } = members(i)
+  def apply(i: Int): MemberOf = members(i)
 
   /** The members; see [[apply]]. */
-  def members: Vector[R { type Member = Bank.this.type }] =
-    ms.asInstanceOf[Vector[R { type Member = Bank.this.type }]]
+  def members: Vector[MemberOf] = ms.asInstanceOf[Vector[MemberOf]]
 
   /** The same port of every member, bank-major: LF `b.out`. Declared as an effect, it permits
     * writing the ports of the members (`b(i).out.set(v)`; the engine checks the port at run time).
     */
-  def ports[T](f: R => PortSet[T]): BankPorts[T] { type Key = Bank.this.type } =
+  def ports[T, D <: PortDirection](f: R => PortSet[T] { type Dir <: D }): BankPorts[T] {
+    type Key = Bank.this.type; type Dir = D; type Owner = MemberOf; type Up = Bank.this.Enclosing
+  } =
     val sets = ms.map(f)
     val portName = sets.headOption match
       case Some(p: Port[T] @unchecked)      => p.name
       case Some(m: MultiPort[T] @unchecked) => m.name
       case _                                => "?"
-    BankPorts(this, portName, sets.flatMap(_.channels)).asInstanceOf[BankPorts[T] { type Key = Bank.this.type }]
+    BankPorts(this, portName, sets.flatMap(_.channels)).asInstanceOf[BankPorts[T] {
+      type Key = Bank.this.type; type Dir = D; type Owner = MemberOf; type Up = Bank.this.Enclosing
+    }]
 
 /** A connection statement. Channels are paired at assembly. */
 @caps.assumeSafe
@@ -635,6 +687,20 @@ object Reactor:
   /** Reactors compare by identity. */
   given CanEqual[Reactor, Reactor] = CanEqual.derived
 
+  /** What `connect` in reactor `R` accepts as a source of values of type `T`: an input of `R` or
+    * an output of a child of `R` (one level of hierarchy, LF). Subtypes of `T` are accepted.
+    */
+  type Source[R <: Reactor, T] =
+    (PortSet[? <: T] { type Dir = InputDir; type Owner = R }) |
+      (PortSet[? <: T] { type Dir = OutputDir; type Up = R })
+
+  /** What `connect` in reactor `R` accepts as a destination of values of type `T`: an output of
+    * `R` or an input of a child of `R`.
+    */
+  type Target[R <: Reactor, T] =
+    (PortSet[T] { type Dir = OutputDir; type Owner = R }) |
+      (PortSet[T] { type Dir = InputDir; type Up = R })
+
 @caps.assumeSafe
 abstract class Reactor extends caps.Pure:
 
@@ -643,12 +709,28 @@ abstract class Reactor extends caps.Pure:
     */
   type Member
 
-  /** Types of declared ports: they keep [[Member]], so a bank member's ports can be written by a
-    * reaction that declares the bank's ports. Use them when a port `val` has an explicit type.
+  /** The reactor that contains this one, as seen through `child(r)` or `bank(i)`: then `connect`
+    * accepts the ports of this reactor in the parent. Abstract otherwise.
     */
-  type In[T] = Input[T] { type Group = Member }
-  type Out[T] = Output[T] { type Group = Member }
-  type Multi[T] = MultiPort[T] { type Group = Member }
+  type Enclosing
+
+  /** Types of declared ports: they keep [[Member]] (a bank member's ports can be written by a
+    * reaction that declares the bank's ports) and the owner (for `connect`). Use them when a port
+    * `val` has an explicit type.
+    */
+  type In[T] = Input[T] { type Group = Member; type Owner = Reactor.this.type; type Up = Enclosing }
+  type Out[T] = Output[T] { type Group = Member; type Owner = Reactor.this.type; type Up = Enclosing }
+  type MultiIn[T] = MultiPort[T] {
+    type Group = Member; type Dir = InputDir; type Owner = Reactor.this.type; type Up = Enclosing
+  }
+  type MultiOut[T] = MultiPort[T] {
+    type Group = Member; type Dir = OutputDir; type Owner = Reactor.this.type; type Up = Enclosing
+  }
+
+  /** A multiport whose direction is known only at run time: it cannot be a typed `connect` end. */
+  type Multi[T] = MultiPort[T] {
+    type Group = Member; type Owner = Reactor.this.type; type Up = Enclosing
+  }
 
   private var instName: String = "main"
   private var parentRef: Option[Reactor] = None
@@ -765,36 +847,44 @@ abstract class Reactor extends caps.Pure:
 
   // Ports
 
-  protected def input[T](using n: ValName, t: TypeName[T]): Input[T] { type Group = Member } =
-    inputNamed(n.value, t.value)
-  protected def output[T](using n: ValName, t: TypeName[T]): Output[T] { type Group = Member } =
-    outputNamed(n.value, t.value)
-  protected def multiInput[T](width: Int)(using
-      n: ValName,
-      t: TypeName[T]
-  ): MultiPort[T] { type Group = Member } =
-    multiportNamed(n.value, t.value, isInput = true, width, width.toString)
-  protected def multiOutput[T](width: Int)(using
-      n: ValName,
-      t: TypeName[T]
-  ): MultiPort[T] { type Group = Member } =
-    multiportNamed(n.value, t.value, isInput = false, width, width.toString)
+  protected def input[T](using n: ValName, t: TypeName[T]): In[T] = inputNamed(n.value, t.value)
+  protected def output[T](using n: ValName, t: TypeName[T]): Out[T] = outputNamed(n.value, t.value)
+  protected def multiInput[T](width: Int)(using n: ValName, t: TypeName[T]): MultiIn[T] =
+    multiInputNamed(n.value, t.value, width, width.toString)
+  protected def multiOutput[T](width: Int)(using n: ValName, t: TypeName[T]): MultiOut[T] =
+    multiOutputNamed(n.value, t.value, width, width.toString)
 
-  protected def inputNamed[T](name: String, typeName: String): Input[T] { type Group = Member } =
+  protected def inputNamed[T](name: String, typeName: String): In[T] =
     val p = Input[T](name, this, typeName)
-    add(Decl.PortDecl(p), p.asInstanceOf[Input[T] { type Group = Member }])
-  protected def outputNamed[T](name: String, typeName: String): Output[T] { type Group = Member } =
+    add(Decl.PortDecl(p), p.asInstanceOf[In[T]])
+  protected def outputNamed[T](name: String, typeName: String): Out[T] =
     val p = Output[T](name, this, typeName)
-    add(Decl.PortDecl(p), p.asInstanceOf[Output[T] { type Group = Member }])
+    add(Decl.PortDecl(p), p.asInstanceOf[Out[T]])
+  protected def multiInputNamed[T](
+      name: String,
+      typeName: String,
+      width: Int,
+      widthSource: String
+  ): MultiIn[T] =
+    multiportNamed[T](name, typeName, isInput = true, width, widthSource).asInstanceOf[MultiIn[T]]
+  protected def multiOutputNamed[T](
+      name: String,
+      typeName: String,
+      width: Int,
+      widthSource: String
+  ): MultiOut[T] =
+    multiportNamed[T](name, typeName, isInput = false, width, widthSource).asInstanceOf[MultiOut[T]]
+
+  /** A multiport whose direction is a run-time value (programs built from data). */
   protected def multiportNamed[T](
       name: String,
       typeName: String,
       isInput: Boolean,
       width: Int,
       widthSource: String
-  ): MultiPort[T] { type Group = Member } =
+  ): Multi[T] =
     val p = MultiPort[T](name, this, typeName, isInput, width, widthSource)
-    add(Decl.PortDecl(p), p.asInstanceOf[MultiPort[T] { type Group = Member }])
+    add(Decl.PortDecl(p), p.asInstanceOf[Multi[T]])
 
   // Timers and actions
 
@@ -1031,35 +1121,46 @@ abstract class Reactor extends caps.Pure:
 
   // Hierarchy
 
-  protected def child[R <: Reactor](r: R)(using n: ValName): R = childNamed(n.value, r)
+  /** A child of this reactor: its ports can be connected here ([[Reactor.Source]], [[Reactor.Target]]). */
+  protected def child[R <: Reactor](r: R)(using n: ValName): R { type Enclosing = Reactor.this.type } =
+    childNamed(n.value, r)
 
-  protected def childNamed[R <: Reactor](name: String, r: R): R =
+  protected def childNamed[R <: Reactor](name: String, r: R): R { type Enclosing = Reactor.this.type } =
     r.adopt(this, name, currentMode, None)
     add(Decl.ChildDecl(name, currentMode, Vector(r), bank = false), r)
+      .asInstanceOf[R { type Enclosing = Reactor.this.type }]
 
-  protected def bank[R <: Reactor](width: Int)(make: Int => R)(using n: ValName): Bank[R] =
+  protected def bank[R <: Reactor](width: Int)(make: Int => R)(using
+      n: ValName
+  ): Bank[R] { type Enclosing = Reactor.this.type } =
     bankNamed(n.value, width)(make)
 
-  protected def bankNamed[R <: Reactor](name: String, width: Int)(make: Int => R): Bank[R] =
+  protected def bankNamed[R <: Reactor](name: String, width: Int)(
+      make: Int => R
+  ): Bank[R] { type Enclosing = Reactor.this.type } =
     val ms = Vector.tabulate(width) { i =>
       val r = make(i)
       r.adopt(this, s"$name[$i]", currentMode, Some(i))
       r
     }
     add(Decl.ChildDecl(name, currentMode, ms, bank = true), Bank(name, ms))
+      .asInstanceOf[Bank[R] { type Enclosing = Reactor.this.type }]
 
   /** LF `@enclave c = new R()`: the child runs in its own enclave. */
-  protected def enclave[R <: Reactor](r: R)(using n: ValName): R = enclaveNamed(n.value, r)
+  protected def enclave[R <: Reactor](r: R)(using n: ValName): R { type Enclosing = Reactor.this.type } =
+    enclaveNamed(n.value, r)
 
   /** LF `@enclave @maxwait(d) c = new R()`. */
-  protected def enclave[R <: Reactor](r: R, maxwait: Duration)(using n: ValName): R =
+  protected def enclave[R <: Reactor](r: R, maxwait: Duration)(using
+      n: ValName
+  ): R { type Enclosing = Reactor.this.type } =
     enclaveNamed(n.value, r, Some(maxwait))
 
   protected def enclaveNamed[R <: Reactor](
       name: String,
       r: R,
       maxwait: Option[Duration] = None
-  ): R =
+  ): R { type Enclosing = Reactor.this.type } =
     r.enclaveFlag = true
     r.maxwaitOpt = maxwait
     childNamed(name, r)
@@ -1069,7 +1170,7 @@ abstract class Reactor extends caps.Pure:
       name: String,
       width: Int,
       maxwait: Option[Duration] = None
-  )(make: Int => R): Bank[R] =
+  )(make: Int => R): Bank[R] { type Enclosing = Reactor.this.type } =
     bankNamed(name, width) { i =>
       val r = make(i)
       r.enclaveFlag = true
@@ -1112,22 +1213,37 @@ abstract class Reactor extends caps.Pure:
 
   // Connections
 
-  protected def connect(from: PortSet[?], to: PortSet[?]): Connection =
-    connectAll(Vector(from), Vector(to), iterated = false, None, physical = false)
+  /** LF `from -> to`. Checked at compile time: the value types match (a subtype may flow to its
+    * supertype) and the connection spans one level of hierarchy ([[Reactor.Source]], [[Reactor.Target]]).
+    */
+  protected def connect[T](from: Reactor.Source[this.type, T], to: Reactor.Target[this.type, T]): Connection =
+    connectDynamic(Vector(from), Vector(to), iterated = false, None, physical = false)
 
   /** LF `from -> to after d`. */
-  protected def connect(from: PortSet[?], to: PortSet[?], after: Duration): Connection =
-    connectAll(Vector(from), Vector(to), iterated = false, Some(after), physical = false)
+  protected def connect[T](from: Reactor.Source[this.type, T], to: Reactor.Target[this.type, T], after: Duration): Connection =
+    connectDynamic(Vector(from), Vector(to), iterated = false, Some(after), physical = false)
 
   /** LF `from ~> to`: the tag comes from physical time at delivery. */
-  protected def connectPhysical(from: PortSet[?], to: PortSet[?]): Connection =
-    connectAll(Vector(from), Vector(to), iterated = false, None, physical = true)
+  protected def connectPhysical[T](from: Reactor.Source[this.type, T], to: Reactor.Target[this.type, T]): Connection =
+    connectDynamic(Vector(from), Vector(to), iterated = false, None, physical = true)
 
   /** LF `(from)+ -> to`: repeat the left side to fill the right side. */
-  protected def broadcast(from: PortSet[?], to: PortSet[?]): Connection =
-    connectAll(Vector(from), Vector(to), iterated = true, None, physical = false)
+  protected def broadcast[T](from: Reactor.Source[this.type, T], to: Reactor.Target[this.type, T]): Connection =
+    connectDynamic(Vector(from), Vector(to), iterated = true, None, physical = false)
 
-  protected def connectAll(
+  /** LF `a, b -> c, d`: lists of port sets, paired channel by channel. */
+  protected def connectAll[T](
+      from: Vector[Reactor.Source[this.type, T]],
+      to: Vector[Reactor.Target[this.type, T]],
+      iterated: Boolean,
+      after: Option[Duration],
+      physical: Boolean
+  ): Connection = connectDynamic(from, to, iterated, after, physical)
+
+  /** A connection for programs built from data: types and directions are not checked at compile
+    * time; the assembly still checks the directions.
+    */
+  protected def connectDynamic(
       from: Vector[PortSet[?]],
       to: Vector[PortSet[?]],
       iterated: Boolean,

@@ -62,6 +62,8 @@ flowchart LR
 | keep the context (in a state, a field, a closure) | lost writes, no error | compile error with capture checking; run time: `ReactorError` |
 | `var` or a mutable object in a reactor | allowed; not reset on restart | compile error in safe mode |
 | I/O, threads, casts, reflection in a body | allowed | compile error in safe mode |
+| connect an `Int` output to a `String` input | cast error in the reader | compile error: `Required: reactors.Reactor.Target[...]` |
+| reversed connection, one that skips a level, `connect` between federates | assembly error at start | compile error: `Required: reactors.Reactor.Source[...]` (assembly check kept for `connectDynamic`) |
 
 ## Effects: a contravariant context
 
@@ -140,6 +142,38 @@ generated port, action, state and supervisor field has an explicit type: safe mo
 field type that contains `Vector` ("needs an explicit type ... captures a root capability"). LF
 code throws `ReactorError` instead of `AssertionError`, which safe mode does not allow.
 
+## Connections
+
+`connect(from, to)` in reactor `R` takes `from: Reactor.Source[R, T]` and
+`to: Reactor.Target[R, T]`:
+
+```scala
+type Source[R, T] = PortSet[? <: T] { type Dir = InputDir;  type Owner = R }   // own input
+                  | PortSet[? <: T] { type Dir = OutputDir; type Up = R }      // child output
+type Target[R, T] = PortSet[T]      { type Dir = OutputDir; type Owner = R }   // own output
+                  | PortSet[T]      { type Dir = InputDir;  type Up = R }      // child input
+```
+
+```mermaid
+flowchart LR
+  decl["input[T] / output[T] / multiInput / multiOutput"] --> port["port type: Dir, Owner = this.type, Up = Enclosing"]
+  child["child(r) / bank(n)(...) / enclave(r)"] --> enc["r: R { type Enclosing = this.type }"]
+  enc --> seen["c.out: Up = this.type (as seen from c)"]
+  port --> check{"connect[T](from, to)"}
+  seen --> check
+  check -->|types and level match| ok[Connection]
+  check -->|otherwise| err[compile error]
+```
+
+- `T` comes from the destination; the source may carry a subtype.
+- The field types `In[T]`, `Out[T]`, `MultiIn[T]`, `MultiOut[T]` keep `Dir`, `Owner` and `Up`. An
+  explicit child type (`val c: Counter = child(...)`) drops `Enclosing`: leave child types
+  inferred.
+- `multiportNamed(..., isInput, ...)` (direction as a value) and `connectDynamic(...)` are for
+  programs built from data: the assembly checks them (003 `ConnectionAccepted`).
+- A federation's `connect` between federates does not compile: `federate(r)` gives no `Enclosing`;
+  use `link`.
+
 ## Deviations from upstream
 
 1. **Undeclared access is a compile error, by types.** Upstream code generators declare local
@@ -157,6 +191,9 @@ code throws `ReactorError` instead of `AssertionError`, which safe mode does not
    feeds them in through a physical action.
 4. **Safe mode for target code.** Upstream target code is plain C, C++, Rust or TypeScript. Safe
    mode rejects target code with `var`s, casts or I/O; LF examples use `State` and `ReactorError`.
+5. **Subtypes on connections.** A connection may carry a subtype of the destination's type.
+   Upstream compares type names (the TypeScript target uses assignability); readers only read, so
+   Scala's subtyping is sound here.
 
 The run-time close of the context is stricter than reactor-c, where a pointer to `self` kept after
 a reaction is undefined behaviour.

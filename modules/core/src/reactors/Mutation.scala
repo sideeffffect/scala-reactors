@@ -63,15 +63,16 @@ object Mutation:
   /** Deletes a child: its shutdown reactions run at the current tag; it is gone after the tag. */
   def delete(reactor: Reactor): Mutation[Unit] = change(Change.Delete(reactor))
 
-  def connect(from: PortSet[?], to: PortSet[?]): Mutation[Unit] =
+  /** Typed as `Reactor.connect`: the value types match. The assembly checks the direction. */
+  def connect[T](from: PortSet[? <: T], to: PortSet[T]): Mutation[Unit] =
     change(Change.Connect(from, to, None, physical = false))
 
   /** LF `from -> to after d`. */
-  def connect(from: PortSet[?], to: PortSet[?], after: Duration): Mutation[Unit] =
+  def connect[T](from: PortSet[? <: T], to: PortSet[T], after: Duration): Mutation[Unit] =
     change(Change.Connect(from, to, Some(after), physical = false))
 
   /** LF `from ~> to`. */
-  def connectPhysical(from: PortSet[?], to: PortSet[?]): Mutation[Unit] =
+  def connectPhysical[T](from: PortSet[? <: T], to: PortSet[T]): Mutation[Unit] =
     change(Change.Connect(from, to, None, physical = true))
 
   def disconnect(from: PortSet[?], to: PortSet[?]): Mutation[Unit] =

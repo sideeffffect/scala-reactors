@@ -216,8 +216,13 @@ final class RandomEnclaves(spec: NetSpec, delay: () => Unit = () => ()) extends 
   }
   spec.nodes.indices.foreach { j =>
     spec.inEdges(j).zipWithIndex.foreach { (e, c) =>
-      e.delay match
-        case None    => connect(nodes(e.from).out, nodes(j).ins(c))
-        case Some(d) => connect(nodes(e.from).out, nodes(j).ins(c), d.ns)
+      // The graph comes from data: a dynamic connection (the assembly checks it).
+      val _ = connectDynamic(
+        Vector(nodes(e.from).out),
+        Vector(nodes(j).ins(c)),
+        iterated = false,
+        e.delay.map(_.ns),
+        physical = false
+      )
     }
   }

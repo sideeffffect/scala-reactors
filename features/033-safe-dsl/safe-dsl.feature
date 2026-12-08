@@ -2,8 +2,8 @@ Feature: Safe DSL
   The core reactor DSL rejects misuse at compile time: an undeclared effect, an undeclared read,
   the state of another reactor, a context kept after the reaction, nondeterminism, and physical
   time in a logical reaction. In safe mode (every generated LF file) it also rejects hidden state
-  and I/O. At run time every context closes when its reaction ends, and effects that the compiler
-  cannot see are checked by the engine.
+  and I/O. Connections have typed ends (value type, direction, level). At run time every context
+  closes when its reaction ends, and effects that the compiler cannot see are checked by the engine.
   Spec: specs/033-safe-dsl.allium. Document: docs/features/033-safe-dsl.md.
 
   @obligation:rule-success.ContextClosedAfterReaction @obligation:rule-entity-creation.ContextClosedAfterReaction.1
@@ -370,3 +370,104 @@ Feature: Safe DSL
   @obligation:invariant.GeneratedCodeIsSafe
   Scenario: invariant GeneratedCodeIsSafe — every generated example file is compiled in safe mode
     Then every Scala file generated from the example LF files imports language.experimental.safe
+
+  @obligation:rule-success.ConnectionTypeMismatchRejected @obligation:rule-entity-creation.ConnectionTypeMismatchRejected.1
+  Scenario: rule ConnectionTypeMismatchRejected — a connection from an Int output to a String input does not compile
+    Given the safe source:
+      """
+      class Src extends Reactor:
+        val out = output[Int]
+
+      class Dst extends Reactor:
+        val in = input[String]
+
+      class Top extends Reactor:
+        val s = child(Src())
+        val d = child(Dst())
+        connect(s.out, d.in)
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "reactors.Reactor.Target"
+
+  @obligation:rule-failure.ConnectionTypeMismatchRejected.1 @obligation:rule-failure.ConnectionLevelRejected.1
+  Scenario: rule ConnectionTypeMismatchRejected and rule ConnectionLevelRejected — connections of matching types and levels compile
+    Given the safe source:
+      """
+      class Src extends Reactor:
+        val out = output[Int]
+        val many = multiOutput[Int](2)
+
+      class Dst extends Reactor:
+        val in = input[Int]
+        val any = input[Any]
+        val many = multiInput[Int](2)
+
+      class Mid extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        val d = child(Dst())
+        connect(in, d.in)
+        connect(in, out)
+
+      class Top extends Reactor:
+        val s = child(Src())
+        val m = child(Mid())
+        val b = bank(2)(_ => Dst())
+        connect(s.out, m.in, 1.ms)
+        connect(s.out, b(0).any)
+        connect(m.out, b(1).in)
+        connect(s.many, b.ports(_.many))
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.ConnectionLevelRejected @obligation:rule-entity-creation.ConnectionLevelRejected.1
+  Scenario: rule ConnectionLevelRejected — a connection from an input of a child does not compile
+    Given the safe source:
+      """
+      class Node extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+
+      class Top extends Reactor:
+        val a = child(Node())
+        val b = child(Node())
+        connect(a.in, b.in)
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "reactors.Reactor.Source"
+
+  @obligation:rule-success.ConnectionLevelRejected
+  Scenario: rule ConnectionLevelRejected — a connection from the output of a grandchild skips a level and does not compile
+    Given the safe source:
+      """
+      class Node extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+
+      class Mid extends Reactor:
+        val d = child(Node())
+
+      class Top extends Reactor:
+        val m = child(Mid())
+        val n = child(Node())
+        connect(m.d.out, n.in)
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "reactors.Reactor.Source"
+
+  @obligation:rule-success.ConnectionLevelRejected
+  Scenario: rule ConnectionLevelRejected — a plain connection between two federates does not compile
+    Given the safe source:
+      """
+      class Node extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+
+      class Fed extends Federation():
+        val a = federate(Node())
+        val b = federate(Node())
+        connect(a.reactor.out, b.reactor.in)
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "reactors.Reactor.Source"

@@ -120,7 +120,7 @@ final class ModeProbe(modes: Vector[ModeSteps.ModeDef], switches: Vector[ModeSte
 /** Drives a [[ModeProbe]] `m`: at each switch time, writes the indices of the switches due. */
 final class ModeProbeTop(modes: Vector[ModeSteps.ModeDef], switches: Vector[ModeSteps.Switch])
     extends Reactor:
-  val m: ModeProbe = childNamed("m", ModeProbe(modes, switches))
+  val m = childNamed("m", ModeProbe(modes, switches))
   switches.map(_.at).distinct.foreach { at =>
     val due = switches.indices.filter(switches(_).at == at).toVector
     val t = timerNamed(s"at_${at.toNanos}", at, None)
@@ -129,7 +129,7 @@ final class ModeProbeTop(modes: Vector[ModeSteps.ModeDef], switches: Vector[Mode
 
 /** A modal reactor whose reaction declares a mode of its child as a target. */
 final class ModeForeignTarget extends Reactor:
-  val c: ModeProbe =
+  val c =
     childNamed("c", ModeProbe(Vector(ModeSteps.ModeDef("x", initial = true)), Vector.empty))
   val a: Mode = modeNamed("a", initial = true)
   private val cx = c.decls.collectFirst { case Decl.ModeDecl(m) => m }.get
@@ -170,7 +170,7 @@ final class ModeOuter(historyReentry: Boolean) extends Reactor:
   }
 
 final class ModeNestedTop(historyReentry: Boolean) extends Reactor:
-  val outer: ModeOuter = childNamed("outer", ModeOuter(historyReentry))
+  val outer = childNamed("outer", ModeOuter(historyReentry))
   Vector(5 -> 1, 12 -> 2, 20 -> 3, 30 -> 4).foreach { (at, c) =>
     val t = timerNamed(s"cmd$c", at.ms, None)
     reaction(t).effects(outer.cmd)(outer.cmd.set(c))

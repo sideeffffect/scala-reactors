@@ -81,7 +81,7 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
       after: Option[Duration],
       physical: Boolean
   ): Unit =
-    val _ = connectAll(l, r, iterated, after, physical)
+    val _ = connectDynamic(l, r, iterated, after, physical)
 
   def addReaction(
       label: Option[String],
@@ -368,7 +368,11 @@ final class Elaborator(prog: LfProgram):
           case Some(Left(child)) => child.ports.get(ref.variable)
           case Some(Right(bank)) =>
             if bank.members.forall(_.ports.contains(ref.variable)) then
-              Some(bank.ports[Any](m => m.ports(ref.variable).asInstanceOf[PortSet[Any]]))
+              Some(
+                bank.ports[Any, PortDirection](m =>
+                  m.ports(ref.variable).asInstanceOf[PortSet[Any]]
+                )
+              )
             else None
           case None => None
     val result = found.map { ps =>

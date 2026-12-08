@@ -196,13 +196,24 @@ declaring it (`reaction(a) -> out, late` now).
   stay as backstop. Recorded as deviations in [033](../../docs/features/033-safe-dsl.md).
 - Open: separation checking for two reactions of one reactor; report the `Vector` refinement
   quirk (E30) upstream; typed effects for `Mutation.effects`.
-- Found (2026-12-08, probe with `scala-cli` against `out/core/compile.dest/classes`): `connect`,
-  `connectPhysical`, `broadcast` take `PortSet[?]`, so `connect(s.out /* Output[Int] */, d.in /*
-  Input[String] */)` and a reversed `connect(d.in, s.out)` both compile; `Assembly.scala` has no
-  element-type check. Candidate fix: `connect[T](from: PortSet[? <: T], to: PortSet[T])`.
-- Candidates (not done): immutable payloads across reactors (upstream: LF `mutable input`,
-  reactor-cpp `ImmutableValuePtr`); `Codec` required by type on federated connections;
-  connection direction by `Group`/`Member` types; opaque physical-time type (today `Long`).
+- Decision (owner, 2026-12-08): implement typed connections, direction by types (assembly check
+  kept), immutable messages (both `mutableInput` copies and `consume`), codec derivation, opaque
+  physical time, typed mutation effects and separation checking, all in PR #8.
+
+## Typed Connections (2026-12-08)
+
+[Experiments E34–E37](../../raw/scala/2026-12-08-typed-connections-experiments.md).
+
+| Item | Design | Code |
+|------|--------|------|
+| value types | `connect[T](from: Source[this.type, T], to: Target[this.type, T])`; a subtype flows to its supertype | `Model.scala` `Reactor.connect`, `object Reactor` `Source`/`Target` |
+| direction, level | `PortSet` members `Dir`, `Owner`, `Up`; `child`/`bank`/`enclave` give `Enclosing = this.type` | `Model.scala` `PortSet`, `Reactor.In`/`Out`/`MultiIn`/`MultiOut` |
+| dynamic | `connectDynamic` and `multiportNamed(isInput)` untyped; the assembly checks | `Reactor.connectDynamic`; `Elaborator.addConnection` |
+| generated code | `multiInputNamed`/`multiOutputNamed`, field types `MultiIn`/`MultiOut`, shadowed aliases expanded with `Body.this.type` | `ScalaGenerator.dsl` |
+
+Gotchas: unstable prefixes (`b(i).in`) keep a dealiasable member (`Up`) but not a bound on
+`Owner`; refinements must be spelled inline in `Channels.apply`; aliases named `Source`/`Parent`
+in `Reactor` shadow user classes. Explicit child field types drop `Enclosing`.
 
 ## See Also
 

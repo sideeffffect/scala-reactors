@@ -974,3 +974,10 @@
 
 ## [2026-12-08] lint | connections note: 0 errors, 0 auto-fixed
 - Script: `python3 scripts/wiki-lint.py` clean. Heuristic: no contradiction; the note is in the open list.
+
+## [2026-12-08] ingest | typed connections experiments
+- Raw: `raw/scala/2026-12-08-typed-connections-experiments.md` (E34–E37). Updated: Safe Scala for scala-reactors (section Typed Connections, owner decision).
+- Code: `connect` typed by `Reactor.Source`/`Target` (value type, direction, level); `connectDynamic` untyped; 033 rules ConnectionTypeMismatchRejected, ConnectionLevelRejected; 003 notes the compile-time check.
+
+## [2026-12-08] lint | typed connections: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean. Heuristic: the open-question list of Safe Scala for scala-reactors no longer lists typed connections as a candidate; no contradiction with 003.

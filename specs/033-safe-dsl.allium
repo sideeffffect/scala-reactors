@@ -15,6 +15,9 @@
 --      `@physical`), and deadline, tardy and watchdog handlers. Upstream allows it everywhere.
 --   3. Random numbers, the system clock and threads are compile errors in a reaction body, with no
 --      escape hatch. Upstream allows them; they break determinism.
+--   4. A connection may carry a subtype of the destination's value type. Upstream compares the type
+--      names (the TypeScript target uses assignability); Scala's subtyping is sound here because
+--      readers only read.
 -- Sources: Scala 3 reference, safe mode and capture checking (raw/scala/2026-02-24-scala3-ref-
 -- safe-mode.md, raw/scala/2026-12-07-scala3-ref-cc-howto-polymorphism-scoped.md); Odersky et al.
 -- 2026 "Tracking Capabilities for Safer Agents" (raw/scala/2026-03-01-arxiv-tracking-capabilities-
@@ -165,6 +168,26 @@ rule ForeignStateRejected {
     when: Compiled(source)
     requires: uses_state_of_another_reactor(source)
     ensures: Compilation.created(source: source, accepted: false, error: "state of another reactor")
+}
+
+-- `connect`, `connectPhysical`, `broadcast` and `connectAll` take typed ends: the values of the
+-- source conform to the value type of the destination (a subtype flows to its supertype). Before,
+-- the ends were `PortSet[?]`: a mismatch compiled and failed in the reader with a cast error.
+rule ConnectionTypeMismatchRejected {
+    when: Compiled(source)
+    requires: connects_mismatched_types(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "reactors.Reactor.Target")
+}
+
+-- A connection spans one level of hierarchy (003 rule ConnectionAccepted), by types: a source is
+-- an input of this reactor (`Owner = this.type`) or an output of a child (`Up = this.type`; `child`,
+-- `bank` and `enclave` set it); a destination is an output of this reactor or an input of a child.
+-- A reversed connection, one that skips a level, and a `connect` between federates do not compile.
+-- `connectDynamic` (programs built from data) leaves the check to the assembly (003).
+rule ConnectionLevelRejected {
+    when: Compiled(source)
+    requires: connects_across_levels(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "reactors.Reactor.Source")
 }
 
 ------------------------------------------------------------

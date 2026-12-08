@@ -25,20 +25,20 @@ final class MutTwiceNamed extends Reactor:
 
 /** A static child that contains a worker; at startup, the mutation deletes that grandchild. */
 final class MutHolder extends Reactor:
-  val w: Worker = childNamed("w", Worker(1))
+  val w = childNamed("w", Worker(1))
 
 final class MutDeleteGrandchild extends Reactor:
-  val h: MutHolder = childNamed("h", MutHolder())
+  val h = childNamed("h", MutHolder())
   mutation(startup)(_ => Mutation.delete(h.w))
 
 /** A child with a child of its own (a [[Worker]]) and a shutdown reaction. */
 final class MutDeepHolder extends Reactor:
-  val w: Worker = childNamed("w", Worker(7))
+  val w = childNamed("w", Worker(7))
   reaction(shutdown).named("on_shutdown")(())
 
 /** At 10 ms, the mutation deletes `h`, which contains `h.w`; a timer keeps the program to 30 ms. */
 final class MutDeleteSubtree extends Reactor:
-  val h: MutDeepHolder = childNamed("h", MutDeepHolder())
+  val h = childNamed("h", MutDeepHolder())
   private val t = timerNamed("t", 10.ms, None)
   mutation(t)(_ => Mutation.delete(h))
   private val k = timerNamed("k", 30.ms, None)
@@ -46,13 +46,13 @@ final class MutDeleteSubtree extends Reactor:
 
 /** At startup, the mutation deletes a member of a static bank. */
 final class MutDeleteBankMember extends Reactor:
-  val b: Bank[Worker] = bankNamed("b", 2)(Worker(_))
+  val b = bankNamed("b", 2)(Worker(_))
   mutation(startup)(_ => Mutation.delete(b(0)))
 
 /** A ticker feeds worker `s`; at startup a new worker is connected to `s.in` too. */
 final class MutSecondSource extends Reactor:
-  val g: Ticker = childNamed("g", Ticker(10.ms))
-  val s: Worker = childNamed("s", Worker(1))
+  val g = childNamed("g", Ticker(10.ms))
+  val s = childNamed("s", Worker(1))
   connect(g.out, s.in)
   mutation(startup) { _ =>
     Mutation.create("w", Worker(2)).flatMap(w => Mutation.connect(w.out, s.in))
@@ -60,8 +60,8 @@ final class MutSecondSource extends Reactor:
 
 /** At startup, disconnects a connection that does not exist. */
 final class MutDisconnectMissing extends Reactor:
-  val g: Ticker = childNamed("g", Ticker(10.ms))
-  val s: Worker = childNamed("s", Worker(1))
+  val g = childNamed("g", Ticker(10.ms))
+  val s = childNamed("s", Worker(1))
   mutation(startup)(_ => Mutation.disconnect(g.out, s.in))
 
 /** A container whose structure the "for any" property changes from outside. */
@@ -74,7 +74,7 @@ final class MutContainer extends Reactor:
   */
 final class MutScript(ops: Vector[MutationSteps.Op]) extends Reactor:
   import MutationSteps.Op
-  val g: Ticker = childNamed("g", Ticker(5.ms))
+  val g = childNamed("g", Ticker(5.ms))
   private val t = timerNamed("t", Duration.Zero, Some(5.ms))
   private val step = stateNamed[Int]("step", () => 0, false, "Int", "0")
   private val live = stateNamed[Vector[Worker]]("live", () => Vector.empty, false, "Vector", "")
@@ -231,7 +231,7 @@ trait MutationSteps extends World:
   Given("""a mutation triggered by an output of a contained reactor""") { () =>
     program = Some { () =>
       new Reactor:
-        val g: Ticker = childNamed("g", Ticker(10.ms))
+        val g = childNamed("g", Ticker(10.ms))
         mutation(g.out)(_ => Mutation.unit)
     }
   }

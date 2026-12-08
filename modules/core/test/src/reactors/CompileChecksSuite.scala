@@ -95,6 +95,7 @@ class CompileChecksSuite extends munit.FunSuite:
     accepts(safe("""
       |class Worker extends Reactor:
       |  val in = input[Int]
+      |  val slow = input[Long]
       |  val out = output[Int]
       |  val alarm = logicalAction[Int]()
       |  val dog = watchdog(10.ms, alarm) { alarm.schedule(1) }
@@ -113,7 +114,7 @@ class CompileChecksSuite extends munit.FunSuite:
       |  val w = enclave(Worker(), 5.ms)
       |  val s = supervise(Strategy.oneForOne.on(FaultKind.Crashed, Directive.Restart), w)
       |  val sensor = child(Sensor())
-      |  connectPhysical(sensor.lag, w.in)
+      |  connectPhysical(sensor.lag, w.slow)
       |  reaction(startup).effects(spawn) { spawn.schedule(0) }
       |  reaction(s.faults) { val _ = s.faults.get.size }
       |  mutation(spawn) { v =>
@@ -404,7 +405,7 @@ class CompileChecksSuite extends munit.FunSuite:
       val out = output[Int]
       val r = reaction(in).effects(out) { out.set(in.get * 2) }
       val d = reaction(in)(()).deadline(1.ms) { requestStop() }
-    val d = Doubler()
+    val d = new Doubler()
     assertEquals(d.r.body.source, "out.set(in.get * 2)")
     assertEquals(d.d.deadline.flatMap(_.handler).map(_.source), Some("requestStop()"))
   }

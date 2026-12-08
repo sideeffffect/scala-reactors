@@ -27,7 +27,10 @@ extension (n: Int)
   def weeks: Duration = Duration.nanos(n * 604800000000000L)
 
 /** Interleaves the ports of a bank: channel `p` of each member in turn (LF `interleaved(...)`). */
-def interleaved[T](ps: BankPorts[T]): Interleaved[T] = Interleaved(ps)
+def interleaved[T](ps: BankPorts[T]): Interleaved[T] {
+  type Dir = ps.Dir; type Owner = ps.Owner; type Up = ps.Up
+} =
+  ps.interleaved
 
 extension (a: Action[Unit])
   def schedule()(using c: Ctx[a.type]): Unit = c.rc.schedule(a, (), Duration.Zero)

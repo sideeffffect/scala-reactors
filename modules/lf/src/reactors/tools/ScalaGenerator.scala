@@ -356,14 +356,19 @@ object ScalaGenerator:
     private var typeNames = Set.empty[String]
 
     /** The DSL type `name[t]` (`In`, `Action`, ...) of a field, expanded if a type parameter
-      * shadows `name`: `In`, `Out` and `Multi` are aliases in `Reactor`, the others are in package
-      * `reactors`.
+      * shadows `name`: `In`, `Out`, `MultiIn` and `MultiOut` are aliases in `Reactor` (the body of
+      * a generated reactor is trait `Body`), the others are in package `reactors`.
       */
     private def dsl(name: String, t: String): String =
-      val full = Map("In" -> "Input", "Out" -> "Output", "Multi" -> "MultiPort")
+      val own = s"type Group = Member; type Owner = Body.this.type; type Up = Enclosing"
+      val full = Map(
+        "In" -> s"reactors.Input[$t] { $own }",
+        "Out" -> s"reactors.Output[$t] { $own }",
+        "MultiIn" -> s"reactors.MultiPort[$t] { $own; type Dir = reactors.InputDir }",
+        "MultiOut" -> s"reactors.MultiPort[$t] { $own; type Dir = reactors.OutputDir }"
+      )
       if !typeNames(name) then s"$name[$t]"
-      else
-        full.get(name).fold(s"reactors.$name[$t]")(c => s"reactors.$c[$t] { type Group = Member }")
+      else full.getOrElse(name, s"reactors.$name[$t]")
 
     /** The federates of the `federated reactor` being generated, by name. */
     private var federates = Map.empty[String, ast.Instantiation]
@@ -686,9 +691,11 @@ object ScalaGenerator:
           line(ind, s"val ${ident(n)}: $ft = $f[$st](${lit(n)}, $lfT)")
         case Some(ws) =>
           val (e, src) = widthExpr(ws, pos, s)
+          val (ft, f) =
+            if isInput then ("MultiIn", "multiInputNamed") else ("MultiOut", "multiOutputNamed")
           line(
             ind,
-            s"val ${ident(n)}: ${dsl("Multi", st)} = multiportNamed[$st](${lit(n)}, $lfT, $isInput, $e, ${lit(src)})"
+            s"val ${ident(n)}: ${dsl(ft, st)} = $f[$st](${lit(n)}, $lfT, $e, ${lit(src)})"
           )
 
     private def instance(ind: Int, i: ast.Instantiation): Unit =

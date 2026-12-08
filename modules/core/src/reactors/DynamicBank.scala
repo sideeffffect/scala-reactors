@@ -15,8 +15,8 @@ trait Responder[O] extends Reactor:
 @caps.assumeSafe
 final class DynamicBank[I, O](capacity: Int, make: I => Responder[O]) extends Reactor:
   require(capacity > 0, "capacity must be positive")
-  val in: Input[I] = input[I]
-  val out: Output[Vector[O]] = output[Vector[O]]
+  val in: In[I] = input[I]
+  val out: Out[Vector[O]] = output[Vector[O]]
   val gather: DynamicBank.Gather[O] = child(DynamicBank.Gather[O](capacity))
   private val release = logicalAction[Vector[Int]]()
   private val slots = state(Vector.fill[Option[Responder[O]]](capacity)(None))
@@ -60,8 +60,8 @@ object DynamicBank:
 
   /** Collects the responses of the slots of a [[DynamicBank]], in slot order. */
   final class Gather[O](capacity: Int) extends Reactor:
-    val in: MultiPort[O] = multiInput[O](capacity)
-    val out: Output[Vector[(Int, O)]] = output[Vector[(Int, O)]]
+    val in: MultiIn[O] = multiInput[O](capacity)
+    val out: Out[Vector[(Int, O)]] = output[Vector[(Int, O)]]
     reaction(in).effects(out) {
       out.set(in.presentChannels.map(i => i -> in(i).get))
     }

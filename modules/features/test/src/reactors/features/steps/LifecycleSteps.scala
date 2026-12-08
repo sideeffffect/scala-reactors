@@ -52,8 +52,8 @@ final class TimeoutZeroProbe extends Reactor:
     val bye: Out[Int] = outputNamed[Int]("bye", "Int")
     reaction(in).effects(seen)(seen.set(in.get))
     reaction(shutdown).effects(bye)(bye.set(1))
-  val c: Consumer = childNamed("c", Consumer())
-  val s: LoopedActionSender = childNamed("s", LoopedActionSender(10, 1.ms))
+  val c = childNamed("c", Consumer())
+  val s = childNamed("s", LoopedActionSender(10, 1.ms))
   connect(s.out, c.in)
 
 /** LF test `StopZero.lf`: a sender with `timer t(0, 1 us)` and `logical action act` sends 42,
@@ -80,8 +80,8 @@ final class StopZeroProbe extends Reactor:
     val bye: Out[Int] = outputNamed[Int]("bye", "Int")
     reaction(in)(if elapsedTag == Tag(0, 0) then requestStop())
     reaction(shutdown).effects(bye)(bye.set(1))
-  val s: Sender = childNamed("s", Sender())
-  val r: Receiver = childNamed("r", Receiver())
+  val s = childNamed("s", Sender())
+  val r = childNamed("r", Receiver())
   connect(s.out, r.in)
 
 object LifecycleSteps:

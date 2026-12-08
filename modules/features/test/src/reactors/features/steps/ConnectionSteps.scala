@@ -68,17 +68,20 @@ object ConnectionSteps:
     connect(e.out, m.in)
     connect(m.out, r.in)
 
+  // The misdirected connections below do not compile with `connect` (typed ends); they test the
+  // run-time check of the assembly through `connectDynamic`.
+
   /** Connects to the input of a grandchild: skips a level of hierarchy. */
   final class ToGrandchild extends Reactor:
     val e = child(Emit(1))
     val m = child(Middle())
-    connect(e.out, m.d.in)
+    connectDynamic(Vector(e.out), Vector(m.d.in), iterated = false, None, physical = false)
 
   /** Connects from the output of a grandchild: skips a level of hierarchy. */
   final class FromGrandchild extends Reactor:
     val m = child(Middle())
     val s = child(Sink())
-    connect(m.d.out, s.in)
+    connectDynamic(Vector(m.d.out), Vector(s.in), iterated = false, None, physical = false)
 
   /** Two reactions write `out` at one tag (1, then 2); `out -> r.in after 1 ms`. */
   final class TwoWrites extends Reactor:
@@ -94,17 +97,17 @@ object ConnectionSteps:
   final class InputAsSource extends Reactor:
     val s = child(Sink())
     val t = child(Sink())
-    connect(s.in, t.in)
+    connectDynamic(Vector(s.in), Vector(t.in), iterated = false, None, physical = false)
 
   final class Backwards extends Reactor:
     val a = child(Emit(1))
     val s = child(Sink())
-    connect(s.in, a.out)
+    connectDynamic(Vector(s.in), Vector(a.out), iterated = false, None, physical = false)
 
   final class OutputAsDestination extends Reactor:
     val a = child(Emit(1))
     val b = child(Emit(2))
-    connect(a.out, b.out)
+    connectDynamic(Vector(a.out), Vector(b.out), iterated = false, None, physical = false)
 
   final class TwoSources extends Reactor:
     val a = child(Emit(1))

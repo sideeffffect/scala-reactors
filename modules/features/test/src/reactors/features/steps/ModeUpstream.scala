@@ -40,7 +40,7 @@ object ModeUpstream:
   final class FeederMain(viaReaction: Boolean) extends Reactor:
     val seen: Out[Int] = outputNamed("seen", "Int")
     private val stepper = timerNamed("stepper", 500.ms, Some(500.ms))
-    val m: Feeder = childNamed("m", Feeder(viaReaction))
+    val m = childNamed("m", Feeder(viaReaction))
     reaction(stepper).effects(m.next)(m.next.set(true))
     reaction(m.count).effects(seen)(seen.set(m.count.get))
 
@@ -52,7 +52,7 @@ object ModeUpstream:
     val count: Out[Int] = outputNamed("count", "Int")
     private val one = modeNamed("One", initial = true)
     private val two = modeNamed("Two", initial = false)
-    private def feed(c: Counter): Unit =
+    private def feed(c: Counter { type Enclosing = FeederClash.this.type }): Unit =
       if second == "reaction" then reaction(c.value).effects(count)(count.set(c.value.get))
       else connect(c.value, count)
     inMode(one) {
@@ -65,7 +65,7 @@ object ModeUpstream:
     if where == "outside" then feed(childNamed("counter2", Counter(100.ms)))
 
   final class FeederClashMain(where: String, second: String) extends Reactor:
-    val m: FeederClash = childNamed("m", FeederClash(where, second))
+    val m = childNamed("m", FeederClash(where, second))
 
   /** `ModalStartupShutdown`: startup, reset and shutdown in modes; `Four` re-enters itself.
     * Reactions that only switch are named `switch_*`.
@@ -105,7 +105,7 @@ object ModeUpstream:
 
   final class StartupShutdownMain extends Reactor:
     private val stepper = timerNamed("stepper", 500.ms, Some(500.ms))
-    val m: StartupShutdown = childNamed("m", StartupShutdown())
+    val m = childNamed("m", StartupShutdown())
     reaction(stepper).effects(m.next)(m.next.set(true))
 
   /** `Producer` of `ModalAfter`: timer `t(0, 750 ms)`. */
@@ -139,7 +139,7 @@ object ModeUpstream:
 
   final class AfterMain extends Reactor:
     private val stepper = timerNamed("stepper", 1000.ms, Some(1000.ms))
-    val m: After = childNamed("m", After())
+    val m = childNamed("m", After())
     reaction(stepper).effects(m.next)(m.next.set(true))
 
   /** `ModalCycleBreaker`: `out -> in2` outside; `reaction(in2)` of mode `Two` is declared before
@@ -163,16 +163,16 @@ object ModeUpstream:
 
   final class CycleBreakerMain extends Reactor:
     val seen: Out[Int] = outputNamed("seen", "Int")
-    val counter: Counter = childNamed("counter", Counter(100.ms, resetState = false))
-    val m: CycleBreaker = childNamed("m", CycleBreaker())
+    val counter = childNamed("counter", Counter(100.ms, resetState = false))
+    val m = childNamed("m", CycleBreaker())
     connect(counter.value, m.in1)
     connect(m.out, m.in2)
     reaction(m.out).effects(seen)(seen.set(m.out.get))
 
   /** `Destination` of `ModalMultiport`: echoes each present channel. */
   final class Destination(n: Int) extends Reactor:
-    val req: Multi[Int] = multiportNamed("req", "Int", isInput = true, n, n.toString)
-    val rsp: Multi[Int] = multiportNamed("rsp", "Int", isInput = false, n, n.toString)
+    val req: MultiIn[Int] = multiInputNamed("req", "Int", n, n.toString)
+    val rsp: MultiOut[Int] = multiOutputNamed("rsp", "Int", n, n.toString)
     reaction(req).effects(rsp)(req.channels.indices.foreach { i =>
       req(i).getOption.foreach(v => rsp(i).set(v))
     })
@@ -180,8 +180,8 @@ object ModeUpstream:
   /** `Source` of `ModalMultiport`: writes `i` on channel `i` every 1 ms; `got` lists the replies.
     */
   final class Source(n: Int) extends Reactor:
-    val req: Multi[Int] = multiportNamed("req", "Int", isInput = false, n, n.toString)
-    val rsp: Multi[Int] = multiportNamed("rsp", "Int", isInput = true, n, n.toString)
+    val req: MultiOut[Int] = multiOutputNamed("req", "Int", n, n.toString)
+    val rsp: MultiIn[Int] = multiInputNamed("rsp", "Int", n, n.toString)
     val got: Out[String] = outputNamed("got", "String")
     private val t = timerNamed("t", Duration.Zero, Some(1.ms))
     reaction(t).effects(req)((0 until n).foreach(i => req(i).set(i)))
@@ -191,8 +191,8 @@ object ModeUpstream:
     * routes the multiport through its own destination (bank); startup switches to `DST_2`.
     */
   final class Selector(n: Int, bank: Int) extends Reactor:
-    val inReq: Multi[Int] = multiportNamed("in_req", "Int", isInput = true, n, n.toString)
-    val outRsp: Multi[Int] = multiportNamed("out_rsp", "Int", isInput = false, n, n.toString)
+    val inReq: MultiIn[Int] = multiInputNamed("in_req", "Int", n, n.toString)
+    val outRsp: MultiOut[Int] = multiOutputNamed("out_rsp", "Int", n, n.toString)
     private val dst1Mode = modeNamed("DST_1", initial = true)
     private val dst2Mode = modeNamed("DST_2", initial = false)
     private def route(name: String): Unit =
@@ -211,8 +211,8 @@ object ModeUpstream:
     inMode(dst2Mode)(route("dst2"))
 
   final class MultiportMain(n: Int, bank: Int) extends Reactor:
-    val src: Source = childNamed("src", Source(n))
-    val sel: Selector = childNamed("sel", Selector(n, bank))
+    val src = childNamed("src", Source(n))
+    val sel = childNamed("sel", Selector(n, bank))
     connect(src.req, sel.inReq)
     connect(sel.outRsp, src.rsp)
 
@@ -255,8 +255,8 @@ object ModeUpstream:
   /** `BanksModalStateReset`: two banks of two modal reactors. */
   final class BanksStateResetMain extends Reactor:
     private val stepper = timerNamed("stepper", 1000.ms, Some(1000.ms))
-    val reset1: Bank[StateReset] = bankNamed("reset1", 2)(_ => StateReset(auto = false))
-    val reset2: Bank[StateReset] = bankNamed("reset2", 2)(_ => StateReset(auto = true))
+    val reset1 = bankNamed("reset1", 2)(_ => StateReset(auto = false))
+    val reset2 = bankNamed("reset2", 2)(_ => StateReset(auto = true))
     reaction(stepper).effects(reset1.ports(_.next))(reset1.members.foreach(_.next.set(true)))
     reaction(stepper).effects(reset2.ports(_.next))(reset2.members.foreach(_.next.set(true)))
 
@@ -282,7 +282,7 @@ object ModeUpstream:
 
   final class WatchdogMain extends Reactor:
     private val t = timerNamed("t", Duration.Zero, Some(100.ms))
-    val m: Arbitrator = childNamed("m", Arbitrator())
+    val m = childNamed("m", Arbitrator())
     reaction(t).effects(m.in1, m.in2) {
       m.in1.set(0.0)
       m.in2.set(0.0)
