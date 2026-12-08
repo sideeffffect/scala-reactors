@@ -45,7 +45,7 @@ Feature: Safe DSL
 
       class Sensor extends Reactor:
         val a = physicalAction[Int]()
-        val lag = output[Long]
+        val lag = output[Duration]
         physicalReaction(a).effects(lag) { lag.set(physicalNow - physicalTime) }
       """
     When the source is compiled
@@ -305,7 +305,7 @@ Feature: Safe DSL
       """
       class Clocked extends Reactor:
         val t = timer()
-        val out = output[Long]
+        val out = output[PhysicalTime]
         reaction(t).effects(out) { out.set(physicalNow) }
       """
     When the source is compiled
@@ -317,7 +317,7 @@ Feature: Safe DSL
       """
       class Busy extends Reactor:
         val t = timer()
-        val out = output[Long]
+        val out = output[PhysicalTime]
         val w = watchdog(1.ms) { sleep(1.ms) }
         reaction(t).effects(out).withPhysicalTime {
           sleep(1.ms)
@@ -471,3 +471,32 @@ Feature: Safe DSL
       """
     When the source is compiled
     Then compilation fails with an error that mentions "reactors.Reactor.Source"
+
+  @obligation:rule-success.PhysicalTimeIsNotLogicalTime @obligation:rule-entity-creation.PhysicalTimeIsNotLogicalTime.1
+  Scenario: rule PhysicalTimeIsNotLogicalTime — physical time minus a raw logical time does not compile
+    Given the safe source:
+      """
+      class Lag extends Reactor:
+        val t = timer()
+        val out = output[Long]
+        reaction(t).effects(out).withPhysicalTime { out.set(physicalNow - tag.time) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "PhysicalTime"
+
+  @obligation:rule-failure.PhysicalTimeIsNotLogicalTime.1
+  Scenario: rule PhysicalTimeIsNotLogicalTime — the lag of physical time behind a tag and physical durations compile
+    Given the safe source:
+      """
+      class Lag extends Reactor:
+        val t = timer()
+        val lag = output[Duration]
+        val took = output[Duration]
+        reaction(t).effects(lag, took).withPhysicalTime {
+          val start = physicalNow
+          lag.set(start - tag)
+          took.set(physicalNow - start)
+        }
+      """
+    When the source is compiled
+    Then it compiles without errors

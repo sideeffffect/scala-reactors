@@ -95,7 +95,7 @@ class CompileChecksSuite extends munit.FunSuite:
     accepts(safe("""
       |class Worker extends Reactor:
       |  val in = input[Int]
-      |  val slow = input[Long]
+      |  val slow = input[Duration]
       |  val out = output[Int]
       |  val alarm = logicalAction[Int]()
       |  val dog = watchdog(10.ms, alarm) { alarm.schedule(1) }
@@ -106,7 +106,7 @@ class CompileChecksSuite extends munit.FunSuite:
       |  reaction(alarm, dog).effects(dog) { if dog.isPresent then dog.stop() }
       |class Sensor extends Reactor:
       |  val a = physicalAction[Int]()
-      |  val lag = output[Long]
+      |  val lag = output[Duration]
       |  physicalReaction(a).effects(lag) { lag.set(physicalNow - physicalTime) }
       |  reaction(a).withPhysicalTime { if checkDeadline(false) then sleep(1.ms) }
       |class Pool extends Reactor:
@@ -316,7 +316,7 @@ class CompileChecksSuite extends munit.FunSuite:
       safe("""
         |class Clocked extends Reactor:
         |  val t = timer()
-        |  val out = output[Long]
+        |  val out = output[PhysicalTime]
         |  reaction(t).effects(out) { out.set(physicalNow) }
         |""".stripMargin),
       "PhysicalCtx"

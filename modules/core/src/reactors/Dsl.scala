@@ -47,11 +47,17 @@ def startTime(using c: Ctx[Nothing]): Long = c.startTime
 def setMode(m: Mode)(using c: Ctx[m.reset.type & m.history.type]): Unit = c.rc.setMode(m)
 def requestStop()(using c: Ctx[Nothing]): Unit = c.rc.requestStop()
 
-/** Physical time (ns since epoch) when the reaction started. */
-def physicalTime(using c: PhysicalCtx[Nothing]): Long = c.physicalTime
+/** Physical time when the reaction started. */
+def physicalTime(using c: PhysicalCtx[Nothing]): PhysicalTime =
+  PhysicalTime.fromNanos(c.physicalTime)
 
 /** LF `lf_time_physical()`. See [[PhysicalCtx.physicalNow]]. */
-def physicalNow(using c: PhysicalCtx[Nothing]): Long = c.physicalNow()
+def physicalNow(using c: PhysicalCtx[Nothing]): PhysicalTime =
+  PhysicalTime.fromNanos(c.physicalNow())
+
+/** LF `lf_time_physical_elapsed()`: physical time now since the start of the run. */
+def physicalElapsed(using c: PhysicalCtx[Nothing]): Duration =
+  Duration.nanos(c.physicalNow() - c.startTime)
 
 /** LF `lf_sleep(d)`. See [[PhysicalCtx.sleep]]. */
 def sleep(d: Duration)(using c: PhysicalCtx[Nothing]): Unit = c.sleep(d)

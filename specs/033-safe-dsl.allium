@@ -153,6 +153,15 @@ rule PhysicalTimeOnlyInPhysicalReactions {
     ensures: Compilation.created(source: source, accepted: false, error: "PhysicalCtx")
 }
 
+-- Physical time has its own type, `PhysicalTime` (opaque, ns since the epoch), not `Long`: it
+-- meets logical time only through `physicalTime - tag` (a `Duration`: the lag) and raw nanoseconds
+-- only through `toNanos`. LF `lf_time_physical_elapsed()` is `physicalElapsed`.
+rule PhysicalTimeIsNotLogicalTime {
+    when: Compiled(source)
+    requires: mixes_physical_and_logical_time(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "PhysicalTime")
+}
+
 -- A reaction body reads a port only if the port is a trigger, a source (`uses`) or an effect of
 -- the reaction, and an action only if it is a trigger (a macro on the body tree, the same rule as
 -- the engine's run-time check). A watchdog handler reads no port. The check sees the body, not

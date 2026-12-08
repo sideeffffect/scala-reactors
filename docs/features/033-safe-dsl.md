@@ -59,6 +59,7 @@ flowchart LR
 | use the state of another reactor | `ReactorError` at run time | compile error: `state of another reactor` (`BodyCheck`) |
 | `scala.util.Random`, `java.time.*.now`, `System`, `Thread.sleep` in a body | allowed | compile error: `nondeterministic reaction body` (`BodyCheck`) |
 | physical time or `sleep` in a logical reaction | allowed | compile error: needs `PhysicalCtx` |
+| physical time minus a raw logical time (`physicalNow - tag.time`) | a `Long`, silently | compile error: `PhysicalTime` is opaque |
 | keep the context (in a state, a field, a closure) | lost writes, no error | compile error with capture checking; run time: `ReactorError` |
 | `var` or a mutable object in a reactor | allowed; not reset on restart | compile error in safe mode |
 | I/O, threads, casts, reflection in a body | allowed | compile error in safe mode |
@@ -109,6 +110,18 @@ sequenceDiagram
 - `physicalReaction(a, ...)`, whose first trigger is a physical action;
 - `reaction(...).withPhysicalTime`; LF: the `@physical` attribute on a reaction;
 - deadline, tardy and watchdog handlers (they react to physical time by nature).
+
+Physical time has its own opaque type, `PhysicalTime` (ns since the epoch), so it cannot be mixed
+with logical time by accident (`PhysicalTimeIsNotLogicalTime`):
+
+| Expression | Type |
+|---|---|
+| `physicalNow`, `physicalTime` | `PhysicalTime` |
+| `physicalNow - start` (two readings) | `Duration` |
+| `physicalNow - tag` (lag behind the logical time of the tag) | `Duration` |
+| `physicalElapsed` (LF `lf_time_physical_elapsed()`) | `Duration` |
+| `physicalNow - tag.time`, `physicalNow + 5L` | compile error |
+| `physicalNow.toNanos` | `Long` (explicit escape) |
 
 `physicalSource(a)(start)` starts a physical source: the library runs `start` with a
 `PhysicalHandle` on a daemon thread, outside every reaction, so a body never starts a thread.

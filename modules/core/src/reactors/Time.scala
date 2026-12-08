@@ -105,6 +105,32 @@ object Duration:
   given Ordering[Duration] = Ordering.Long
   given CanEqual[Duration, Duration] = CanEqual.derived
 
+/** A reading of the physical clock, in ns since the epoch. It is not a logical time: it meets a
+  * [[Tag]] only through `physicalTime - tag` (the lag of the clock behind the tag), and a raw
+  * `Long` only through `toNanos`.
+  */
+opaque type PhysicalTime = Long
+
+@caps.assumeSafe
+object PhysicalTime:
+  def fromNanos(n: Long): PhysicalTime = n
+
+  extension (t: PhysicalTime)
+    def toNanos: Long = t
+
+    /** The physical time between `o` and `t`. */
+    def -(o: PhysicalTime): Duration = Duration.nanos(t - o)
+
+    /** The lag of physical time `t` behind the logical time of `tag` (negative: ahead). */
+    def -(tag: Tag): Duration = Duration.nanos(t - tag.time)
+    def +(d: Duration): PhysicalTime = t + d.toNanos
+    def compare(o: PhysicalTime): Int = java.lang.Long.compare(t, o)
+    def <(o: PhysicalTime): Boolean = t < o
+    def <=(o: PhysicalTime): Boolean = t <= o
+
+  given Ordering[PhysicalTime] = Ordering.Long
+  given CanEqual[PhysicalTime, PhysicalTime] = CanEqual.derived
+
 /** A superdense tag: absolute time in ns plus microstep. Ordered lexicographically. */
 @caps.assumeSafe
 final case class Tag(time: Long, microstep: Long) derives CanEqual:

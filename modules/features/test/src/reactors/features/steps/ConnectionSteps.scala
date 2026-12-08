@@ -31,7 +31,7 @@ object ConnectionSteps:
     val sentAt = output[Long]
     reaction(startup).named("busy").withPhysicalTime(sleep(busy))
     reaction(startup).effects(out, sentAt).named("send").withPhysicalTime {
-      sentAt.set(physicalTime - startTime)
+      sentAt.set(physicalTime.toNanos - startTime)
       out.set(42)
     }
 

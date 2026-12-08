@@ -93,9 +93,9 @@ sequenceDiagram
   this body and at later tags. Inferred deadlines do not change (as reactor-c, which changes
   only `reaction->deadline`). LF test `DeadlineUpdateDecrease.lf`: the deadline drops from 100
   to 50 ms; at the next tag the reaction starts 70 ms late and its handler runs.
-- `sleep(d)` (LF `lf_sleep`) and `physicalNow` (LF `lf_time_physical`) give bodies a physical
-  clock; see [Physical Actions](007-physical-actions.md) for how they behave under a virtual
-  clock.
+- `sleep(d)` (LF `lf_sleep`) and `physicalNow` (LF `lf_time_physical`, of type `PhysicalTime`,
+  see [033](033-safe-dsl.md)) give bodies a physical clock; see
+  [Physical Actions](007-physical-actions.md) for how they behave under a virtual clock.
 - A violated deadline makes the program **nondeterministic**: the result depends on timing.
   That is its purpose.
 

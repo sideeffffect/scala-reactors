@@ -981,3 +981,9 @@
 
 ## [2026-12-08] lint | typed connections: 0 errors, 0 auto-fixed
 - Script: `python3 scripts/wiki-lint.py` clean. Heuristic: the open-question list of Safe Scala for scala-reactors no longer lists typed connections as a candidate; no contradiction with 003.
+
+## [2026-12-08] ingest | opaque physical time
+- Raw: `raw/scala/2026-12-08-physical-time-type-experiments.md` (E38). Updated: Safe Scala for scala-reactors. Code: `PhysicalTime` in `Time.scala`, `Dsl.scala` `physicalNow`/`physicalTime`/`physicalElapsed`; 033 rule PhysicalTimeIsNotLogicalTime.
+
+## [2026-12-08] lint | opaque physical time: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 009 and 033 docs name the new type; no article claims `physicalNow` is a `Long`.

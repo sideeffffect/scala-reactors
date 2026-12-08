@@ -211,6 +211,11 @@ declaring it (`reaction(a) -> out, late` now).
 | dynamic | `connectDynamic` and `multiportNamed(isInput)` untyped; the assembly checks | `Reactor.connectDynamic`; `Elaborator.addConnection` |
 | generated code | `multiInputNamed`/`multiOutputNamed`, field types `MultiIn`/`MultiOut`, shadowed aliases expanded with `Body.this.type` | `ScalaGenerator.dsl` |
 
+Physical time ([E38](../../raw/scala/2026-12-08-physical-time-type-experiments.md)): `physicalNow`
+and `physicalTime` return the opaque `PhysicalTime` (`Time.scala`); `physicalNow - tag` is the lag
+(a `Duration`), `physicalNow - tag.time` does not compile; `physicalElapsed` is LF
+`lf_time_physical_elapsed()`. 033 rule `PhysicalTimeIsNotLogicalTime`.
+
 Gotchas: unstable prefixes (`b(i).in`) keep a dealiasable member (`Up`) but not a bound on
 `Owner`; refinements must be spelled inline in `Channels.apply`; aliases named `Source`/`Parent`
 in `Reactor` shadow user classes. Explicit child field types drop `Enclosing`.
