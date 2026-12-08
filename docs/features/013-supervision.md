@@ -155,6 +155,11 @@ stateDiagram-v2
 
 ## Rules
 
+- **ThrowingReactionNeedsSupervisor**: a reaction or mutation that declares a checked exception
+  (`.throws[X]`, 033) expects to fail, so its fault needs a handler. The engine rejects the program
+  when it assembles it (at start and after each mutation) if the reactor of that reaction has no
+  supervisor and is not in a federate: "reaction ... declares throws, but reactor ... has no
+  supervisor".
 - **BodyCrashes**: a reaction body, deadline handler or watchdog handler throws. Its effects are
   discarded and a `Crashed` fault is raised at the tag of the run.
 - **DeadlineMissIsFault**: a reaction with `deadlineFault(d)` (LF `@deadline_fault`) starts late.
@@ -210,6 +215,9 @@ messages were also late (two or three `Tardy` faults), 2 of 20 runs.
   inputs is one, for any worker count and both runtimes (scenario
   "TraceIndependentOfWorkers"; cross-family equality in `crosscheck`). Only *whether* a physical
   fault happens depends on physical time, which is already so in LF.
+- A reaction that declares a checked exception (`.throws[X]`) must be supervised (or in a
+  federate). LF has no checked exceptions; this ties Scala's `CanThrow` to OTP supervision, so a
+  declared failure always has a handler.
 - Unsupervised tardiness is no error (as LF, which prints and goes on); an unsupervised crash
   stays an error.
 - Supervised children may not be or contain enclaves: a restart would change another enclave's

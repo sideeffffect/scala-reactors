@@ -109,6 +109,19 @@ Making an existing library usable from safe code (3.10.1; [E26–E31](../../raw/
   given for the pure type does not match `Copy[Array[Int]^{any.rd}]` (use `Copy[? <: T]`); a file
   with separation checking rejects every `var` in a class that is not `Stateful`/`Mutable`.
 
+## Checked exceptions (`CanThrow`) with safe mode (E48)
+
+- Works in safe mode: `throw` of a checked exception (an `Exception` that is not a
+  `RuntimeException`) needs `CanThrow[E]`: "The capability to throw exception E is missing".
+- Not tracked: `RuntimeException`s (`IllegalStateException`, `1 / 0`). Safe mode leaves all
+  exceptions to run-time containment (`Try`), see the safe-mode reference.
+- Not closed by safe mode: `import scala.unsafeExceptions.canThrowAny` compiles in safe code, and a
+  file without the `saferExceptions` import is not checked. A library must close both itself.
+- A library gives `CanThrow[X]` to a callback with `import scala.unsafeExceptions.canThrowAny`
+  (contravariant: `CanThrow[Exception]` serves every `X`). Passing `compiletime.erasedValue` fails
+  ("implicit argument to an erased parameter fails to be a pure expression"); a `ClassTag`
+  extractor in `catch` does not synthesize `CanThrow`.
+
 ## Related Features (stable or experimental)
 
 | Feature | Flag / import | Status 2026-12 | Use for invariants |
@@ -118,7 +131,7 @@ Making an existing library usable from safe code (3.10.1; [E26–E31](../../raw/
 | Non-unit statement lint | `-Wnonunit-statement` | stable | a discarded value in the middle of a block |
 | Safe initialization | `-Wsafe-init` | experimental check, stable flag | read of a `val` before it is initialized |
 | Explicit nulls | `-Yexplicit-nulls` | experimental | `T` excludes `null` |
-| Safer exceptions | `language.experimental.saferExceptions` (`CanThrow`) | experimental | checked exceptions as capabilities |
+| Safer exceptions | `language.experimental.saferExceptions` (`CanThrow`) | experimental | checked exceptions as capabilities; used here (`.throws[X]`, E48) |
 | Erased definitions | `language.experimental.erasedDefinitions`, `compiletime.Erased` | experimental | zero-cost evidence parameters |
 | `into` | modifier | stable since 3.9.0 | allowed implicit conversions at a parameter |
 | Pure functions outside cc | `language.experimental.pureFunctions` | experimental | `A -> B` syntax |

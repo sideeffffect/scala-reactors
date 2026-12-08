@@ -38,6 +38,7 @@ external entity Source {
     safe_mode: Boolean
     capture_checked: Boolean
     separation_checked: Boolean
+    exception_checked: Boolean
 }
 
 -- The context that the engine gives to one run of a reaction body (also a watchdog handler, a
@@ -196,6 +197,26 @@ rule StructuralChangeOutsideMutationRejected {
     ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.MutCtx")
 }
 
+-- With `import language.experimental.saferExceptions` (`exception_checked`), a body may throw a
+-- checked exception (an `Exception` that is not a `RuntimeException`) only if its builder declares
+-- it: `reaction(...).throws[X]` gives the body `CanThrow[X]`. Unchecked exceptions (`ReactorError`,
+-- `IllegalStateException`, `1 / 0`) stay allowed: they cannot be tracked (Scala safe mode leaves
+-- them to run-time containment too). A declared throw is a fault (013 `ThrowingReactionNeedsSupervisor`).
+rule UndeclaredThrowRejected {
+    when: Compiled(source)
+    requires: source.exception_checked
+    requires: throws_undeclared_checked_exception(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "The capability to throw exception")
+}
+
+-- `import scala.unsafeExceptions.canThrowAny` would give every body every `CanThrow`; `BodyCheck`
+-- rejects any use of `scala.unsafeExceptions` in a body.
+rule ExceptionCheckBypassRejected {
+    when: Compiled(source)
+    requires: body_uses_unsafe_exceptions(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "unchecked exceptions in a reaction body")
+}
+
 -- Messages are immutable by default. Under separation checking (`import
 -- language.experimental.separationChecking`) the value of `get` is read-only: changing a received
 -- array is a compile error, so one reader cannot change what another reader sees.
@@ -263,8 +284,8 @@ rule ConnectionLevelRejected {
 ------------------------------------------------------------
 
 -- Every Scala file that the LF generator writes is compiled in safe mode, with separation checking
--- (a received message is read-only).
+-- (a received message is read-only) and with checked exceptions (`saferExceptions`).
 invariant GeneratedCodeIsSafe {
     for s in Sources:
-        generated_from_lf(s) implies s.safe_mode and s.separation_checked
+        generated_from_lf(s) implies s.safe_mode and s.separation_checked and s.exception_checked
 }

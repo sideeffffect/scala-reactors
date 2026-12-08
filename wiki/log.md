@@ -1011,3 +1011,9 @@
 
 ## [2026-12-08] lint | MutCtx: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: no article still shows a `for`/`yield` mutation or `Mutation.effects`; 012 and 033 docs show direct style; the Precise lesson is kept as history.
+
+## [2026-12-08] learn | checked exceptions: `.throws[X]` gives `CanThrow[X]`, supervision required (E49-E52)
+- Raw: raw/scala/2026-12-08-throws-builder-experiments.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, scala/implementation-gotchas.md, scala/project-setup.md, index.md.
+
+## [2026-12-08] lint | checked exceptions: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 013, 023 and 033 docs name the new rules; the safe-mode article now records that safe mode does not close `unsafeExceptions`; the Mill stale-macro gotcha is in project-setup.

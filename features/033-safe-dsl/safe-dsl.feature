@@ -369,7 +369,7 @@ Feature: Safe DSL
 
   @obligation:invariant.GeneratedCodeIsSafe
   Scenario: invariant GeneratedCodeIsSafe — every generated example file is compiled in safe mode
-    Then every Scala file generated from the example LF files imports language.experimental.safe and separationChecking
+    Then every Scala file generated from the example LF files imports language.experimental.safe, separationChecking and saferExceptions
 
   @obligation:rule-success.ConnectionTypeMismatchRejected @obligation:rule-entity-creation.ConnectionTypeMismatchRejected.1
   Scenario: rule ConnectionTypeMismatchRejected — a connection from an Int output to a String input does not compile
@@ -681,6 +681,100 @@ Feature: Safe DSL
         val a = federate(Node())
         val b = federate(Node())
         link(a.out(_.out), b.in(_.in))
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.UndeclaredThrowRejected @obligation:rule-entity-creation.UndeclaredThrowRejected.1
+  Scenario: rule UndeclaredThrowRejected — a reaction that throws an undeclared checked exception does not compile
+    Given the exception-checked safe source:
+      """
+      class Boom extends Exception("boom")
+
+      class Thrower extends Reactor:
+        val t = timer()
+        reaction(t) { throw Boom() }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "The capability to throw exception"
+
+  @obligation:rule-success.UndeclaredThrowRejected
+  Scenario: rule UndeclaredThrowRejected — a declared exception does not cover another one
+    Given the exception-checked safe source:
+      """
+      class Boom extends Exception("boom")
+      class Bang extends Exception("bang")
+
+      class Thrower extends Reactor:
+        val t = timer()
+        mutation(t).throws[Bang] { throw Boom() }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "The capability to throw exception"
+
+  @obligation:rule-failure.UndeclaredThrowRejected.1
+  Scenario: rule UndeclaredThrowRejected — without saferExceptions a checked throw is not tracked
+    Given the safe source:
+      """
+      class Boom extends Exception("boom")
+
+      class Thrower extends Reactor:
+        val t = timer()
+        reaction(t) { throw Boom() }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-failure.UndeclaredThrowRejected.2
+  Scenario: rule UndeclaredThrowRejected — declared checked exceptions and unchecked ones compile
+    Given the exception-checked safe source:
+      """
+      class Boom extends Exception("boom")
+      class Bang extends Exception("bang")
+
+      class Thrower extends Reactor:
+        val t = timer()
+        val out = output[Int]
+        reaction(t).effects(out).throws[Boom].throws[Bang] {
+          if tag.microstep == 0 then throw Boom()
+          if tag.microstep == 1 then throw Bang()
+          if tag.microstep == 2 then throw IllegalStateException("unchecked")
+          out.set(1)
+        }
+        mutation(t).throws[Boom] { throw Boom() }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.ExceptionCheckBypassRejected @obligation:rule-entity-creation.ExceptionCheckBypassRejected.1
+  Scenario: rule ExceptionCheckBypassRejected — a body cannot switch the exception check off
+    Given the exception-checked safe source:
+      """
+      class Boom extends Exception("boom")
+
+      class Thrower extends Reactor:
+        val t = timer()
+        reaction(t) {
+          import scala.unsafeExceptions.canThrowAny
+          throw Boom()
+        }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "unchecked exceptions in a reaction body"
+
+  @obligation:rule-failure.ExceptionCheckBypassRejected.1
+  Scenario: rule ExceptionCheckBypassRejected — a body that catches its own checked exception compiles
+    Given the exception-checked safe source:
+      """
+      class Boom extends Exception("boom")
+
+      class Thrower extends Reactor:
+        val t = timer()
+        val out = output[Int]
+        reaction(t).effects(out) {
+          val v = try throw Boom() catch case _: Boom => 0
+          out.set(v)
+        }
       """
     When the source is compiled
     Then it compiles without errors

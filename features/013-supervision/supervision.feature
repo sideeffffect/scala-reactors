@@ -238,3 +238,21 @@ Feature: Supervision
     Given a reactor that supervises one child twice and supervises a grandchild
     When the program runs in fast mode with timeout 45 ms
     Then assembly fails with "two supervisors" and "is not a child of"
+
+  @obligation:rule-success.ThrowingReactionNeedsSupervisor
+  Scenario: rule ThrowingReactionNeedsSupervisor — a reaction that declares a checked exception needs a supervisor
+    Given a counting worker "a" without a supervisor whose reaction declares a checked exception
+    When the program runs in fast mode with timeout 45 ms
+    Then the run is rejected before any reaction runs, with an error that mentions "declares throws, but reactor main.a has no supervisor"
+
+  @obligation:rule-failure.ThrowingReactionNeedsSupervisor.1
+  Scenario: rule ThrowingReactionNeedsSupervisor — a reaction without throws needs no supervisor
+    Given a counting worker "a" without a supervisor that throws at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then the run fails because of an unhandled fault that mentions "boom"
+
+  @obligation:rule-failure.ThrowingReactionNeedsSupervisor.2
+  Scenario: rule ThrowingReactionNeedsSupervisor — a supervised reaction throws its declared exception, which is a fault
+    Given a counting worker "a" under a supervisor whose reaction declares and throws a checked exception at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then the supervisor receives only a crash of worker "a" at "20 ms microstep 1" that mentions "checked boom"

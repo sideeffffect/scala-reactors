@@ -23,7 +23,8 @@
 --
 -- Implementation: modules/core/src/reactors/Supervision.scala (Fault, Directive, RestartScope,
 -- Strategy); Model.scala (Reactor.supervise, Reaction.deadlineFault, Reactor.enclave maxwait);
--- Engine.scala (raise, raiseTo, tardy, affected, deliver, plan, stopTree, startTree).
+-- Engine.scala (raise, raiseTo, tardy, affected, deliver, plan, stopTree, startTree,
+-- checkThrows); Model.scala (ReactionBuilder.throws, Reaction.declaresThrows).
 
 ------------------------------------------------------------
 -- External Entities
@@ -46,6 +47,8 @@ external entity Reactor {
     -- delete children; see 012-mutations).
     has_declared_structure: Boolean
     in_initial_state: Boolean
+    -- The reactor runs in a federate: its faults stop the federation (016, 019).
+    federated: Boolean
 }
 
 -- A reaction body, a deadline handler or a watchdog handler (see 002-reactions, 009-deadlines,
@@ -54,6 +57,9 @@ external entity Body {
     owner: Reactor
     -- `deadlineFault(d)` / LF `@deadline_fault`: a deadline miss is a fault, no handler runs.
     has_deadline_fault: Boolean
+    -- `throws[X]` on the builder: the body may throw the checked exception `X` (033
+    -- `UndeclaredThrowRejected`).
+    declares_throws: Boolean
 }
 
 -- A watchdog (see 014-watchdogs).
@@ -138,6 +144,17 @@ config {
 ------------------------------------------------------------
 -- Rules: detection
 ------------------------------------------------------------
+
+-- A body that declares a checked exception (`throws[X]`) expects to fail sometimes, so its fault
+-- needs a handler. The engine rejects the program when it assembles it (at start, and after each
+-- mutation) if the reactor of such a body has no supervisor and is not in a federate. Deviation
+-- from upstream: LF has no checked exceptions; this ties Scala's `CanThrow` to OTP supervision.
+rule ThrowingReactionNeedsSupervisor {
+    when: ProgramAssembled(body)
+    requires: body.declares_throws
+    requires: body.owner.supervisor = null and not body.owner.federated
+    ensures: body.owner.program.failed = true
+}
 
 -- A body (reaction, deadline handler, watchdog handler) throws. Its effects are discarded: the
 -- trace shows only the fault. The fault is raised at the tag of the run.

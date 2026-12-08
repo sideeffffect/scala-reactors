@@ -108,6 +108,10 @@ trait SafeDslSteps extends World:
 
   Given("""the safe source:""") { (text: String) => source = withImports("safe", text) }
 
+  Given("""the exception-checked safe source:""") { (text: String) =>
+    source = withImports("safe\nimport language.experimental.saferExceptions", text)
+  }
+
   Given("""the separation-checked safe source:""") { (text: String) =>
     source = withImports("safe\nimport language.experimental.separationChecking", text)
   }
@@ -149,7 +153,7 @@ trait SafeDslSteps extends World:
   }
 
   Then(
-    """every Scala file generated from the example LF files imports language.experimental.safe and separationChecking"""
+    """every Scala file generated from the example LF files imports language.experimental.safe, separationChecking and saferExceptions"""
   ) { () =>
     given LfParser = family.parser
     val files = Examples.lfFiles(Examples.lfDir)
@@ -164,10 +168,11 @@ trait SafeDslSteps extends World:
         .intersect(
           Set(
             "import language.experimental.safe",
-            "import language.experimental.separationChecking"
+            "import language.experimental.separationChecking",
+            "import language.experimental.saferExceptions"
           )
         )
-        .size == 2
+        .size == 3
     }
     Steps.equal(unsafe, Vector.empty, "generated files without safe mode")
   }

@@ -53,6 +53,8 @@ supervisor field has an explicit type (`Out[Int]`, `State[T]`): safe mode cannot
 an `Array` is mutable, so safe code cannot pass it on.
 Each file also imports `language.experimental.separationChecking`: a received message is
 read-only; `in.take` copies it and `out.give(v)` sends without a copy (033).
+It also imports `language.experimental.saferExceptions`: a body cannot throw a checked exception
+(LF has no `throws`), unless it catches it itself (033 `UndeclaredThrowRejected`).
 
 ## Rules
 

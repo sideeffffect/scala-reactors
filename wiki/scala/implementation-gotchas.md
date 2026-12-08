@@ -32,8 +32,16 @@ has the symptom and the fix.
   `{`. Found by the LF round trip of the Primary/Backup example.
 - An `inline` method that captures source must stay `inline` in every forwarder, or the text is
   that of the forwarder's parameter.
+- A by-value body of a curried context type (`Ctx ?-> CanThrow[X] ?-> Unit`) is eta-expanded as
+  `body$proxy.apply(c).apply(x)`: follow `apply` chains to the proxy, but only `apply` (a proxy
+  such as `Reactor_this` also occurs inside a user body). `BodyCheck.applied`, E50.
+- `report.info` from a macro shows only the first diagnostic at one position; debug with
+  `println` and `scala-cli --server=false`.
 
 ## Names and imports
+
+- A nested class in an object that defines `tag(...)` sees the object's `tag`, not the DSL's
+  top-level `tag`: write `reactors.tag` (E52).
 
 - `import scala.concurrent.duration.*` clashes with the runtime's own `Duration` and
   `Deadline`. Import only `FiniteDuration` and `TimeUnit`.

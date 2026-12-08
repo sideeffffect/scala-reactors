@@ -240,6 +240,16 @@ Both are extensions in `Ownership.scala` (separation checking in `Model.scala` r
 ports; a pure body cannot read an element of a received array (use `take`); `set` of a mutable
 value is not checked.
 
+Checked exceptions ([E48](../../raw/scala/2026-12-08-mutctx-and-canthrow-experiments.md),
+[E49-E51](../../raw/scala/2026-12-08-throws-builder-experiments.md)): owner decisions 2026-12-08:
+(1) a body may throw a checked exception only if the builder declares it (`.throws[X]` gives
+`CanThrow[X]`); unchecked exceptions stay allowed (LF tests use `throw ReactorError`); (2) a
+reaction with `throws` needs a supervisor or a federate, else the engine rejects the program at
+assembly (013 `ThrowingReactionNeedsSupervisor`); (3) generated LF code imports `saferExceptions`
+and `BodyCheck` rejects `scala.unsafeExceptions`; (4) no LF syntax for `throws` (Scala DSL only).
+The body type is `Ctx ?-> CanThrow[X] ?-> Unit`; the library runs it through `Throwing.run`, which
+imports `canThrowAny`. 033 rules `UndeclaredThrowRejected`, `ExceptionCheckBypassRejected`.
+
 Gotchas: unstable prefixes (`b(i).in`) keep a dealiasable member (`Up`) but not a bound on
 `Owner`; refinements must be spelled inline in `Channels.apply`; aliases named `Source`/`Parent`
 in `Reactor` shadow user classes. Explicit child field types drop `Enclosing`.

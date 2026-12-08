@@ -78,6 +78,10 @@ Shared settings are in traits: `Common` (Scala version, flags, `ScalafmtModule`,
   `checkFormat` does not check generated sources.
 - After scalafmt reformats a file, re-read it before a text replacement; old snippets no longer
   match.
+- After a change to a **macro implementation only** (for example the body of `BodyCheck`), Zinc
+  does not recompile the call sites of the inline method: tests run on stale classes and fail or
+  pass for the wrong reason. Run `./mill clean` before the tests
+  ([E51](../../raw/scala/2026-12-08-throws-builder-experiments.md)).
 
 ## History
 

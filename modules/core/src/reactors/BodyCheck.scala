@@ -7,6 +7,7 @@ import scala.quoted.*
   *
   *   - **determinism**: no source of nondeterminism that safe mode allows (`scala.util.Random`,
   *     `java.time.*.now`, ...); outputs must depend only on inputs and state;
+  *   - **checked exceptions**: no `scala.unsafeExceptions` (it would switch off `CanThrow`);
   *   - **declared reads**: a port is read only if it is a trigger, a source or an effect of the
   *     reaction, an action only if it is a trigger; a state only if it belongs to this reactor.
   *
@@ -51,6 +52,13 @@ object BodyCheck:
     else if name == "now" && ownerName.startsWith("java.time.") then
       Some(s"$fullName reads the physical clock")
     else if fullName == "java.util.UUID.randomUUID" then Some(s"$fullName is random")
+    else None
+
+  /** A reason if `fullName` switches off the checking of exceptions (`CanThrow`). */
+  def uncheckedThrows(fullName: String, ownerName: String): Option[String] =
+    if (fullName + ".").startsWith("scala.unsafeExceptions.") ||
+      ownerName.startsWith("scala.unsafeExceptions")
+    then Some(s"$fullName switches off the check of declared exceptions (use `throws`)")
     else None
 
   /** Builder methods whose arguments declare triggers; `uses` and `effects` declare more. */
@@ -210,14 +218,19 @@ object BodyCheck:
             reason(s.fullName, on, s.name).foreach(m =>
               report.error(s"nondeterministic reaction body: $m", r.pos)
             )
+            uncheckedThrows(s.fullName, on).foreach(m =>
+              report.error(s"unchecked exceptions in a reaction body: $m", r.pos)
+            )
           case _ => ()
         super.traverseTree(t)(owner)
     traverser.traverseTree(tree)(Symbol.spliceOwner)
 
     // Context-function literals are synthetic closures: use the body of the closure.
     // A closure that only applies a proxy is the eta-expansion of a by-value body: follow it.
+    // A curried context function (`Ctx ?-> CanThrow[X] ?-> Unit`) applies it twice.
     def applied(t: Term): Option[Term] = unwrap(t) match
       case Apply(Select(q, _), _) if unwrap(q) ne q => Some(unwrap(q))
+      case Apply(Select(q @ Apply(Select(_, "apply"), _), "apply"), _) => applied(q)
       case _                                        => None
     def find(t: Term): Option[String] = t match
       case Block(List(d: DefDef), _: Closure) =>

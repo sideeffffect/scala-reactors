@@ -1031,6 +1031,21 @@ object Engine:
       */
     private def faultable(r: Reactor): Boolean = federated || supervised(r)
 
+    /** A reaction that declares `throws` needs a handler for its faults: a supervisor or a
+      * federate.
+      */
+    private def checkThrows(a: Assembly): Unit =
+      if !federated then
+        a.reactions.foreach { ri =>
+          val r = ri.reaction
+          if r.declaresThrows && a.enclaveOf(r.owner) == me && a.cover(a.reactorId(r.owner)).isEmpty
+          then
+            throw ReactorError(
+              s"reaction ${r.fqn} declares throws, but reactor ${r.owner.fqn} has no supervisor"
+            )
+        }
+    checkThrows(asm)
+
     private def stopTag: Option[Tag] = coord.stopTag
     private var timeoutTag: Option[Tag] = None
     private def levelEnds(a: Assembly): Array[Int] =
@@ -2122,6 +2137,7 @@ object Engine:
       stopped ++= st
       val oldSup = o.supervisors.zip(restarts).toMap
       restarts = n.supervisors.map(s => oldSup.getOrElse(s, Nil)).toArray
+      checkThrows(n)
       asm = n
       levelEnd = levelEnds(n)
       Priority.reset(n)

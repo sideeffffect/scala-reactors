@@ -412,6 +412,13 @@ final class Reaction private[reactors] (
   private var dl: Option[Deadline] = None
   private var dlFault = false
   private var phys = false
+  private var thr = false
+
+  /** True if the body declares checked exceptions (`throws`): its reactor needs a supervisor. */
+  def declaresThrows: Boolean = thr
+  private[reactors] def markThrows(): Reaction =
+    thr = true
+    this
 
   /** True if the body may read physical time (`withPhysicalTime`, LF `@physical`). */
   def readsPhysicalTime: Boolean = phys
@@ -511,60 +518,78 @@ object Reaction:
           Body.Imperative(c => handler(using c), BodyCheck.inspect[PhysicalCtx[E] ?-> Unit](handler, r))
         )
 
+/** Runs a body that may throw declared checked exceptions. The compiler checks the throws against
+  * the declared `X` in the body; here every exception is allowed, and the engine turns a throw into
+  * a fault.
+  */
+@caps.assumeSafe
+object Throwing:
+  def run[C, X <: Exception](body: C ?-> CanThrow[X] ?-> Unit, c: C): Unit =
+    import scala.unsafeExceptions.canThrowAny
+    body(using c)
+
 /** Builder returned by `reaction(triggers*)`. `E`: the declared effects (the body gets
   * `Ctx[E]`); `K`: the clock the body may read ([[CtxOf]]).
   */
 @caps.assumeSafe
-final class ReactionBuilder[E, K <: Clock] private[reactors] (
+final class ReactionBuilder[E, K <: Clock, X <: Exception] private[reactors] (
     owner: Reactor,
     triggers: Vector[TriggerRef],
     sources: Vector[SourceRef],
     effectRefs: Vector[EffectRef],
     label: Option[String],
-    physical: Boolean
+    physical: Boolean,
+    throwing: Boolean
 ):
-  def uses(s: SourceRef*): ReactionBuilder[E, K] =
-    ReactionBuilder(owner, triggers, sources ++ s, effectRefs, label, physical)
+  def uses(s: SourceRef*): ReactionBuilder[E, K, X] =
+    ReactionBuilder(owner, triggers, sources ++ s, effectRefs, label, physical, throwing)
 
   /** Declares effects: the body may write, schedule, start or switch exactly these. */
-  def effects(e1: EffectRef): ReactionBuilder[E | e1.Key, K] =
-    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1), label, physical)
-  def effects(e1: EffectRef, e2: EffectRef): ReactionBuilder[E | e1.Key | e2.Key, K] =
-    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2), label, physical)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key, K] =
-    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3), label, physical)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key, K] =
-    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4), label, physical)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key, K] =
-    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5), label, physical)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key, K] =
-    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6), label, physical)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key, K] =
-    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7), label, physical)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef, e8: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key | e8.Key, K] =
-    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7, e8), label, physical)
+  def effects(e1: EffectRef): ReactionBuilder[E | e1.Key, K, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1), label, physical, throwing)
+  def effects(e1: EffectRef, e2: EffectRef): ReactionBuilder[E | e1.Key | e2.Key, K, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2), label, physical, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key, K, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3), label, physical, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key, K, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4), label, physical, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key, K, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5), label, physical, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key, K, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6), label, physical, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key, K, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7), label, physical, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef, e8: EffectRef): ReactionBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key | e8.Key, K, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7, e8), label, physical, throwing)
   /** Effects chosen at run time, for programs built from data: the compiler does not check the
     * writes of the body (the engine still does, at run time).
     */
-  def dynamicEffects(es: EffectRef*): ReactionBuilder[E | EffectRef, K] =
-    ReactionBuilder(owner, triggers, sources, effectRefs ++ es, label, physical)
+  def dynamicEffects(es: EffectRef*): ReactionBuilder[E | EffectRef, K, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs ++ es, label, physical, throwing)
 
-  def named(n: String): ReactionBuilder[E, K] =
-    ReactionBuilder(owner, triggers, sources, effectRefs, Some(n), physical)
+  def named(n: String): ReactionBuilder[E, K, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs, Some(n), physical, throwing)
+
+  /** The body may throw the checked exception `X2` (it gets `CanThrow[X2]`; repeat for more). A
+    * throw is a fault, so the reactor needs a supervisor or a federate: the engine checks this when
+    * it assembles the program.
+    */
+  def throws[X2 <: Exception]: ReactionBuilder[E, K, X | X2] =
+    ReactionBuilder(owner, triggers, sources, effectRefs, label, physical, true)
 
   /** The body may also read physical time (`physicalNow`, `sleep`, `checkDeadline`). */
-  def withPhysicalTime: ReactionBuilder[E, PhysicalClock] =
-    ReactionBuilder(owner, triggers, sources, effectRefs, label, true)
+  def withPhysicalTime: ReactionBuilder[E, PhysicalClock, X] =
+    ReactionBuilder(owner, triggers, sources, effectRefs, label, true, throwing)
 
   /** Imperative body. Checked at compile time: effects by type, reads and determinism by
     * [[BodyCheck]]. By value on purpose (see [[BodyCheck.inspect]]).
     */
-  inline def apply(body: CtxOf[K, E] ?-> Unit): Reaction.Of[E] =
+  inline def apply(body: CtxOf[K, E] ?-> CanThrow[X] ?-> Unit): Reaction.Of[E] =
     Reaction.Of(
       register(
         Body.Imperative(
-          c => body(using c.asInstanceOf[CtxOf[K, E]]),
-          BodyCheck.inspect[CtxOf[K, E] ?-> Unit](body, this)
+          c => Throwing.run(body, c.asInstanceOf[CtxOf[K, E]]),
+          BodyCheck.inspect[CtxOf[K, E] ?-> CanThrow[X] ?-> Unit](body, this)
         )
       )
     )
@@ -579,60 +604,67 @@ final class ReactionBuilder[E, K <: Clock] private[reactors] (
   def declared: Reaction = register(Body.Empty)
 
   def register(body: Body): Reaction =
-    val r = owner.addReaction(label, triggers, sources, effectRefs, body)
+    val r0 = owner.addReaction(label, triggers, sources, effectRefs, body)
+    val r = if throwing then r0.markThrows() else r0
     if physical then r.markPhysical() else r
 
 /** Builder returned by `mutation(triggers*)`. `E`: the declared effects (the body gets
   * `MutCtx[E]`, so it can also call [[Mutation.create]] and the other structural changes).
   */
 @caps.assumeSafe
-final class MutationBuilder[E] private[reactors] (
+final class MutationBuilder[E, X <: Exception] private[reactors] (
     owner: Reactor,
     triggers: Vector[TriggerRef],
     sources: Vector[SourceRef],
     effectRefs: Vector[EffectRef],
-    label: Option[String]
+    label: Option[String],
+    throwing: Boolean
 ):
-  def uses(s: SourceRef*): MutationBuilder[E] =
-    MutationBuilder(owner, triggers, sources ++ s, effectRefs, label)
+  def uses(s: SourceRef*): MutationBuilder[E, X] =
+    MutationBuilder(owner, triggers, sources ++ s, effectRefs, label, throwing)
 
   /** Declares effects, as [[ReactionBuilder.effects]]. */
-  def effects(e1: EffectRef): MutationBuilder[E | e1.Key] =
-    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1), label)
-  def effects(e1: EffectRef, e2: EffectRef): MutationBuilder[E | e1.Key | e2.Key] =
-    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2), label)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key] =
-    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3), label)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key] =
-    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4), label)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key] =
-    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5), label)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key] =
-    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6), label)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key] =
-    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7), label)
-  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef, e8: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key | e8.Key] =
-    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7, e8), label)
+  def effects(e1: EffectRef): MutationBuilder[E | e1.Key, X] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1), label, throwing)
+  def effects(e1: EffectRef, e2: EffectRef): MutationBuilder[E | e1.Key | e2.Key, X] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2), label, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key, X] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3), label, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key, X] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4), label, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key, X] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5), label, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key, X] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6), label, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key, X] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7), label, throwing)
+  def effects(e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef, e5: EffectRef, e6: EffectRef, e7: EffectRef, e8: EffectRef): MutationBuilder[E | e1.Key | e2.Key | e3.Key | e4.Key | e5.Key | e6.Key | e7.Key | e8.Key, X] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ Vector(e1, e2, e3, e4, e5, e6, e7, e8), label, throwing)
 
   /** Effects chosen at run time: the engine checks the effects of the mutation. */
-  def dynamicEffects(es: EffectRef*): MutationBuilder[E | EffectRef] =
-    MutationBuilder(owner, triggers, sources, effectRefs ++ es, label)
-  def named(n: String): MutationBuilder[E] =
-    MutationBuilder(owner, triggers, sources, effectRefs, Some(n))
+  def dynamicEffects(es: EffectRef*): MutationBuilder[E | EffectRef, X] =
+    MutationBuilder(owner, triggers, sources, effectRefs ++ es, label, throwing)
+  /** As [[ReactionBuilder.throws]]. */
+  def throws[X2 <: Exception]: MutationBuilder[E, X | X2] =
+    MutationBuilder(owner, triggers, sources, effectRefs, label, true)
+
+  def named(n: String): MutationBuilder[E, X] =
+    MutationBuilder(owner, triggers, sources, effectRefs, Some(n), throwing)
 
   /** Direct-style body, checked as [[ReactionBuilder.apply]]. By value on purpose (see
     * [[BodyCheck.inspect]]).
     */
-  inline def apply(body: MutCtx[E] ?-> Unit): Reaction =
+  inline def apply(body: MutCtx[E] ?-> CanThrow[X] ?-> Unit): Reaction =
     register(
       Body.Mutate(
-        c => body(using c.asInstanceOf[MutCtx[E]]),
-        BodyCheck.inspect[MutCtx[E] ?-> Unit](body, this)
+        c => Throwing.run(body, c.asInstanceOf[MutCtx[E]]),
+        BodyCheck.inspect[MutCtx[E] ?-> CanThrow[X] ?-> Unit](body, this)
       )
     )
 
   def register(body: Body): Reaction =
-    owner.addReaction(label, triggers, sources, effectRefs, body)
+    val r = owner.addReaction(label, triggers, sources, effectRefs, body)
+    if throwing then r.markThrows() else r
 
 /** A bank of reactors: `b = new[n] R()`. */
 @caps.assumeSafe
@@ -1311,12 +1343,12 @@ abstract class Reactor extends caps.Pure:
   // Reactions
 
   /** A reaction. Its body sees logical time only (see [[ReactionBuilder.withPhysicalTime]]). */
-  protected def reaction(triggers: TriggerRef*): ReactionBuilder[Nothing, LogicalClock] =
-    ReactionBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None, false)
+  protected def reaction(triggers: TriggerRef*): ReactionBuilder[Nothing, LogicalClock, Nothing] =
+    ReactionBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None, false, false)
 
   /** A reaction whose body may also read physical time (typically triggered by a physical action). */
-  protected def physicalReaction(triggers: TriggerRef*): ReactionBuilder[Nothing, PhysicalClock] =
-    ReactionBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None, true)
+  protected def physicalReaction(triggers: TriggerRef*): ReactionBuilder[Nothing, PhysicalClock, Nothing] =
+    ReactionBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None, true, false)
 
   /** An outside source of events for physical action `a` (a sensor, a socket, a timer thread):
     * at startup, `start` runs once on its own daemon thread, outside every reaction, and schedules
@@ -1340,8 +1372,8 @@ abstract class Reactor extends caps.Pure:
     addReaction(None, Vector(startup), Vector.empty, Vector(a), Body.Imperative(run, code))
 
   /** LF `mutation(triggers)`: a reaction that may create, delete, connect and disconnect. */
-  protected def mutation(triggers: TriggerRef*): MutationBuilder[Nothing] =
-    MutationBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None)
+  protected def mutation(triggers: TriggerRef*): MutationBuilder[Nothing, Nothing] =
+    MutationBuilder(this, triggers.toVector, Vector.empty, Vector.empty, None, false)
 
   private[reactors] def addReaction(
       label: Option[String],

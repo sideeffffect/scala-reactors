@@ -65,6 +65,8 @@ flowchart LR
 | keep the context (in a state, a field, a closure) | lost writes, no error | compile error with capture checking; run time: `ReactorError` |
 | `var` or a mutable object in a reactor | allowed; not reset on restart | compile error in safe mode |
 | I/O, threads, casts, reflection in a body | allowed | compile error in safe mode |
+| throw a checked exception (`Exception`, not `RuntimeException`) that the builder does not declare (saferExceptions) | a fault, or the run fails | compile error: `The capability to throw exception` (`UndeclaredThrowRejected`); declare it with `.throws[X]` |
+| `import scala.unsafeExceptions.canThrowAny` in a body | (no exception check) | compile error: `unchecked exceptions in a reaction body` (`BodyCheck`, `ExceptionCheckBypassRejected`) |
 | change a received array (separation checking) | allowed: other readers see the change | compile error: `Cannot call update method` (`in.take` gives a copy) |
 | change an array after it was sent with `give` | allowed | compile error: `Separation failure` |
 | connect an `Int` output to a `String` input | cast error in the reader | compile error: `Required: reactors.Reactor.Target[...]` |
@@ -209,6 +211,44 @@ Limits (Scala 3.10.1):
 - `out.set(a)` of a local mutable array still compiles; only `give` is checked. Readers run after
   the writer, so this matters only across enclaves.
 
+## Exceptions: declared, then supervised
+
+With `import language.experimental.saferExceptions` (every generated LF file has it), a body may
+throw a checked exception only if its builder declares it:
+
+```scala
+class Fetcher extends Reactor:
+  val t = timer(Duration.Zero, 10.ms)
+  val out = output[Int]
+  reaction(t).effects(out).throws[IOException] {  // the body gets CanThrow[IOException]
+    out.set(read())                              // read() may throw IOException
+  }
+```
+
+- `.throws[X]` gives the body `CanThrow[X]`; repeat it for more types (`.throws[A].throws[B]`).
+  A mutation has the same method.
+- An undeclared checked throw does not compile (`UndeclaredThrowRejected`). A `try`/`catch` in the
+  body that catches the exception also gives the capability.
+- Unchecked exceptions (`RuntimeException`, `ReactorError`, `1 / 0`) are not tracked. Scala safe
+  mode does not track them either; it relies on run-time containment. Here the engine contains
+  them: a throw is a fault (013).
+- `BodyCheck` rejects `scala.unsafeExceptions` in a body, which would give every `CanThrow`
+  (`ExceptionCheckBypassRejected`).
+- A declared exception needs a handler: the engine rejects a program in which a reaction with
+  `throws` has no supervisor and is not in a federate (013 `ThrowingReactionNeedsSupervisor`).
+
+```mermaid
+flowchart LR
+  b[body throws X] --> d{declared .throws X?}
+  d -- no --> ce[compile error]
+  d -- yes --> s{supervisor or federate?}
+  s -- no --> ae[rejected at assembly]
+  s -- yes --> f[Crashed fault, one microstep later]
+```
+
+The LF syntax has no way to declare an exception (owner decision): an LF body cannot throw a
+checked exception unless it catches it.
+
 ## Connections
 
 `connect(from, to)` in reactor `R` takes `from: Reactor.Source[R, T]` and
@@ -258,7 +298,10 @@ flowchart LR
    feeds them in through a physical action.
 4. **Safe mode for target code.** Upstream target code is plain C, C++, Rust or TypeScript. Safe
    mode rejects target code with `var`s, casts or I/O; LF examples use `State` and `ReactorError`.
-5. **Subtypes on connections.** A connection may carry a subtype of the destination's type.
+5. **Checked exceptions.** LF has no exceptions in its model (a C reaction cannot throw; an
+   exception in a C++ or TypeScript reaction ends the program). Here a body declares the checked
+   exceptions it may throw, and a declared throw needs a supervisor (013).
+6. **Subtypes on connections.** A connection may carry a subtype of the destination's type.
    Upstream compares type names (the TypeScript target uses assignability); readers only read, so
    Scala's subtyping is sound here.
 

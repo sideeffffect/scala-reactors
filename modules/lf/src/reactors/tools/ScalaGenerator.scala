@@ -207,6 +207,8 @@ object ScalaGenerator:
       line(0, "import language.experimental.safe")
       // Separation checking: a received message is read-only; `take` copies, `give` consumes.
       line(0, "import language.experimental.separationChecking")
+      // Checked exceptions: a body may throw one only with `CanThrow` (not from LF: no `throws`).
+      line(0, "import language.experimental.saferExceptions")
       line(0, "import reactors.*")
       m.imports.foreach { imp =>
         imp.reactors.foreach { ir =>

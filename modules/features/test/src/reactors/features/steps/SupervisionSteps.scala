@@ -13,6 +13,33 @@ object SupervisionSteps:
   final class Lone(failAt: Set[Duration]) extends Reactor:
     val a = child(SupervisionPrograms.Worker(failAt))
 
+  /** A checked exception of [[CheckedWorker]]. */
+  final class WorkerFailure extends Exception("checked boom")
+
+  /** As [[SupervisionPrograms.Worker]], but its reaction declares the checked [[WorkerFailure]]
+    * (`throws`) and throws it at `failAt`.
+    */
+  final class CheckedWorker(failAt: Set[Duration]) extends Reactor:
+    val t = timer(Duration.Zero, 10.ms)
+    val n = state(0)
+    val out = output[Int]
+    reaction(t).effects(out).throws[WorkerFailure] {
+      n.update(_ + 1)
+      if failAt(elapsed) && reactors.tag.microstep == 0 then throw WorkerFailure()
+      out.set(n.get)
+    }
+
+  /** A [[CheckedWorker]] without a supervisor: the assembly rejects it. */
+  final class CheckedLone extends Reactor:
+    val a = child(CheckedWorker(Set.empty))
+
+  /** A [[CheckedWorker]] under a supervisor; `log` outputs the faults. */
+  final class CheckedTeam(failAt: Set[Duration]) extends Reactor:
+    val a = child(CheckedWorker(failAt))
+    val sup = supervise(Strategy.oneForOne, a)
+    val log = output[Vector[Fault]]
+    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+
   /** Primary and backup as in `Controller`, with or without a supervisor that watches the primary's
     * watchdog. The primary hangs at 30 ms; its watchdog expires at 45 ms. On the expiry the
     * supervisor switches to the backup, or with `switch = false` resumes the primary.
@@ -234,6 +261,16 @@ trait SupervisionSteps extends World:
     useTeam()
   }
 
+  Given(
+    """a counting worker "a" without a supervisor whose reaction declares a checked exception"""
+  ) { () =>
+    program = Some(() => CheckedLone())
+  }
+
+  Given(
+    """a counting worker "a" under a supervisor whose reaction declares and throws a checked exception at {duration}"""
+  ) { (d: Duration) => program = Some(() => CheckedTeam(Set(d))) }
+
   Given("""a counting worker "a" without a supervisor that throws at {duration}""") {
     (d: Duration) => program = Some(() => Lone(Set(d)))
   }
@@ -326,6 +363,23 @@ trait SupervisionSteps extends World:
   ) { (t: String, w: String) =>
     val f = Fault.Escalated("main.team", "main.team.sup", crash(s"main.team.$w"))
     Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "outer faults")
+  }
+
+  Then("""the run is rejected before any reaction runs, with an error that mentions {string}""") {
+    (s: String) =>
+      Steps.check(result.isEmpty, s"the run succeeded: ${result.map(_.finalTag)}")
+      val text = failure.fold("")(errorText)
+      Steps.check(text.contains(s), s"error does not mention '$s': $text")
+  }
+
+  Then(
+    """the supervisor receives only a crash of worker "a" at {string} that mentions {string}"""
+  ) { (t: String, m: String) =>
+    faultsOf("main.log") match
+      case Vector((at, Vector(Fault.Crashed("main.a", "main.a.reaction_1", msg))))
+          if at == tag(t) && msg.contains(m) =>
+        ()
+      case other => Steps.check(false, s"faults: $other")
   }
 
   Then("""the run fails because of an unhandled fault that mentions {string}""") { (s: String) =>
