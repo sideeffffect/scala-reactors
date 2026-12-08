@@ -10,7 +10,7 @@ federate waits for its inputs up to its **maxwait**. A message that comes later 
 |---|---|
 | Spec | [`specs/016-federation-decentralized.allium`](../../specs/016-federation-decentralized.allium) |
 | Scenarios | [`features/016-federation-decentralized/`](../../features/016-federation-decentralized/) |
-| Code | `modules/core/src/reactors/Federation.scala` (`Federation`, `Federate`, `link`, `Codec`), `FederateLink.scala`, `Engine.scala` (`Coordinator`), `LfOptions.scala` (`federationRole`, `federateIndex`); drivers `runFederation`, `runFederate` in `modules/runtime-typelevel/src/reactors/typelevel/Runtime.scala` and `modules/runtime-zio/src/reactors/zio/Runtime.scala` |
+| Code | `modules/core/src/reactors/Federation.scala` (`Federation`, `Federate`, `link`), `Codec.scala` (`Codec`, `Codec.derived`), `FederateLink.scala`, `Engine.scala` (`Coordinator`), `LfOptions.scala` (`federationRole`, `federateIndex`); drivers `runFederation`, `runFederate` in `modules/runtime-typelevel/src/reactors/typelevel/Runtime.scala` and `modules/runtime-zio/src/reactors/zio/Runtime.scala` |
 | Steps | `modules/features/test/src/reactors/features/steps/FederationSteps.scala` |
 | Wiki | [Federation Implementation](../../wiki/project/federation-implementation.md), [Federated Execution](../../wiki/scheduling/federated-execution.md), [Maxwait Coordination Patterns](../../wiki/scheduling/maxwait-patterns.md) |
 
@@ -41,8 +41,20 @@ final class Pipeline extends Federation(Coordination.Decentralized):
 
 - A federate's ports are reachable only through `out(_.port)` and `in(_.port)`. A plain
   `connect` between two federates is an assembly error ("use `link`").
-- A link needs a `Codec[T]` at compile time. Givens exist for `Int`, `Long`, `Double`, `Boolean`,
-  `String` and `Unit`; `Codec.via` builds one through another type.
+- A link needs a `Codec[T]` at compile time (033 rule `LinkWithoutCodecRejected`). Givens exist
+  for `Int`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Char`, `Boolean`, `String`, `Unit`,
+  `Duration`, and for tuples, `Option`, `List` and `Vector` of encodable values. A case class, an
+  enum or a sealed trait gets one with `derives Codec`; `Codec.via` builds one through another type.
+
+```scala
+final case class Reading(sensor: String, value: Double) derives Codec
+enum Command derives Codec:
+  case Start(at: Long)
+  case Stop
+```
+
+  The derived format: a product is a count and the length-prefixed bytes of each field; a sum is
+  the ordinal of its case and the bytes of the case. It is this project's format, not upstream's.
 - A plain `run` of a federation is an error. Use `runFederation` (all federates and the RTI in
   one process) or `runFederate` (one federate).
 
@@ -341,7 +353,9 @@ needs a value; an unknown name lists the federates.
 
 Invariants:
 
-- **CodecRoundTrip**: the receiver reads the value the sender wrote.
+- **CodecRoundTrip**: the receiver reads the value the sender wrote. The scenario checks the
+  built-in codecs, `Codec.via`, and derived codecs (a case class, an enum, a container of both)
+  with random values.
 - **DecentralizedEqualsTwin**: with maxwait forever or in fast mode, the federation gives the
   trace of the program without federates, and every federate ends at the twin's final tag. In
   real time, the inputs at a stop tag from a stop request may be absent (the rule above): there

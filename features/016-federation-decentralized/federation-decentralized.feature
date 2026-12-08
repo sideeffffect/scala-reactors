@@ -40,6 +40,7 @@ Feature: Federation and decentralized coordination
   Scenario: invariant CodecRoundTrip — for any value, the receiver reads what the sender wrote
     Then for any Int, Long, Double, Boolean, String or Unit value, the link codec decodes the encoded value to the value
     And for any list of Int values, a codec made with Codec.via through a String decodes the encoded list to the list
+    And for any value of a case class, an enum and a container of them with derived codecs, the codec decodes the encoded value to the value
 
   @obligation:rule-success.UnknownInputAssumedAbsent @obligation:rule-success.TardyMessageDeliveredLate @obligation:invariant.TardyNotBeforeIntended
   Scenario: rule UnknownInputAssumedAbsent — maxwait 0 with 100 ms latency makes messages tardy (the CAL trade-off)

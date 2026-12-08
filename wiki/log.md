@@ -987,3 +987,9 @@
 
 ## [2026-12-08] lint | opaque physical time: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: 009 and 033 docs name the new type; no article claims `physicalNow` is a `Long`.
+
+## [2026-12-08] ingest | codec derivation
+- Raw: `raw/scala/2026-12-08-codec-derivation-experiments.md` (E39). Updated: Safe Scala for scala-reactors. Code: `Codec.scala`; 016 doc and scenario; 033 rule LinkWithoutCodecRejected.
+
+## [2026-12-08] lint | codec derivation: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 016 doc lists the new givens; no article says a case class needs a hand-written codec.

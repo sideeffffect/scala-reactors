@@ -216,6 +216,12 @@ and `physicalTime` return the opaque `PhysicalTime` (`Time.scala`); `physicalNow
 (a `Duration`), `physicalNow - tag.time` does not compile; `physicalElapsed` is LF
 `lf_time_physical_elapsed()`. 033 rule `PhysicalTimeIsNotLogicalTime`.
 
+Codecs ([E39](../../raw/scala/2026-12-08-codec-derivation-experiments.md)): `Codec` is in
+`Codec.scala`; `derives Codec` for case classes, enums and sealed traits (`Mirror`, `summonFrom`
+per element), givens for tuples, `Option`, `List`, `Vector`, `Duration`. Inline code only
+summons; casts stay in non-inline helpers, so derivation works in safe mode. 033 rule
+`LinkWithoutCodecRejected`; 016 `CodecRoundTrip` checks derived codecs.
+
 Gotchas: unstable prefixes (`b(i).in`) keep a dealiasable member (`Up`) but not a bound on
 `Owner`; refinements must be spelled inline in `Channels.apply`; aliases named `Source`/`Parent`
 in `Reactor` shadow user classes. Explicit child field types drop `Enclosing`.

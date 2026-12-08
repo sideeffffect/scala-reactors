@@ -64,6 +64,7 @@ flowchart LR
 | `var` or a mutable object in a reactor | allowed; not reset on restart | compile error in safe mode |
 | I/O, threads, casts, reflection in a body | allowed | compile error in safe mode |
 | connect an `Int` output to a `String` input | cast error in the reader | compile error: `Required: reactors.Reactor.Target[...]` |
+| a link of a type without a `Codec` | compile error (already) | compile error; case classes, enums and sealed traits get one with `derives Codec` (016) |
 | reversed connection, one that skips a level, `connect` between federates | assembly error at start | compile error: `Required: reactors.Reactor.Source[...]` (assembly check kept for `connectDynamic`) |
 
 ## Effects: a contravariant context

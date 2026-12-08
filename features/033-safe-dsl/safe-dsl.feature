@@ -500,3 +500,46 @@ Feature: Safe DSL
       """
     When the source is compiled
     Then it compiles without errors
+
+  @obligation:rule-success.LinkWithoutCodecRejected @obligation:rule-entity-creation.LinkWithoutCodecRejected.1
+  Scenario: rule LinkWithoutCodecRejected — a link of a class without a codec does not compile
+    Given the safe source:
+      """
+      final class Opaque(val n: Int)
+
+      class Node extends Reactor:
+        val in = input[Opaque]
+        val out = output[Opaque]
+
+      class Fed extends Federation():
+        val a = federate(Node())
+        val b = federate(Node())
+        link(a.out(_.out), b.in(_.in))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "No given instance of type reactors.Codec"
+
+  @obligation:rule-failure.LinkWithoutCodecRejected.1
+  Scenario: rule LinkWithoutCodecRejected — a link of a case class and an enum with derived codecs compiles
+    Given the safe source:
+      """
+      final case class Point(x: Int, y: Double) derives Codec
+
+      enum Shape derives Codec:
+        case Circle(r: Double)
+        case Box(a: Point, b: Point)
+        case Empty
+
+      final case class Bag(items: Vector[Shape], tag: Option[String], pair: (Int, Long)) derives Codec
+
+      class Node extends Reactor:
+        val in = input[Bag]
+        val out = output[Bag]
+
+      class Fed extends Federation():
+        val a = federate(Node())
+        val b = federate(Node())
+        link(a.out(_.out), b.in(_.in))
+      """
+    When the source is compiled
+    Then it compiles without errors

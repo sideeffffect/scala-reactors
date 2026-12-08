@@ -153,6 +153,16 @@ rule PhysicalTimeOnlyInPhysicalReactions {
     ensures: Compilation.created(source: source, accepted: false, error: "PhysicalCtx")
 }
 
+-- A link between federates needs a `Codec[T]` given for its value type `T` (016): built in for
+-- primitives, `String`, `Duration`, tuples, `Option`, `List`, `Vector`; derived for case classes,
+-- enums and sealed traits (`derives Codec`). A missing codec is a compile error, not a run-time
+-- serialization failure.
+rule LinkWithoutCodecRejected {
+    when: Compiled(source)
+    requires: links_type_without_codec(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.Codec")
+}
+
 -- Physical time has its own type, `PhysicalTime` (opaque, ns since the epoch), not `Long`: it
 -- meets logical time only through `physicalTime - tag` (a `Duration`: the lag) and raw nanoseconds
 -- only through `toNanos`. LF `lf_time_physical_elapsed()` is `physicalElapsed`.

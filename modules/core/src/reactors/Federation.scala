@@ -1,8 +1,5 @@
 package reactors
 
-import java.nio.ByteBuffer
-import java.nio.charset.StandardCharsets.UTF_8
-
 /** Network address of a federate or of the RTI. Port 0 lets the transport choose. */
 @caps.assumeSafe
 final case class Host(address: String, port: Int = Host.DefaultPort) derives CanEqual:
@@ -24,34 +21,6 @@ enum Coordination derives CanEqual:
 
   /** An RTI grants tag advances (TAG / PTAG) and forwards all messages. */
   case Centralized
-
-/** Serialization of values that cross a federate boundary. A link needs one at compile time. */
-@caps.assumeSafe
-trait Codec[T]:
-  def encode(v: T): Array[Byte]
-  def decode(bytes: Array[Byte]): T
-
-@caps.assumeSafe
-object Codec:
-  def apply[T](using c: Codec[T]): Codec[T] = c
-
-  def instance[T](enc: T => Array[Byte], dec: Array[Byte] => T): Codec[T] = new Codec[T]:
-    def encode(v: T): Array[Byte] = enc(v)
-    def decode(bytes: Array[Byte]): T = dec(bytes)
-
-  /** A codec through another type, for example a case class through a String. */
-  def via[A, T](to: T => A, from: A => T)(using c: Codec[A]): Codec[T] =
-    instance(v => c.encode(to(v)), b => from(c.decode(b)))
-
-  given Codec[Int] =
-    instance(v => ByteBuffer.allocate(4).putInt(v).array, ByteBuffer.wrap(_).getInt)
-  given Codec[Long] =
-    instance(v => ByteBuffer.allocate(8).putLong(v).array, ByteBuffer.wrap(_).getLong)
-  given Codec[Double] =
-    instance(v => ByteBuffer.allocate(8).putDouble(v).array, ByteBuffer.wrap(_).getDouble)
-  given Codec[Boolean] = instance(v => Array(if v then 1.toByte else 0.toByte), _(0) != 0)
-  given Codec[String] = instance(_.getBytes(UTF_8), String(_, UTF_8))
-  given Codec[Unit] = instance(_ => Array.emptyByteArray, _ => ())
 
 /** What a fault that no supervisor handles does in a federate. */
 @caps.assumeSafe

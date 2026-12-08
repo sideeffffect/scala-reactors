@@ -11,6 +11,17 @@ import FederationSupport.*
 /** Steps of `features/016-federation-decentralized`; also the federation programs and runs that
   * `017-federation-centralized`, `018-transports` and `019-feature-interplay` share.
   */
+/** Types with derived codecs, for the codec round-trip scenario. */
+object DerivedCodecs:
+  final case class Point(x: Int, y: Double, label: String) derives Codec, CanEqual
+  enum Shape derives Codec, CanEqual:
+    case Circle(r: Double)
+    case Box(p: Point, q: Point)
+    case Empty
+  final case class Bag(items: Vector[Shape], tag: Option[String], pair: (Int, Long))
+      derives Codec,
+        CanEqual
+
 trait FederationSteps extends World:
 
   /** The program under test and the same program without federates. */
@@ -361,6 +372,30 @@ trait FederationSteps extends World:
     )
     val prop = Prop.forAll(Gen.listOf(Arbitrary.arbitrary[Int]).map(_.toVector))(roundTrips(_))
     PropertyCheck.run("CodecVia", prop, minSuccessfulTests = 100).orThrow
+  }
+
+  Then(
+    """for any value of a case class, an enum and a container of them with derived codecs, the codec decodes the encoded value to the value"""
+  ) { () =>
+    import DerivedCodecs.*
+    val doubles = Arbitrary.arbitrary[Double].suchThat(!_.isNaN)
+    val point =
+      for x <- Arbitrary.arbitrary[Int]; y <- doubles; l <- Arbitrary.arbitrary[String]
+      yield Point(x, y, l)
+    val shape = Gen.oneOf(
+      doubles.map(Shape.Circle(_)),
+      for p <- point; q <- point yield Shape.Box(p, q),
+      Gen.const(Shape.Empty)
+    )
+    val bag =
+      for
+        items <- Gen.listOf(shape)
+        tag <- Gen.option(Arbitrary.arbitrary[String])
+        pair <- Arbitrary.arbitrary[(Int, Long)]
+      yield Bag(items.toVector, tag, pair)
+    val prop = Prop.forAll(point)(roundTrips(_)) && Prop.forAll(shape)(roundTrips(_)) &&
+      Prop.forAll(bag)(roundTrips(_))
+    PropertyCheck.run("CodecDerived", prop, minSuccessfulTests = 100).orThrow
   }
 
   // Process roles
