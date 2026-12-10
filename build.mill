@@ -17,7 +17,8 @@ object Versions:
   val catsParse = "1.1.0"
   val munit = "1.3.6"
   val munitScalacheck = "1.3.1"
-  val zioBlocks = "0.0.57"
+  // Snapshot: has zio/zio-blocks#2065 (merged after 0.0.58). Use the next release when it is out.
+  val zioBlocks = "0.0.58+6-82201d4f-SNAPSHOT"
   val cucumberScala = "9.3.0"
   val allium = "0.1.0"
 
@@ -26,6 +27,9 @@ trait Common extends ScalaModule with ScalafmtModule:
   override def moduleDir = BuildCtx.workspaceRoot / "modules" / moduleSegments.parts.last
   def scalaVersion = Versions.scala
   def scalacOptions = Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Werror")
+  def repositories = super.repositories() ++ Seq(
+    "https://central.sonatype.com/repository/maven-snapshots/"
+  )
 
   /** munit and ScalaCheck; no effect system. */
   trait CommonTests extends ScalaTests with TestModule.Munit with ScalafmtModule:
@@ -54,12 +58,10 @@ object `runtime-typelevel` extends Common:
   */
 object `runtime-zio` extends Common:
   def moduleDeps = Seq(core)
-  // Unused parameter: dotty-cps-async's `cps.async` (fixed upstream, unreleased). `Catching
-  // Throwable`: zio-blocks inline `Async.attempt` etc. under Scala 3.10.1 (zio/zio-blocks#2064).
+  // Unused parameter: dotty-cps-async's `cps.async` (fixed upstream, unreleased).
   def scalacOptions = super.scalacOptions() ++ Seq(
     "-experimental",
-    "-Wconf:msg=unused explicit parameter:s",
-    "-Wconf:msg=Catching Throwable:s"
+    "-Wconf:msg=unused explicit parameter:s"
   )
   def mvnDeps = Seq("async", "scope", "streams").map(m =>
     mvn"dev.zio::zio-blocks-next-$m:${Versions.zioBlocks}"

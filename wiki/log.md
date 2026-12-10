@@ -933,3 +933,11 @@
 ## [2026-12-08] lint | deflake 016/017/019
 - Script: `python3 scripts/wiki-lint.py` clean. Heuristic: no page still states the 40 ms tick bound or the 45 ms/60 ms maxwait scenario as current (Federation Implementation history notes say "since 2026-12-08"); index row of the skill page updated.
 
+
+## [2026-12-10] learn | zio-blocks snapshot with #2065
+- zio/zio-blocks#2065 merged 2026-12-09, after release 0.0.58. Build moved to `0.0.58+6-82201d4f-SNAPSHOT` (`Common.repositories` adds the snapshots repository) and dropped `-Wconf:msg=Catching Throwable:s` from `runtime-zio`. Checks: `__.compile`, `__.checkFormat`, `__.test` green. #2057 still open. dotty-cps-async still 1.4.0, so the unused-parameter `-Wconf` stays.
+- Gotcha: the snapshots `maven-metadata.xml` can lag; the CI job log is the source of truth.
+- Updated: ZIO Blocks, Scala Project Setup, index.
+
+## [2026-12-10] lint | zio-blocks snapshot
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: no page still says the `Catching Throwable` `-Wconf` is needed or that #2065 is a draft; Federation Implementation mentions 0.0.57 only as the version checked for the missing socket API (still true).

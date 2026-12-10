@@ -1,11 +1,11 @@
 # ZIO Blocks
 
-> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; release v0.0.57, issue #2064, PR #2065, dotty-cps-async #143 and PR #146, 2026-12-05; zio-parser and zio-blocks repos, 2026-12-02
+> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; release v0.0.57, issue #2064, PR #2065, dotty-cps-async #143 and PR #146, 2026-12-05; PR #2065 review and merge, snapshot `0.0.58+6-82201d4f`, 2026-12-10; zio-parser and zio-blocks repos, 2026-12-02
 > Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md); [zio-parser and zio-blocks parsers](../../raw/scala/2026-12-02-zio-parser-and-zio-blocks-parsers.md)
 
 ## Overview
 
-[zio-blocks](https://github.com/zio/zio-blocks) (v0.0.57) is a family of small Scala 3 libraries
+[zio-blocks](https://github.com/zio/zio-blocks) (snapshot `0.0.58+6-82201d4f-SNAPSHOT`, see Build) is a family of small Scala 3 libraries
 without an effect system: `async` (`Async[A]`), `scope` (`Scope`, `Resource`, `Wire`),
 `streams`, `ringbuffer`, `chunk`, `schema` and more. This project uses `async`, `scope` and
 `streams` in `runtime-zio` (`modules/runtime-zio/src/reactors/zio/Runtime.scala`).
@@ -31,15 +31,17 @@ needed.
 
 - Scala 3.10 needs the `zio-blocks-next-<module>` artifacts; they are compiled with
   `-experimental`, so the calling module needs `-experimental` too (Mill:
-  `mvn"dev.zio::zio-blocks-next-async:0.0.57"`). `zio-blocks-<module>` is for Scala 2.13 / 3.9.
+  `mvn"dev.zio::zio-blocks-next-async:<version>"`). `zio-blocks-<module>` is for Scala 2.13 / 3.9.
+- Version (2026-12-10): snapshot `0.0.58+6-82201d4f-SNAPSHOT`, because #2065 merged after the
+  0.0.58 release. `Common.repositories` in `build.mill` adds the snapshots repository. Move to the
+  next release (0.0.59 or later) when it is out, and remove that repository.
 - `async` pulls in `dotty-cps-async` (direct style) and `combinators`.
-- Under `-Werror`, code that calls `Async.async` and the inline `Async.attempt` (and
-  `catchAll`, `mapError`, `foldCause`) gets "unused explicit parameter" (from dotty-cps-async's
-  `cps.async`) and "Catching Throwable" (from zio-blocks inline code, Scala 3.10.1 lint)
-  warnings. Fix: `-Wconf:msg=unused explicit parameter:s` and `-Wconf:msg=Catching Throwable:s`
-  on that module. Causes and upstream status: see the 0.0.57 bullet under Gotchas.
+- Under `-Werror`, code that calls `Async.async` gets "unused explicit parameter" (from
+  dotty-cps-async's `cps.async`). Fix: `-Wconf:msg=unused explicit parameter:s` on that module.
+  The "Catching Throwable" `-Wconf` was removed on 2026-12-10 (fixed by #2065). Causes and
+  upstream status: see the `-Wconf` bullet under Gotchas.
 - `cellar` cannot read these jars (TASTy from a newer compiler). Read the sources jar from the
-  coursier cache instead (`~/.cache/coursier/.../zio-blocks-next-async_3-0.0.57-sources.jar`).
+  coursier cache instead (`~/.cache/coursier/.../zio-blocks-next-async_3-<version>-sources.jar`).
 
 ## Async
 
@@ -126,7 +128,9 @@ needed.
   CI jobs "release (Scala 3.9/3.10 snapshots)") to
   `https://central.sonatype.com/repository/maven-snapshots/` (list:
   `dev/zio/zio-blocks-next-async_3/maven-metadata.xml`). Use one only when a needed fix is not
-  yet in a release.
+  yet in a release. Gotcha (2026-12-10): that list can be stale. It did not show
+  `0.0.58+6-82201d4f` for `async` although the CI log said "published"; Mill resolved it anyway.
+  Check the CI job log ("published zio-blocks-next-async_3 ...") instead.
 - **Follow-up PR [zio/zio-blocks#2057](https://github.com/zio/zio-blocks/pull/2057)** (opened
   2026-12-04, from the #2041 review). Gotcha: a `NonFatal` catch at the waker is not enough if an
   outer `catch Throwable` wraps the call. JVM `driveUntilWait` called `publish` → `wakeAll` inside
@@ -152,13 +156,18 @@ needed.
   0.0.57): the hang happens only when `r` is pending at that moment;
   `r.flatMap(_ => Async.attempt(r.cancel()))` completes. Put cleanup that must wait in `flatMap`,
   `tap` or `foldCause`. A finished run needs no cancel; only the `Resource` release cancels.
-- The `-Wconf` suppressions in `build.mill` for `runtime-zio` are still needed on 0.0.57:
+- The `-Wconf` suppressions in `build.mill` for `runtime-zio` were needed on 0.0.57:
   without them `runtime-zio.compile` fails under `-Werror` (4 warnings). Causes (2026-12-05):
   - `Catching Throwable`: a lint **new in Scala 3.10.1** (3.9.0 and 3.10.0: none). The inline
     `Async.attempt`, `catchAll`, `mapError`, `foldCause` contain `case t: Throwable =>`, which is
     type-checked in the caller. `case t =>` catches the same and does not warn. Issue
-    [zio/zio-blocks#2064](https://github.com/zio/zio-blocks/issues/2064), draft PR
-    [zio/zio-blocks#2065](https://github.com/zio/zio-blocks/pull/2065). Checked with
+    [zio/zio-blocks#2064](https://github.com/zio/zio-blocks/issues/2064), PR
+    [zio/zio-blocks#2065](https://github.com/zio/zio-blocks/pull/2065) (merged 2026-12-09, after
+    0.0.58; `-Wconf` removed here 2026-12-10 on the snapshot). Semantics unchanged: the
+    scrutinee of `catch` is `Throwable`, so `case t =>` still catches fatal errors, as the
+    `attempt` Scaladoc says. The reviewer checked that a library-side `@nowarn` does not suppress
+    the warning at the call site, and noted that `case t =>` also matches `null` (JS `throw null`
+    only). Checked with
     `publishLocal` (`set ThisBuild / version := "..."` in the same sbt session for `combinators`
     and `async`, else sbt-dynver gives each a different timestamped version): 4 warnings → 0.
   - `unused explicit parameter`: from dotty-cps-async's `cps.async` context lambda
