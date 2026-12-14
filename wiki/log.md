@@ -941,3 +941,10 @@
 
 ## [2026-12-10] lint | zio-blocks snapshot
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: no page still says the `Catching Throwable` `-Wconf` is needed or that #2065 is a draft; Federation Implementation mentions 0.0.57 only as the version checked for the missing socket API (still true).
+
+## [2026-12-15] learn | dotty-cps-async 1.4.1 crash
+- Tried overriding dotty-cps-async to drop the last `-Wconf`: 1.4.2 is not on Maven Central; 1.4.1 crashes the compiler on `runtime-zio` (`InferAsyncArg_this`, pickler). Reverted. zio-blocks #2092 (1.4.1) is red. #2057 still unreviewed; zio-blocks 0.0.59 not released.
+- Updated: ZIO Blocks, index.
+
+## [2026-12-15] lint | dotty-cps-async status
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the ZIO Blocks Build section still says the unused-parameter `-Wconf` is needed (true); no page claims 1.4.1 is usable.

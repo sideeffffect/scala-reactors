@@ -1,6 +1,6 @@
 # ZIO Blocks
 
-> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; release v0.0.57, issue #2064, PR #2065, dotty-cps-async #143 and PR #146, 2026-12-05; PR #2065 review and merge, snapshot `0.0.58+6-82201d4f`, 2026-12-10; zio-parser and zio-blocks repos, 2026-12-02
+> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; release v0.0.57, issue #2064, PR #2065, dotty-cps-async #143 and PR #146, 2026-12-05; PR #2065 review and merge, snapshot `0.0.58+6-82201d4f`, 2026-12-10; dotty-cps-async 1.4.1/1.4.2 and zio-blocks #2092, 2026-12-15; zio-parser and zio-blocks repos, 2026-12-02
 > Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md); [zio-parser and zio-blocks parsers](../../raw/scala/2026-12-02-zio-parser-and-zio-blocks-parsers.md)
 
 ## Overview
@@ -175,6 +175,13 @@ needed.
     dotty-cps-async `main` ([#143](https://github.com/dotty-cps-async/dotty-cps-async/issues/143),
     PR #146, 2026-11-11; #143 closed), not in any tag (1.4.0, next-1.1.2) as of 2026-12-05;
     release requested in a comment on #143.
+    Status 2026-12-15: 1.4.1 (Maven Central 2026-12-12) contains #146 but crashes the compiler on
+    `runtime-zio` (`Runtime.scala`, `ready().await` in `Async.async`): `assertion failed:
+    unresolved symbols: value InferAsyncArg_this ... when pickling`, a 1.4.1 regression (DCA #244).
+    1.4.2 (GitHub release 2026-12-13) fixes it, but was not on Maven Central yet. zio-blocks
+    Steward PR [#2092](https://github.com/zio/zio-blocks/pull/2092) (1.4.1) fails all test jobs.
+    Plan: when zio-blocks uses 1.4.2, take that snapshot or release and remove the `-Wconf`. Do
+    not pin 1.4.1.
 - `Resource.use(f)` needs `Unscoped[B]` for the result. Instances exist for primitives and
   collections of `Unscoped`; a case class with `Any` fields needs an explicit
   `given Unscoped[RunResult]` (at package level, so `import reactors.zio.given` works).
