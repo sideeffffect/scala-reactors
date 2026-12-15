@@ -958,3 +958,9 @@
 
 ## [2026-12-15] lint | dotty-cps-async index summary
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: the ZIO Blocks index summary said "wait for 1.4.2", but 1.4.2 is out and verified; it now says to wait for zio-blocks to use it. No other page mentions dotty-cps-async; the `-Wconf` notes in Scala Implementation Gotchas are about other warnings.
+
+## [2026-12-15] learn | dotty-cps-async 1.4.2 on Maven Central
+- DCA #250: the maintainer got approval from Maven Central support and published 1.4.2. `runtime-zio` pins `dotty-cps-async` 1.4.2 (`Versions.dottyCpsAsync`) and drops the unused-parameter `-Wconf`. Checks pass. Updated [ZIO Blocks](scala/zio-blocks.md).
+
+## [2026-12-15] lint | dotty-cps-async pin
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the "not on Maven Central yet" text is kept as history, with the later status after it; the index summary no longer says to wait.

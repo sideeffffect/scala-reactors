@@ -1,6 +1,6 @@
 # ZIO Blocks
 
-> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; release v0.0.57, issue #2064, PR #2065, dotty-cps-async #143 and PR #146, 2026-12-05; PR #2065 review and merge, snapshot `0.0.58+6-82201d4f`, 2026-12-10; dotty-cps-async 1.4.1/1.4.2 and zio-blocks #2092, 2026-12-15; zio-parser and zio-blocks repos, 2026-12-02
+> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; release v0.0.57, issue #2064, PR #2065, dotty-cps-async #143 and PR #146, 2026-12-05; PR #2065 review and merge, snapshot `0.0.58+6-82201d4f`, 2026-12-10; dotty-cps-async 1.4.1/1.4.2 and zio-blocks #2092, 2026-12-15; DCA #250 reply and 1.4.2 on Maven Central, 2026-12-15; zio-parser and zio-blocks repos, 2026-12-02
 > Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md); [zio-parser and zio-blocks parsers](../../raw/scala/2026-12-02-zio-parser-and-zio-blocks-parsers.md)
 
 ## Overview
@@ -37,7 +37,9 @@ needed.
   next release (0.0.59 or later) when it is out, and remove that repository.
 - `async` pulls in `dotty-cps-async` (direct style) and `combinators`.
 - Under `-Werror`, code that calls `Async.async` gets "unused explicit parameter" (from
-  dotty-cps-async's `cps.async`). Fix: `-Wconf:msg=unused explicit parameter:s` on that module.
+  dotty-cps-async's `cps.async`, fixed in its 1.4.2). Fix since 2026-12-15: `runtime-zio` adds
+  `dotty-cps-async` `Versions.dottyCpsAsync` = 1.4.2 to its `mvnDeps`, which overrides the
+  1.4.0 that zio-blocks brings. The `-Wconf:msg=unused explicit parameter:s` is removed.
   The "Catching Throwable" `-Wconf` was removed on 2026-12-10 (fixed by #2065). Causes and
   upstream status: see the `-Wconf` bullet under Gotchas.
 - `cellar` cannot read these jars (TASTy from a newer compiler). Read the sources jar from the
@@ -185,7 +187,10 @@ needed.
     `crosscheck.test` pass; pin reverted (not committed). Reported on DCA
     [#250](https://github.com/dotty-cps-async/dotty-cps-async/pull/250#issuecomment-7718122622). zio-blocks
     Steward PR [#2092](https://github.com/zio/zio-blocks/pull/2092) (1.4.1) fails all test jobs.
-    Plan: when zio-blocks uses 1.4.2, take that snapshot or release and remove the `-Wconf`. Do
+    Later on 2026-12-15: the maintainer replied on #250 that Maven Central support allows the
+    upload, and 1.4.2 is on Maven Central (`maven-metadata.xml` latest = 1.4.2). `runtime-zio` now
+    pins 1.4.2 from Central (no extra repository) and the `-Wconf` is removed: `__.compile`,
+    `__.checkFormat` and `__.test` pass. Remove the pin when zio-blocks uses 1.4.2 or later. Do
     not pin 1.4.1.
 - `Resource.use(f)` needs `Unscoped[B]` for the result. Instances exist for primitives and
   collections of `Unscoped`; a case class with `Any` fields needs an explicit

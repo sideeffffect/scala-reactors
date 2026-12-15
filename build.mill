@@ -19,6 +19,9 @@ object Versions:
   val munitScalacheck = "1.3.1"
   // Snapshot: has zio/zio-blocks#2065 (merged after 0.0.58). Use the next release when it is out.
   val zioBlocks = "0.0.58+6-82201d4f-SNAPSHOT"
+  // Pin over zio-blocks' 1.4.0: 1.4.2 fixes the unused `cps.async` parameter warning (#146).
+  // 1.4.1 crashes the compiler (dotty-cps-async#244). Remove when zio-blocks uses >= 1.4.2.
+  val dottyCpsAsync = "1.4.2"
   val cucumberScala = "9.3.0"
   val allium = "0.1.0"
 
@@ -58,14 +61,10 @@ object `runtime-typelevel` extends Common:
   */
 object `runtime-zio` extends Common:
   def moduleDeps = Seq(core)
-  // Unused parameter: dotty-cps-async's `cps.async` (fixed upstream, unreleased).
-  def scalacOptions = super.scalacOptions() ++ Seq(
-    "-experimental",
-    "-Wconf:msg=unused explicit parameter:s"
-  )
+  def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
   def mvnDeps = Seq("async", "scope", "streams").map(m =>
     mvn"dev.zio::zio-blocks-next-$m:${Versions.zioBlocks}"
-  )
+  ) :+ mvn"io.github.dotty-cps-async::dotty-cps-async:${Versions.dottyCpsAsync}"
 
 /** Lingua Franca syntax: AST, formatter, `LfParser` interface. No dependencies. Its tests hold
   * shared helpers (`AstGen`, the vendored corpus); the scenarios of `features/020-lf-parser` and
