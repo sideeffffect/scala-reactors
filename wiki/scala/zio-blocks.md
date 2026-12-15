@@ -178,7 +178,12 @@ needed.
     Status 2026-12-15: 1.4.1 (Maven Central 2026-12-12) contains #146 but crashes the compiler on
     `runtime-zio` (`Runtime.scala`, `ready().await` in `Async.async`): `assertion failed:
     unresolved symbols: value InferAsyncArg_this ... when pickling`, a 1.4.1 regression (DCA #244).
-    1.4.2 (GitHub release 2026-12-13) fixes it, but was not on Maven Central yet. zio-blocks
+    1.4.2 (GitHub release 2026-12-13) fixes it. On purpose it is not on Maven Central yet
+    (monthly publishing limit, release notes): it is in https://dotty-cps-async.github.io/maven-repo/
+    first. Checked 2026-12-15: 1.4.2 from that repository (pinned in `runtime-zio`, repository
+    added to `Common.repositories`) compiles clean without the `-Wconf`, and `features-zio.test` +
+    `crosscheck.test` pass; pin reverted (not committed). Reported on DCA
+    [#250](https://github.com/dotty-cps-async/dotty-cps-async/pull/250#issuecomment-7718122622). zio-blocks
     Steward PR [#2092](https://github.com/zio/zio-blocks/pull/2092) (1.4.1) fails all test jobs.
     Plan: when zio-blocks uses 1.4.2, take that snapshot or release and remove the `-Wconf`. Do
     not pin 1.4.1.

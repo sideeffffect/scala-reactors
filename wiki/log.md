@@ -948,3 +948,10 @@
 
 ## [2026-12-15] lint | dotty-cps-async status
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: the ZIO Blocks Build section still says the unused-parameter `-Wconf` is needed (true); no page claims 1.4.1 is usable.
+
+## [2026-12-15] learn | dotty-cps-async 1.4.2 on GitHub Pages
+- 1.4.2 is not missing from Maven Central by mistake: the release notes say the Central monthly limit delays it; it is in https://dotty-cps-async.github.io/maven-repo/ now. Pinned 1.4.2 from there: compile clean without the unused-parameter `-Wconf`, zio tests green; pin reverted. Comment posted on DCA PR #250.
+- Updated: ZIO Blocks.
+
+## [2026-12-15] lint | dotty-cps-async 1.4.2
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the earlier "not on Maven Central yet" now states the reason; no contradiction with the log.
