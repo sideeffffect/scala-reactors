@@ -2,6 +2,8 @@ package reactors.cap
 
 import language.experimental.captureChecking
 
+import caps.unsafe.unsafeAssumePure
+
 import reactors.{Duration, FaultKind, RestartScope}
 
 /** What a supervisor does with a fault (see [[reactors.Directive]]). */
@@ -34,3 +36,11 @@ object Strategy:
       watched: Vector[Watchdog] = Vector.empty
   ): Strategy =
     reactors.Strategy(scope, default, rules, restartDelay, maxRestarts, within, watched.asInstanceOf[Vector[Watchdog^{}]].map(_.core))
+
+  val oneForOne: Strategy = reactors.Strategy.oneForOne
+  val oneForAll: Strategy = reactors.Strategy.oneForAll
+  val restForOne: Strategy = reactors.Strategy.restForOne
+
+  /** `s` that also watches `w` (see the extension `watch` in `Dsl.scala`). */
+  def watching(s: Strategy, w: Watchdog): Strategy = s.watching(w.unsafeAssumePure.core)
+

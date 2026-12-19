@@ -16,6 +16,10 @@ def elapsedTag(using c: Ctx): Tag = c.elapsedTag
 
 /** The tag at which the value on `p` was intended (federated: the sender's tag). */
 def intendedTag[T](p: Port[T])(using c: Ctx): Option[Tag] = p.intendedTag
+extension (s: Strategy)
+  /** Expiry of `w` (a watchdog of a supervised child) is a fault (see [[reactors.Strategy]]). */
+  def watch(w: Watchdog): Strategy = Strategy.watching(s, w)
+
 /** LF `interleaved(b.out)`: the channels of bank ports, member-minor. */
 def interleaved[T](m: Multiport[T]^): Multiport[T]^{m} = Multiport.interleaved(m)
 def physicalTime(using @implicitNotFound(clock) c: ClockCtx): PhysicalTime = c.physicalTime

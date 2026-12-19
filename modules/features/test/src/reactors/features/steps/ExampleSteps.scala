@@ -182,14 +182,14 @@ trait ExampleSteps extends World:
     r.trace.sortBy(e => (e.tag.time, e.tag.microstep, e.reaction))
 
   Then("""the Scala DSL twin of ResilientFederation has the federates {string}""") { (fs: String) =>
-    val asm = Assembly.of(ResilientDsl.ResilientFederation())
+    val asm = Assembly.of(ResilientDsl.program())
     Steps.equal(asm.federates.map(_.name), fs.split(", ").toVector, "federates of the twin")
   }
 
   Then("""the Scala DSL twin of ResilientFederation gives the trace of the generated program""") {
     () =>
       val (_, cfg) = Examples.example("ResilientFederation")
-      val twin = family.runFederationSync(ResilientDsl.ResilientFederation(), cfg)
+      val twin = family.runFederationSync(ResilientDsl.program(), cfg)
       Steps.equal(norm(twin), norm(runExample("ResilientFederation")), "trace of the twin")
   }
 

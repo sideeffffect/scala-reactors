@@ -63,11 +63,19 @@ trait Common extends ScalaModule with ScalafmtModule:
   */
 object core extends Common:
   object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(library)
     override def mvnDeps =
       super.mvnDeps() ++ Seq(mvn"org.scala-lang::scala3-compiler:${Versions.scala}")
     def forkEnv = Task {
       super.forkEnv() ++ Map("COMPILE_CLASSPATH" -> Common.classpath(runClasspath()))
     }
+
+/** Library reactors written in the capability DSL (`reactors.cap.DynamicBank`). Not in `core`: a
+  * builder of `core` used from a source of the same compilation run leaks its capture-set
+  * parameter (compiler issue P3-F13, `wiki/scala/capture-checking-compiler-issues.md`).
+  */
+object library extends Common:
+  def moduleDeps = Seq(core)
 
 /** Research prototype (not a feature): ports, actions and timers as capabilities; a reaction
   * body's capture set is its declared effect set. Runs on the core engine through an adapter. See
@@ -145,7 +153,7 @@ object `lfs-zio` extends LfsModule:
 object `examples-common` extends Common:
   def lfSources = Task.Source(moduleDir / "lf")
   object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(lf)
+    def moduleDeps = super.moduleDeps ++ Seq(lf, library)
 
 /** The programs of `examples-common`, compiled to Scala at build time by one `lfs-*` tool
   * (`gen-scala --tree`, into `Task.dest`) and run on the runtime of the same library family.

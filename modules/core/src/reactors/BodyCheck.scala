@@ -31,6 +31,31 @@ object BodyCheck:
     */
   inline def inspect[A](body: A, decl: Any): String = ${ inspectImpl('body, 'decl, 'false) }
 
+  /** [[inspect]] for a body of the capability DSL whose declarations the compiler checks (a static
+    * reaction: the engine skips its run-time checks). The call site must be capture-checked:
+    * without capture checking the declarations are not proved, so it is a compile error.
+    */
+  inline def inspectStatic[A](body: A): String = ${ inspectStaticImpl('body) }
+
+  /** True if the source imports capture checking (or safe mode, which implies it). A compiler
+    * option (`-language:experimental.captureChecking`) is not seen: import it in the file.
+    */
+  private val ccImport =
+    raw"(?m)^\s*import\s+(scala\.)?language\.experimental\.(captureChecking|safe)\b".r
+
+  private def inspectStaticImpl[A](body: Expr[A])(using Quotes): Expr[String] =
+    import quotes.reflect.*
+    val pos = Position.ofMacroExpansion
+    val checked = pos.sourceFile.content.exists(ccImport.findFirstIn(_).isDefined)
+    if !checked then
+      report.errorAndAbort(
+        "a reaction of the capability DSL needs capture checking: add " +
+          "`import language.experimental.captureChecking` (or `safe`) to this file, or use " +
+          "`dynamicReaction` (checked at run time)",
+        pos
+      )
+    inspectImpl(body, '{ () }, '{ false })
+
   /** [[inspect]] for a watchdog handler: it has no triggers, so it reads no port or action. */
   inline def inspectHandler[A](body: A, effects: Any): String =
     ${ inspectImpl('body, 'effects, 'true) }

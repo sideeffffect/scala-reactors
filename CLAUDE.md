@@ -15,7 +15,7 @@ Seed sources (talks):
 The repository has two parts:
 
 1. **Scala 3 code**: Mill build (`build.mill`), modules under `modules/`. Shared, no third-party
-   dependencies: `core` (DSL, effect-free engine), `lfsyntax` (LF AST, formatter, `LfParser`),
+   dependencies: `core` (DSL, effect-free engine), `library` (reactors written in the DSL), `lfsyntax` (LF AST, formatter, `LfParser`),
    `lf` (validator, generators, diagrams), `lfs-common` (`lfs` commands), `examples-common` (LF
    example programs). Typelevel family: `runtime-typelevel`, `lfparser-typelevel`,
    `lfs-typelevel`, `examples-typelevel`. ZIO family (zio-blocks only): `runtime-zio`,

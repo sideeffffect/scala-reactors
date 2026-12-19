@@ -1,7 +1,7 @@
 # Capture-Checking Compiler Issues and Upstream Status
 
 > Sources: first-hand compile probes on Scala 3.10.1, 3.10.2-RC3 and nightlies 2026-11-19 to 2026-12-18 (pinned 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY); read-only search of scala/scala3 issues and PRs, 2026-12-19
-> Raw: [Upstream search, phases 1 and 2a](../../raw/scala/2026-12-19-upstream-cc-issue-search.md); [Phase 2b compiler findings F1–F7](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port, P3-F8–P3-F10](../../raw/scala/2026-12-19-phase3-port.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2a probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
+> Raw: [Upstream search, phases 1 and 2a](../../raw/scala/2026-12-19-upstream-cc-issue-search.md); [Phase 2b compiler findings F1–F7](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port, P3-F8–P3-F13](../../raw/scala/2026-12-19-phase3-port.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2a probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
 
 ## Overview
 
@@ -54,6 +54,9 @@ then add the row with the state and the date.
 | P3-F8 | A lambda whose parameter type holds a `Mutable` type argument taken from a field (`cur.get.foreach(w => ...)`, `State.Of[Option[W], ...]`) fails: "any² … cannot flow into {any.rd}" | none exact; related [#27566](https://github.com/scala/scala3/issues/27566) (open), [#22613](https://github.com/scala/scala3/issues/22613) | `match` and loops in LF target code |
 | P3-F9 | `Vector(field)` passed to a capture-set-variable parameter `[S^](xs: Vector[X^{S}])`: "Illegal access to any of value t which is hidden by the previous definition" | none exact; related [#26586](https://github.com/scala/scala3/issues/26586) (open) | Read-only element type `Vector[X]` plus a cast inside; single-element builder calls |
 | P3-F10 | A public `val` of a generic result with a `Mutable` type argument (`federateNamed(...): Federate[R]`, `childNamed`) needs an explicit type and an explicit type argument | none exact; related [#27566](https://github.com/scala/scala3/issues/27566) (open) | `val s: Federate[Src] = federateNamed[Src](...)`, `val c: C^ = childNamed(...)` |
+| P3-F11 | Crash `CyclicReference: Cyclic reference involving trait Async` in the cc phase while it rechecks `IO.asyncForIO`, for `Resource.pure[IO, Int](1).use(IO.pure)` in a capture-checked file (cats-effect 3) | none found (queries in the raw file) | Call `Resource.use` from files without capture checking (`bench/ReactionBench.scala`) |
+| P3-F12 | A lambda `Job(_)` (fresh reactor) does not conform to a class parameter `I -> Responder[O]^` ("`fresh` cannot flow into capture set {any}"); with `I => ...` the class fails "not included in the allowed capture set {any} of the self type" | none found | Private constructor plus companion `apply(make: I => R^)` that passes `make.unsafeAssumePure` (`cap/DynamicBank.scala`) |
+| P3-F13 | A class `ZB[C^]` with `def add(x: AnyRef^): ZB[{C, x}]`, used from a source of the same compilation run: "Reference `C` is not included in the allowed capture set {} ... uses C". From another module (TASTy) it compiles; incremental builds hide it | none exact; related [#27843](https://github.com/scala/scala3/issues/27843) (open), [#26544](https://github.com/scala/scala3/issues/26544) (open) | Reactors built with the DSL live in the module `library`, after `core` (`modules/library/src/reactors/cap/DynamicBank.scala`) |
 
 ## Tooling
 

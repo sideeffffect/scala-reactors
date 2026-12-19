@@ -387,10 +387,10 @@ trait InterplaySteps extends FederationSteps:
     """the Scala DSL twin of ResilientFederation gives the same trace, with the federates {string}"""
   ) { (names: String) =>
     val c = example.getOrElse(sys.error("the example has not run"))._2
-    val dsl = limited(30)(family.runFederationSync(ResilientDsl.ResilientFederation(), c))
+    val dsl = limited(30)(family.runFederationSync(ResilientDsl.program(), c))
     Steps.equal(norm(dsl), norm(ex), "DSL twin trace vs the example")
     Steps.equal(
-      Assembly.of(ResilientDsl.ResilientFederation()).federates.map(_.name).mkString(", "),
+      Assembly.of(ResilientDsl.program()).federates.map(_.name).mkString(", "),
       names,
       "federates"
     )

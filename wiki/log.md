@@ -1221,3 +1221,11 @@
 
 ## [2026-12-19] lint | phase 3 step 1
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: new raw file linked from the compiler-issues article; capability-DSL and redesign articles get the phase 3 status at the end of the phase (step 6).
+
+## [2026-12-19] learn | phase 3 step 2: examples, bench, library module
+- `ResilientDsl` and the bench reactors are cap code. New module `library` (after `core`) holds `reactors.cap.DynamicBank`: compiler issue P3-F13 (a capture-set parameter leaks when the builder class is compiled in the same run). Static cap reactions need a capture-checked file (`BodyCheck.inspectStatic`).
+- Compiler findings P3-F11 (cats-effect `Resource.use` crashes cc), P3-F12 (fresh-reactor factory lambda), P3-F13: raw `raw/scala/2026-12-19-phase3-port.md`, rows in `wiki/scala/capture-checking-compiler-issues.md`.
+- Checks: `./mill clean`, `./mill __.reformat`, `./mill __.checkFormat`, `./mill -k __.test`: munit 277 tests, 1 failed (DeadlinesSuite, known flaky; 2 of 2 passes alone; CalSuite failed once under load, 2 of 2 passes alone), 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 2
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: new rows link the raw file; `library` module goes into `wiki/scala/project-setup.md` in step 6 with the other module changes.

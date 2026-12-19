@@ -128,7 +128,7 @@ final class ReactionBuilder[C^, K, U, X <: Exception, O] private[cap] (d: Decl):
     * on purpose (see [[reactors.BodyCheck.inspect]]).
     */
   inline def apply(body: (Context[K], Uses[U], CanThrow[X]) ?->{C} Unit): Reaction[C, U]^{C} =
-    make(body, BodyCheck.inspect[(Context[K], Uses[U], CanThrow[X]) ?->{C} Unit](body, ()))
+    make(body, BodyCheck.inspectStatic[(Context[K], Uses[U], CanThrow[X]) ?->{C} Unit](body))
 
   private[cap] def make(body: (Context[K], Uses[U], CanThrow[X]) ?->{C} Unit, code: String): Reaction[C, U]^{C} =
     // A throw is a fault for the engine; the compiler checked `X` in the body.
@@ -138,7 +138,7 @@ final class ReactionBuilder[C^, K, U, X <: Exception, O] private[cap] (d: Decl):
     * built with `p := v`, `a.scheduled(v)`, `s := v`, `w.started()`, `t.switched`.
     */
   inline def pure(body: Context[K] ?->{C} Effects): Reaction[C, U]^{C} =
-    makePure(body, BodyCheck.inspect[Context[K] ?->{C} Effects](body, ()))
+    makePure(body, BodyCheck.inspectStatic[Context[K] ?->{C} Effects](body))
 
   private[cap] def makePure(body: Context[K] ?->{C} Effects, code: String): Reaction[C, U]^{C} =
     val run: reactors.View => reactors.Effects[Any] = v =>
@@ -157,7 +157,7 @@ final class Reaction[C^, U] private[cap] (private[cap] val core: reactors.Reacti
 
   /** LF `deadline(d) {= handler =}`: the handler runs instead of the body when it is late. */
   inline def deadline(d: Duration)(handler: (PhysicalCtx, Uses[U]) ?->{C} Unit): Reaction[C, U]^{C} =
-    setDeadline(d, handler, BodyCheck.inspect[(PhysicalCtx, Uses[U]) ?->{C} Unit](handler, ()))
+    setDeadline(d, handler, BodyCheck.inspectStatic[(PhysicalCtx, Uses[U]) ?->{C} Unit](handler))
 
   private[cap] def setDeadline(
       d: Duration,
@@ -170,7 +170,7 @@ final class Reaction[C^, U] private[cap] (private[cap] val core: reactors.Reacti
 
   /** LF `tardy {= handler =}`: runs instead of the body when an input carries a tardy message. */
   inline def tardy(handler: (PhysicalCtx, Uses[U]) ?->{C} Unit): Reaction[C, U]^{C} =
-    setTardy(handler, BodyCheck.inspect[(PhysicalCtx, Uses[U]) ?->{C} Unit](handler, ()))
+    setTardy(handler, BodyCheck.inspectStatic[(PhysicalCtx, Uses[U]) ?->{C} Unit](handler))
 
   private[cap] def setTardy(handler: (PhysicalCtx, Uses[U]) ?->{C} Unit, code: String): Reaction[C, U]^{C} =
     val _ = core.setTardy(Decl.body(rc => handler(using Decl.live[PhysicalCtx](rc), Decl.live[Uses[U]](rc)), code))
@@ -229,7 +229,7 @@ final class WatchdogBuilder[C^, O] private[cap] (
 
   /** The expiry handler. */
   inline def apply(handler: ClockCtx ?->{C} Unit): Watchdog^ =
-    make(handler, BodyCheck.inspect[ClockCtx ?->{C} Unit](handler, ()))
+    make(handler, BodyCheck.inspectStatic[ClockCtx ?->{C} Unit](handler))
 
   private[cap] def make(handler: ClockCtx ?->{C} Unit, code: String): Watchdog^ =
     Watchdog(owner.mkWatchdog(name, timeout, effects, Decl.body(rc => handler(using Decl.live(rc)), code)))
@@ -260,7 +260,7 @@ final class MutationBuilder[C^, O] private[cap] (d: Decl):
     MutationBuilder(d)
 
   inline def apply(body: (Ctx, Mut) ?->{C} Unit): Reaction[C, Any]^{C} =
-    make(body, BodyCheck.inspect[(Ctx, Mut) ?->{C} Unit](body, ()))
+    make(body, BodyCheck.inspectStatic[(Ctx, Mut) ?->{C} Unit](body))
 
   private[cap] def make(body: (Ctx, Mut) ?->{C} Unit, code: String): Reaction[C, Any]^{C} =
     val run: ReactionContext => Unit = rc => body(using Decl.live[Ctx](rc), Decl.live[Mut](rc))

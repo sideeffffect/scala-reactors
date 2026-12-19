@@ -219,3 +219,17 @@ class CapDsl2bCompileSuite extends munit.FunSuite:
       "Reference `R.this.m` is not included in the allowed capture set {R.this.m.rd, R.this.x}"
     )
   }
+
+  test("a static reaction needs a capture-checked file; a dynamic one does not") {
+    val plain = """import reactors.{Duration, ms}
+      |import reactors.cap.*
+      |final class R extends Reactor:
+      |  val t = timer(Duration.Zero, 1.ms)
+      |  val x = output[Int]
+      |""".stripMargin
+    rejects(
+      plain + "  reaction(t).effects(x)(x.set(1))\n",
+      "a reaction of the capability DSL needs capture checking"
+    )
+    accepts(plain + "  dynamicReaction(Vector(t)).effects(Vector(x))(x.set(1))\n")
+  }
