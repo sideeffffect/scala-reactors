@@ -1,0 +1,74 @@
+# Capability Redesign: Ports as Capabilities in Core
+
+> Sources: owner interview, 2026-12-19; System Capybara (Xu, Bračevac, Pham, Zhao, Odersky; arXiv 2607.09383), 2026-07-10; Scala 3 nightly reference, capture checking, 2026-12-18; first-hand nightly compiler probes (`cc/nightly-probes`, 0ee81ab), 2026-12-19
+> Raw: [System Capybara (full)](../../raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md); [Nightly cc index](../../raw/scala/2026-12-19-nightly-cc-index.md); [Changes since 3.10.1](../../raw/scala/2026-12-19-nightly-cc-changes-since-3.10.1.md); [Nightly version](../../raw/scala/2026-12-19-nightly-cc-compiler-version.md); [Capybara PR 22218](../../raw/scala/2026-12-19-project-capybara-scala3-pr-22218.md); [Scoped capabilities](../../raw/scala/2026-12-19-nightly-cc-scoped-capabilities.md)
+
+## Overview
+
+Owner decision (2026-12-19): go all in on capture checking, separation checking (System
+Capybara) and safe mode. The [ports-as-capabilities prototype](../scala/ports-as-capabilities.md)
+becomes the core DSL. The `Ctx[E]` phantom-type DSL of the
+[safe DSL](safe-scala-for-reactors.md) is replaced, not kept beside it. All work lands in draft
+PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
+
+## Owner decisions (interview 2026-12-19)
+
+| Topic | Decision |
+|---|---|
+| Compiler | Pinned nightly `3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY`; bump on purpose, one wiki note per bump |
+| Old DSL | Replace it: one DSL; port examples, LF generator, `literature-zio`, features, both runtimes |
+| Helpers (body cannot call its reactor's methods) | Companion-object helpers and pure function `val`s; the LF generator moves LF methods there |
+| Delivery | Everything in PR #8 |
+| Run-time checks | Drop every run-time check that the type system or the assembly check proves; keep only for dynamic code (`dynamicEffects`, `connectDynamic`) |
+| Parallelism | Level-parallel engine (footprints separate, assembly-proved) **and** a typed `par` combinator for users (compile-time separation) |
+| State | Declared per reaction (`reads(s)`, `writes(s)`): read-only vs write checked by the compiler. Deviation from LF, argued in docs |
+| LF state declarations | The generator infers them from the body (as for `Io.`/`Rng.`); LF files stay upstream-compatible |
+| Banks, multiports | Split views: each member is its own capability (Capybara disjoint splitting) |
+| Mutations | `MutCtx` capability; created reactors are `fresh`; deleting a reactor `consume`s it |
+| Performance | Report only (JMH before/after in the wiki), no gate |
+
+## Design
+
+1. **Elements are capabilities.** Ports, actions, timers and state cells extend `caps.Mutable`;
+   reading is a normal method, writing an `update` method. Each is `fresh` per reactor, so two
+   reactors never alias (Capybara roots).
+2. **A reaction body is `Ctx ?->{C} Unit`.** `C` is an explicit capture-set argument built from
+   dependent builder parameters: triggers and sources as `.rd`, effects and `writes` state in
+   full, `reads` state as `.rd`. Never inferred (inferred sets widen; probe e). An undeclared read
+   or write is a capture-checking error; the `BodyCheck` read check goes.
+3. **Determinism by construction.** Safe mode on all user code; `Io`, `Rng` and clocks are
+   capability classifiers a body must declare; messages: `get` is read-only, `give` consumes.
+4. **Assembly freezes the program.** `assemble` consumes the builder; the program graph is
+   immutable afterwards.
+5. **Parallel.** The engine runs one level's reactions in parallel; the assembly proves the
+   footprints disjoint for the run-time graph. Users get a typed `par(a, b)` whose branches must
+   have separate footprints (Capybara `par` rule, Theorem 5.7).
+6. **Engine.** `Program`, `Coordinator`, `Scheduler` are `Mutable`; nested context classes are
+   `update class`es (nightly).
+7. **Split views for banks and multiports**: a group splits into disjoint member capabilities.
+
+## Known compiler limits (nightly 2026-12-18)
+
+- A body cannot call a method of its own reactor → helpers in objects / function `val`s.
+- `ws(i).out` is not a capability path → split views or `val w0 = ws(0)`.
+- Inferred capture-set parameters widen silently → always explicit.
+- Mutable message ports need explicit field types; `out.set(a)` of a local mutable array is not
+  checked.
+- `inline def` helpers that compiled on 3.10.1 fail on the nightly.
+
+## Plan (phases, each green before the next)
+
+1. Compiler bump: pinned nightly, fix `core` (88 errors), all tests green.
+2. New DSL core from `capports`: elements, builders, contexts, state declarations, split views,
+   `par`, classifiers; drop run-time checks the compiler proves.
+3. Port: LF generator (state inference, helpers to objects), examples, `literature-zio`, features
+   steps, runtimes, crosscheck, bench.
+4. Features 1:1:1: rewrite 033, update 034 and others, new obligations for state declarations,
+   `par`, split views, consume on delete.
+5. Bench report and wiki.
+
+## See Also
+
+- [Ports as Capabilities](../scala/ports-as-capabilities.md)
+- [Engine Separation Checking](../scala/engine-separation-checking.md)
+- [Safe Scala for scala-reactors](safe-scala-for-reactors.md)

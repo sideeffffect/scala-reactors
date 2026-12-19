@@ -1147,3 +1147,9 @@
 
 ## [2026-12-19] lint | raw ingest
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: raw only; no article changed yet.
+
+## [2026-12-19] learn | capability redesign decided
+- New [Capability Redesign](project/capability-redesign.md): owner interview answers (pinned nightly, replace the DSL, per-reaction state, split views, `par`, run-time checks only for dynamic code) and the 5-phase plan.
+
+## [2026-12-19] lint | capability redesign
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md) still describes the `Ctx[E]` DSL as current; it stays true until phase 2 lands, then it gets a superseded note.
