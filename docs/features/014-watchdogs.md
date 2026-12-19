@@ -17,12 +17,12 @@ tag. The expiration is logical time: start tag + timeout + extra.
 
 ```scala
 final class Watcher extends Reactor:
-  val t = timer(Duration.Zero, 10.ms)
-  val handled = state(0)
-  val fired = output[Int]
-  val w = watchdog(25.ms)(handled.update(_ + 1)) // handler
-  reaction(t).effects(w)(w.start())               // start or restart
-  reaction(w).effects(fired)(fired.set(handled.get))
+  val t: Timer^ = timer(Duration.Zero, 10.ms)
+  val handled: State.Of[Int, this.type]^ = state(0)
+  val fired: Output[Int]^ = output[Int]
+  val w: Watchdog^ = watchdog(25.ms).writes(handled)(handled.update(_ + 1)) // handler
+  reaction(t).effects(w)(w.start())                                          // start or restart
+  reaction(w).effects(fired).reads(handled)(fired.set(handled.get))
 ```
 
 ```lf
@@ -37,8 +37,11 @@ reaction(w) -> fired {= lf_set(fired, self->handled); =}
 | stop | `w.stop()` or pure `w.stopped` | `lf_watchdog_stop(w)` | disarmed |
 | react | `reaction(w)` | `reaction(w)` | runs at the expiry tag |
 
-A reaction must declare the watchdog as an effect to start or stop it. The handler may read and
-write the state of its reactor, schedule the actions it declares (`watchdog(d, a)(...)`), read
+A reaction must declare the watchdog as an effect to start or stop it. In a static reaction this is
+a compile-time check: without `.effects(w)`, `w.start()` is a capture-checking error
+(``Reference `UndeclaredUse.this.w` is not included in the allowed capture set``). A dynamic reaction
+is checked at run time. The handler may read and write the state that it declares
+(`.reads(s)`, `.writes(s)`), schedule the actions it declares (`watchdog(d).effects(a)(...)`), read
 physical time and request a stop. Its context is a `ClockCtx` (034), and its effects are typed
 `Action[?]`: a port, a mode transition or a watchdog as a handler effect, a port write, a mode
 switch, a watchdog start and `updateDeadline` are compile errors. A handler reads no port: no port
@@ -118,8 +121,10 @@ CPU load the first expiry came at 150 ms instead of 350 ms (1 of 30 runs with 64
 - **WatchdogStarts**: expiration = current logical time + timeout + extra. A new start replaces
   the old expiration.
 - **WatchdogStops**: the watchdog is disarmed.
-- **UndeclaredWatchdogUseFailsRun**: a reaction that starts or stops a watchdog it does not
-  declare as an effect fails the run.
+- **StaticWatchdogUseChecked**: a static reaction that starts or stops a watchdog it does not
+  declare as an effect does not compile.
+- **UndeclaredWatchdogUseFailsRun**: a dynamic reaction that starts or stops a watchdog it does
+  not declare as an effect fails the run.
 - **WatchdogExpires**: the expiration is reached and the watchdog was not restarted or stopped.
   The handler runs, then the watchdog is present at (expiration, 0). An armed watchdog is no
   event: without keepalive and without other events the program stops first (reactor-c).
@@ -132,6 +137,11 @@ Invariants:
 - **HandlerExcludesOwnerReactions**: the handler never runs while a reaction of its reactor runs.
 
 ## Deviations from upstream
+
+- **Undeclared watchdog use is a compile error.** reactor-c rejects it in the code generator, so
+  a C program never runs with it. Here a static reaction gets the same check from capture checking
+  (StaticWatchdogUseChecked). The run-time check stays for dynamic reactions and for LF programs
+  that are elaborated at run time, which the compiler does not see.
 
 - **The handler sees physical time** (034): it gets a `ClockCtx` (physical time, no deadline).
   Starting or stopping a watchdog needs the watchdog among the reaction's effects at compile time.

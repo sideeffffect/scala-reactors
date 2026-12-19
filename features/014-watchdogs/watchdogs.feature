@@ -55,13 +55,13 @@ Feature: Watchdogs
     Then the watchdog fires at "3 ms"
 
   @obligation:rule-success.UndeclaredWatchdogUseFailsRun @obligation:rule-failure.WatchdogStarts.1
-  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStarts — a reaction cannot start a watchdog it does not declare
+  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStarts — a dynamic reaction cannot start a watchdog it does not declare
     Given a reaction that starts a watchdog it does not declare as an effect
     When the watchdog program runs in fast mode until it stops
     Then the run fails with an error that the watchdog "is not among its effects"
 
   @obligation:rule-success.UndeclaredWatchdogUseFailsRun @obligation:rule-failure.WatchdogStops.1
-  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStops — a reaction cannot stop a watchdog it does not declare
+  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStops — a dynamic reaction cannot stop a watchdog it does not declare
     Given a reaction that stops a watchdog it does not declare as an effect
     When the watchdog program runs in fast mode until it stops
     Then the run fails with an error that the watchdog "is not among its effects"
@@ -124,3 +124,39 @@ Feature: Watchdogs
     Given a 1 ms watchdog started by a startup reaction that then blocks 100 ms
     When the watchdog program runs in real time with keepalive and timeout 300 ms
     Then the expiry reaction sees the state the handler wrote after the startup reaction
+
+  @obligation:rule-success.StaticWatchdogUseChecked @obligation:rule-entity-creation.StaticWatchdogUseChecked.1
+  Scenario: rule StaticWatchdogUseChecked — a static reaction that starts an undeclared watchdog does not compile
+    Given the capture-checked source:
+      """
+      final class UndeclaredUse extends Reactor:
+        val w: Watchdog^ = watchdog(3.ms)(())
+        reaction(startup)(w.start())
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Reference `UndeclaredUse.this.w` is not included in the allowed capture set"
+
+  @obligation:rule-success.StaticWatchdogUseChecked @obligation:rule-entity-creation.StaticWatchdogUseChecked.1
+  Scenario: rule StaticWatchdogUseChecked — a static reaction that stops an undeclared watchdog does not compile
+    Given the capture-checked source:
+      """
+      final class UndeclaredUse extends Reactor:
+        val w: Watchdog^ = watchdog(3.ms)(())
+        reaction(startup)(w.stop())
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Reference `UndeclaredUse.this.w` is not included in the allowed capture set"
+
+  @obligation:rule-failure.StaticWatchdogUseChecked.1
+  Scenario: rule StaticWatchdogUseChecked — a static reaction that declares its watchdog compiles
+    Given the capture-checked source:
+      """
+      final class Declared extends Reactor:
+        val t: Timer^ = timer(Duration.Zero, 10.ms)
+        val handled: State.Of[Int, this.type]^ = state(0)
+        val w: Watchdog^ = watchdog(25.ms).writes(handled)(handled.update(_ + 1))
+        reaction(t).effects(w)(w.start())
+        reaction(startup).effects(w)(w.stop())
+      """
+    When the source is compiled
+    Then it compiles without errors

@@ -70,12 +70,6 @@ object WatchdogStepsPrograms:
     val w: Watchdog^ = watchdog(3.ms)(())
 
   /** Static form of [[WatchdogStepsDynamic.UndeclaredUse]]: does not compile. */
-  def undeclaredUseStatic(stop: Boolean): String =
-    s"""class UndeclaredUse extends Reactor:
-       |  val w: Watchdog^ = watchdog(3.ms)(())
-       |  reaction(startup)(w.${if stop then "stop" else "start"}())
-       |""".stripMargin
-
   /** A reactor with an action. */
   final class WithAction extends Reactor:
     val a: LogicalAction[Int]^ = logicalAction[Int]()

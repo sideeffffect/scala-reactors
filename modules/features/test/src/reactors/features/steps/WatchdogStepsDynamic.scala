@@ -4,7 +4,7 @@ package reactors.features.steps
 object WatchdogStepsDynamic:
 
   /** A reaction that starts (or stops) a watchdog it does not declare: the engine rejects it at run
-    * time. The static form does not compile ([[WatchdogStepsPrograms.undeclaredUseStatic]]).
+    * time. The static form does not compile (014 StaticWatchdogUseChecked).
     */
   final class UndeclaredUse(stop: Boolean) extends WatchdogStepsPrograms.UndeclaredUseBase:
     dynamicReaction(Vector(startup))(if stop then w.stop() else w.start())

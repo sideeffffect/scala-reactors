@@ -36,18 +36,10 @@ trait WatchdogSteps extends World:
   }
 
   Given("""a reaction that starts a watchdog it does not declare as an effect""") { () =>
-    Steps.rejected(
-      undeclaredUseStatic(stop = false),
-      "UndeclaredUse.this.w` is not included in the allowed capture set"
-    )
     program = Some(() => WatchdogStepsDynamic.UndeclaredUse(stop = false))
   }
 
   Given("""a reaction that stops a watchdog it does not declare as an effect""") { () =>
-    Steps.rejected(
-      undeclaredUseStatic(stop = true),
-      "UndeclaredUse.this.w` is not included in the allowed capture set"
-    )
     program = Some(() => WatchdogStepsDynamic.UndeclaredUse(stop = true))
   }
 
