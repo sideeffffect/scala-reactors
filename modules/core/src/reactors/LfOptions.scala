@@ -1,8 +1,8 @@
 package reactors
 
 /** Command-line flags of generated `main` objects, after LF: `-f`, `-o 2 sec`, `-k`, `-w n`,
-  * `--trace`, and `--<param> value [unit]` for parameters of the main reactor. Each runtime module
-  * has an `LfMain` that uses them.
+  * `--trace`, `--seed n` and `--verify-determinism` (feature 034), and `--<param> value [unit]` for
+  * parameters of the main reactor. Each runtime module has an `LfMain` that uses them.
   */
 @caps.assumeSafe
 object LfOptions:
@@ -19,8 +19,11 @@ object LfOptions:
       v.toLongOption.flatMap(Duration.of(_, u)) match
         case Some(d) => parse(base.copy(timeout = Some(d)), rest)
         case None    => Left(s"bad timeout $v $u")
-    case "--trace" :: rest => parse(base.copy(trace = true), rest)
-    case other :: _        => Left(s"unknown option $other")
+    case "--trace" :: rest     => parse(base.copy(trace = true), rest)
+    case "--seed" :: n :: rest =>
+      n.toLongOption.toRight(s"bad seed $n").flatMap(s => parse(base.copy(seed = s), rest))
+    case "--verify-determinism" :: rest => parse(base.copy(verifyDeterminism = true), rest)
+    case other :: _                     => Left(s"unknown option $other")
 
   /** Parses `args`, exits with code 2 on a bad flag, runs, prints the trace (`--trace`) and the
     * elapsed logical time as LF does.

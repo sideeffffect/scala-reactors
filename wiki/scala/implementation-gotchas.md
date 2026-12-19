@@ -37,8 +37,16 @@ has the symptom and the fix.
   such as `Reactor_this` also occurs inside a user body). `BodyCheck.applied`, E50.
 - `report.info` from a macro shows only the first diagnostic at one position; debug with
   `println` and `scala-cli --server=false`.
+- `report.error` from `BodyCheck` can fire several times for one position (the body is reached on
+  more than one path); keep a set of `(pos.start, message)` (E62).
+- A hex float literal (`0x1.0p-53`) does not parse in Scala 3; with `strictEquality`, compare
+  generic values with `equals` (E65).
 
 ## Names and imports
+
+- A test class whose name is also an object of package `reactors` (`Undeclared`) cannot be built
+  with its constructor proxy: "shadows outer reference to object Undeclared in package reactors".
+  Rename it or use `new` (E65).
 
 - A nested class in an object that defines `tag(...)` sees the object's `tag`, not the DSL's
   top-level `tag`: write `reactors.tag` (E52).

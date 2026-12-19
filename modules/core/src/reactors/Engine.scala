@@ -7,7 +7,9 @@ import scala.util.control.NonFatal
 
 /** Run options. Names follow LF target properties, except `stopLookahead`: in fast mode a stop
   * requested at tag g takes effect at g delayed by it (0: one microstep), and no enclave runs a tag
-  * at or after another live enclave's earliest tag delayed by it (feature 015).
+  * at or after another live enclave's earliest tag delayed by it (feature 015). Feature 034: `seed`
+  * (LF `seed`) seeds [[Rng]]; `verifyDeterminism` runs every pure reaction twice and fails the run
+  * if the two runs differ ([[Replay]]); `io` is where [[Io]] goes.
   */
 @caps.assumeSafe
 final case class RunConfig(
@@ -16,7 +18,10 @@ final case class RunConfig(
     keepalive: Boolean = false,
     workers: Int = 1,
     trace: Boolean = true,
-    stopLookahead: Duration = Duration.Zero
+    stopLookahead: Duration = Duration.Zero,
+    seed: Long = 0L,
+    verifyDeterminism: Boolean = false,
+    io: IoDriver = IoDriver.Default
 )
 
 /** One executed reaction: relative tag, reaction name and the port values it set. */
@@ -1564,6 +1569,15 @@ object Engine:
 
       def requestStop(): Unit = buf.stop = true
 
+      // Feature 034: one generator per run of the body, from the seed, the tag and the name.
+      private lazy val rng = SplitMix.forReaction(cfg.seed, current.relativeTo(startTime), r.fqn)
+      override def random: SplitMix =
+        if !r.usesRng then throw ReactorError(s"$r uses Rng, which it does not declare (uses[Rng])")
+        rng
+      override def io: IoDriver =
+        if !r.usesIo then throw ReactorError(s"$r does I/O, which it does not declare (uses[Io])")
+        cfg.io
+
       def change(c: Change): Unit =
         if !r.isMutation then
           throw ReactorError(s"$r changes the structure, but it is not a mutation")
@@ -1650,21 +1664,47 @@ object Engine:
             buf.tardyDown = Some(t)
             body0
           case _ => body0
+        var mismatch: Option[String] = None
         def run(): Unit =
           runBody(body, ctx)
-          buf.states.foreach((i, v) => stateVal(i) = v)
-          buf.after.foreach(_())
+          // Feature 034: a second run into a fresh buffer, before the first one commits.
+          if cfg.verifyDeterminism && Replay.replayable(r, body eq r.body) then
+            val again = Buffer()
+            runBody(body, Ctx(ri, again, now))
+            mismatch = Replay.diff(outcome(buf), outcome(again))
+          if mismatch.isEmpty then
+            buf.states.foreach((i, v) => stateVal(i) = v)
+            buf.after.foreach(_())
         try
           Option(locks.get(r.owner)) match
             case Some(l) => l.synchronized(run())
             case None    => run()
+          mismatch.foreach(d =>
+            throw ReactorError(
+              s"reaction $r is not deterministic at ${current.relativeTo(startTime)}: " +
+                s"a second run on the same inputs differs: $d"
+            )
+          )
           rid -> buf
         catch
-          case NonFatal(e) if faultable(r.owner) =>
+          case e: ReactorError if mismatch.isDefined => throw e
+          case NonFatal(e) if faultable(r.owner)     =>
             rid -> Buffer.failed(Fault.Crashed(r.owner.fqn, r.fqn, e.toString))
           case e: ReactorError => throw e
           case e: Exception    =>
             throw ReactorError(s"reaction $r failed at ${current.relativeTo(startTime)}: $e")
+
+    /** What a body's run left in `b`, by element name, for [[Replay.diff]]. */
+    private def outcome(b: Buffer): Replay.Outcome =
+      Replay.Outcome(
+        b.ports.toVector.map((p, v) => asm.ports(p).fqn -> v),
+        b.schedules.toVector.map((a, v, d) => (asm.actions(a).fqn, v, d)),
+        b.states.toVector.map((i, v) => asm.states(i).fqn -> v),
+        b.mode.map(_.toString),
+        b.stop,
+        b.watchdogs.toVector.map((i, d) => asm.watchdogs(i).fqn -> d),
+        b.after.size
+      )
 
     /** Worker count for running a batch in parallel. */
     def workers: Int = cfg.workers
