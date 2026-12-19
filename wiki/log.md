@@ -1017,3 +1017,9 @@
 
 ## [2026-12-08] lint | checked exceptions: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: 013, 023 and 033 docs name the new rules; the safe-mode article now records that safe mode does not close `unsafeExceptions`; the Mill stale-macro gotcha is in project-setup.
+
+## [2026-12-19] learn | separation checking in the engine: probes, Dag (E70-E73)
+- Raw: raw/scala/2026-12-19-engine-separation-checking.md. Created: scala/engine-separation-checking.md. Updated: index.md.
+
+## [2026-12-19] lint | engine separation checking: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: the new article links the safe-mode article; it does not contradict the E43 note (separation checking rejects `var` in non-Mutable classes).

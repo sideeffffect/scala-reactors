@@ -1,5 +1,10 @@
 package reactors
 
+import language.experimental.captureChecking
+import language.experimental.separationChecking
+
+// Separation checking: `Dag` and `DagDelta` cannot get a `var` field (both are immutable).
+
 import scala.collection.mutable
 
 /** A change to a [[Dag]]: nodes (with weights) and edges to remove and add. Removing a node also
