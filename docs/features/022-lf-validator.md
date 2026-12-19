@@ -237,13 +237,30 @@ flowchart TB
 The same program in the Scala DSL:
 
 ```scala
+final class W extends Reactor:
+  val wd: Watchdog^ = watchdog(10.ms)(())
+  reaction(startup).effects(wd)(wd.start())
+
 final class Top extends Reactor:
-  val a = child(W())
-  val b = bank(2)(_ => W())
-  val sup = supervise(
-    Strategy(RestartScope.RestForOne, restartDelay = 5.ms, maxRestarts = 3, within = 1.sec),
-    (a +: b.members)*
-  )
+  val a: W^ = child(W())
+  val b: Bank^ = bank(2)(_ => W())
+  val up: Mode^ = initialMode
+  val down: Mode^ = mode
+  val sup: LogicalAction[Vector[Fault]]^ = superviseNamed(
+    "sup",
+    Vector(a) ++ b.members, // banks expand to their members, in order
+    Strategy(
+      RestartScope.RestForOne,
+      rules = Vector(
+        FaultKind.WatchdogExpired -> Directive.Switch(down.reset),
+        FaultKind.Crashed -> Directive.Resume
+      ),
+      restartDelay = 5.ms,
+      maxRestarts = 3,
+      within = 1.sec,
+      watched = b.watchdogsNamed("wd")
+    ).watch(a.wd)
+  ).faults
 ```
 
 ## Invariants

@@ -17,9 +17,19 @@ as without enclaves.
 ## Declaring an enclave
 
 ```scala
+final class Src extends Reactor:
+  val in: Input[Int]^ = input[Int]
+  val out: Output[Int]^ = output[Int]
+  reaction(startup).effects(out)(out.set(1))
+
+final class Snk extends Reactor:
+  val in: Input[Int]^ = input[Int]
+  val out: Output[Int]^ = output[Int]
+  reaction(in).effects(out)(out.set(in.get + 1))
+
 final class Main extends Reactor:
-  val s = enclave(Src())                 // LF: @enclave s = new Src()
-  val k = enclave(Snk(), 20.ms)          // LF: @enclave @maxwait(20 ms) k = new Snk()
+  val s: Src^ = enclave(Src())           // LF: @enclave s = new Src()
+  val k: Snk^ = enclave(Snk(), 20.ms)    // LF: @enclave @maxwait(20 ms) k = new Snk()
   connect(s.out, k.in)                   // a connection between enclaves
   connect(k.out, s.in, 10.ms)            // a cycle needs a delay
 ```

@@ -31,15 +31,15 @@ sequenceDiagram
 
 ```scala
 final class Hello extends Reactor:
-  val out = output[Int]
-  val t = timer(Duration.Zero, 10.ms)
-  val n = state(0)
-  reaction(t).effects(out) {
+  val out: Output[Int]^ = output[Int]
+  val t: Timer^ = timer(Duration.Zero, 10.ms)
+  val n: State.Of[Int, this.type]^ = state(0)
+  reaction(t).effects(out).writes(n) {
     n.update(_ + 1)
     out.set(n.get)
   }
 final class Top extends Reactor:
-  val h = child(Hello())
+  val h: Hello^ = child(Hello())
 ```
 
 ```lf

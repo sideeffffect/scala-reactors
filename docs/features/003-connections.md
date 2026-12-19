@@ -16,10 +16,25 @@ source.
 ## Declaring connections
 
 ```scala
+final class Counter extends Reactor:
+  val t: Timer^ = timer(Duration.Zero, 1.ms)
+  val n: State.Of[Int, this.type]^ = state(0)
+  val out: Output[Int]^ = output[Int]
+  reaction(t).effects(out).writes(n) { n.update(_ + 1); out.set(n.get) }
+
+final class Doubler extends Reactor:
+  val in: Input[Int]^ = input[Int]
+  val out: Output[Int]^ = output[Int]
+  reaction(in).effects(out)(out.set(in.get * 2))
+
+final class Sink extends Reactor:
+  val in: Input[Int]^ = input[Int]
+  reaction(in)(())
+
 final class Pipeline extends Reactor:
-  val c = child(Counter())
-  val d = child(Doubler())
-  val s = child(Sink())
+  val c: Counter^ = child(Counter())
+  val d: Doubler^ = child(Doubler())
+  val s: Sink^ = child(Sink())
   connect(c.out, d.in)              // c.out -> d.in
   connect(d.out, s.in, 10.ms)       // d.out -> s.in after 10 ms
   // connectPhysical(d.out, s.in)   // d.out ~> s.in
@@ -87,8 +102,9 @@ flowchart LR
 
 ```scala
 final class Middle extends Reactor:
-  val in = input[Int]; val out = output[Int]
-  val d = child(Doubler())
+  val in: Input[Int]^ = input[Int]
+  val out: Output[Int]^ = output[Int]
+  val d: Doubler^ = child(Doubler())
   connect(in, d.in)   // down: container input -> child input
   connect(d.out, out) // up: child output -> container output
 ```

@@ -24,12 +24,13 @@ flowchart LR
 
 ```lf
 target Scala
-reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-reactor Dst { input in: int  reaction(in) {= () =} }
+reactor Src { output out: Int  reaction(startup) -> out {= out.set(1) =} }
+reactor Dst { input in: Int  reaction(in) {= () =} }
 main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
 ```
 
 ```scala
+// Generated from <input>.lf by reactors-lf. Do not edit.
 package my.pkg
 
 import language.experimental.safe
@@ -38,19 +39,33 @@ import language.experimental.saferExceptions
 import reactors.cap.*
 
 class Src() extends Reactor, Src.Body
+
 object Src:
   trait Body extends Reactor:
-    val out: Output[Int]^ = outputNamed[Int]("out", "int")
+    val out: Output[Int]^ = outputNamed[Int]("out", "Int")
     reaction(startup).effects(out) {
       out.set(1)
     }
+
+class Dst() extends Reactor, Dst.Body
+
+object Dst:
+  trait Body extends Reactor:
+    val in: Input[Int]^ = inputNamed[Int]("in", "Int")
+    reaction(in) {
+      ()
+    }
+
 class Pipeline() extends Reactor, Pipeline.Body
+
 object Pipeline:
   trait Body extends Reactor:
     val s: Src^ = childNamed("s", Src())
     val d: Dst^ = childNamed("d", Dst())
     connect(s.out, d.in)
+
 object PipelineMain:
+  val config: RunConfig = RunConfig()
   def program(): Pipeline = Pipeline()
   def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args.toList)
 ```

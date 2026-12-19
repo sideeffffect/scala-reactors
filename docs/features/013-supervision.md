@@ -21,20 +21,27 @@ Lingua Franca has no supervision. This feature is an extension of this project. 
 ## Declaring a supervisor
 
 ```scala
+final class Primary extends Reactor:
+  val wd: Watchdog^ = watchdog(50.ms)(())
+  reaction(startup).effects(wd)(wd.start())
+
+final class Backup extends Reactor:
+  reaction(startup)(())
+
 final class Controller extends Reactor:
-  val p = child(Primary())
-  val b = child(Backup())
-  val normal = initialMode
-  val degraded = mode
-  val sup = supervise(
+  val p: Primary^ = child(Primary())
+  val b: Backup^ = child(Backup())
+  val normal: Mode^ = initialMode
+  val degraded: Mode^ = mode
+  val sup: Supervisor^ = supervise(
     Strategy.oneForOne
       .intensity(3, 1.sec)        // at most 3 restarts within 1 s of logical time
       .restartAfter(10.ms)        // restart 10 ms after the fault
-      .watching(p.wd)             // expiry of p.wd is a fault
+      .watch(p.wd)                // expiry of p.wd is a fault
       .on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset)),
     p
   )
-  val log = output[Vector[Fault]]
+  val log: Output[Vector[Fault]]^ = output[Vector[Fault]]
   reaction(sup.faults).effects(log)(log.set(sup.faults.get))
 ```
 

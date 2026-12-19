@@ -10,7 +10,7 @@ the mode is inactive.
 |---|---|
 | Spec | [`specs/010-modes.allium`](../../specs/010-modes.allium) |
 | Scenarios | [`features/010-modes/`](../../features/010-modes/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Mode`, `ModeTransition`, `Reactor.modeNamed`, `Reactor.inMode`, `setMode`), `Engine.scala` (`transition`, `stashEvent`, `triggerBuiltin`), `Assembly.scala` (one initial mode, mode chains, one source per mode) |
+| Code | `modules/core/src/reactors/Model.scala` (`Mode`, `ModeTransition`, `Reactor.modeNamed`, `Reactor.inMode`), `cap/Reactor.scala` (`mode`, `initialMode`, `inMode`, `noMode`), `cap/Elements.scala` (`Mode`, `Transition.set`), `Engine.scala` (`transition`, `stashEvent`, `triggerBuiltin`), `Assembly.scala` (one initial mode, mode chains, one source per mode) |
 | Wiki | [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (Modal reactors), [Runtime Implementation](../../wiki/project/runtime-implementation.md), [Skill: Property-Based Testing](../../wiki/skills/property-based-testing.md) |
 
 ## Declaring modes
@@ -31,24 +31,23 @@ reactor TwoModes {
 
 ```scala
 final class TwoModes extends Reactor:
-  val next = input[Unit]
-  val one = initialMode
-  val two = mode
-  inMode(one) {
-    val t = timer(Duration.Zero, 100.ms)
-    reaction(next).effects(two.reset)(setMode(two))
-  }
-  inMode(two) {
-    val count = state(0, reset = true)
-    reaction(next).effects(one.history)(setMode(one))
-  }
+  val next: Input[Unit]^ = input[Unit]
+  val one: Mode^ = initialMode
+  val two: Mode^ = mode
+  inMode(one)                                             // declarations below belong to `one`
+  val t: Timer^ = timer(Duration.Zero, 100.ms)
+  reaction(next).effects(two.reset)(two.reset.set())
+  inMode(two)
+  val count: State.Of[Int, this.type]^ = state(0, reset = true)
+  reaction(next).effects(one.history)(one.history.set())
+  noMode()                                                // back to the reactor itself
 ```
 
 - A modal reactor has **exactly one initial mode**. Otherwise the program does not assemble.
 - A mode holds timers, actions, state, reactions, child reactors and connections. Ports belong to
   the reactor, not to a mode. Modes do not nest directly: put a modal reactor inside a mode.
 - A reaction lists the target as an effect: `reset(M)` (the default) or `history(M)`. Then it
-  calls `lf_set_mode(M)` (`setMode(m)` in Scala). The target must be a mode of the same reactor.
+  calls `lf_set_mode(M)` (`m.reset.set()` or `m.history.set()` in Scala). The target must be a mode of the same reactor.
 - Several requests in one tag: the last one, in reaction order, wins.
 
 ## Sources of a port in modes
@@ -101,7 +100,7 @@ sequenceDiagram
   participant R as modal reactor
   participant T as mode Two
   Note over O,T: tag (t, m)
-  O->>R: reaction calls setMode(Two)
+  O->>R: reaction calls two.reset.set()
   O->>O: other reactions of One still run at (t, m)
   R->>R: end of tag: One stops, its events are suspended
   Note over O,T: tag (t, m+1)

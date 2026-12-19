@@ -11,7 +11,8 @@ import scala.jdk.CollectionConverters.*
   * with capture checking and `import reactors.cap.*`. The blocks of one document share a package,
   * so a later block may use a reactor of an earlier one. Not compiled: a block that shows a compile
   * error (a `// error:` comment), a block with an elision (`...`), and a block without a reactor
-  * class (a fragment).
+  * class (a fragment), and generated code (a block that starts with `package`, checked by
+  * [[DocGeneratedExamplesSuite]]).
   */
 class DocExamplesSuite extends munit.FunSuite:
 
@@ -37,30 +38,17 @@ class DocExamplesSuite extends munit.FunSuite:
           .zipWithIndex
           .collect {
             case (b, i)
-                if b.contains("extends Reactor") && !b
+                if b.contains("extends Reactor") && !b.linesIterator
+                  .dropWhile(_.startsWith("//"))
+                  .nextOption()
+                  .exists(_.startsWith("package ")) && !b
                   .contains("// error:") && !b.contains("...") =>
               (name, i + 1, b)
           }
       }
 
   /** Documents whose examples are not yet ported to the capability DSL; a stale entry fails. */
-  private val pending: Set[String] = Set(
-    "003-connections",
-    "005-timers",
-    "006-logical-actions",
-    "007-physical-actions",
-    "009-deadlines",
-    "010-modes",
-    "013-supervision",
-    "014-watchdogs",
-    "015-enclaves",
-    "022-lf-validator",
-    "023-lf-scala-generator",
-    "024-lf-exporter",
-    "030-inheritance",
-    "034-safe-dsl",
-    "035-effect-capabilities"
-  )
+  private val pending: Set[String] = Set.empty
 
   private def packageOf(doc: String): String = s"docs_${doc.take(3)}"
 

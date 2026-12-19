@@ -80,3 +80,6 @@ class Glue extends AllSteps:
 
 class ZioFeaturesSuite extends FeatureRunner:
   def gluePackage = "reactors.features.zio"
+
+class ZioDocGeneratedExamplesSuite
+    extends reactors.features.DocGeneratedExamplesSuite(using Zio.parser)

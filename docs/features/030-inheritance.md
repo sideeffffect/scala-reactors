@@ -34,9 +34,21 @@ linearization order, which for `A.Body extends Reactor, B.Body, C.Body` is `Reac
 the LF chain. A trait that two bases mix in (`D.Body`) is initialised once.
 
 ```scala
+object D:
+  trait Body extends Reactor:
+    val d: Input[Int]^ = input[Int]
+    val s: State.Of[Int, this.type]^ = state(0)
+object B:
+  trait Body extends Reactor, D.Body:
+    val b: Input[Int]^ = input[Int]
+object C:
+  trait Body extends Reactor, D.Body:
+    val c: Input[Int]^ = input[Int]
 object A:
   trait Body extends Reactor, B.Body, C.Body:
-    val a: In[Int] = inputNamed[Int]("a", "Int")
+    val a: Input[Int]^ = input[Int]
+    val out: Output[Int]^ = output[Int]
+class A() extends Reactor, A.Body // ports d, b, c, a, out; one state s
 ```
 
 A preamble in a reactor body is emitted into the trait, so the subclasses see its definitions.

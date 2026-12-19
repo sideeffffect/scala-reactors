@@ -17,15 +17,21 @@ when the call happens. Everything after it is deterministic again.
 
 ```scala
 final class Sensor extends Reactor:
-  val a = physicalAction[Int](5.ms) // min_delay 5 ms
-  val out = output[Int]
+  val a: PhysicalAction[Int]^ = physicalAction[Int](5.ms) // min_delay 5 ms
+  val out: Output[Int]^ = output[Int]
   reaction(a).effects(out)(out.set(a.get))
+```
 
+The program outside schedules through the engine action (`Program.actionOf`):
+
+```scala
 // Typelevel
-Runtime.start(Sensor(), RunConfig(keepalive = true)).use { run =>
-  run.schedule(sensor.a, 42) *> IO.sleep(1.second) *> run.stop *> run.join
+val sensor = Sensor()
+val a = Program.actionOf(sensor.a)
+Runtime.start(Program.of(sensor).root, RunConfig(keepalive = true)).use { run =>
+  run.schedule(a, 42) *> IO.sleep(1.second) *> run.stop *> run.join
 }
-// ZIO family: run.schedule(sensor.a, 42); run.stop(); run.join.block
+// ZIO family: run.schedule(a, 42); run.stop(); run.join.block
 ```
 
 ```lf

@@ -102,3 +102,6 @@ class Glue extends AllSteps:
 
 class TypelevelFeaturesSuite extends FeatureRunner:
   def gluePackage = "reactors.features.typelevel"
+
+class TypelevelDocGeneratedExamplesSuite
+    extends reactors.features.DocGeneratedExamplesSuite(using Typelevel.parser)
