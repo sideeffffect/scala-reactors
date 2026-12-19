@@ -149,6 +149,7 @@ F1–F7 in the [phase 2b raw file](../../raw/scala/2026-12-19-phase2b-cap-dsl.md
 
 ## See Also
 
+- [Capture-Checking Compiler Issues and Upstream Status](capture-checking-compiler-issues.md)
 - [Safe Mode, Capture Checking and Related Safety Features](safe-mode-and-capture-checking.md)
 - [Scala Implementation Gotchas](implementation-gotchas.md)
 - [Ports as Capabilities](ports-as-capabilities.md): other `Mutable` class gotchas (E80–E95)

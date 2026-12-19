@@ -170,7 +170,8 @@ From the [port of the project](../../raw/scala/2026-12-19-nightly-port-of-core.m
 
 - A curried context-function literal whose inner closure uses the outer parameter
   (`r2(body: Ctx ?-> CanThrow[X] ?-> Unit)`, `r2 { use }`) fails: "Found: ... ?->{contextual$1}
-  Unit, Required: ... ?-> Unit". 3.10.1 accepted it (a regression, P7). Use one context function
+  Unit, Required: ... ?-> Unit". 3.10.1 accepted it (P7; probably unsound there, fixed by
+  scala/scala3#27775, see [Compiler Issues](capture-checking-compiler-issues.md)). Use one context function
   of two parameters, `(Ctx, CanThrow[X]) ?-> Unit`; user blocks do not change.
 - A closure for a context parameter whose type is a match type over a class type parameter
   (`class B[E, K]: def a(body: CtxOf[K, E] ?-> Unit)`, `B[Nothing, L]().a { () }`) fails on
@@ -199,6 +200,7 @@ From the [port of the project](../../raw/scala/2026-12-19-nightly-port-of-core.m
 
 ## See Also
 
+- [Capture-Checking Compiler Issues and Upstream Status](capture-checking-compiler-issues.md)
 - [Scala 3 Features for a Reactor DSL](scala3-features-for-reactor-dsl.md)
 - [cats-parse Gotchas](cats-parse-gotchas.md)
 - [Scala Project Setup](project-setup.md)

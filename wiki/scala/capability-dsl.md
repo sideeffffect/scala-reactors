@@ -215,6 +215,7 @@ val p = Program.of(Spawner())                      // consume: the builder is fr
 
 ## See Also
 
+- [Capture-Checking Compiler Issues and Upstream Status](capture-checking-compiler-issues.md)
 - [Capability Redesign](../project/capability-redesign.md)
 - [Ports as Capabilities](ports-as-capabilities.md)
 - [Safe Mode, Capture Checking and Related Safety Features](safe-mode-and-capture-checking.md)

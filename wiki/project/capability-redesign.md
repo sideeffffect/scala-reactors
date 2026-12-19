@@ -49,6 +49,8 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 
 ## Known compiler limits (nightly 2026-12-18)
 
+Upstream status of every limit (issue and PR links, bugs vs intended changes): [Capture-Checking Compiler Issues](../scala/capture-checking-compiler-issues.md).
+
 - A body cannot call a method of its own reactor → helpers in objects / function `val`s.
 - `ws(i).out` is not a capability path → split views or `val w0 = ws(0)`.
 - Phase 2b (F1–F7, [raw](../../raw/scala/2026-12-19-phase2b-cap-dsl.md)): separation errors
@@ -102,6 +104,7 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 
 ## See Also
 
+- [Capture-Checking Compiler Issues and Upstream Status](../scala/capture-checking-compiler-issues.md)
 - [Capability DSL](../scala/capability-dsl.md)
 - [Ports as Capabilities](../scala/ports-as-capabilities.md)
 - [Engine Separation Checking](../scala/engine-separation-checking.md)

@@ -1,0 +1,75 @@
+# Capture-Checking Compiler Issues and Upstream Status
+
+> Sources: first-hand compile probes on Scala 3.10.1, 3.10.2-RC3 and nightlies 2026-11-19 to 2026-12-18 (pinned 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY); read-only search of scala/scala3 issues and PRs, 2026-12-19
+> Raw: [Upstream search, phases 1 and 2a](../../raw/scala/2026-12-19-upstream-cc-issue-search.md); [Phase 2b compiler findings F1–F7](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2a probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
+
+## Overview
+
+One register of every bug and obvious gap in capture checking, separation checking and safe
+mode that the [capability redesign](../project/capability-redesign.md) hit. Each row has the
+upstream issue or PR (or "none found" with the search terms in the raw file), our workaround and
+the place of the minimal repro.
+
+Rule (owner, 2026-12-19): document every such bug or gap here and link the upstream reports and
+PRs. **Do not file or comment upstream** unless the owner asks; the owner chose "document only"
+for the items without an upstream issue.
+
+How to add a row: write a minimal repro in a `raw/scala/` file, compile it on the pinned nightly
+and on 3.10.1 (command in the upstream-search raw file), search `gh search issues --repo
+scala/scala3` and `gh search prs` with error fragments and concept names, read the candidates,
+then add the row with the state and the date.
+
+## Bugs (wrong result, no upstream issue)
+
+| Id | What | Versions | Upstream (2026-12-19) | Workaround |
+|----|------|----------|-----------------------|------------|
+| Q6 | **Soundness:** a closure over a context from a `(Ctx & Io) ?-> Unit` body is accepted as pure, so the context escapes | 3.10.1 rejects; 3.10.2-RC3 and nightlies from 2026-11-19 accept | none for the escape; probable cause [#27532](https://github.com/scala/scala3/pull/27532) and [#27541](https://github.com/scala/scala3/pull/27541) (merged 2026-11-10, fixes for [#27393](https://github.com/scala/scala3/issues/27393)) | One body parameter per context, never an intersection ([Capability DSL](capability-dsl.md)) |
+| I10 | A by-name block in a `Mutable` class body sees the fields read-only; the same code in a lambda compiles | 3.10.1 and nightly 12-14 compile; nightly 12-18 rejects | none; suspects [#27643](https://github.com/scala/scala3/pull/27643), [#27872](https://github.com/scala/scala3/pull/27872) | Statement form `inMode(m)` … `noMode()` |
+| F1 | Separation errors appear only when capture checking has no errors | nightly | none found | One misuse per compile-fail snippet |
+| F5 | The same field of two instances is reported as overlapping (false positive) | nightly | none found | Split views or banks; the assembly still runs disjoint reactions in parallel |
+| P8 | A closure for a context parameter of a match type (`CtxOf[K, E]`) in a generic class gets a fresh `any` | 3.10.1 and nightly | none exact; related [#27724](https://github.com/scala/scala3/issues/27724) (open), [#27145](https://github.com/scala/scala3/issues/27145) (closed) | `CtxOf[K, E] & Ctx[E]` in the old DSL; one `Context[K]` class in `reactors.cap` |
+
+## Intended changes (not bugs)
+
+| Id | What | Upstream | Effect on us |
+|----|------|----------|--------------|
+| A3 | A call of an `inline def` is now checked against its signature (3.10.1 did not check it) | [#27643](https://github.com/scala/scala3/pull/27643) "Move up CC phases to after PostTyper", merged 2026-12-14 | Inline helpers no longer bypass the own-method rule (A1); helpers go to the companion object |
+| P7a | A curried context-function literal `C ?-> CanThrow[X] ?-> Unit` is rejected (fails from nightly 12-14) | probable cause [#27775](https://github.com/scala/scala3/pull/27775), merged 2026-12-10; 3.10.1 probably accepted it unsoundly | Body types are uncurried: `(C, CanThrow[X]) ?-> Unit` |
+
+## Known gaps (open upstream or by design)
+
+| Id | What | Upstream | Workaround |
+|----|------|----------|------------|
+| P7b | A curried context function cannot capture its outer parameter; the dependent form `(c: C) ?-> String ?->{c} Unit` is "not yet supported" | [#26679](https://github.com/scala/scala3/issues/26679) (open, needs SIP) | Uncurried body types |
+| Q7 | A capability type as a type argument (`P = Ctx`) gets a fresh root; every body then captures `any` | related [#27772](https://github.com/scala/scala3/issues/27772), [#27861](https://github.com/scala/scala3/issues/27861) (open) | One capability class `Context[K]` with marker type arguments |
+| Q1–Q4 | No classifier for global capabilities; global objects need a class-level `uses` | [#27332](https://github.com/scala/scala3/issues/27332), [#27196](https://github.com/scala/scala3/issues/27196), [#26544](https://github.com/scala/scala3/issues/26544), [#27843](https://github.com/scala/scala3/issues/27843) (open); [#24857](https://github.com/scala/scala3/pull/24857) (merged) | `Uses[U]` with marker types |
+| A1/A6 | A call of an own method is charged `this.rd`, not the method's real use set; no method-level `uses` clause | related [#21387](https://github.com/scala/scala3/issues/21387) (open); by design | Helpers in the companion object or as pure function values |
+| N5 | `ws(i).in` (element of a `Vector[Worker^]`) is not a capability path; vague "any … Unscoped" message | related [#22723](https://github.com/scala/scala3/issues/22723) (open); by design | Split views (`split2..4`), banks with a macro selector |
+| C3 | Storing a read-only parameter in a field: "Local any … leaks into capture scope" | related [#23889](https://github.com/scala/scala3/issues/23889), [#26584](https://github.com/scala/scala3/issues/26584) (open) | Capset variable, or effects as data ([engine article](engine-separation-checking.md)) |
+| F2 | An explicit capture-set type argument gives a spurious "hidden by the previous definition" | [#26586](https://github.com/scala/scala3/issues/26586) (open) | The builder accumulates the set |
+| F3 | A field cannot be consumed in a class body | related [#26665](https://github.com/scala/scala3/issues/26665) (open) | Split where the multiport is made; `Mut.deleteChild` (run-time check) |
+| F4 | A non-path (`def`) argument loses interference | none exact; related [#27331](https://github.com/scala/scala3/issues/27331) (open) | `all` is a `val` |
+| F6 | A `Mutable` type argument becomes read-only (`R^{any.rd}`) | [#22613](https://github.com/scala/scala3/issues/22613) (open, item "type variables") | Non-generic `Bank`, macro selector |
+| F7 | A second `consume def` that passes `this` on fails | [#27533](https://github.com/scala/scala3/issues/27533) (open) | Extension methods with a `consume` parameter |
+
+## Tooling
+
+| What | Upstream | Workaround |
+|------|----------|------------|
+| Zinc misses inline-macro call sites; false enum `Array[...]^{any}` errors after an edit | [sbt/zinc#1478](https://github.com/sbt/zinc/issues/1478) (open), [sbt/zinc#1574](https://github.com/sbt/zinc/issues/1574) (closed); enum errors: none found | `./mill clean` before a full check |
+
+## Recheck on each nightly bump
+
+1. Compile the probes of the raw files on the new nightly (command in the upstream-search raw file).
+2. For each row: is it fixed, changed or still there? Update the row and the date.
+3. Check the linked issues and PRs for a new state (`gh issue view N --repo scala/scala3`).
+4. Q6 and I10 first: they are regressions and could be fixed quickly upstream.
+
+## See Also
+
+- [Capability Redesign](../project/capability-redesign.md)
+- [The Capability DSL (`reactors.cap`)](capability-dsl.md)
+- [Separation Checking in the Engine](engine-separation-checking.md)
+- [Safe Mode, Capture Checking and Related Safety Features](safe-mode-and-capture-checking.md)
+- [Scala Implementation Gotchas](implementation-gotchas.md)
+- [Scala Project Setup](project-setup.md)

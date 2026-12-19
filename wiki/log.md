@@ -1205,3 +1205,11 @@
 
 ## [2026-12-19] lint | phase 2b
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: [The Capability DSL](scala/capability-dsl.md) overview no longer names `Reactor.toCore` (now `private[cap]`; `Program.of(main).root`); its "Limits (phase 2a)" list no longer lists 2b as open; [Capability Redesign](project/capability-redesign.md) 2b status matches the code; new article linked from index, DSL, redesign and engine articles.
+
+## [2026-12-19] ingest | upstream status of capture-checking bugs and gaps
+- Raw: `raw/scala/2026-12-19-upstream-cc-issue-search.md`: probes Q6, P7a, P7b, P7fix, P8, I10, I10b, A3 re-run on 3.10.1 and the pinned nightly (plus a nightly-date bisect), scala/scala3 issue and PR matches for 12 items.
+- New [Capture-Checking Compiler Issues and Upstream Status](scala/capture-checking-compiler-issues.md): one register for phases 1, 2a and 2b (F1–F7). Owner rule: document and link upstream; owner chose "document only" (no new upstream issues).
+- Findings: Q6 (intersection escape) is a soundness regression since 3.10.2-RC3 / nightly 2026-11-19, no upstream issue; by-name block read-only (I10) is a nightly 12-18 regression, no issue; A3 is intended (#27643); P7a probably intended (#27775).
+
+## [2026-12-19] lint | compiler issues register
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: new article linked from index, [Capability Redesign](project/capability-redesign.md) (known limits), [The Capability DSL](scala/capability-dsl.md), [Separation Checking in the Engine](scala/engine-separation-checking.md), [Scala Implementation Gotchas](scala/implementation-gotchas.md), [Safe Mode](scala/safe-mode-and-capture-checking.md); no contradictions with the limits lists (they keep the repros, the register keeps upstream state).
