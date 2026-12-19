@@ -1271,3 +1271,5 @@
 
 ## [2026-12-19] lint | phase 3 step 5
 - Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: searched `Ctx[E]`, `CtxOf`, `MutCtx`, `capports`, `dynamicEffects`; each remaining mention is marked historical. Index dates updated for mutations and scala3-features.
+## [2026-12-19] lint | warnings stages, literature-zio, dotty-cps-async pin
+- Script: `python3 scripts/wiki-lint.py`. Heuristic on the 11 commits after bb6e98b: ZIO Blocks Gotchas still said `runtime-zio` pins dotty-cps-async 1.4.2; fixed (pin removed 2026-12-19, snapshot `0.0.58+20-8bbf3635` brings it via #2095). Literature Examples table: all 13 packages and main symbols exist. Fail on Warning: all rule names are in `specs/`. New raw files are all cited; Fail on Warning and Literature Examples have inbound links.

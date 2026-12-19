@@ -191,8 +191,9 @@ needed.
     Later on 2026-12-15: the maintainer replied on #250 that Maven Central support allows the
     upload, and 1.4.2 is on Maven Central (`maven-metadata.xml` latest = 1.4.2). `runtime-zio` now
     pins 1.4.2 from Central (no extra repository) and the `-Wconf` is removed: `__.compile`,
-    `__.checkFormat` and `__.test` pass. Remove the pin when zio-blocks uses 1.4.2 or later. Do
-    not pin 1.4.1.
+    `__.checkFormat` and `__.test` pass. Do not pin 1.4.1.
+    Status 2026-12-19: zio-blocks uses 1.4.2 since #2095; snapshot `0.0.58+20-8bbf3635` brings
+    it, so the `runtime-zio` pin is removed (see Build).
 - `Resource.use(f)` needs `Unscoped[B]` for the result. Instances exist for primitives and
   collections of `Unscoped`; a case class with `Any` fields needs an explicit
   `given Unscoped[RunResult]` (at package level, so `import reactors.zio.given` works).
