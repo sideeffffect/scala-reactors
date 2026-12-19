@@ -207,3 +207,111 @@ object PrecedenceStepsPrograms:
         i += 1
     }
     reaction(outs).effects(sum)(sum.set(outs.values.flatten.sum))
+
+  /** Two startup reactions with separate state and outputs: plain and separate, so their priority
+    * edge is relaxed and both get level 0 (rule PriorityEdgeRelaxed).
+    */
+  final class TwoSeparate extends Reactor:
+    val a: State.Of[Int, this.type]^ = state(0)
+    val b: State.Of[Int, this.type]^ = state(0)
+    val x: Output[Int]^ = output[Int]
+    val y: Output[Int]^ = output[Int]
+    reaction(startup).effects(x).writes(a) { a.update(_ + 1); x.set(a.get) }
+    reaction(startup).effects(y).writes(b) { b.update(_ + 2); y.set(b.get) }
+
+  /** Two startup reactions that keep their priority edge, for the reason `kind`. */
+  final class KeptEdge(kind: String) extends Reactor:
+    val a: State.Of[Int, this.type]^ = state(0)
+    val b: State.Of[Int, this.type]^ = state(0)
+    val x: Output[Int]^ = output[Int]
+    val y: Output[Int]^ = output[Int]
+    reaction(startup).effects(x).writes(a) { a.update(_ + 1); x.set(a.get) }
+    // One statement per arm: the arms' reactions have different capture-set type arguments.
+    kind match
+      case "both write one state" =>
+        val _ = reaction(startup).effects(y).writes(a) { a.update(_ + 2); y.set(a.get) }
+      case "one writes a state that the other reads" =>
+        val _ = reaction(startup).effects(y).reads(a)(y.set(a.get))
+      case "the second has a deadline" =>
+        val _ = reaction(startup).effects(y).writes(b)(y.set(2)).deadline(1.sec)(())
+      case "the second declares an exception" =>
+        val _ = reaction(startup).effects(y).writes(b).throws[Exception](y.set(2))
+      case "the second reads physical time" =>
+        val _ = reaction(startup).effects(y).writes(b).withPhysicalTime(y.set(2))
+      case "the second is dynamic" =>
+        val _ = dynamicReaction().trigger(startup).effect(y)(y.set(2))
+      case "the second is a mutation" =>
+        val _ = mutation(startup).effects(y).writes(b)(y.set(2))
+      case other => throw IllegalArgumentException(other)
+
+  /** LF handbook "Causality Loops": `a.y -> b.x`, `b.y -> a.x`; b declares its input reaction
+    * before its startup reaction. The two reactions of b are plain and separate, so only the
+    * relaxed priority edge closes the cycle. With `startupFirst` the cycle is open.
+    */
+  final class Plus extends Reactor:
+    val x: Input[Int]^ = input[Int]
+    val y: Output[Int]^ = output[Int]
+    reaction(x).effects(y)(y.set(x.get + 1))
+
+  final class Report(startupFirst: Boolean) extends Reactor:
+    val x: Input[Int]^ = input[Int]
+    val y: Output[Int]^ = output[Int]
+    val log: Output[Int]^ = output[Int]
+    if startupFirst then
+      reaction(startup).effects(y)(y.set(1))
+      reaction(x).effects(log)(log.set(x.get))
+    else
+      reaction(x).effects(log)(log.set(x.get))
+      reaction(startup).effects(y)(y.set(1))
+
+  final class HandbookCycle(startupFirst: Boolean) extends Reactor:
+    val a: Plus^ = child(Plus())
+    val b: Report^ = child(Report(startupFirst))
+    connect(a.y, b.x)
+    connect(b.y, a.x)
+
+  /** `par` of two reactions that write one port (no separation checking in this file): the
+    * assembly rejects the group.
+    */
+  final class ParOverlap extends Reactor:
+    val t: Timer^ = timer(Duration.Zero, 1.ms)
+    val x: Output[Int]^ = output[Int]
+    par(reaction(t).effects(x)(x.set(1)), reaction(t).effects(x)(x.set(2)))
+
+  /** `par` of two separate reactions with deadlines: not plain, but the group relaxes their edge. */
+  final class ParDeadlines extends Reactor:
+    val t: Timer^ = timer(Duration.Zero, 1.ms)
+    val x: Output[Int]^ = output[Int]
+    val y: Output[Int]^ = output[Int]
+    par(
+      reaction(t).effects(x)(x.set(1)).deadline(1.sec)(()),
+      reaction(t).effects(y)(y.set(2)).deadline(1.sec)(())
+    )
+
+  /** Four independent reactions of one reactor, no `par`: one level, deterministic sums. */
+  final class Quad extends Reactor:
+    val t: Timer^ = timer(Duration.Zero, 1.ms)
+    val o0: Output[Long]^ = output[Long]
+    val o1: Output[Long]^ = output[Long]
+    val o2: Output[Long]^ = output[Long]
+    val o3: Output[Long]^ = output[Long]
+    val s0: State.Of[Long, this.type]^ = state(0L)
+    val s1: State.Of[Long, this.type]^ = state(0L)
+    val s2: State.Of[Long, this.type]^ = state(0L)
+    val s3: State.Of[Long, this.type]^ = state(0L)
+    reaction(t).effects(o0).writes(s0) { s0.set(Quad.work(s0.get)); o0.set(s0.get) }
+    reaction(t).effects(o1).writes(s1) { s1.set(Quad.work(s1.get + 1)); o1.set(s1.get) }
+    reaction(t).effects(o2).writes(s2) { s2.set(Quad.work(s2.get + 2)); o2.set(s2.get) }
+    reaction(t).effects(o3).writes(s3) { s3.set(Quad.work(s3.get + 3)); o3.set(s3.get) }
+
+  object Quad:
+    /** A deterministic busy loop (xorshift). */
+    def work(seed: Long): Long =
+      var x = seed ^ 0x9e3779b97f4a7c15L
+      var i = 0
+      while i < 20000 do
+        x ^= x << 13
+        x ^= x >>> 7
+        x ^= x << 17
+        i += 1
+      x & 0xffffL

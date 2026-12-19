@@ -5,9 +5,24 @@
 -- LF handbook "Causality Loops", "Reactions" (raw/lingua-franca/lf-handbook-causality-loops.md,
 -- lf-handbook-reactions.md); Lohstroh 2020 thesis ch. 2 (APG, levels, determinism theorem);
 -- Lohstroh et al. CyPhy 2019 §3.3.
--- Implementation: modules/core/src/reactors/Assembly.scala `Assembly.of`, `precedence`,
--- `ReactionInfo.level`; Dag.scala (Kahn levels, incremental update); Engine.scala `nextBatch`,
--- `commit` (one level at a time, commit in reaction order; with deadlines see 009-deadlines).
+-- Implementation: modules/core/src/reactors/Assembly.scala `Assembly.of`, `contribution`
+-- (relaxed priority edges), `precedence`, `priorityOrder`, `proveLevelsSeparate`,
+-- `ReactionInfo.level`; Footprint.scala `Footprint.of`, `mayReorder`; Dag.scala (Kahn levels,
+-- incremental update); Engine.scala `nextBatch`, `commit` (one level at a time, commit in reaction
+-- order; with deadlines see 009-deadlines); cap/Reactor.scala `par`.
+-- Deviations from upstream (argued in docs/features/004-precedence-and-levels.md):
+--   1. Relaxed priority edges (level-parallel assembly). LF orders all reactions of one reactor
+--      (priority edges), so reactor-c never runs two of them at once. Here two reactions of one
+--      reactor whose declared footprints are separate (PriorityEdgeRelaxed) share a level and may
+--      run in parallel. Argument: capture checking proves that a static body touches only what it
+--      declares, separate footprints commute (System Capybara, theorem 5.7), and the engine commits
+--      a level in reaction order, so ports and state get the values of the LF order. The order of
+--      independent reactions in the trace may differ from lfc's levels. The relaxed edges still
+--      count for causality loops, so the same programs are rejected as by lfc.
+--   2. `par(r1, ..., r4)`: a checked guarantee that the arguments are separate (separation
+--      checking at compile time, the assembly as a backstop). LF has no such construct.
+-- Sources (level-parallel): System Capybara (raw/scala/2026-12-19-arxiv-2607-09383-system-
+-- capybara.md); raw/scala/2026-12-19-phase2b-cap-dsl.md; raw/scala/2026-12-19-phase3-port.md.
 
 ------------------------------------------------------------
 -- External Entities
@@ -24,6 +39,13 @@ external entity Reactor {
     name: String
 }
 
+-- A Scala source with reactors (see 034-safe-dsl). `separation_checked`: it has
+-- `import language.experimental.separationChecking`.
+external entity Source {
+    name: String
+    separation_checked: Boolean
+}
+
 ------------------------------------------------------------
 -- Entities and Variants
 ------------------------------------------------------------
@@ -35,11 +57,22 @@ entity ScheduledReaction {
     rid: Integer
 }
 
--- r1 -> r2: when both run at one tag, r1 finishes before r2 starts.
+-- r1 -> r2: when both run at one tag, r1 finishes before r2 starts. A `relaxed` edge is a
+-- priority edge that the assembly may drop (PriorityEdgeRelaxed): it does not order the run and
+-- gives no level, but it counts for causality loops (`Assembly.priorityOrder` lists all edges,
+-- `Assembly.precedence` only those that are not relaxed).
 entity PrecedenceEdge {
     before: ScheduledReaction
     after: ScheduledReaction
     cause: declaration_order | data_dependency
+    relaxed: Boolean
+}
+
+-- The result of compiling a source: accepted, or rejected with an error.
+entity Compilation {
+    source: Source
+    accepted: Boolean
+    error: String
 }
 
 -- An assembled or rejected program.
@@ -76,12 +109,33 @@ entity Run {
 -- Not a deviation: a reaction in a mode precedes a later reaction outside modes, as lfc's code
 -- (not its comment). Both can run at one tag and share the reactor's state; without the edge they
 -- could be at one level and run in parallel, which is not deterministic.
+-- The fourth condition: two reactions that may reorder get a relaxed edge instead
+-- (PriorityEdgeRelaxed).
 rule DeclarationOrderEdge {
     when: ReactionsCompared(a, b)
     requires: a.reaction.owner = b.reaction.owner
     requires: a.reaction.index < b.reaction.index
     requires: not in_different_modes(a.reaction, b.reaction)
-    ensures: PrecedenceEdge.created(before: a, after: b, cause: declaration_order)
+    requires: not may_reorder(a.reaction, b.reaction)
+    ensures: PrecedenceEdge.created(before: a, after: b, cause: declaration_order, relaxed: false)
+}
+
+-- Deviation 1 (level-parallel assembly). `priority_pair(a, b)`: one owner, `a` declared before
+-- `b`, not in different modes (the first three conditions of DeclarationOrderEdge).
+-- `may_reorder(a, b)` (`Footprint.mayReorder`): the two reactions are in one `par` group, or both
+-- are plain and their footprints are separate. Plain: a static reaction (capture-checked builder
+-- and body) with per-reaction state declarations, not a mutation, no `throws`, no deadline, no
+-- physical time; their order is observable (structure changes, fault order, deadline handlers,
+-- physical clock). The footprint (`Footprint.of`): triggers and sources are read; effects are
+-- written; `reads(s)` reads `s`, `writes(s)` writes `s`; a mode transition writes the mode of the
+-- reactor; `uses[Io]` writes the outside world. Separate: no write of one meets a read or a write
+-- of the other. A dynamic reaction (no capture checking) writes all the state of its reactor, so it
+-- keeps every priority edge.
+rule PriorityEdgeRelaxed {
+    when: ReactionsCompared(a, b)
+    requires: priority_pair(a.reaction, b.reaction)
+    requires: may_reorder(a.reaction, b.reaction)
+    ensures: PrecedenceEdge.created(before: a, after: b, cause: declaration_order, relaxed: true)
 }
 
 -- A reaction precedes every reaction that has, as a trigger or a source, a port that the first one
@@ -102,7 +156,8 @@ rule DataDependencyEdge {
 }
 
 -- Kahn's algorithm: a reaction without a predecessor has level 0; any other reaction has the
--- largest level of its predecessors plus one (the longest path from a root).
+-- largest level of its predecessors plus one (the longest path from a root). Only edges that are
+-- not relaxed count.
 rule LevelsAssigned {
     when: ProgramAssembled(program)
     for r in program.reactions:
@@ -113,12 +168,34 @@ rule LevelsAssigned {
 -- and the error lists the reactions of the cycle. A logical delay (`after`, an action) or a
 -- physical connection (`~>`, LF `PhysicalConnectionCycle.lf`) makes no edge, so it breaks the
 -- loop. The loop is on reactions, not on reactors: a cycle of connections through a composite with
--- independent paths inside is no causality loop.
+-- independent paths inside is no causality loop. Relaxed edges count: a cycle that only a relaxed
+-- priority edge closes is a causality loop, as in lfc (LF handbook: `a.y -> b.x`, `b.y -> a.x`,
+-- with b's input reaction declared before its startup reaction).
 rule CausalityLoopRejected {
     when: ProgramAssembled(program)
     requires: program.cycle.count > 0
     ensures: program.assembled = false
     ensures: AssemblyFails(program: program, cycle: program.cycle)
+}
+
+-- Deviation 2. `par(r1, ..., r4)` declares that its arguments may run in parallel. With
+-- separation checking the compiler rejects two arguments that interfere (Capybara `par` rule:
+-- both write one element, or one writes what the other reads). Without separation checking, the
+-- assembly rejects them (ParOverlapRejectedAtAssembly).
+rule ParOverlapRejected {
+    when: Compiled(source)
+    requires: source.separation_checked
+    requires: par_arguments_interfere(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "The two sets overlap at")
+}
+
+-- The backstop of ParOverlapRejected for sources without separation checking: the assembly
+-- compares the footprints of the reactions of each `par` group and rejects an overlap.
+rule ParOverlapRejectedAtAssembly {
+    when: ProgramAssembled(program)
+    requires: par_group_interferes(program)
+    ensures: program.assembled = false
+    ensures: AssemblyFailsWith(program: program, message: "are not separate")
 }
 
 ------------------------------------------------------------
@@ -127,7 +204,16 @@ rule CausalityLoopRejected {
 
 invariant LevelsRespectPrecedence {
     for e in PrecedenceEdges:
-        e.before.level < e.after.level
+        not e.relaxed implies e.before.level < e.after.level
+}
+
+-- The assembly proves each level separate (`Assembly.proveLevelsSeparate`): two reactions of one
+-- level never interfere, except reactions in different modes of one reactor (never at one tag).
+invariant LevelsAreSeparate {
+    for a in ScheduledReactions:
+        for b in ScheduledReactions:
+            a != b and a.level = b.level and not in_different_modes(a.reaction, b.reaction)
+                implies footprints_separate(a.reaction, b.reaction)
 }
 
 -- Reaction ids follow the levels: without deadlines the runtime runs one level after the other
@@ -138,7 +224,8 @@ invariant ReactionsSortedByLevel {
             a.rid < b.rid implies a.level <= b.level
 }
 
--- The number of workers changes only speed: every run of a program gives the same trace.
+-- The number of workers changes only speed: every run of a program gives the same trace, also when
+-- relaxed reactions of one reactor share a level.
 invariant WorkersDoNotChangeTheTrace {
     for a in Runs:
         for b in Runs:

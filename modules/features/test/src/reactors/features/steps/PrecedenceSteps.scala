@@ -34,6 +34,27 @@ object PrecedenceSteps:
   def checkProp(name: String, p: Prop, n: Int = PropertyCheck.DefaultMinSuccessfulTests): Unit =
     PropertyCheck.run(name, p, n).orThrow
 
+  /** Priority edges that the assembly relaxed: in [[Assembly.priorityOrder]], not in
+    * [[Assembly.precedence]].
+    */
+  def relaxedNames(asm: Assembly): Vector[String] =
+    def fqn(rid: Int) = asm.reactions(rid).reaction.fqn
+    val kept = asm.precedence.toSet
+    asm.priorityOrder.filterNot(kept).map((a, b) => s"${fqn(a)} -> ${fqn(b)}")
+
+  /** Pairs of reactions on one level whose footprints interfere (other than different modes of one
+    * reactor); empty if every level is separate.
+    */
+  def interferingPairs(asm: Assembly): Vector[String] =
+    def exclusive(a: ReactionInfo, b: ReactionInfo): Boolean =
+      a.chain.exists(ma => b.chain.exists(mb => (ma.owner eq mb.owner) && (ma ne mb)))
+    for
+      a <- asm.reactions
+      b <- asm.reactions
+      if a.rid < b.rid && a.level == b.level && !exclusive(a, b)
+      if !Footprint.of(a.reaction).separate(Footprint.of(b.reaction))
+    yield s"${a.reaction.fqn} / ${b.reaction.fqn}"
+
 /** Steps of `features/004-precedence-and-levels`. */
 trait PrecedenceSteps extends World:
   import PrecedenceSteps.*
@@ -110,6 +131,68 @@ trait PrecedenceSteps extends World:
 
   Given("""a fan of {int} workers behind a 1 ms timer""") { (n: Int) =>
     program = Some(() => Fan(n))
+  }
+
+  Given("""a reactor with two reactions on startup that write separate states and outputs""") {
+    () =>
+      program = Some(() => TwoSeparate())
+  }
+
+  Given("""a reactor with two reactions on startup where {string}""") { (kind: String) =>
+    program = Some(() => KeptEdge(kind))
+  }
+
+  Given(
+    """the causality loop of the LF handbook, with the input reaction of b declared before its startup reaction"""
+  ) { () =>
+    program = Some(() => HandbookCycle(startupFirst = false))
+  }
+
+  Given(
+    """the causality loop of the LF handbook, with the startup reaction of b declared before its input reaction"""
+  ) { () =>
+    program = Some(() => HandbookCycle(startupFirst = true))
+  }
+
+  Given(
+    """a reactor with par of two reactions that write one port, compiled without separation checking"""
+  ) { () =>
+    program = Some(() => ParOverlap())
+  }
+
+  Given("""a reactor with par of two separate reactions that have deadlines""") { () =>
+    program = Some(() => ParDeadlines())
+  }
+
+  Given("""a reactor with four independent reactions on a 1 ms timer""") { () =>
+    program = Some(() => Quad())
+  }
+
+  Then("""the relaxed priority edges are {string}""") { (s: String) =>
+    Steps.equal(relaxedNames(assembly), s.split(", ").toVector, "relaxed priority edges")
+  }
+
+  Then("""the reactions are on {int} levels""") { (n: Int) =>
+    Steps.equal(assembly.reactions.map(_.level).distinct.size, n, "levels")
+  }
+
+  Then("""there are no relaxed priority edges""") { () =>
+    Steps.equal(relaxedNames(assembly), Vector.empty, "relaxed priority edges")
+  }
+
+  Then("""the reactions of each level have separate footprints""") { () =>
+    Steps.equal(interferingPairs(assembly), Vector.empty, "interfering reactions on one level")
+  }
+
+  Then("""for any random network, the reactions of each level have separate footprints""") { () =>
+    checkProp(
+      "LevelsAreSeparate",
+      Prop.forAll(nets()) { spec =>
+        val bad = interferingPairs(Assembly.of(net(spec)))
+        bad.isEmpty :| s"$bad\n$spec"
+      },
+      150
+    )
   }
 
   Then("""the precedence edges are {string}""") { (s: String) =>

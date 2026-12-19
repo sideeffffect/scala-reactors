@@ -102,6 +102,10 @@ trait SafeDslSteps extends World:
     source = withImports("captureChecking", text)
   }
 
+  Given("""the separation-checked source:""") { (text: String) =>
+    source = withImports("captureChecking\nimport language.experimental.separationChecking", text)
+  }
+
   Given("""the safe doubler source""") { () =>
     source = withImports(
       "safe",
