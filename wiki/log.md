@@ -1023,3 +1023,9 @@
 
 ## [2026-12-19] lint | engine separation checking: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: the new article links the safe-mode article; it does not contradict the E43 note (separation checking rejects `var` in non-Mutable classes).
+
+## [2026-12-19] learn | LevelPool under separation checking; two compiler gotchas (E74-E75)
+- Raw: raw/scala/2026-12-19-engine-separation-checking.md. Updated: scala/engine-separation-checking.md.
+
+## [2026-12-19] lint | LevelPool: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: runtime-implementation.md describes LevelPool behaviour only (wake rule, grain), which did not change; no edit needed.
