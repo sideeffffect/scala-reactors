@@ -84,7 +84,7 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
      consumes the builder, removal of run-time checks.
 3. Port: LF generator (state inference, helpers to objects), examples, `literature-zio`, features
    steps, runtimes, crosscheck, bench.
-4. Features 1:1:1: rewrite 033, update 034 and others, new obligations for state declarations,
+4. Features 1:1:1: rewrite 034, update 035 and others, new obligations for state declarations,
    `par`, split views, consume on delete.
 5. Bench report and wiki.
 

@@ -61,7 +61,9 @@ implementations; a deviation needs an argument in the document and the spec.
 | 030 | inheritance | `extends`: chain order, inherited members and reactions, diamond once, cycles and conflicts |
 | 031 | parameters | defaults, arguments, derived values, `--name value [unit]` on generated mains, validation |
 | 032 | imports | relative paths, aliases, missing file/class, import cycles, name conflicts, imported preambles |
-| 033 | safe DSL | the core DSL checks at compile time (all reactors): undeclared effects (`Ctx[-E]`), undeclared reads, foreign state, nondeterminism, physical time outside `ClockCtx`/`PhysicalCtx`, the context as a value, thread hand-off, watchdog handlers with non-action effects or deadline ops; with cc: leaks; in safe mode (every generated LF file): hidden state, unsafe operations; run time: context closed after its reaction, `dynamicEffects` checked by the engine ([Safe Scala](safe-scala-for-reactors.md)) |
+| 033 | warnings | warning kinds with kebab ids, `warning[id]` rendering, info severity; fail by default and allow per site (added 2026-12-19, [Fail on Warning](fail-on-warning.md)) |
+| 034 | safe DSL | the core DSL checks at compile time (all reactors): undeclared effects (`Ctx[-E]`), undeclared reads, foreign state, nondeterminism, physical time outside `ClockCtx`/`PhysicalCtx`, the context as a value, thread hand-off, watchdog handlers with non-action effects or deadline ops; with cc: leaks; in safe mode (every generated LF file): hidden state, unsafe operations; run time: context closed after its reaction, `dynamicEffects` checked by the engine ([Safe Scala](safe-scala-for-reactors.md)); was 033 on the capability branch, renumbered 2026-12-19 at the merge with 033 warnings |
+| 035 | effect capabilities | `uses[Io]`, `uses[Rng]`, deterministic `Rng`, pure-reaction replay check (was 034 on the capability branch) |
 
 ## Not covered (deliberately, 2026-12-06)
 

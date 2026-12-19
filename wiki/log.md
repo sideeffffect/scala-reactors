@@ -1133,6 +1133,24 @@
 ## [2026-12-19] lint | fail on warning
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) and the 022 doc still describe warnings as non-fatal; they change with the implementation commit.
 
+## [2026-12-19] learn | warning kinds and severities (fail on warning, stage A)
+- `reactors.Warning` (16 kebab ids), `AssemblyWarning`, `Diagnostic.kind`, `Severity.Info`; render `warning[id]: ...`. Keepalive notice is info; unevaluated time (also target code) is an error. Warnings sit at their statement's position (interleaved and unspecified transition moved). Width dedupe: elaborator maps connections to LF statements, validator keeps the first per (kind, file, pos). New feature 033-warnings; 022 `UnevaluatedTimeIsError`, `WidthWarningReportedOnce`; 023 info. gen-scala stderr has no final newline (`show(errs).trim`), so scenarios use "contains". 019 `UnhandledFederateFaultStopsFederation` (ZIO, decentralized, real time) failed once in a full run and 1 of 3 alone ("final tag (100 ms, 0)"); still flaky, unrelated; the full rerun passed. Updated [Fail on Warning](project/fail-on-warning.md), [LF Tools](project/lf-tools.md), [Allium Features](project/allium-features.md).
+
+## [2026-12-19] lint | warning kinds
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) no longer calls the keepalive notice a warning; the fail-on-warning inventory matches the 16 ids; warnings still do not fail (stage C).
+
+## [2026-12-19] learn | attributes on target and import (fail on warning, stage B)
+- Grammar extension: `@attr` before `target` and `import`, as a soft prefix in both parsers (back off to the reactor when no keyword follows). New AST fields change `toString`, so the 020 and 028 reference hashes were regenerated (both families agree). Full runs failed twice in literature-zio real-time suites (`CarBrakeSuite` consistent wiring, `DeadlinesSuite` PeriodicDeadline) under machine load (load average 6–8 from other JVMs); each passed alone and the third full run passed. Updated [LF Tools](project/lf-tools.md), [Fail on Warning](project/fail-on-warning.md).
+
+## [2026-12-19] lint | grammar extension
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) "Upstream strictness" still true (the extension accepts more, rejects nothing upstream accepts).
+
+## [2026-12-19] learn | fail by default, @allow (fail on warning, stage C)
+- `Assembly.of` strict, `Assembly.lenient` reports; `Connection.allow`; LF `Allows` per tool kind set; `lfs check` and `gen-scala` exit 1 on a warning; generator writes `allow = Set(Warning.X)`, exporter writes `@allow`. Refinements: a DSL site is class + declaration index (instances share it); unused allow only for kinds the tool checks and only without other errors; `gen-scala` fails on the validator's warnings too (not on its errors). Fallout: test programs in 022 and 025 had real width mismatches (now `@allow`), literature `AssemblySuite`. New example `generator/AllowedMismatch.lf`. Updated [Fail on Warning](project/fail-on-warning.md), [LF Tools](project/lf-tools.md).
+
+## [2026-12-19] lint | stage C
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) no longer says `gen-scala` hides warnings; [Fail on Warning](project/fail-on-warning.md) status matches the code.
+
 ## [2026-12-19] lint | merge of main (fail-on-warning) into the safe-DSL branch
 - Script: `python3 scripts/wiki-lint.py`: 69 articles, 0 errors. Heuristic: index conflict only (adjacent rows); kept both rows.
 
@@ -1171,3 +1189,11 @@
 
 ## [2026-12-19] lint | phase 2a cap DSL
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: [Capability Redesign](project/capability-redesign.md) design item 2 says `Ctx ?->{C} Unit`; the implemented body is `(Context[K], Uses[U], CanThrow[X]) ?->{C} Unit` (noted in the 2a status and the new article). The old-DSL body type is not open to the intersection escape (probe), so [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md) needs no change.
+
+## [2026-12-19] learn | merge of main (warnings stages A–C) into the capability branch
+- Merged origin/main (d213831, 156e856, 40f170c). Feature numbers clashed: main has 033-warnings. Renumbered ours: 033-safe-dsl → 034-safe-dsl, 034-effect-capabilities → 035-effect-capabilities (specs, docs, features, steps, wiki links).
+- Typed `connect`/`broadcast`/`connectPhysical` and `MutCtx` mutations now take main's `allow: Set[Warning]`. `Warning` enum and companion need `@caps.assumeSafe` (generated `AllowedMismatch` references `Warning.WidthMismatch` from safe code). Golden `parsers.tsv` regenerated.
+- Checks: `./mill clean`, `./mill __.checkFormat && ./mill __.test`: 245 suites; flaky on load: literature-zio DeadlinesSuite, CarBrakeSuite (pass alone), features 016 PhysicalLink (passes on rerun).
+
+## [2026-12-19] lint | merge
+- Script: `python3 scripts/wiki-lint.py`: 71 articles, 0 errors. Heuristic: feature numbers in [Safe Scala](project/safe-scala-for-reactors.md), [Capability Redesign](project/capability-redesign.md), [Allium Features](project/allium-features.md) updated; old log entries keep their numbers (history).

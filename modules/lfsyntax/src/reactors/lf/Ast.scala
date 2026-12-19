@@ -57,10 +57,12 @@ final case class Model(
     trailingComments: List[Comment] = Nil
 )
 
+/** `attributes`: an extension of this project (upstream has none on `target`), for `@allow`. */
 final case class TargetDecl(
     name: String,
     config: Option[KeyValues],
-    comments: List[Comment] = Nil
+    comments: List[Comment] = Nil,
+    attributes: List[Attribute] = Nil
 )(val pos: Pos = Pos.none)
 
 final case class KeyValues(pairs: List[KeyValue])
@@ -77,10 +79,12 @@ enum Element:
   /** Bare identifier or file system path, verbatim (`debug`, `../include/x.h`). */
   case Path(path: String)
 
+/** `attributes`: an extension of this project (upstream has none on `import`), for `@allow`. */
 final case class Import(
     reactors: List[ImportedReactor],
     source: ImportSource,
-    comments: List[Comment] = Nil
+    comments: List[Comment] = Nil,
+    attributes: List[Attribute] = Nil
 )(val pos: Pos = Pos.none)
 
 final case class ImportedReactor(name: String, alias: Option[String])

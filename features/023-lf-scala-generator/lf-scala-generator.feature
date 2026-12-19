@@ -268,7 +268,7 @@ Feature: LF to Scala generator
     Then the Scala generator fails with an error that mentions "unknown scope"
 
   @obligation:rule-success.PhysicalActionImpliesKeepalive @obligation:rule-entity-creation.PhysicalActionImpliesKeepalive.1 @obligation:rule-failure.KeepaliveFromTarget.1
-  Scenario: rule PhysicalActionImpliesKeepalive, KeepaliveFromTarget — a physical action without the keepalive property sets keepalive, with a warning (as lfc)
+  Scenario: rule PhysicalActionImpliesKeepalive, KeepaliveFromTarget — a physical action without the keepalive property sets keepalive, with a notice (as lfc; info here)
     Given the LF program for the tools:
       """
       target Scala
@@ -281,10 +281,10 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains "val config: RunConfig = RunConfig(keepalive = true)"
     And the generated Scala contains "// keepalive = true because of the physical action a (as lfc)"
-    And the Scala generator warns "Setting keepalive to true because of the physical action a."
+    And the Scala generator informs "Setting keepalive to true because of the physical action a."
 
   @obligation:rule-success.FederatedProgramKeepsAlive @obligation:rule-failure.PhysicalActionImpliesKeepalive.3
-  Scenario: rule FederatedProgramKeepsAlive, PhysicalActionImpliesKeepalive — a federated program runs with keepalive = true; a physical action gives no warning (as lfc FedGenerator)
+  Scenario: rule FederatedProgramKeepsAlive, PhysicalActionImpliesKeepalive — a federated program runs with keepalive = true; a physical action gives no notice (as lfc FedGenerator)
     Given the LF program for the tools:
       """
       target Scala
@@ -295,7 +295,7 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains "val config: RunConfig = RunConfig(keepalive = true)"
     And the generated Scala contains "// keepalive = true for a federated program (as lfc)"
-    And the Scala generator gives no warning about keepalive
+    And the Scala generator says nothing about keepalive
 
   @obligation:rule-failure.KeepaliveFromTarget.2
   Scenario: rule FederatedProgramKeepsAlive, KeepaliveFromTarget — keepalive: false in a federated program is overridden (as lfc FedGenerator)
@@ -321,7 +321,7 @@ Feature: LF to Scala generator
       """
     When the Scala generator generates the program
     Then the generated Scala contains "val config: RunConfig = RunConfig(keepalive = false)"
-    And the Scala generator gives no warning about keepalive
+    And the Scala generator says nothing about keepalive
 
   @obligation:rule-failure.PhysicalActionImpliesKeepalive.2 @obligation:rule-failure.FederatedProgramKeepsAlive.1
   Scenario: rule PhysicalActionImpliesKeepalive, FederatedProgramKeepsAlive — without a physical action keepalive stays off
@@ -336,7 +336,7 @@ Feature: LF to Scala generator
       """
     When the Scala generator generates the program
     Then the generated Scala contains "val config: RunConfig = RunConfig()"
-    And the Scala generator gives no warning about keepalive
+    And the Scala generator says nothing about keepalive
 
   @obligation:rule-failure.PhysicalActionImpliesKeepalive.2
   Scenario: rule PhysicalActionImpliesKeepalive — a connection between enclaves does not set keepalive (as lfc: its check runs before the enclave transformation)
@@ -361,7 +361,7 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains "enclaveNamed("
     And the generated Scala contains "val config: RunConfig = RunConfig()"
-    And the Scala generator gives no warning about keepalive
+    And the Scala generator says nothing about keepalive
 
   # Links between federates: physical `after`, serializers, STP/STAA (upstream FedASTUtils.findMaxSTAA).
 

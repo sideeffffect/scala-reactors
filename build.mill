@@ -58,7 +58,7 @@ trait Common extends ScalaModule with ScalafmtModule:
 /** Shared reactor core: DSL, assembly, time, effect-free engine. No dependencies. The DSL is
   * capture-checked, its entry points are `@caps.assumeSafe` (generated LF code is compiled in safe
   * mode), and `BodyCheck` checks reaction bodies at compile time; see
-  * `docs/features/033-safe-dsl.md`. Its tests hold the test programs and generators that the
+  * `docs/features/034-safe-dsl.md`. Its tests hold the test programs and generators that the
   * feature steps use, and compile snippets with the Scala 3 compiler (`Compile`).
   */
 object core extends Common:

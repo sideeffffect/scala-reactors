@@ -1,6 +1,6 @@
 # LF Tools
 
-> Sources: First-hand implementation and tests, 2026-12-03 (`@on_unhandled_fault`: 2026-12-06); Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02; features 030–032 (inheritance, parameters, imports), 2026-12-06
+> Sources: First-hand implementation and tests, 2026-12-03 (`@on_unhandled_fault`: 2026-12-06); Lingua Franca repository test corpus, commit f98cfbe, 2026-12-02; features 030–032 (inheritance, parameters, imports), 2026-12-06; warning kinds and severities, fail on warning and `@allow`, 2026-12-19
 > Raw: [LFValidator.java checks](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md) and [part 2](../../raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md) (upstream validator excerpts); [Parameters, imports, inheritance upstream](../../raw/lingua-franca/2026-12-06-parameters-imports-inheritance-upstream.md); otherwise first-hand experience; corpus files vendored in `modules/lfsyntax/test/resources/corpus/`
 
 ## Overview
@@ -58,6 +58,14 @@ files in the LF test corpus (all targets), with round trip and idempotence.
     `reactor R() {}` (a parameter list needs a parameter), `a = Foo()` (`=` commits to `new`),
     `at host` without `;`, a config key `a-:`, `1.5e` (and `5e3` is time `5` with unit `e3`).
     `#` starts a line comment inside `{= =}`, so `{= #x =} =}` has no end.
+- Own grammar extension (2026-12-19, for `@allow`, [Fail on Warning](fail-on-warning.md)):
+  attributes before `target` and before each `import` (`TargetDecl.attributes`,
+  `Import.attributes`, last fields with default `Nil`). The attributes are a soft prefix: if no
+  `target`/`import` keyword follows, they belong to the next reactor (cats-parse
+  `(attributes.soft.with1 ~ kw("import")).map(_._1)`, hand-written
+  `soft(attributes())(kw("import"))`). Adding a field changes `toString`, so the AST hashes of
+  `reference-results.tsv` (020) and `golden/parsers.tsv` (028) were regenerated
+  (`LF_REFERENCE_UPDATE=1` on both families, `CONFORMANCE_REFERENCE_UPDATE=1` on Typelevel).
 - AST (`Ast.scala`): positions are in a **second parameter list** (`Foo(...)(pos)`), so equality
   ignores positions. Target code `{= ... =}` is `Code`, compared by normalized text. Comments are
   kept (`Comment(text, trailing)`) so the formatter does not lose them.
@@ -91,7 +99,10 @@ files in the LF test corpus (all targets), with round trip and idempotence.
   reset and history differ), connections (widths with instance arguments; one writer per port
   per mode, via a mode-aware overlap), modes (initial mode count, state not reset on mode entry
   = **error** as upstream, also through contained classes). Then elaboration and assembly of
-  every class. Messages: `Diagnostic(severity, message, file, pos)`.
+  every class. Messages: `Diagnostic(severity, message, file, pos, kind)`; severities `Error`,
+  `Warning` (with a `reactors.Warning` kind, shown `warning[id]: ...`) and `Info` (2026-12-19,
+  [Fail on Warning](fail-on-warning.md)). A warning fails every tool unless `@allow("id")` on its statement allows
+  it (`Allows`, `modules/lf/src/reactors/tools/Allows.scala`); `lfs check` exits 1 on one.
 - Gotchas found while porting: `startup` is a keyword, not an identifier; the grammar has no
   port among mode members, so "ports in a mode" is a parse error, not a validator check; the
   old examples broke the new rules (`HelloWorld.lf` had an output on the main reactor,
@@ -140,9 +151,10 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   The conformance suite uses one package per LF file, so test files can reuse class names.
 - A `<Main>Main` object holds `config` (from target properties: `fast`, `timeout`, `keepalive`,
   `workers`) and `program()`. A physical action (also imported, also in a mode) and no
-  `keepalive` property give `keepalive = true` and a warning, as lfc
-  (`ScalaGenerator.generateWithWarnings`; feature 023). `lfs gen-scala` does not print warnings
-  of a successful generation yet.
+  `keepalive` property give `keepalive = true` and a notice (an info since 2026-12-19; lfc: a warning)
+  (`ScalaGenerator.generateWithWarnings`; feature 023). `lfs gen-scala` prints infos on standard error;
+  a warning (its own or the validator's) that no `@allow` allows fails it (exit 1, since
+  2026-12-19, [Fail on Warning](fail-on-warning.md)).
 - `Options.runtime` is the package of the `LfMain` that the generated `main` calls
   (`reactors.typelevel` or `reactors.zio`; set by the `lfs-*` tool).
 - Decision (2026-12-03, owner): generated Scala is not committed (no golden files). Each

@@ -91,6 +91,13 @@ rule CodeGoesOnItsOwnLines {
     ensures: code.layout = block
 }
 
+-- Attributes go on their own lines before what they annotate: a reactor, a member, the `target`
+-- declaration or an `import` (020 TopLevelAttributesAreParsed).
+rule AttributesOnOwnLines {
+    when: text: FormattedText.created
+    ensures: attributes_on_own_lines(text.text)
+}
+
 -- `;` only where the next member would otherwise continue the current one.
 rule SemicolonOnlyWhereNeeded {
     when: pair: MemberPair.created

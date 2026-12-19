@@ -9,8 +9,8 @@ reaction ends, and the engine still checks what the compiler cannot see.
 
 | Artefact | Path |
 |---|---|
-| Spec | [`specs/033-safe-dsl.allium`](../../specs/033-safe-dsl.allium) |
-| Scenarios | [`features/033-safe-dsl/`](../../features/033-safe-dsl/) |
+| Spec | [`specs/034-safe-dsl.allium`](../../specs/034-safe-dsl.allium) |
+| Scenarios | [`features/034-safe-dsl/`](../../features/034-safe-dsl/) |
 | Code | `modules/core/src/reactors/Context.scala` (`Ctx`, `ClockCtx`, `PhysicalCtx`, `LiveContext`, `Effects`), `Model.scala` (`ReactionBuilder`, `Reaction.Of`, `Reactor.In`/`Out`/`Multi`, `physicalSource`), `Dsl.scala` (top-level functions, safe mode), `BodyCheck.scala`, `Engine.scala` (`runBody`); `modules/lf/src/reactors/tools/ScalaGenerator.scala`; tests `modules/core/test/src/reactors/CompileChecksSuite.scala` |
 | Wiki | [Safe Scala for scala-reactors](../../wiki/project/safe-scala-for-reactors.md), [Safe Mode and Capture Checking](../../wiki/scala/safe-mode-and-capture-checking.md) |
 

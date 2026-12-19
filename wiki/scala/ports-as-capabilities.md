@@ -108,7 +108,7 @@ final class CapDoubler extends CapReactor:
 document or Gherkin scenarios (AGENTS.md 1:1:1 rule). Reason: it does not change the semantics of
 any feature; it is an alternative surface syntax for the same reaction declarations, tested by its
 own munit suites (`CapPortsSuite`, `CapCompileSuite`). If it ever replaces the core DSL, the
-change goes into feature 033 (safe DSL): its spec, document and scenarios.
+change goes into feature 034 (safe DSL): its spec, document and scenarios.
 
 ## Migration sketch (if adopted)
 
@@ -123,7 +123,7 @@ change goes into feature 033 (safe DSL): its spec, document and scenarios.
    object.
 5. Drop `BodyCheck`'s read check (cc covers it); keep its determinism checks until safe mode is
    always on.
-6. Update feature 033 (spec, doc, scenarios) in the same commit.
+6. Update feature 034 (spec, doc, scenarios) in the same commit.
 
 Open: whether `Ctx` can be printed without its refinement.
 

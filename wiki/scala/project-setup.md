@@ -20,7 +20,7 @@ generators, loaders) for the step definitions; the other modules have no test mo
 | Module | Depends on | Content |
 |---|---|---|
 | `core` | none (test helpers: `RandomNetworks`, `Fixtures`, `*Programs`) | Reactor DSL, assembly, effect-free engine ([Runtime Implementation](../project/runtime-implementation.md)) |
-| `safe` | core; `-experimental`, capture checking (test: scala3-compiler, `SAFE_CLASSPATH`) | Safe Scala DSL, feature 033 ([Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md)) |
+| `safe` | core; `-experimental`, capture checking (test: scala3-compiler, `SAFE_CLASSPATH`) | Safe Scala DSL, feature 034 ([Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md)) |
 | `runtime-typelevel` | core, cats-effect, fs2 | engine driver on `IO`, `Running`, `LfMain` |
 | `runtime-zio` | core, zio-blocks-next async/scope/streams; `-experimental` | engine driver on `Async` ([ZIO Blocks](zio-blocks.md)) |
 | `lfsyntax` | none (test helpers: `AstGen`, `ParserUnderTest`, vendored corpus) | LF AST, formatter, `LfParser` trait, keywords |
@@ -35,7 +35,7 @@ generators, loaders) for the step definitions; the other modules have no test mo
 | `examples-zio` | runtime-zio; generated sources from `lfs-zio`; `-experimental` | the examples on zio-blocks |
 | `features` | `-experimental`; test only: safe.test, core.test, lfsyntax.test, lf, lfs-common, examples-common.test; cucumber-scala, allium-gate/-gherkin/-scalacheck | family-free step traits, `FeatureRunner`, `CoverageGateSuite` |
 | `literature-zio` | runtime-zio; `-experimental` | 13 hand-written examples from the literature, with READMEs and tests ([Literature Examples](../project/literature-examples.md)) |
-| `features-typelevel` | test only: features.test, examples-typelevel, lfs-typelevel; cats-effect-testkit; `-experimental` (033 steps) | `Family` object, `Glue extends AllSteps`, runs every scenario on cats-effect |
+| `features-typelevel` | test only: features.test, examples-typelevel, lfs-typelevel; cats-effect-testkit; `-experimental` (034 steps) | `Family` object, `Glue extends AllSteps`, runs every scenario on cats-effect |
 | `features-zio` | test only: features.test, examples-zio, lfs-zio; `-experimental` | the same on zio-blocks |
 | `crosscheck` | test only: features-typelevel.test, features-zio.test; `-experimental` | runs the `@cross` scenarios of feature 028 (a federation with federates on both runtimes) |
 | `bench` | runtime-typelevel, runtime-zio; `JmhModule` (JMH 1.37, `mill-contrib-jmh` in the build header); `-experimental` | JMH benchmarks of both runtimes: `./mill bench.runJmh` ([Runtime Implementation](../project/runtime-implementation.md)) |

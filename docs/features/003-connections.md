@@ -61,7 +61,7 @@ flowchart TB
 
   `connect`, `connectPhysical`, `broadcast` and `connectAll` check the direction, the level and
   the value types at **compile time** (feature
-  [033](033-safe-dsl.md), rules `ConnectionLevelRejected` and `ConnectionTypeMismatchRejected`):
+  [033](034-safe-dsl.md), rules `ConnectionLevelRejected` and `ConnectionTypeMismatchRejected`):
   each port type carries its direction (`Dir`), its owner (`Owner`) and the owner's container
   (`Up`, set by `child`, `bank` and `enclave`). `connectDynamic` takes untyped ends, for programs
   built from data (the LF elaborator, random networks); the assembly checks it with the errors below.

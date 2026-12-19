@@ -160,11 +160,28 @@ object ScalaGenerator:
     "weeks" -> "weeks"
   )
 
-  /** Generates one Scala file for one LF file. */
-  def generate(prog: LfProgram, o: Options): Either[Vector[Diagnostic], String] =
-    generateWithWarnings(prog, o).map(_._1)
+  /** The warning kinds of the generator. */
+  val kinds: Set[reactors.Warning] = Set(
+    reactors.Warning.PackageImport,
+    reactors.Warning.HostIgnored,
+    reactors.Warning.TypeArgsIgnored,
+    reactors.Warning.EnclaveOnFederate,
+    reactors.Warning.SerializerIgnored,
+    reactors.Warning.TardyWithoutBody,
+    reactors.Warning.TargetPropertyIgnored
+  )
 
-  /** As [[generate]], with the warnings of a successful generation. */
+  /** Generates one Scala file for one LF file. A warning (of the generator or of the validator)
+    * that no `@allow` allows fails it.
+    */
+  def generate(prog: LfProgram, o: Options): Either[Vector[Diagnostic], String] =
+    generateWithWarnings(prog, o).flatMap((src, ds) =>
+      if ds.exists(_.isWarning) then Left(ds) else Right(src)
+    )
+
+  /** As [[generate]], with the infos and the warnings (that no `@allow` allows) of a successful
+    * generation.
+    */
   def generateWithWarnings(
       prog: LfProgram,
       o: Options
@@ -176,7 +193,9 @@ object ScalaGenerator:
     private val diags = Vector.newBuilder[Diagnostic]
     private val out = StringBuilder()
     private def err(m: String, p: ast.Pos) = diags += Diagnostic(Severity.Error, m, file, p)
-    private def warn(m: String, p: ast.Pos) = diags += Diagnostic(Severity.Warning, m, file, p)
+    private def warn(k: reactors.Warning, m: String, p: ast.Pos) =
+      diags += Diagnostic.warning(k, m, file, p)
+    private def info(m: String, p: ast.Pos) = diags += Diagnostic(Severity.Info, m, file, p)
     private def line(indent: Int, s: String): Unit =
       if s.isEmpty then out ++= "\n" else out ++= ("  " * indent) + s + "\n"
     private def block(indent: Int, code: String): Unit =
@@ -195,7 +214,13 @@ object ScalaGenerator:
         header(m)
         m.reactors.foreach(reactor)
         m.reactors.find(_.kind != ast.ReactorKind.Plain).foreach(mainObject(m, _))
-        val all = diags.result()
+        // The validator's warnings fail generation too (as lfc validates before it generates).
+        // Its errors do not (generation never depended on them); with them, the validator may
+        // have skipped the checks that use an allow, so only the generator's kinds are checked.
+        val v = Validator.all(prog)
+        val checked = if v.exists(_.isError) then kinds else kinds ++ Validator.kinds
+        val all =
+          Allows(prog, (diags.result() ++ v.filter(_.isWarning)).distinct, checked, Set(file))
         if all.exists(_.isError) then Left(all) else Right(out.result() -> all)
 
     private def fileClassName: String =
@@ -232,7 +257,11 @@ object ScalaGenerator:
         }
         imp.source match
           case ast.ImportSource.Package(p) =>
-            warn(s"package import <$p>: classes must exist in ${o.pkg}", imp.pos)
+            warn(
+              reactors.Warning.PackageImport,
+              s"package import <$p>: classes must exist in ${o.pkg}",
+              imp.pos
+            )
           case _ => ()
       }
       // File-level preambles of imported files (also transitively) are visible, as in upstream C
@@ -495,7 +524,8 @@ object ScalaGenerator:
         }.toSet
       )
       val federated = r.kind == ast.ReactorKind.Federated
-      if !federated then r.host.foreach(_ => warn("`at host` is ignored", r.pos))
+      if !federated then
+        r.host.foreach(_ => warn(reactors.Warning.HostIgnored, "`at host` is ignored", r.pos))
       if federated then
         all.foreach {
           case _: (ast.Instantiation | ast.Connection | ast.Preamble | ast.Method) => ()
@@ -712,11 +742,16 @@ object ScalaGenerator:
 
     private def instance(ind: Int, i: ast.Instantiation): Unit =
       checkName(i.name, i.pos)
-      if !inFederation then i.host.foreach(_ => warn("`at host` is ignored", i.pos))
+      if !inFederation then
+        i.host.foreach(_ => warn(reactors.Warning.HostIgnored, "`at host` is ignored", i.pos))
       val cls = classOf(i.reactorClass)
       val generic = cls.forall(_.typeParams.nonEmpty)
       if !generic && i.typeArgs.nonEmpty then
-        warn(s"${i.reactorClass} is not generic; type arguments are ignored", i.pos)
+        warn(
+          reactors.Warning.TypeArgsIgnored,
+          s"${i.reactorClass} is not generic; type arguments are ignored",
+          i.pos
+        )
       val targs =
         if i.typeArgs.isEmpty || !generic then ""
         else i.typeArgs.map(tpe(_, i.pos)).mkString("[", ", ", "]")
@@ -739,7 +774,12 @@ object ScalaGenerator:
         Elaborator.onUnhandledFaultOf(i, federate = false).foreach(_.left.foreach(err(_, i.pos)))
       i.width match
         case None if inFederation =>
-          if enclave then warn("@enclave on a federate is ignored: a federate is one", i.pos)
+          if enclave then
+            warn(
+              reactors.Warning.EnclaveOnFederate,
+              "@enclave on a federate is ignored: a federate is one",
+              i.pos
+            )
           val at = i.host.fold("Host.local")(hostExpr(_, i.pos))
           val maxwait =
             timeAttr(i.attributes, "maxwait", i.pos).flatten.fold("None")(d => s"Some($d)")
@@ -932,26 +972,33 @@ object ScalaGenerator:
       (own ++ children).foldLeft(0L)(math.max)
 
     private def localConnection(ind: Int, c: ast.Connection, s: Scope): Unit =
-      c.serializer.foreach(_ => warn("serializers are ignored", c.pos))
+      c.serializer.foreach(_ =>
+        warn(reactors.Warning.SerializerIgnored, "serializers are ignored", c.pos)
+      )
       val l = c.left.map(portRef(_, s))
       val r = c.right.map(portRef(_, s))
       val after = c.delay.map(expr(_, asTime = true))
       val delaySrc = c.delay.filterNot(literal).map(exprSource)
       val start = out.length
+      // `@allow` of assembly kinds: the runtime's `allow` (generator kinds end here).
+      val kinds = Allows.assemblyKinds(c)
+      val allow =
+        if kinds.isEmpty then ""
+        else kinds.map(k => s"Warning.$k").mkString(", allow = Set(", ", ", ")")
       (l, r) match
         case (List(a), List(b)) if !c.iterated && !c.physical =>
           after match
-            case Some(d) => line(ind, s"connect($a, $b, $d)")
-            case None    => line(ind, s"connect($a, $b)")
+            case Some(d) => line(ind, s"connect($a, $b, $d$allow)")
+            case None    => line(ind, s"connect($a, $b$allow)")
         case (List(a), List(b)) if c.physical && after.isEmpty =>
-          line(ind, s"connectPhysical($a, $b)")
+          line(ind, s"connectPhysical($a, $b$allow)")
         case (List(a), List(b)) if c.iterated && !c.physical && after.isEmpty =>
-          line(ind, s"broadcast($a, $b)")
+          line(ind, s"broadcast($a, $b$allow)")
         case _ =>
           line(
             ind,
             s"connectAll(Vector(${l.mkString(", ")}), Vector(${r.mkString(", ")}), ${c.iterated}, ${after
-                .fold("None")(d => s"Some($d)")}, ${c.physical})"
+                .fold("None")(d => s"Some($d)")}, ${c.physical}$allow)"
           )
       delaySrc.foreach { src =>
         val stmt = out.substring(start).trim
@@ -963,7 +1010,7 @@ object ScalaGenerator:
       val tardy = r.lateness.flatMap {
         case ast.Lateness.Tardy(Some(code)) => Some(code)
         case ast.Lateness.Tardy(None)       =>
-          warn("a tardy clause without a body is ignored", r.pos)
+          warn(reactors.Warning.TardyWithoutBody, "a tardy clause without a body is ignored", r.pos)
           None
         // STP and STAA (upstream, for backward compatibility): the handler is the tardy handler;
         // the value is the `absentAfter` of links into the ports the reaction reads (`link`).
@@ -1050,11 +1097,15 @@ object ScalaGenerator:
             Some(s"seed = ${n}L")
           case ("coordination", _) if r.kind == ast.ReactorKind.Federated => None
           case (k, _)                                                     =>
-            warn(s"target property $k is ignored", m.target.get.pos)
+            warn(
+              reactors.Warning.TargetPropertyIgnored,
+              s"target property $k is ignored",
+              m.target.get.pos
+            )
             None
       }
       // lfc (GeneratorUtils.accommodatePhysicalActionsIfPresent, C/Python/TS targets): a physical
-      // action in the program and no `keepalive` property set keepalive, with a warning.
+      // action in the program and no `keepalive` property set keepalive, with a notice (info).
       val auto = Option
         .unless(federated || props.exists(_.key == "keepalive"))(
           (m +: prog.imported.values.toVector).iterator
@@ -1064,7 +1115,7 @@ object ScalaGenerator:
         )
         .flatten
       auto.foreach(a =>
-        warn(s"Setting keepalive to true because of the physical action ${a.name}.", a.pos)
+        info(s"Setting keepalive to true because of the physical action ${a.name}.", a.pos)
       )
       val run = if federated then "runFederation" else "run"
       // Parameters that the command line can set: a type of LfOptions.ParamKind and a default.

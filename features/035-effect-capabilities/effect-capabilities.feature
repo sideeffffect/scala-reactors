@@ -3,7 +3,7 @@ Feature: Effect capabilities
   builder declares them with uses[Rng] or uses[Io]. Direct I/O is a compile error. Random numbers
   come from the program seed, the tag and the reaction name. A debug run option re-executes each
   pure reaction (no Io, no physical time) and fails the run if the second run differs.
-  Spec: specs/034-effect-capabilities.allium. Document: docs/features/034-effect-capabilities.md.
+  Spec: specs/035-effect-capabilities.allium. Document: docs/features/035-effect-capabilities.md.
 
   # Compile time
 

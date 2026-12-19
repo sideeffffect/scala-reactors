@@ -5,7 +5,7 @@ Feature: Safe DSL
   non-action effect or uses a deadline. In safe mode (every generated LF file) it also rejects hidden state
   and I/O. Connections have typed ends (value type, direction, level). At run time every context
   closes when its reaction ends, and effects that the compiler cannot see are checked by the engine.
-  Spec: specs/033-safe-dsl.allium. Document: docs/features/033-safe-dsl.md.
+  Spec: specs/034-safe-dsl.allium. Document: docs/features/034-safe-dsl.md.
 
   @obligation:rule-success.ContextClosedAfterReaction @obligation:rule-entity-creation.ContextClosedAfterReaction.1
   Scenario: rule ContextClosedAfterReaction — a closure over a context, kept after its reaction (no capture checking), fails when it is called

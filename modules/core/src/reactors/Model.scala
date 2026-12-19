@@ -734,7 +734,9 @@ final class Bank[R <: Reactor] private[reactors] (val name: String, ms: Vector[R
       type Key = Bank.this.type; type Dir = D; type Owner = MemberOf; type Up = Bank.this.Enclosing
     }]
 
-/** A connection statement. Channels are paired at assembly. */
+/** A connection statement. Channels are paired at assembly. `allow`: warnings that this statement
+  * may cause (see [[Assembly.of]]).
+  */
 @caps.assumeSafe
 final case class Connection private[reactors] (
     owner: Reactor,
@@ -744,7 +746,8 @@ final case class Connection private[reactors] (
     iterated: Boolean,
     delay: Option[Duration],
     physical: Boolean,
-    link: Option[LinkSpec] = None
+    link: Option[LinkSpec] = None,
+    allow: Set[Warning] = Set.empty
 )
 
 /** Ordered declarations of a reactor, kept for assembly and LF export. */
@@ -1312,21 +1315,48 @@ abstract class Reactor extends caps.Pure:
 
   /** LF `from -> to`. Checked at compile time: the value types match (a subtype may flow to its
     * supertype) and the connection spans one level of hierarchy ([[Reactor.Source]], [[Reactor.Target]]).
+    * `allow`: the warnings this connection may cause, for example `Set(Warning.WidthMismatch)` (LF
+    * `@allow("width-mismatch")`); others fail assembly.
     */
-  protected def connect[T](from: Reactor.Source[this.type, T], to: Reactor.Target[this.type, T]): Connection =
-    connectDynamic(Vector(from), Vector(to), iterated = false, None, physical = false)
+  protected def connect[T](
+      from: Reactor.Source[this.type, T],
+      to: Reactor.Target[this.type, T],
+      allow: Set[Warning] = Set.empty
+  ): Connection =
+    connectDynamic(Vector(from), Vector(to), iterated = false, None, physical = false, allow)
 
   /** LF `from -> to after d`. */
-  protected def connect[T](from: Reactor.Source[this.type, T], to: Reactor.Target[this.type, T], after: Duration): Connection =
+  protected def connect[T](
+      from: Reactor.Source[this.type, T],
+      to: Reactor.Target[this.type, T],
+      after: Duration
+  ): Connection =
     connectDynamic(Vector(from), Vector(to), iterated = false, Some(after), physical = false)
 
+  /** LF `@allow(...) from -> to after d`. */
+  protected def connect[T](
+      from: Reactor.Source[this.type, T],
+      to: Reactor.Target[this.type, T],
+      after: Duration,
+      allow: Set[Warning]
+  ): Connection =
+    connectDynamic(Vector(from), Vector(to), iterated = false, Some(after), physical = false, allow)
+
   /** LF `from ~> to`: the tag comes from physical time at delivery. */
-  protected def connectPhysical[T](from: Reactor.Source[this.type, T], to: Reactor.Target[this.type, T]): Connection =
-    connectDynamic(Vector(from), Vector(to), iterated = false, None, physical = true)
+  protected def connectPhysical[T](
+      from: Reactor.Source[this.type, T],
+      to: Reactor.Target[this.type, T],
+      allow: Set[Warning] = Set.empty
+  ): Connection =
+    connectDynamic(Vector(from), Vector(to), iterated = false, None, physical = true, allow)
 
   /** LF `(from)+ -> to`: repeat the left side to fill the right side. */
-  protected def broadcast[T](from: Reactor.Source[this.type, T], to: Reactor.Target[this.type, T]): Connection =
-    connectDynamic(Vector(from), Vector(to), iterated = true, None, physical = false)
+  protected def broadcast[T](
+      from: Reactor.Source[this.type, T],
+      to: Reactor.Target[this.type, T],
+      allow: Set[Warning] = Set.empty
+  ): Connection =
+    connectDynamic(Vector(from), Vector(to), iterated = true, None, physical = false, allow)
 
   /** LF `a, b -> c, d`: lists of port sets, paired channel by channel. */
   protected def connectAll[T](
@@ -1334,8 +1364,9 @@ abstract class Reactor extends caps.Pure:
       to: Vector[Reactor.Target[this.type, T]],
       iterated: Boolean,
       after: Option[Duration],
-      physical: Boolean
-  ): Connection = connectDynamic(from, to, iterated, after, physical)
+      physical: Boolean,
+      allow: Set[Warning] = Set.empty
+  ): Connection = connectDynamic(from, to, iterated, after, physical, allow)
 
   /** A connection for programs built from data: types and directions are not checked at compile
     * time; the assembly still checks the directions.
@@ -1345,9 +1376,10 @@ abstract class Reactor extends caps.Pure:
       to: Vector[PortSet[?]],
       iterated: Boolean,
       after: Option[Duration],
-      physical: Boolean
+      physical: Boolean,
+      allow: Set[Warning] = Set.empty
   ): Connection =
-    val c = Connection(this, currentMode, from, to, iterated, after, physical)
+    val c = Connection(this, currentMode, from, to, iterated, after, physical, None, allow)
     add(Decl.ConnectionDecl(c), c)
 
   private[reactors] def addLink(

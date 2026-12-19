@@ -57,6 +57,9 @@ reactor Source<T>(period: time = 1 sec) extends Base {
   preambles; a blank line between the target, the imports, the preambles and each reactor.
 - Target code keeps its relative indentation and moves to the level of its member.
 - A trailing comment stays on its line, after two spaces.
+- **AttributesOnOwnLines**: each attribute goes on its own line before what it annotates: a
+  reactor, a member, the `target` declaration or an `import` (attributes on the last two are an
+  own extension, see [LF parser](020-lf-parser.md)).
 
 ## Target code: inline or on its own lines
 

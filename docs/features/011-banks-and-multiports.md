@@ -123,9 +123,12 @@ flowchart TD
 
 - **ConnectionPairsChannels**: equal widths: the i-th left channel feeds the i-th right channel.
 - **WidthMismatchWarns**: different widths are a warning; the surplus channels stay unconnected.
+  The warning fails `Assembly.of` unless the connection allows it:
+  `connect(a.o, b.i, allow = Set(Warning.WidthMismatch))` ([Warnings](033-warnings.md)).
 - **BroadcastRepeatsLeft**: `(left)+ -> right` repeats the left side.
 - **BroadcastWidthWarns**: a right width that is not a multiple of the left width is a warning;
-  the last repetition is partial.
+  the last repetition is partial. It fails assembly unless the connection allows
+  `Warning.WidthNotMultiple`.
 - **ReactionWritesBankInputs**: a reaction writes the inputs of a child bank's members when it
   declares the bank port.
 - **MultiportTriggersReaction**: a reaction on a multiport runs when any channel is present.
@@ -153,11 +156,14 @@ reactors became values on a `got` port.
 
 ## Deviations from upstream
 
-None. The rules follow the LF handbook (multiports and banks, `interleaved`, broadcast, width
-warnings) and lfc. `interleaved` is not supported in the TypeScript and Rust targets of LF; this
+The rules follow the LF handbook (multiports and banks, `interleaved`, broadcast, width
+warnings) and lfc, except one: a width warning fails assembly unless allowed at its connection
+(upstream only prints it; owner decision 2026-12-19, [Warnings](033-warnings.md)). `interleaved` is not supported in the TypeScript and Rust targets of LF; this
 runtime supports it.
 
 ## Changes
+
+- 2026-12-19: width warnings fail `Assembly.of` unless the connection allows them (`allow`).
 
 - 2026-12-06: a broadcast whose right width is not a multiple of the left width was an assembly
   error. LF only warns (`LFValidator.checkConnection`) and lfc repeats the left side with a partial

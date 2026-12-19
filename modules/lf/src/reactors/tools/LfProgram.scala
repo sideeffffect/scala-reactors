@@ -4,14 +4,26 @@ import reactors.lf as ast
 
 import java.nio.file.{Files, Path}
 
+/** `Info` is printed and never fails; `Warning` has a [[reactors.Warning]] kind. */
 enum Severity derives CanEqual:
-  case Error, Warning
+  case Error, Warning, Info
 
-final case class Diagnostic(severity: Severity, message: String, file: String, pos: ast.Pos):
+final case class Diagnostic(
+    severity: Severity,
+    message: String,
+    file: String,
+    pos: ast.Pos,
+    kind: Option[reactors.Warning] = None
+):
   def isError: Boolean = severity == Severity.Error
+  def isWarning: Boolean = severity == Severity.Warning
   override def toString: String =
     val where = if pos == ast.Pos.none then file else s"$file:${pos.line}:${pos.column}"
-    s"${severity.toString.toLowerCase}: $where: $message"
+    s"${severity.toString.toLowerCase}${kind.fold("")(k => s"[${k.id}]")}: $where: $message"
+
+object Diagnostic:
+  def warning(kind: reactors.Warning, message: String, file: String, pos: ast.Pos): Diagnostic =
+    Diagnostic(Severity.Warning, message, file, pos, Some(kind))
 
 /** A reactor class with the file that declares it. */
 final case class ClassRef(cls: ast.Reactor, file: String) derives CanEqual:
@@ -107,8 +119,8 @@ object LfProgram:
                       visit(f, im)
                     case Left(es) => errors ++= es
             case ast.ImportSource.Package(p) =>
-              errors :+= Diagnostic(
-                Severity.Warning,
+              errors :+= Diagnostic.warning(
+                reactors.Warning.PackageImport,
                 s"package import <$p> is not supported; its classes are unknown",
                 from,
                 imp.pos

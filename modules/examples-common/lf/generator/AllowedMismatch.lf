@@ -1,0 +1,29 @@
+// Feature 033: `@allow("width-mismatch")` on a connection. Width 2 into width 3 is a warning that
+// fails every tool, unless the statement allows it. Here it does: the third channel stays
+// unconnected, and the program is generated, built and run.
+target Scala
+
+reactor Pair {
+  output[2] out: Int
+
+  reaction(startup) -> out {=
+    out(0).set(10)
+    out(1).set(11)
+  =}
+}
+
+reactor Triple {
+  input[3] in: Int
+  output got: String
+
+  reaction(in) -> got {=
+    got.set((0 until in.width).map(i => if in(i).isPresent then in(i).get.toString else "-").mkString(","))
+  =}
+}
+
+main reactor {
+  p = new Pair()
+  t = new Triple()
+  @allow("width-mismatch")
+  p.out -> t.in
+}

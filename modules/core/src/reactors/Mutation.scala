@@ -13,7 +13,13 @@ enum Change:
   case Delete(reactor: Reactor)
 
   /** Adds a connection in the mutation's reactor, as `connect` does in a constructor. */
-  case Connect(from: PortSet[?], to: PortSet[?], after: Option[Duration], physical: Boolean)
+  case Connect(
+      from: PortSet[?],
+      to: PortSet[?],
+      after: Option[Duration],
+      physical: Boolean,
+      allow: Set[Warning] = Set.empty
+  )
 
   /** Removes the connections of the mutation's reactor between these channels. */
   case Disconnect(from: PortSet[?], to: PortSet[?])
@@ -46,9 +52,13 @@ object Mutation:
   def delete(reactor: Reactor)(using m: MutCtx[Nothing]): Unit =
     m.rc.change(Change.Delete(reactor))
 
-  /** Typed as `Reactor.connect`: the value types match. The assembly checks the direction. */
-  def connect[T](from: PortSet[? <: T], to: PortSet[T])(using m: MutCtx[Nothing]): Unit =
-    m.rc.change(Change.Connect(from, to, None, physical = false))
+  /** Typed as `Reactor.connect`: the value types match. The assembly checks the direction. `allow`:
+    * the warnings the new connection may cause; others reject the mutation.
+    */
+  def connect[T](from: PortSet[? <: T], to: PortSet[T], allow: Set[Warning] = Set.empty)(using
+      m: MutCtx[Nothing]
+  ): Unit =
+    m.rc.change(Change.Connect(from, to, None, physical = false, allow))
 
   /** LF `from -> to after d`. */
   def connect[T](from: PortSet[? <: T], to: PortSet[T], after: Duration)(using
@@ -56,9 +66,17 @@ object Mutation:
   ): Unit =
     m.rc.change(Change.Connect(from, to, Some(after), physical = false))
 
+  /** LF `@allow(...) from -> to after d`. */
+  def connect[T](from: PortSet[? <: T], to: PortSet[T], after: Duration, allow: Set[Warning])(using
+      m: MutCtx[Nothing]
+  ): Unit =
+    m.rc.change(Change.Connect(from, to, Some(after), physical = false, allow))
+
   /** LF `from ~> to`. */
-  def connectPhysical[T](from: PortSet[? <: T], to: PortSet[T])(using m: MutCtx[Nothing]): Unit =
-    m.rc.change(Change.Connect(from, to, None, physical = true))
+  def connectPhysical[T](from: PortSet[? <: T], to: PortSet[T], allow: Set[Warning] = Set.empty)(
+      using m: MutCtx[Nothing]
+  ): Unit =
+    m.rc.change(Change.Connect(from, to, None, physical = true, allow))
 
   def disconnect(from: PortSet[?], to: PortSet[?])(using m: MutCtx[Nothing]): Unit =
     m.rc.change(Change.Disconnect(from, to))

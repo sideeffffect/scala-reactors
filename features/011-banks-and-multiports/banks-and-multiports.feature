@@ -39,14 +39,14 @@ Feature: Banks and multiports
 
   @obligation:rule-failure.ConnectionPairsChannels.2 @obligation:rule-success.WidthMismatchWarns
   Scenario: rule WidthMismatchWarns, ConnectionPairsChannels — a narrower right side gives a warning and leaves channels unconnected
-    Given a bank of 3 sources, each writing its bank index, connected to a multiport of width 2
+    Given a bank of 3 sources, each writing its bank index, connected to a multiport of width 2, allowing "width-mismatch"
     When the program runs in fast mode with timeout 10 ms
     Then the connection gives a width warning
     And the multiport receives "0, 1"
 
   @obligation:rule-success.WidthMismatchWarns @obligation:rule-failure.BroadcastRepeatsLeft.1
   Scenario: rule WidthMismatchWarns, BroadcastRepeatsLeft — a wider right side gives a warning and leaves channels absent, not repeated
-    Given a bank of 2 sources, each writing its bank index, connected to a multiport of width 3
+    Given a bank of 2 sources, each writing its bank index, connected to a multiport of width 3, allowing "width-mismatch"
     When the program runs in fast mode with timeout 10 ms
     Then the connection gives a width warning
     And the multiport receives "0, 1, -"
@@ -67,7 +67,7 @@ Feature: Banks and multiports
 
   @obligation:rule-success.BroadcastWidthWarns
   Scenario: rule BroadcastWidthWarns — a right width that is not a multiple of the left width warns; the last repetition is partial (as lfc)
-    Given a bank of 2 sources, each writing its bank index, broadcast to a multiport of width 3
+    Given a bank of 2 sources, each writing its bank index, broadcast to a multiport of width 3, allowing "width-not-multiple"
     When the program runs in fast mode with timeout 10 ms
     Then the connection gives the warning "right width 3 is not a multiple of left width 2"
     And the multiport receives "0, 1, 0"
@@ -81,10 +81,20 @@ Feature: Banks and multiports
 
   @obligation:rule-failure.BroadcastWidthWarns.1
   Scenario: rule BroadcastWidthWarns — a plain connection to a wider side does not repeat its left side
-    Given a bank of 2 sources, each writing its bank index, connected to a multiport of width 4
+    Given a bank of 2 sources, each writing its bank index, connected to a multiport of width 4, allowing "width-mismatch"
     When the program runs in fast mode with timeout 10 ms
     Then the connection gives the warning "left width 2 != right width 4"
     And the multiport receives "0, 1, -, -"
+
+  @obligation:rule-failure.WidthMismatchWarns.3
+  Scenario: rule WidthMismatchWarns — a width mismatch that the connection does not allow fails assembly
+    Given a bank of 3 sources, each writing its bank index, connected to a multiport of width 2
+    Then assembly fails with the warning "warning[width-mismatch]: connection in main: left width 3 != right width 2"
+
+  @obligation:rule-failure.BroadcastWidthWarns.3
+  Scenario: rule BroadcastWidthWarns — a broadcast width that is not a multiple and is not allowed fails assembly
+    Given a bank of 2 sources, each writing its bank index, broadcast to a multiport of width 3
+    Then assembly fails with the warning "warning[width-not-multiple]: "
 
   @obligation:rule-success.MultiportTriggersReaction @obligation:projection.Multiport.present_channels
   @obligation:derived.Multiport.is_present

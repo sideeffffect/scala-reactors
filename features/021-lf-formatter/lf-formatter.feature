@@ -263,6 +263,35 @@ Feature: LF formatter
 
   # ------------------------------------------------------------ round trip
 
+  @obligation:rule-success.AttributesOnOwnLines
+  Scenario: rule AttributesOnOwnLines — attributes of the target, an import, a reactor and a member go on their own lines
+    Given the LF text:
+      """
+      @allow("target-property-ignored") target Scala { build-type: Debug }
+      @allow("unused-import") @x import A from "A.lf"
+      @label("m") main reactor { @allow("width-mismatch") a.o -> b.i }
+      """
+    When the LF text is formatted
+    Then the formatted text is:
+      """
+      @allow("target-property-ignored")
+      target Scala {
+        build-type: Debug
+      }
+
+      @allow("unused-import")
+      @x
+      import A from "A.lf"
+
+      @label("m")
+      main reactor {
+        @allow("width-mismatch")
+        a.o -> b.i
+      }
+      """
+    And the formatted text parses back to the same AST
+    And formatting the formatted text again changes nothing
+
   @obligation:invariant.RoundTrip
   Scenario Outline: invariant RoundTrip — <what>
     Given the LF reactor body "<body>"

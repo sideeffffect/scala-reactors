@@ -50,8 +50,8 @@ main realtime reactor<T>(n: int = 2) extends Base {   // ReactorsAreParsed: the 
 
 | Construct | Kept in the AST |
 |---|---|
-| Target | name; configuration pairs in order; values typed: time, bool, int, float, string, array, nested pairs, path |
-| Import | reactor names with aliases; file path or package path |
+| Target | attributes (own extension); name; configuration pairs in order; values typed: time, bool, int, float, string, array, nested pairs, path |
+| Import | attributes (own extension); reactor names with aliases; file path or package path |
 | Reactor header | kind (plain, main, federated), `realtime` (either order), name, type parameters, parameters, `at` host, `extends`, attributes |
 | Members | state, method, input/output with widths, timer, action, watchdog, instantiation (banks, type arguments, host), connection (lists, iterated, `after`, `~>`, serializer, interleaved, alias), reaction (name, triggers, sources, effects, transitions, STP, STAA, tardy, deadline), mutation, mode |
 | Code | the exact text between `{=` and `=}` (`Code.raw`) |
@@ -93,6 +93,17 @@ line. `ParseError.show` draws a caret under the column (here the hand-written pa
   32 bits gives a parse error in the hand-written parser.
 - **TargetIsParsed**, **ImportsAreParsed**, **PreamblesAreParsed**, **ReactorsAreParsed**,
   **CommentsAreKept**, **PositionsAreRecorded**: the AST holds these parts of the text.
+- **TopLevelAttributesAreParsed**: attributes before `target` and before each `import`, such as
+  `@allow("unused-import") import A from "A.lf"` ([Warnings](033-warnings.md)). The element's
+  position is that of its first attribute.
+
+```mermaid
+flowchart LR
+  A["@attr ..."] --> K{next keyword}
+  K -- target --> T[TargetDecl.attributes]
+  K -- import --> I[Import.attributes]
+  K -- "other (reactor)" --> R["back off: the attributes<br/>belong to the reactor"]
+```
 
 Invariants:
 
@@ -156,6 +167,12 @@ the coverage gate never depends on it.
   (`NumberFormatException`, `StackOverflowError` at about 1000 levels). This difference is a
   recorded decision ([LF Tools](../../wiki/project/lf-tools.md), "Intended differences"). The
   limit scenarios state the expectation of each family (`family.name`).
+- **Attributes on `target` and `import`.** Upstream allows attributes only on reactors,
+  parameters and members. Here the `target` declaration and each `import` may carry attributes,
+  so that `@allow(...)` can sit on the statement it allows (owner decision 2026-12-19,
+  [Warnings](033-warnings.md)). Attributes that no `target` or `import` keyword follows belong to
+  the next element, so every upstream text parses as before. Both parsers back off softly in the
+  same way (cats-parse `attributes.soft ~ kw(...)`, hand-written `soft(attributes())(kw(...))`).
 - **Commit points.** The hand-written parser copies the commit points of cats-parse, so both
   reject the same texts (for example `reactor R() {}` and `a = Foo()`). Error positions can
   differ on texts outside the scenarios: the hand-written parser reports the furthest failing

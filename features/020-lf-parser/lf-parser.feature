@@ -62,6 +62,28 @@ Feature: LF parser
     When the LF text is parsed
     Then the AST matches the parser check "imports"
 
+  @obligation:rule-success.TopLevelAttributesAreParsed
+  Scenario: rule TopLevelAttributesAreParsed — attributes before the target and an import (own extension); a reactor after the imports keeps its own
+    Given the LF text:
+      """
+      @allow("target-property-ignored")
+      target Scala { build-type: Debug }
+      @allow("unused-import", "unused-imported-class") import A from "lib/A.lf"
+      import B from "lib/B.lf"
+      @label("r") reactor R {}
+      """
+    When the LF text is parsed
+    Then the AST matches the parser check "top-level attributes"
+
+  @obligation:rule-success.TopLevelAttributesAreParsed
+  Scenario: rule TopLevelAttributesAreParsed — attributes on the first reactor of a file without target or import stay the reactor's
+    Given the LF text:
+      """
+      @label("m") main reactor {}
+      """
+    When the LF text is parsed
+    Then the AST matches the parser check "attributes of a first reactor"
+
   @obligation:rule-success.PreamblesAreParsed
   Scenario: rule PreamblesAreParsed — top-level preambles with and without visibility
     Given the LF text:

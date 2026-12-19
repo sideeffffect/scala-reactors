@@ -16,8 +16,8 @@ if the two runs differ. `Io` reactions never run twice.
 
 | Artefact | Path |
 |---|---|
-| Spec | [`specs/034-effect-capabilities.allium`](../../specs/034-effect-capabilities.allium) |
-| Scenarios | [`features/034-effect-capabilities/`](../../features/034-effect-capabilities/) |
+| Spec | [`specs/035-effect-capabilities.allium`](../../specs/035-effect-capabilities.allium) |
+| Scenarios | [`features/035-effect-capabilities/`](../../features/035-effect-capabilities/) |
 | Code | `modules/core/src/reactors/Capabilities.scala` (`Capability`, `Io`, `Rng`), `IoDriver.scala` (`IoDriver`, `SplitMix`), `Replay.scala` (`Replay`), `Model.scala` (`ReactionBuilder.uses`, `MutationBuilder.uses`, `Reaction.isPure`), `Engine.scala` (`RunConfig.seed`/`verifyDeterminism`/`io`, `Scheduler.runOne`), `BodyCheck.scala` (`externalIo`), `LfOptions.scala` (`--seed`, `--verify-determinism`); `modules/lf/src/reactors/tools/ScalaGenerator.scala` (`capabilitiesOf`, target property `seed`) |
 | Wiki | [Safe Scala for scala-reactors](../../wiki/project/safe-scala-for-reactors.md), [Safe Mode and Capture Checking](../../wiki/scala/safe-mode-and-capture-checking.md) |
 

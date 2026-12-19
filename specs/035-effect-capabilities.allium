@@ -1,11 +1,11 @@
 -- allium: 3
 -- Effect capabilities: a reaction body may use deterministic random numbers (`Rng`) and external
--- I/O (`Io`) only if its builder declares them, as it declares checked exceptions (033
+-- I/O (`Io`) only if its builder declares them, as it declares checked exceptions (034
 -- `UndeclaredThrowRejected`): `reaction(t).uses[Rng]`, `reaction(t).uses[Io]`. The engine records
 -- per reaction whether it is pure (no `Io`, no physical time). A debug run option re-executes each
 -- pure reaction on the same snapshot and fails the run if the second run differs. This is a feature
 -- of this project, not of upstream Lingua Franca.
--- Deviations from upstream (argued in docs/features/034-effect-capabilities.md):
+-- Deviations from upstream (argued in docs/features/035-effect-capabilities.md):
 --   1. Upstream bodies may print, read files and draw random numbers freely (reactor-c `printf`,
 --      `rand`). Here I/O and random numbers need a declaration; direct I/O is a compile error.
 --   2. LF has no effect annotation. The Scala generator declares `uses[Io]` (`uses[Rng]`) for a body

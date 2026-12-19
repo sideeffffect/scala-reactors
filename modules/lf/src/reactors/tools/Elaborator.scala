@@ -80,8 +80,8 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
       iterated: Boolean,
       after: Option[Duration],
       physical: Boolean
-  ): Unit =
-    val _ = connectDynamic(l, r, iterated, after, physical)
+  ): Connection =
+    connectDynamic(l, r, iterated, after, physical)
 
   def addReaction(
       label: Option[String],
@@ -115,13 +115,22 @@ final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Re
 final class Elaborator(prog: LfProgram):
   private val diags = Vector.newBuilder[Diagnostic]
   private var depth = 0
+  private val sites = java.util.IdentityHashMap[Connection, (String, ast.Pos)]()
 
   def diagnostics: Vector[Diagnostic] = diags.result()
 
+  /** File and position of the LF statement that made a connection. */
+  def siteOf(c: Connection): Option[(String, ast.Pos)] = Option(sites.get(c))
+
+  /** An assembly warning as a diagnostic at its LF statement (else at `file`, `pos`). */
+  def diagnosticOf(w: AssemblyWarning, file: String, pos: ast.Pos): Diagnostic =
+    val (f, p) = siteOf(w.connection).getOrElse(file -> pos)
+    Diagnostic.warning(w.kind, w.message, f, p)
+
   private def err(msg: String, file: String, pos: ast.Pos): Unit =
     diags += Diagnostic(Severity.Error, msg, file, pos)
-  private def warn(msg: String, file: String, pos: ast.Pos): Unit =
-    diags += Diagnostic(Severity.Warning, msg, file, pos)
+  private def warn(kind: Warning, msg: String, file: String, pos: ast.Pos): Unit =
+    diags += Diagnostic.warning(kind, msg, file, pos)
 
   // Expressions
 
@@ -148,7 +157,7 @@ final class Elaborator(prog: LfProgram):
       case Value.TimeV(d)          => d
       case Value.IntV(v) if v == 0 => Duration.Zero
       case Value.CodeV(c)          =>
-        warn(s"cannot evaluate `$c` as a time; using 0", file, pos)
+        err(s"cannot evaluate `$c` as a time", file, pos)
         Duration.Zero
       case other =>
         err(s"expected a time value, got $other", file, pos)
@@ -360,7 +369,12 @@ final class Elaborator(prog: LfProgram):
             r.addBank(i.name, n, enclave, maxwait)(j => instantiate(cls, args, Some(j)))
 
   /** Resolves a port reference. */
-  def portSet(r: DynReactor, ref: ast.VarRef, file: String): Option[PortSet[?]] =
+  def portSet(
+      r: DynReactor,
+      ref: ast.VarRef,
+      file: String,
+      stmt: ast.Pos = ast.Pos.none
+  ): Option[PortSet[?]] =
     val found: Option[PortSet[?]] = ref.container match
       case None    => r.ports.get(ref.variable)
       case Some(c) =>
@@ -380,7 +394,12 @@ final class Elaborator(prog: LfProgram):
         ps match
           case b: BankPorts[?] => interleaved(b)
           case other           =>
-            warn(s"interleaved(${show(ref)}) has no effect: not a bank port", file, ref.pos)
+            warn(
+              Warning.InterleavedNotBank,
+              s"interleaved(${show(ref)}) has no effect: not a bank port",
+              file,
+              if stmt == ast.Pos.none then ref.pos else stmt
+            )
             other
       else ps
     }
@@ -395,10 +414,12 @@ final class Elaborator(prog: LfProgram):
       c: ast.Connection,
       env: Map[String, Value]
   ): Unit =
-    val l = c.left.flatMap(portSet(r, _, k.file)).toVector
-    val rt = c.right.flatMap(portSet(r, _, k.file)).toVector
+    val l = c.left.flatMap(portSet(r, _, k.file, c.pos)).toVector
+    val rt = c.right.flatMap(portSet(r, _, k.file, c.pos)).toVector
     if l.size == c.left.size && rt.size == c.right.size then
-      r.addConnection(l, rt, c.iterated, c.delay.map(time(_, env, k.file, c.pos)), c.physical)
+      val cn =
+        r.addConnection(l, rt, c.iterated, c.delay.map(time(_, env, k.file, c.pos)), c.physical)
+      val _ = sites.put(cn, k.file -> c.pos)
 
   private def reaction(r: DynReactor, k: ClassRef, x: ast.Reaction, env: Map[String, Value]): Unit =
     val f = k.file
@@ -409,10 +430,10 @@ final class Elaborator(prog: LfProgram):
         r.actions.get(ref.variable)
       case ast.Trigger.Ref(ref) if ref.container.isEmpty && r.watchdogs.contains(ref.variable) =>
         r.watchdogs.get(ref.variable)
-      case ast.Trigger.Ref(ref) => portSet(r, ref, f)
+      case ast.Trigger.Ref(ref) => portSet(r, ref, f, x.pos)
       case b                    => Some(r.builtin(b))
     }
-    val sources: Vector[SourceRef] = x.sources.toVector.flatMap(portSet(r, _, f))
+    val sources: Vector[SourceRef] = x.sources.toVector.flatMap(portSet(r, _, f, x.pos))
     val effects: Vector[EffectRef] = x.effects.toVector.flatMap {
       case ast.Effect.Ref(ref) if ref.container.isEmpty && r.actions.contains(ref.variable) =>
         r.actions.get(ref.variable)
@@ -420,7 +441,7 @@ final class Elaborator(prog: LfProgram):
         r.watchdogs.get(ref.variable)
       case ast.Effect.Ref(ref) if ref.container.isEmpty && r.modes.contains(ref.variable) =>
         r.modes.get(ref.variable).map(_.reset)
-      case ast.Effect.Ref(ref)            => portSet(r, ref, f)
+      case ast.Effect.Ref(ref)            => portSet(r, ref, f, x.pos)
       case ast.Effect.Transition(kind, m) =>
         r.modes.get(m) match
           case Some(mode) =>
@@ -538,7 +559,12 @@ object Elaborator:
         case _ => Left(s"@$onUnhandledFault: unknown policy (it needs one string)$expected")
     }
 
-  /** Elaborates the main reactor (or the named class) and assembles it. */
+  /** The warning kinds of elaboration and assembly. */
+  val kinds: Set[Warning] = Warning.assemblyKinds + Warning.InterleavedNotBank
+
+  /** Elaborates the main reactor (or the named class) and assembles it. A warning that no `@allow`
+    * allows fails it, as an error does.
+    */
   def assemble(prog: LfProgram, cls: Option[String] = None): Either[Vector[Diagnostic], Assembly] =
     val e = Elaborator(prog)
     val root = cls.flatMap(prog.classes.get).orElse(prog.mainClass)
@@ -549,7 +575,11 @@ object Elaborator:
         try
           val r = e.instantiate(c, Map.empty, None)
           if e.diagnostics.exists(_.isError) then Left(e.diagnostics)
-          else Right(Assembly.of(r))
+          else
+            val asm = Assembly.lenient(r)
+            val found = e.diagnostics ++ asm.warnings.map(e.diagnosticOf(_, c.file, c.cls.pos))
+            val ds = Allows(prog, found.distinct, kinds, Set(prog.file))
+            if ds.exists(d => d.isError || d.isWarning) then Left(ds) else Right(asm)
         catch
           case ae: AssemblyError =>
             Left(

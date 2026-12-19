@@ -15,8 +15,9 @@
 -- MultiportToMultiport2, BankIndexInitializer, ReactionToContainedBank, ReactionToContainedBank2,
 -- ReactionToContainedBankMultiport, Sparse.
 --
--- Deviation from upstream: none in behaviour. Until 2026-12-06 a broadcast whose right width is
--- not a multiple of the left width was an assembly error; it is now a warning, as in LF.
+-- Deviation from upstream: a width warning fails assembly unless the connection allows it
+-- (2026-12-19, 033-warnings; upstream only prints it). Until 2026-12-06 a broadcast whose right
+-- width is not a multiple of the left width was an assembly error; it is now a warning, as in LF.
 
 ------------------------------------------------------------
 -- Entities
@@ -88,6 +89,8 @@ entity Connection {
     -- Number of channel pairs that carry values.
     connected: Integer
     warned: Boolean
+    -- The statement allows the width warning (DSL `allow`, LF `@allow`; 033-warnings).
+    allowed: Boolean
     pairs: ChannelPair with connection = this
 }
 
@@ -146,12 +149,14 @@ rule ConnectionPairsChannels {
             p.left = p.right
 }
 
--- Widths that differ are a warning, not an error (as in LF): the first channels are paired and
--- the surplus channels of the wider side stay unconnected.
+-- Widths that differ are a warning (`width-mismatch`), as in LF: the first channels are paired
+-- and the surplus channels of the wider side stay unconnected. Deviation (owner decision
+-- 2026-12-19, 033-warnings): the warning fails assembly unless the connection allows it.
 rule WidthMismatchWarns {
     when: ConnectionAssembled(connection)
     requires: connection.kind = plain
     requires: connection.left_width != connection.right_width
+    requires: connection.allowed
     ensures: connection.warned = true
     ensures:
         if connection.left_width < connection.right_width:
@@ -170,12 +175,14 @@ rule BroadcastRepeatsLeft {
             p.left = p.right - (p.right / connection.left_width) * connection.left_width
 }
 
--- A broadcast whose right width is not a multiple of the left width is a warning, as in LF: the
--- last repetition of the left side is partial.
+-- A broadcast whose right width is not a multiple of the left width is a warning
+-- (`width-not-multiple`), as in LF: the last repetition of the left side is partial. It fails
+-- assembly unless the connection allows it (033-warnings).
 rule BroadcastWidthWarns {
     when: ConnectionAssembled(connection)
     requires: connection.kind = broadcast
     requires: not connection.right_is_multiple
+    requires: connection.allowed
     ensures: connection.warned = true
 }
 

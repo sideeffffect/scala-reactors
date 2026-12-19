@@ -5,7 +5,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import reactors.*
 import reactors.features.*
 
-/** Programs of `features/034-effect-capabilities`. */
+/** Programs of `features/035-effect-capabilities`. */
 object EffectCapabilitySteps:
 
   /** Draws one random number at each of the tags 0, 1 and 2 ms. */
@@ -60,7 +60,7 @@ object EffectCapabilitySteps:
       else Io.println("sneaked")(using smuggle[Io])
     }
 
-/** Steps of `features/034-effect-capabilities`. */
+/** Steps of `features/035-effect-capabilities`. */
 trait EffectCapabilitySteps extends World:
   import EffectCapabilitySteps.*
 

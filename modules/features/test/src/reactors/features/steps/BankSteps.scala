@@ -47,12 +47,14 @@ final class BankTopology(
     make: Int => Reactor,
     port: Reactor => PortSet[Int],
     gatherWidth: Int,
-    broadcastIt: Boolean
+    broadcastIt: Boolean,
+    allow: Set[Warning] = Set.empty
 ) extends Reactor:
-  val b = bankNamed("b", width)(make)
-  val g = childNamed("g", BankGather(gatherWidth))
+  val b: Bank[Reactor] = bankNamed("b", width)(make)
+  val g: BankGather = childNamed("g", BankGather(gatherWidth))
   // The port is chosen by the scenario: a dynamic connection (the assembly checks it).
-  val _ = connectDynamic(Vector(b.ports(port)), Vector(g.in), broadcastIt, None, physical = false)
+  val _ =
+    connectDynamic(Vector(b.ports(port)), Vector(g.in), broadcastIt, None, physical = false, allow)
 
 /** A bank of [[BankNode]]s connected to itself: `nodes.out -> interleaved(nodes.in)`. */
 final class BankMesh(n: Int) extends Reactor:
@@ -103,6 +105,21 @@ trait BankSteps extends World:
     """a bank of {int} sources, each writing its bank index, broadcast to a multiport of width {int}"""
   ) { (n: Int, w: Int) =>
     topology(BankTopology(n, _ => BankIndexSource(), outOf, w, broadcastIt = true))
+  }
+
+  private def kind(id: String): Warning =
+    Warning.of(id).getOrElse(throw AssertionError(s"no warning kind $id"))
+
+  Given(
+    """a bank of {int} sources, each writing its bank index, connected to a multiport of width {int}, allowing {string}"""
+  ) { (n: Int, w: Int, id: String) =>
+    topology(BankTopology(n, _ => BankIndexSource(), outOf, w, false, Set(kind(id))))
+  }
+
+  Given(
+    """a bank of {int} sources, each writing its bank index, broadcast to a multiport of width {int}, allowing {string}"""
+  ) { (n: Int, w: Int, id: String) =>
+    topology(BankTopology(n, _ => BankIndexSource(), outOf, w, true, Set(kind(id))))
   }
 
   Given("""one source writing {int} broadcast to a multiport of width {int}""") {
@@ -159,7 +176,15 @@ trait BankSteps extends World:
     )
   }
 
-  private def warnings: Vector[String] = Assembly.of(program.get()).warnings
+  private def warnings: Vector[String] =
+    Assembly.lenient(program.get()).warnings.map(_.toString)
+
+  Then("""assembly fails with the warning {string}""") { (w: String) =>
+    scala.util.Try(Assembly.of(program.get())) match
+      case scala.util.Failure(e: AssemblyError) =>
+        Steps.check(e.errors.exists(_.contains(w)), s"no '$w' in ${e.errors}")
+      case other => throw AssertionError(s"expected an assembly error with '$w', got $other")
+  }
 
   Then("""the connection gives a width warning""") { () =>
     Steps.check(warnings.exists(_.contains("width")), s"no width warning: $warnings")

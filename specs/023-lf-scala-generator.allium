@@ -22,6 +22,7 @@
 -- * Serializers: a link uses the `Codec` in scope, which is the `native` (and `custom`) serializer
 --   of upstream `SupportedSerializers`. `proto` and `ros2` are errors: the runtime has no such
 --   codec. A serializer on a connection inside a federate is a warning; upstream ignores it.
+-- * The keepalive notice of lfc (a warning) is an info here (033-warnings).
 -- * `@absent_after` on a physical link is an error. A physical link does not hold back the
 --   receiver (the value takes the receiver's physical time), so upstream ignores the attribute
 --   there.
@@ -68,7 +69,7 @@ entity GenerationRequest {
 
 entity Diagnostic {
     file: LfFile
-    severity: error | warning
+    severity: error | warning | info
     subject: String
 }
 
@@ -188,7 +189,8 @@ rule ScalaSourceIsEmitted {
 -- lfc (GeneratorUtils.accommodatePhysicalActionsIfPresent, for the C, Python and TypeScript
 -- targets, not Cpp or Rust; raw/lingua-franca/2026-12-06-lfc-keepalive-physical-actions.md): a
 -- program with a physical action and no `keepalive` property runs with keepalive = true, and a
--- warning says so. Without it the run would starve before any outside event (008, Starvation).
+-- notice (severity info, owner decision 2026-12-19: upstream means it as information; it never
+-- fails and needs no allow, see 033-warnings) says so. Without it the run would starve before any outside event (008, Starvation).
 -- Only physical actions of the program count. A connection between enclaves does not: lfc runs this
 -- check before CEnclavedReactorTransformation adds `_EnclaveConnection` and its physical action
 -- (raw/lingua-franca/2026-12-06-lfc-generator-order-keepalive-enclaves.md).
@@ -198,7 +200,7 @@ rule PhysicalActionImpliesKeepalive {
     requires: source.request.file.has_physical_action
     requires: not source.request.file.federated
     ensures: source.keepalive = true
-    ensures: Diagnostic.created(file: source.request.file, severity: warning, subject: "keepalive")
+    ensures: Diagnostic.created(file: source.request.file, severity: info, subject: "keepalive")
 }
 
 -- An explicit `keepalive` property is kept, also `keepalive: false` with a physical action.

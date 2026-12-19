@@ -102,6 +102,12 @@ flowchart TB
   ff["federate(One(), onUnhandledFault = FailFederate)"] --> lf5["@on_unhandled_fault(#quot;fail_federate#quot;) a = new One()"]
 ```
 
+## Allowed warnings
+
+A DSL connection with `allow = Set(Warning.WidthMismatch)` is exported with
+`@allow("width-mismatch")` on its statement, so the LF tools accept it too
+([Warnings](033-warnings.md), rule **ExporterWritesAllow**).
+
 ## Limits
 
 - Inheritance is flattened: a subclass exports all inherited members, without `extends`.

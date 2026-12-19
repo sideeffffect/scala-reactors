@@ -128,7 +128,11 @@ Connections (upstream `checkConnection`):
   right width 3` and, for `(a)+ -> b`, `Left width 2 does not divide right width 3`. The widths
   come from literals, the instance's arguments and parameter defaults; an unknown width gives no
   warning. (The runtime rejects an iterated connection whose right width is not a multiple; see
-  [Banks and Multiports](011-banks-and-multiports.md).)
+  [Banks and Multiports](011-banks-and-multiports.md).) The warnings have the kinds
+  `width-mismatch` and `width-not-multiple` ([Warnings](033-warnings.md)).
+- **WidthWarningReportedOnce**: the width check and the assembly of the elaborated program find
+  the same mismatch, also once per elaborated class that contains it. The validator reports it
+  once, at the connection: the first diagnostic of a kind at one position stays.
 - **PortAlreadyEffectIsError**, **PortDrivenTwiceIsError**: a port has one writer.
   `Cannot connect: Port named 'out' is already effect of a reaction.` and `... may only appear
   once on the right side of a connection.` Writers in two different modes of the reactor do not
@@ -279,9 +283,11 @@ final class Top extends Reactor:
 - Reserved names: upstream checks the reserved words of each target language. Here `target
   Scala` reserves the members of `Reactor` (the generator also rejects them); Scala keywords are
   allowed (the generator quotes them with backticks). The `__` prefix is checked for every target.
-- Times: target code as a time (`timer t(0, {= 10.ms =})`) is left to the Scala compiler, as
-  upstream does for C++; upstream rejects it for the other targets (`Invalid time value.`). An
-  `after` delay must still be a time or a parameter, as upstream.
+- Times: the time checks leave target code as a time (`timer t(0, {= 10.ms =})`) to the Scala
+  compiler, as upstream does for C++; upstream rejects it for the other targets (`Invalid time
+  value.`). But elaboration cannot evaluate it: **UnevaluatedTimeIsError** reports
+  ``cannot evaluate `10.ms` as a time`` (owner decision 2026-12-19; it was a warning that used 0,
+  which changes the timing). An `after` delay must still be a time or a parameter, as upstream.
 - Widths: upstream infers widths with parameter defaults only, so an instance that sets a width
   parameter can get a false warning. Here the instance's literal arguments count too.
 - `StateNotResetIsError` and `ContainedStateNotResetIsError` are errors, as upstream (not

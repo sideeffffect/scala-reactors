@@ -37,7 +37,8 @@ object Formatter:
   // ------------------------------------------------------------ top level
 
   private def targetDecl(t: TargetDecl): String =
-    s"target ${t.name}" + t.config.fold("")(c => " " + keyValues(c, 0))
+    (t.attributes.map(attribute) :+
+      (s"target ${t.name}" + t.config.fold("")(c => " " + keyValues(c, 0)))).mkString("\n")
 
   private def keyValues(kvs: KeyValues, level: Int): String =
     if kvs.pairs.isEmpty then "{}"
@@ -57,7 +58,7 @@ object Formatter:
     val src = i.source match
       case ImportSource.File(p)    => s"\"$p\""
       case ImportSource.Package(p) => s"<$p>"
-    s"import $rs from $src"
+    (i.attributes.map(attribute) :+ s"import $rs from $src").mkString("\n")
 
   private def reactor(r: Reactor): String =
     val mods = (r.kind match

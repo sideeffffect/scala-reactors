@@ -41,7 +41,7 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
   uses only the shared DSL, so a `literature-typelevel` twin would need only a new `Run`.
 - **`log` output ports, not `println`.** Tests read `RunResult.valuesOf("main.x.log")`. Federated
   ports also start with `main.`. Since the safe DSL, a `println` in a body is a compile error
-  anyway (`uses[Io]` and `Io.println` instead, [Effect Capabilities](../../docs/features/034-effect-capabilities.md)).
+  anyway (`uses[Io]` and `Io.println` instead, [Effect Capabilities](../../docs/features/035-effect-capabilities.md)).
 - **Fast mode** where physical time does not matter; real time, `interactive` or `federation`
   only where the example is about physical time.
 - **Mains are `<name>Main`.** `@main def relay()` next to `class Relay` warns (names differ only
@@ -64,7 +64,7 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
 - **What checks an example.** Scala types: port value types. `Assembly.of`, at program start:
   causality loops, one driver per channel, trigger/source/effect scopes, connection directions,
   one initial mode, watchdog effects. A write to an undeclared effect is a compile error (safe DSL,
-  [Safe DSL](../../docs/features/033-safe-dsl.md)); before the port it failed only when it ran. A
+  [Safe DSL](../../docs/features/034-safe-dsl.md)); before the port it failed only when it ran. A
   width mismatch is only a warning (lfc too): channels pair from the start (`zip`, or repeated
   for iterated connections) and the rest stay unconnected; deterministic, no crash, but a silent
   logic bug. `AssemblySuite` (`modules/literature-zio/test/src/literature/AssemblySuite.scala`)

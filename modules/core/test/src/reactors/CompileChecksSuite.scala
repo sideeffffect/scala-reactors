@@ -3,7 +3,7 @@ package reactors
 import Compile.errors
 
 /** What the core DSL accepts and rejects at compile time, in safe mode (as LF generates code) and
-  * with capture checking only. See `docs/features/033-safe-dsl.md`.
+  * with capture checking only. See `docs/features/034-safe-dsl.md`.
   */
 class CompileChecksSuite extends munit.FunSuite:
   override val munitTimeout = scala.concurrent.duration.Duration(5, "min")

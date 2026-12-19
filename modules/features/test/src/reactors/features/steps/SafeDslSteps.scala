@@ -6,7 +6,7 @@ import reactors.features.*
 import reactors.lf.LfParser
 import reactors.tools.{LfProgram, ScalaGenerator}
 
-/** Programs of `features/033-safe-dsl`. */
+/** Programs of `features/034-safe-dsl`. */
 object SafeDslSteps:
 
   /** Keeps a closure over the context of its startup reaction and calls it at 1 ms (`keep = true`),
@@ -56,7 +56,7 @@ object SafeDslSteps:
     connect(s.out, c.in)
     connect(s.out, o.in)
 
-/** Steps of `features/033-safe-dsl`. */
+/** Steps of `features/034-safe-dsl`. */
 trait SafeDslSteps extends World:
   import SafeDslSteps.*
 

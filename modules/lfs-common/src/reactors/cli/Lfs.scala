@@ -62,6 +62,9 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
 
   private def show(ds: Vector[Diagnostic]): String = ds.map(_.toString).mkString("", "\n", "\n")
 
+  /** An error or a warning (that no `@allow` allows) fails a command; an info does not. */
+  private def fails(ds: Vector[Diagnostic]): Boolean = ds.exists(d => d.isError || d.isWarning)
+
   def run(args: List[String]): Outcome = args match
     case "parse" :: rest                 => parse(rest)
     case "fmt" :: rest                   => fmt(rest)
@@ -128,12 +131,8 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
   private def check(rest: List[String]): Outcome = one(rest) { p =>
     load(p) { prog =>
       val ds = Validator.validate(prog)
-      val errs = ds.count(_.isError)
-      Outcome(
-        if errs == 0 then 0 else 1,
-        if errs == 0 then "ok\n" else "",
-        if ds.isEmpty then "" else show(ds)
-      )
+      val bad = fails(ds)
+      Outcome(if bad then 1 else 0, if bad then "" else "ok\n", if ds.isEmpty then "" else show(ds))
     }
   }
 
@@ -151,7 +150,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
       val dl = ri.inferredDeadline.fold("")(d => s" deadline ${d.show}")
       s"L${ri.level} ${ri.reaction.fqn}$dl"
     }
-    Outcome(0, lines.mkString("", "\n", "\n"), asm.warnings.map(w => s"warning: $w\n").mkString)
+    Outcome(0, lines.mkString("", "\n", "\n"), "")
   }
 
   private def diagram(rest: List[String]): Outcome = assembled(rest) { asm =>
@@ -243,7 +242,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
       case Left(ds)            => ds
       case Right((_, (_, ws))) => ws
     }.flatten
-    if errs.exists(_.isError) then Outcome(1, "", show(errs))
+    if fails(errs) then Outcome(1, "", show(errs))
     else
       val written = results.collect { case Right((rel, (src, _))) =>
         val target = out.resolve(rel.toString.stripSuffix(".lf") + ".scala")
@@ -265,7 +264,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
           case (_, Left(ds))       => ds
           case (_, Right((_, ws))) => ws
         }.flatten
-        if errs.exists(_.isError) then Outcome(1, "", show(errs))
+        if fails(errs) then Outcome(1, "", show(errs))
         else
           opt(rest, "--out") match
             case Some(dir) =>

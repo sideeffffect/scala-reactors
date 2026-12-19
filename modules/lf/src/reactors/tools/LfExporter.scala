@@ -74,6 +74,15 @@ object LfExporter:
     case ast.Expr.Lit(ast.Literal.Int(v)) if v == 0 => Some(0L)
     case other                                      => other
 
+  /** `@allow("id", ...)` for the kinds a connection allows, in declaration order. */
+  def allowAttr(ks: Set[Warning]): List[ast.Attribute] =
+    if ks.isEmpty then Nil
+    else
+      val ps = ks.toList
+        .sortBy(_.ordinal)
+        .map(k => ast.AttrParam(None, Some(ast.Literal.Str(s"\"${k.id}\""))))
+      List(ast.Attribute(Allows.name, ps))
+
   def timeExpr(d: Duration): ast.Expr =
     d.show match
       case "0"       => ast.Expr.Lit(ast.Literal.Int(0))
@@ -315,7 +324,7 @@ object LfExporter:
                 .map(_.absentAfter)
                 .filter(_ != Duration.Zero)
                 .map(timeAttr("absent_after", _))
-                .toList,
+                .toList ++ allowAttr(c.allow),
               l.toList,
               c.iterated,
               c.physical,

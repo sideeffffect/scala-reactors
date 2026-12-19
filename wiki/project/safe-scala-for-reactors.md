@@ -16,8 +16,8 @@ two reactors. Safe mode does not give determinism: `scala.util.Random`, `java.ti
 the physical-time methods of `ReactionContext` stay callable, so a determinism check is a separate
 item. General facts on the features: [Safe Mode and Capture Checking](../scala/safe-mode-and-capture-checking.md).
 
-**Status 2026-12-07: implemented** as feature 033
-([doc](../../docs/features/033-safe-dsl.md), [spec](../../specs/033-safe-dsl.allium)): module
+**Status 2026-12-07: implemented** as feature 034
+([doc](../../docs/features/034-safe-dsl.md), [spec](../../specs/034-safe-dsl.allium)): module
 `safe` (`modules/safe/src/reactors/safe/`, `SafeReactor`, `Ctx`, `PhysicalCtx`, `Handle`,
 `BodyCheck`, `time`, `policy`, `supervision`, `mutations`) and the run-time close in core
 (`Context.scala` `LiveContext`, `Engine.scala` `runBody`). The owner accepted `-experimental`
@@ -39,7 +39,7 @@ capture-checked, and `strictEquality` is on for all main code. See
 | keep a `ReactionContext` (or a closure over it) after the reaction | **not detected**: writes go to the buffer of a finished reaction | capture checking on the DSL signatures (tested, E4) | 0 (runtime) + 2 |
 | hidden state in a `var` of a reactor or a global `object` | allowed; a `var` is not reset on restart (supervision) and not exported to LF | safe mode rejects the `var` (tested, E3) | 1 |
 | one mutable object shared by two reactors (race under parallel levels) | allowed | `separationChecking` + `consume` (tested, E8) | 4 |
-| I/O, threads, `Future`, `println` in a reaction body | allowed (2026-12-19: direct I/O rejected in every body, I/O only through `uses[Io]`, feature 034) | safe mode (tested, E1) | 1 |
+| I/O, threads, `Future`, `println` in a reaction body | allowed (2026-12-19: direct I/O rejected in every body, I/O only through `uses[Io]`, feature 035) | safe mode (tested, E1) | 1 |
 | `out := v` (pure syntax) in an imperative body: no effect | silent | `-Wvalue-discard`, `-Wnonunit-statement` (tested, E10) | 0 |
 | use of a port `val` before its declaration | `null` passed to the builder (run-time outcome not tested) | `-Wsafe-init` (tested, E10; noisy) | 0 |
 | `Duration`/`Tag` compared with an unrelated type | partly rejected, misleading message | `strictEquality` + `CanEqual` givens | 0 |
@@ -179,14 +179,14 @@ core, then delete it ([experiments E25–E33](../../raw/scala/2026-12-08-core-sa
 | safe mode | DSL classes and objects (and companions) `@caps.assumeSafe`; top-level functions in `Dsl.scala` compiled in safe mode; `LfMain` `@assumeSafe` | `Dsl.scala`; runtimes' `LfMain` |
 | generated LF code | `import language.experimental.safe`; explicit field types (E30); `args.toList` (E29); LF examples throw `ReactorError` | `ScalaGenerator.scala` |
 | run time | close after the body; engine access checks stay (backstop, 002 scenarios use `dynamicEffects` and helpers) | `LiveContext`, `Engine.runBody` |
-| tests | `CompileChecksSuite` (28 snippets), 033 scenarios, `Compile` helper in `core.test` | `modules/core/test/src/reactors/` |
+| tests | `CompileChecksSuite` (28 snippets), 034 scenarios, `Compile` helper in `core.test` | `modules/core/test/src/reactors/` |
 
 Real bug found by the typed effects: `Spacing.lf` wrote `late` from a deadline handler without
 declaring it (`reaction(a) -> out, late` now).
 
 ## Effect Capabilities: `uses[Io]`, `uses[Rng]`, replay (2026-12-19)
 
-Feature [034](../../docs/features/034-effect-capabilities.md)
+Feature [035](../../docs/features/035-effect-capabilities.md)
 ([E60–E66](../../raw/scala/2026-12-19-io-and-rng-capabilities.md)), on the pattern of `.throws[X]`:
 
 | Item | Design | Code |
@@ -201,7 +201,7 @@ Feature [034](../../docs/features/034-effect-capabilities.md)
 Test gotcha (after the context-escape check, E53–E59): a test body that reaches `Io`/`Rng` without
 the declaration cannot hold the context in a `val` ("reaction context used as a value"); the cast
 goes into a helper outside the body, `def smuggle[C](using c: Ctx[Nothing]): Ctx[C]`, called as
-`Rng.nextInt(10)(using smuggle[Rng])` (034 steps).
+`Rng.nextInt(10)(using smuggle[Rng])` (035 steps).
 
 Rejected: `uses[Io]` on every generated body (no reaction would be pure, replay would check
 nothing); a new LF attribute `@io` (changes LF). Open: rollback and speculative execution on the
@@ -217,7 +217,7 @@ replay hook; replay of mutations (needs comparable `Change`s); `Io` in watchdog 
   table above records what was kept and what was rejected, with the experiment.
 - Decision (owner, 2026-12-08): physical time opt-in only; determinism is an error with no
   escape hatch (also generated code); safe mode always on for generated LF code; run-time checks
-  stay as backstop. Recorded as deviations in [033](../../docs/features/033-safe-dsl.md).
+  stay as backstop. Recorded as deviations in [034](../../docs/features/034-safe-dsl.md).
 - Open: separation checking for two reactions of one reactor; report the `Vector` refinement
   quirk (E30) upstream; typed effects for mutations (now through `MutCtx`).
 - Decision (owner, 2026-12-08): implement typed connections, direction by types (assembly check
@@ -238,12 +238,12 @@ replay hook; replay of mutations (needs comparable `Change`s); `Io` in watchdog 
 Physical time ([E38](../../raw/scala/2026-12-08-physical-time-type-experiments.md)): `physicalNow`
 and `physicalTime` return the opaque `PhysicalTime` (`Time.scala`); `physicalNow - tag` is the lag
 (a `Duration`), `physicalNow - tag.time` does not compile; `physicalElapsed` is LF
-`lf_time_physical_elapsed()`. 033 rule `PhysicalTimeIsNotLogicalTime`.
+`lf_time_physical_elapsed()`. 034 rule `PhysicalTimeIsNotLogicalTime`.
 
 Codecs ([E39](../../raw/scala/2026-12-08-codec-derivation-experiments.md)): `Codec` is in
 `Codec.scala`; `derives Codec` for case classes, enums and sealed traits (`Mirror`, `summonFrom`
 per element), givens for tuples, `Option`, `List`, `Vector`, `Duration`. Inline code only
-summons; casts stay in non-inline helpers, so derivation works in safe mode. 033 rule
+summons; casts stay in non-inline helpers, so derivation works in safe mode. 034 rule
 `LinkWithoutCodecRejected`; 016 `CodecRoundTrip` checks derived codecs.
 
 Mutation effects ([E40-E42](../../raw/scala/2026-12-08-typed-mutation-effects-experiments.md),
@@ -251,7 +251,7 @@ Mutation effects ([E40-E42](../../raw/scala/2026-12-08-typed-mutation-effects-ex
 `Mutation[+A, -N]` with the phantom `Needs[-K]` and `Mutation.effects[K: Precise]`; then (same day)
 replaced by the capability `MutCtx[-E] extends Ctx[E]`. The body is direct style
 (`MutCtx[E] ?-> Unit`), effects are checked as in a reaction, and `Mutation.create`/`connect`/...
-need `MutCtx`. 033 rules `UndeclaredMutationEffectRejected` (error now "No given instance of type
+need `MutCtx`. 034 rules `UndeclaredMutationEffectRejected` (error now "No given instance of type
 reactors.Ctx") and `StructuralChangeOutsideMutationRejected`. Lesson: once reactions use a
 capability, a separate effect monad for mutations only adds `for`, `Precise` and a phantom type.
 
@@ -259,7 +259,7 @@ Messages ([E43-E46](../../raw/scala/2026-12-08-separation-checking-messages-expe
 immutable by default under separation checking (`in.get` is read-only); `in.take` gives a copy
 through `Copy[T]` (LF `mutable input`); `out.give(v)` sends without a copy, `v` is `consume`d.
 Both are extensions in `Ownership.scala` (separation checking in `Model.scala` rejects the engine's
-`var`s). Generated LF code imports `separationChecking`. 033 rules `ReceivedMessageIsReadOnly`,
+`var`s). Generated LF code imports `separationChecking`. 034 rules `ReceivedMessageIsReadOnly`,
 `UseAfterGiveRejected`, `TakeGivesPrivateCopy`. Limits: explicit field types for mutable message
 ports; a pure body cannot read an element of a received array (use `take`); `set` of a mutable
 value is not checked. All three still hold on the nightly 3.11.0-RC1-bin-20261218
@@ -275,11 +275,11 @@ and `BodyCheck` rejects `scala.unsafeExceptions`; (4) no LF syntax for `throws` 
 The body type was `Ctx ?-> CanThrow[X] ?-> Unit`; on the Scala nightly it is
 `(CtxOf[K, E] & Ctx[E], CanThrow[X]) ?-> Unit` (a curried literal is rejected there,
 [P7–P8](../../raw/scala/2026-12-19-nightly-port-of-core.md)); the library runs it through
-`Throwing.run`, which imports `canThrowAny`. 033 rules `UndeclaredThrowRejected`, `ExceptionCheckBypassRejected`.
+`Throwing.run`, which imports `canThrowAny`. 034 rules `UndeclaredThrowRejected`, `ExceptionCheckBypassRejected`.
 
 Context escape and watchdog handlers ([E53-E59](../../raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md),
 2026-12-19): capture checking already rejected every escape of `Ctx` into a field, a state, a
-global `var`, a `caps.Mutable` object or an action payload; the 033 run-time scenario compiled only
+global `var`, a `caps.Mutable` object or an action payload; the 034 run-time scenario compiled only
 because the feature steps have no cc. Real holes: library signatures that are not capture-checked
 (`Executor.execute`, `Future`), also in safe mode for a method of an `Executor` value. A different
 classifier (`ExclusiveCapability`) does not help (dead end, E54). Fix in `BodyCheck`: rules
