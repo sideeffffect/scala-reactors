@@ -1254,3 +1254,10 @@
 
 ## [2026-12-19] lint | phase 3 step 3b/4 part 2
 - Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: compiler-issues table has P3-F14; raw link label updated to P3-F8–P3-F14.
+
+## [2026-12-19] learn | phase 3 step 3b/4 part 3
+- Ported the steps of 014, 015 and 024 to the capability DSL. Compile-time proof for 014 (undeclared watchdog start/stop). Only old-DSL compile checks remain on the old DSL.
+- Checks: munit 277 tests, 1 failed (known flaky `CarBrakeSuite`; alone 3 of 3 passed); 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 3b/4 part 3
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: no article change (raw only).

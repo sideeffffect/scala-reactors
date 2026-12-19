@@ -10,88 +10,10 @@ import examples.Canon
 import reactors.lf as ast
 import reactors.tools.*
 
-/** Scala programs that the scenarios of 024 export. The class names appear in the LF. */
+/** Scala programs that the scenarios of 024 export (in [[LfExporterPrograms]]). */
 object LfExporterFixtures:
-  final class Src extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(1))
-
-  final class Dst extends Reactor:
-    val in = input[Int]
-    val seen = output[Int]
-    reaction(in).effects(seen)(seen.set(in.get)).tardy(seen.set(-1))
-
-  final class Fed extends Federation(Coordination.Centralized, Host("10.0.0.1", 15100)):
-    val s = federate(Src(), at = Host("10.0.0.2", 15101), maxwait = Some(10.ms))
-    val d = federate(Dst())
-    link(s.out(_.out), d.in(_.in), Some(5.ms), absentAfter = 2.ms)
-
-  final class One extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(1))
-
-  final class OneFed extends Federation():
-    val a = federate(One())
-
-  final class FailingFed extends Federation():
-    val a = federate(One(), onUnhandledFault = OnUnhandledFault.FailFederate)
-    val b = federate(Dst())
-    link(a.out(_.out), b.in(_.in))
-
-  final class Hello extends Reactor:
-    val out = output[Int]
-    val t = timer(Duration.Zero, 10.ms)
-    val n = state(0)
-    reaction(t).effects(out) {
-      n.update(_ + 1)
-      out.set(n.get)
-    }
-
-  final class Top extends Reactor:
-    val h = child(Hello())
-
-  final class Dog extends Reactor:
-    val a = logicalAction[Unit]()
-    val n = state(0)
-    val w = watchdog(5.ms, a)(n.update(_ + 1))
-    reaction(startup).effects(w)(w.start())
-    reaction(w)(())
-    reaction(a)(())
-
-  final class Leaf extends Reactor:
-    val o = output[Int]
-
-  final class EnclaveTop extends Reactor:
-    val s = enclave(Leaf())
-
-  final class Pulse extends Reactor:
-    val t = timer()
-    reaction(t)(())
-
-  final class MaxwaitTop extends Reactor:
-    val a = enclave(Pulse(), 20.ms)
-
-  final class FaultR extends Reactor:
-    val t = timer()
-    reaction(t)(()).deadlineFault(3.ms)
-
-  final class FaultTop extends Reactor:
-    val r = child(FaultR())
-    val sup = supervise(r)
-
-  final class DeadlineR extends Reactor:
-    val t = timer()
-    reaction(t)(()).deadline(3.ms)(())
-
-  final class DeadlineTop extends Reactor:
-    val r = child(DeadlineR())
-
-  final class PhysicalTop extends Reactor:
-    val t = timer()
-    reaction(t)(())
-    reaction(t).withPhysicalTime(sleep(1.ms))
-
-  val programs: Map[String, () => Reactor] = Map(
+  import LfExporterPrograms.*
+  val programs: Map[String, () => Any] = Map(
     "Fed" -> (() => Fed()),
     "OneFed" -> (() => OneFed()),
     "FailingFed" -> (() => FailingFed()),
@@ -107,7 +29,7 @@ object LfExporterFixtures:
 /** Steps of `features/024-lf-exporter`. */
 trait LfExporterSteps extends LfToolsWorld:
 
-  private var scalaProgram: Option[() => Reactor] = None
+  private var scalaProgram: Option[() => Any] = None
 
   private def exported: String = toolsLfSource
 
@@ -121,12 +43,12 @@ trait LfExporterSteps extends LfToolsWorld:
   }
 
   When("""the LF exporter exports it""") { () =>
-    val main = scalaProgram.getOrElse(sys.error("no Scala program"))()
+    val main = cap.Program.coreOf(scalaProgram.getOrElse(sys.error("no Scala program"))())
     toolsLfText = Some(exportLf(main))
   }
 
   When("""the LF exporter exports it with RunConfig\(keepalive = true)""") { () =>
-    val main = scalaProgram.getOrElse(sys.error("no Scala program"))()
+    val main = cap.Program.coreOf(scalaProgram.getOrElse(sys.error("no Scala program"))())
     toolsLfText = Some(exportLf(main, Some(RunConfig(keepalive = true))))
   }
 
@@ -174,13 +96,18 @@ trait LfExporterSteps extends LfToolsWorld:
   Then(
     """the exported LF parses back to the exported model, validates without errors, and the Scala generator generates it back"""
   ) { () =>
-    roundTrip("program", scalaProgram.getOrElse(sys.error("no Scala program"))())
+    roundTrip(
+      "program",
+      cap.Program.coreOf(scalaProgram.getOrElse(sys.error("no Scala program"))())
+    )
   }
 
   Then(
     """every Scala program of these scenarios, exported to LF, parses back to the exported model, validates without errors, and generates back"""
   ) { () =>
-    LfExporterFixtures.programs.toVector.sortBy(_._1).foreach((n, make) => roundTrip(n, make()))
+    LfExporterFixtures.programs.toVector
+      .sortBy(_._1)
+      .foreach((n, make) => roundTrip(n, cap.Program.coreOf(make())))
   }
 
   Then("""the exported LF declares the reactor classes {string}""") { (cs: String) =>

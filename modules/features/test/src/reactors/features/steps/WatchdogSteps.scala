@@ -4,126 +4,10 @@ import reactors.*
 import reactors.features.{Steps, World}
 
 import java.util.concurrent.{CountDownLatch, TimeUnit}
-
-/** Programs of `features/014-watchdogs`. */
-object WatchdogSteps:
-
-  /** Restarts its watchdog on every tick until `ticks` ticks; `fired` reports each expiry with the
-    * number of handler runs so far. Each handler run opens `ran`.
-    */
-  final class Watcher(
-      period: Duration,
-      timeout: Duration,
-      ticks: Int,
-      ran: CountDownLatch = CountDownLatch(0)
-  ) extends Reactor:
-    val t = timer(Duration.Zero, period)
-    val n = state(0)
-    val handled = state(0)
-    val fired = output[Int]
-    val w = watchdog(timeout) {
-      handled.update(_ + 1)
-      ran.countDown()
-    }
-    reaction(t).effects(w) {
-      n.update(_ + 1)
-      if n.get <= ticks then w.start()
-    }
-    reaction(w).effects(fired)(fired.set(handled.get))
-
-  /** `w` is started at startup and stopped at 5 ms; `v` is started at startup with 7 ms extra. */
-  final class StopAndExtra extends Reactor:
-    val w = watchdog(10.ms)(())
-    val v = watchdog(10.ms)(())
-    val t = timer(5.ms)
-    val keep = timer(50.ms) // an armed watchdog is no event
-    val out = output[String]
-    reaction(startup).effects(w, v) {
-      w.start()
-      v.start(extra = 7.ms)
-    }
-    reaction(t).effects(w)(w.stop())
-    reaction(keep)(())
-    reaction(w).effects(out)(out.set("w"))
-    reaction(v).effects(out)(out.set("v"))
-
-  /** Starts a 3 ms watchdog with the pure form; outputs the elapsed time of the expiry. */
-  final class PureStart extends Reactor:
-    val w = watchdog(3.ms)(())
-    val keep = timer(50.ms)
-    val out = output[Long]
-    reaction(startup).effects(w).pure(_ => w.started())
-    reaction(keep)(())
-    reaction(w).effects(out).pure(v => out := v.elapsed.toNanos)
-
-  /** A 3 ms watchdog started at startup and nothing else. */
-  final class Alone extends Reactor:
-    val w = watchdog(3.ms)(())
-    val out = output[Int]
-    reaction(startup).effects(w)(w.start())
-    reaction(w).effects(out)(out.set(1))
-
-  /** A reaction that starts (or stops) a watchdog it does not declare. */
-  final class UndeclaredUse(stop: Boolean) extends Reactor:
-    val w = watchdog(3.ms)(())
-    reaction(startup).dynamicEffects()(if stop then w.stop() else w.start())
-
-  /** A reactor with an action. */
-  final class WithAction extends Reactor:
-    val a = logicalAction[Int]()
-
-  /** A watchdog whose handler names an action of a child as its effect (a port does not compile:
-    * handler effects are typed `Action[?]`).
-    */
-  final class ChildActionEffect extends Reactor:
-    val c = child(WithAction())
-    val w = watchdog(3.ms, c.a)(())
-
-  /** A reaction elsewhere that blocks at 50 ms until `ran` opens (at most 5 s; `waited` tells
-    * whether it opened).
-    */
-  final class Slow(ran: CountDownLatch) extends Reactor:
-    val t = timer(50.ms)
-    val waited = output[Boolean]
-    reaction(t).effects(waited)(waited.set(ran.await(5, TimeUnit.SECONDS)))
-
-  /** The watcher's restart at 100 ms waits behind `Slow`, which waits for the watcher's handler:
-    * the start at 0 ms expires at 150 ms whatever the load of the machine.
-    */
-  final class SlowElsewhere extends Reactor:
-    private val ran = CountDownLatch(1)
-    val w = child(Watcher(100.ms, 150.ms, 100, ran))
-    val s = child(Slow(ran))
-
-  /** The handler checks that the startup reaction (which sleeps 100 ms) has finished. */
-  final class Exclusive extends Reactor:
-    val phase = state("init")
-    val out = output[String]
-    val w = watchdog(1.ms) {
-      if phase.get != "startup done" then throw AssertionError(s"handler during ${phase.get}")
-      phase.set("handled")
-    }
-    reaction(startup).effects(w).withPhysicalTime {
-      w.start()
-      sleep(100.ms)
-      phase.set("startup done")
-    }
-    reaction(w).effects(out)(out.set(phase.get))
-
-  /** Starts a 15 ms watchdog at startup and again at 30 ms, after it expired at 15 ms. */
-  final class Again extends Reactor:
-    val w = watchdog(15.ms)(())
-    val t = timer(30.ms)
-    val keep = timer(60.ms)
-    val out = output[Int]
-    reaction(startup).effects(w)(w.start())
-    reaction(t).effects(w)(w.start())
-    reaction(keep)(())
-    reaction(w).effects(out)(out.set(1))
+import reactors.features.steps.WatchdogStepsPrograms.*
 
 /** Steps of `features/014-watchdogs`. */
 trait WatchdogSteps extends World:
-  import WatchdogSteps.*
 
   private var blockTimerThread = false
 
@@ -152,11 +36,19 @@ trait WatchdogSteps extends World:
   }
 
   Given("""a reaction that starts a watchdog it does not declare as an effect""") { () =>
-    program = Some(() => UndeclaredUse(stop = false))
+    Steps.rejected(
+      undeclaredUseStatic(stop = false),
+      "UndeclaredUse.this.w` is not included in the allowed capture set"
+    )
+    program = Some(() => WatchdogStepsDynamic.UndeclaredUse(stop = false))
   }
 
   Given("""a reaction that stops a watchdog it does not declare as an effect""") { () =>
-    program = Some(() => UndeclaredUse(stop = true))
+    Steps.rejected(
+      undeclaredUseStatic(stop = true),
+      "UndeclaredUse.this.w` is not included in the allowed capture set"
+    )
+    program = Some(() => WatchdogStepsDynamic.UndeclaredUse(stop = true))
   }
 
   Given("""a watchdog whose handler declares an action of a child as its effect""") { () =>
