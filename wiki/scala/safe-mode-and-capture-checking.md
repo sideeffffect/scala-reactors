@@ -162,4 +162,5 @@ Making an existing library usable from safe code (3.10.1; [E26–E31](../../raw/
 
 - [Scala 3 Features for a Reactor DSL](scala3-features-for-reactor-dsl.md)
 - [Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md)
+- [Ports as Capabilities](ports-as-capabilities.md): capture sets as declared effect sets; `Mutable` class gotchas (E80–E95)
 - [Scala Project Setup](project-setup.md)

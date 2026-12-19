@@ -62,6 +62,18 @@ object core extends Common:
       super.forkEnv() ++ Map("COMPILE_CLASSPATH" -> Common.classpath(runClasspath()))
     }
 
+/** Research prototype (not a feature): ports, actions and timers as capabilities; a reaction
+  * body's capture set is its declared effect set. Runs on the core engine through an adapter. See
+  * `wiki/scala/ports-as-capabilities.md`.
+  */
+object capports extends Common:
+  def moduleDeps = Seq(core)
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(core.test)
+    def forkEnv = Task {
+      super.forkEnv() ++ Map("COMPILE_CLASSPATH" -> Common.classpath(runClasspath()))
+    }
+
 /** Reactor runtime on cats-effect and fs2: drives the engine with one fiber per enclave. */
 object `runtime-typelevel` extends Common:
   def moduleDeps = Seq(core)
