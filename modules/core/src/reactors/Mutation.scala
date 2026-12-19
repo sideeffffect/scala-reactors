@@ -12,7 +12,13 @@ enum Change:
   case Delete(reactor: Reactor)
 
   /** Adds a connection in the mutation's reactor, as `connect` does in a constructor. */
-  case Connect(from: PortSet[?], to: PortSet[?], after: Option[Duration], physical: Boolean)
+  case Connect(
+      from: PortSet[?],
+      to: PortSet[?],
+      after: Option[Duration],
+      physical: Boolean,
+      allow: Set[Warning] = Set.empty
+  )
 
   /** Removes the connections of the mutation's reactor between these channels. */
   case Disconnect(from: PortSet[?], to: PortSet[?])
@@ -60,16 +66,30 @@ object Mutation:
   /** Deletes a child: its shutdown reactions run at the current tag; it is gone after the tag. */
   def delete(reactor: Reactor): Mutation[Unit] = change(Change.Delete(reactor))
 
-  def connect(from: PortSet[?], to: PortSet[?]): Mutation[Unit] =
-    change(Change.Connect(from, to, None, physical = false))
+  /** `allow`: the warnings the new connection may cause; others reject the mutation. */
+  def connect(from: PortSet[?], to: PortSet[?], allow: Set[Warning] = Set.empty): Mutation[Unit] =
+    change(Change.Connect(from, to, None, physical = false, allow))
 
   /** LF `from -> to after d`. */
   def connect(from: PortSet[?], to: PortSet[?], after: Duration): Mutation[Unit] =
     change(Change.Connect(from, to, Some(after), physical = false))
 
+  /** LF `@allow(...) from -> to after d`. */
+  def connect(
+      from: PortSet[?],
+      to: PortSet[?],
+      after: Duration,
+      allow: Set[Warning]
+  ): Mutation[Unit] =
+    change(Change.Connect(from, to, Some(after), physical = false, allow))
+
   /** LF `from ~> to`. */
-  def connectPhysical(from: PortSet[?], to: PortSet[?]): Mutation[Unit] =
-    change(Change.Connect(from, to, None, physical = true))
+  def connectPhysical(
+      from: PortSet[?],
+      to: PortSet[?],
+      allow: Set[Warning] = Set.empty
+  ): Mutation[Unit] =
+    change(Change.Connect(from, to, None, physical = true, allow))
 
   def disconnect(from: PortSet[?], to: PortSet[?]): Mutation[Unit] =
     change(Change.Disconnect(from, to))

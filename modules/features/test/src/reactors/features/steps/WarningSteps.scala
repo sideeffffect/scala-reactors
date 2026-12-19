@@ -15,11 +15,25 @@ object WarningSteps:
   final class Wide extends Reactor:
     val in = multiInput[Int](3)
 
+  final class Sized(width: Int) extends Reactor:
+    val in = multiInput[Int](width)
+
   /** Widths 2 and 3: a width mismatch. */
   final class Mismatch extends Reactor:
     val n = child(Narrow())
     val w = child(Wide())
     connect(n.out, w.in)
+
+  /** Widths 2 and `width`, the connection allowing `allow`. */
+  final class Pair(width: Int, allow: Set[Warning]) extends Reactor:
+    val n = child(Narrow())
+    val w = child(Sized(width))
+    connect(n.out, w.in, allow = allow)
+
+  /** Two instances of [[Pair]]: widths 2 and 2 (no warning), 2 and 3 (a width mismatch). */
+  final class Pairs extends Reactor:
+    val fits = child(Pair(2, Set(Warning.WidthMismatch)))
+    val wide = child(Pair(3, Set(Warning.WidthMismatch)))
 
 /** Steps of `features/033-warnings`. */
 trait WarningSteps extends LfToolsWorld:
@@ -28,8 +42,9 @@ trait WarningSteps extends LfToolsWorld:
   private var warnProgram = Option.empty[() => Reactor]
   private var warnFound = Vector.empty[Diagnostic]
 
-  private def warnAssembly: Vector[String] =
-    Assembly.of(warnProgram.getOrElse(sys.error("no DSL program"))()).warnings.map(_.toString)
+  private def warnMain: Reactor = warnProgram.getOrElse(sys.error("no DSL program"))()
+
+  private def warnAssembly: Vector[String] = Assembly.lenient(warnMain).warnings.map(_.toString)
 
   private def warnOne: String = warnAssembly match
     case Vector(w) => w
@@ -37,6 +52,46 @@ trait WarningSteps extends LfToolsWorld:
 
   Given("""a DSL program that connects an output of width 2 to an input of width 3""") { () =>
     warnProgram = Some(() => Mismatch())
+  }
+
+  Given(
+    """a DSL program that connects an output of width 2 to an input of width {int}, allowing {word}"""
+  ) { (width: Int, id: String) =>
+    val k = Warning.of(id).getOrElse(throw AssertionError(s"no kind $id"))
+    warnProgram = Some(() => Pair(width, Set(k)))
+  }
+
+  Given("""a DSL program that connects an output of width 2 to an input of width 2""") { () =>
+    warnProgram = Some(() => Pair(2, Set.empty))
+  }
+
+  Given(
+    """a DSL program with instances of one reactor class of widths 2 and 3, whose connection allows width-mismatch"""
+  ) { () =>
+    warnProgram = Some(() => Pairs())
+  }
+
+  Then("""Assembly.of fails with {string}""") { (s: String) =>
+    try
+      Assembly.of(warnMain)
+      throw AssertionError("Assembly.of succeeded")
+    catch
+      case e: AssemblyError =>
+        Steps.check(e.errors.exists(_.contains(s)), s"'$s' not in ${e.errors}")
+  }
+
+  Then("""Assembly.of succeeds""") { () =>
+    Assembly.of(warnMain)
+  }
+
+  Then("""Assembly.lenient lists {int} warning(s), allowed""") { (n: Int) =>
+    val ws = Assembly.lenient(warnMain).warnings
+    Steps.equal(ws.size, n, s"warnings: $ws")
+    Steps.check(ws.forall(_.allowed), s"not allowed: $ws")
+  }
+
+  When("""the LF exporter exports the DSL program""") { () =>
+    toolsLfText = Some(exportLf(warnMain))
   }
 
   Then("""its assembly warning starts with {string}""") { (s: String) =>

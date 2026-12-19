@@ -1009,3 +1009,9 @@
 
 ## [2026-12-19] lint | grammar extension
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) "Upstream strictness" still true (the extension accepts more, rejects nothing upstream accepts).
+
+## [2026-12-19] learn | fail by default, @allow (fail on warning, stage C)
+- `Assembly.of` strict, `Assembly.lenient` reports; `Connection.allow`; LF `Allows` per tool kind set; `lfs check` and `gen-scala` exit 1 on a warning; generator writes `allow = Set(Warning.X)`, exporter writes `@allow`. Refinements: a DSL site is class + declaration index (instances share it); unused allow only for kinds the tool checks and only without other errors; `gen-scala` fails on the validator's warnings too (not on its errors). Fallout: test programs in 022 and 025 had real width mismatches (now `@allow`), literature `AssemblySuite`. New example `generator/AllowedMismatch.lf`. Updated [Fail on Warning](project/fail-on-warning.md), [LF Tools](project/lf-tools.md).
+
+## [2026-12-19] lint | stage C
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) no longer says `gen-scala` hides warnings; [Fail on Warning](project/fail-on-warning.md) status matches the code.

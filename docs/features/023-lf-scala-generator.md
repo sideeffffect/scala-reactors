@@ -102,6 +102,23 @@ in reactor-cpp and reactor-rs (see [Physical Actions](007-physical-actions.md)).
 
 Invariant **SourceUsesRequestedPackage**: the source declares the package of the request.
 
+## Warnings and `@allow`
+
+A warning fails generation (exit code 1, no source): the generator's own warnings and the
+validator's. An `@allow("id", ...)` on the statement allows it. The assembly kinds of an `@allow`
+on a connection go to the runtime, because the runtime assembles the program again:
+
+```lf
+@allow("width-mismatch")
+a.o -> b.i
+```
+
+```scala
+connect(a.o, b.i, allow = Set(Warning.WidthMismatch))
+```
+
+See [Warnings](033-warnings.md) (rules **WarningFailsTool**, **GeneratorPassesAllow**).
+
 ## Federations
 
 ```lf

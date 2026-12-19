@@ -2,8 +2,9 @@ package literature
 
 import reactors.*
 
-/** Every example program assembles with no errors and no warnings. A width mismatch is only a
-  * warning (as in lfc): its extra channels are silently unconnected, so here it fails the build.
+/** Every example program assembles with no errors and no warnings. A width mismatch is a warning
+  * (as in lfc): its extra channels stay unconnected. `Assembly.of` fails on any warning not
+  * allowed.
   */
 class AssemblySuite extends munit.FunSuite:
 
@@ -37,7 +38,7 @@ class AssemblySuite extends munit.FunSuite:
     }
   }
 
-  test("a width mismatch is a warning, so this suite would catch it") {
+  test("a width mismatch fails assembly") {
     final class Pair extends Reactor:
       val out = multiOutput[Int](2)
     final class Triple extends Reactor:
@@ -46,7 +47,8 @@ class AssemblySuite extends munit.FunSuite:
       val p = child(Pair())
       val t = child(Triple())
       connect(p.out, t.in)
-    assertEquals(Assembly.of(Main()).warnings.size, 1)
+    assertEquals(Assembly.lenient(Main()).warnings.size, 1)
+    intercept[AssemblyError](Assembly.of(Main()))
   }
 
   test("the causality loop does not assemble") {

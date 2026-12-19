@@ -11,11 +11,16 @@ info: Top.lf:3:3: Setting keepalive to true because of the physical action a.
 
 A notice that is only information is an **info**: it has no kind.
 
+A warning **fails** the tool that finds it: `Assembly.of`, `lfs check`, `lfs gen-scala`,
+`lfs gen-lf`, the examples build. To accept one warning, allow its kind at its site, like Scala's
+`@nowarn`: `@allow("id", ...)` on the LF statement, `allow = Set(Warning.X)` on a DSL connection.
+An allow that suppresses nothing is an error.
+
 | Artefact | Path |
 |---|---|
 | Spec | [`specs/033-warnings.allium`](../../specs/033-warnings.allium) |
 | Scenarios | [`features/033-warnings/`](../../features/033-warnings/) |
-| Code | `modules/core/src/reactors/Warning.scala` (`Warning`, `AssemblyWarning`), `modules/lf/src/reactors/tools/LfProgram.scala` (`Severity`, `Diagnostic`) |
+| Code | `modules/core/src/reactors/Warning.scala` (`Warning`, `AssemblyWarning`, `UnusedAllow`), `modules/core/src/reactors/Assembly.scala` (`Assembly.of`, `Assembly.lenient`), `modules/core/src/reactors/Model.scala` (`Connection.allow`), `modules/lf/src/reactors/tools/Allows.scala` (`Allows`), `modules/lf/src/reactors/tools/LfProgram.scala` (`Severity`, `Diagnostic`) |
 | Steps | `modules/features/test/src/reactors/features/steps/WarningSteps.scala` (`WarningSteps`) |
 | Wiki | [Fail on Warning, Allow per Site](../../wiki/project/fail-on-warning.md), [LF Tools](../../wiki/project/lf-tools.md) |
 
@@ -83,15 +88,79 @@ flowchart TD
 ```
 
 - **error**: the tool fails.
-- **warning**: has a kind; shown with its id.
-- **info**: printed only. The keepalive notice of the generator is the only info (023
+- **warning**: has a kind; shown with its id. The tool fails, unless the site allows the kind.
+- **info**: printed only; it never fails a tool (rule **InfoNeverFails**). The keepalive notice of the generator is the only info (023
   `PhysicalActionImpliesKeepalive`).
 
 A time that elaboration cannot evaluate (`timer t({= 1.sec =})`) was a warning ("using 0"); it is
 an error now (022 `UnevaluatedTimeIsError`): guessing 0 changes the timing.
+
+## Fail by default, allow per site
+
+```mermaid
+flowchart TD
+  W["warning of kind k<br/>at site s"] --> A{"s allows k?"}
+  A -- no --> F["tool fails<br/>(AssemblyError, exit code 1)"]
+  A -- yes --> P["dropped<br/>(Assembly.lenient: allowed = true)"]
+  S["allow of k at s"] --> U{"s gives k?<br/>(tool checks k,<br/>no other error)"}
+  U -- no --> UE["error: unused @allow"]
+  U -- yes --> OK[used]
+```
+
+In LF, `@allow` is an attribute on the statement that gives the warning: a connection, an
+instantiation, a reaction, a reactor, and also `target` and `import`:
+
+```lf
+@allow("target-property-ignored")
+target Scala { build-type: Debug }
+@allow("unused-imported-class", "unused-import")
+import L from "Lib.lf"
+main reactor {
+  a = new A()
+  b = new B()
+  @allow("width-mismatch")   // b.i has 3 channels, a.o 2: the third stays unconnected
+  a.o -> b.i
+}
+```
+
+In the DSL, `connect` (and `connectAll`, `broadcast`, `connectPhysical`, `Mutation.connect`) take
+`allow`:
+
+```scala
+connect(a.o, b.i, allow = Set(Warning.WidthMismatch))
+```
+
+`Assembly.of` fails with `AssemblyError` on every warning that the connection does not allow and
+on every unused allow. `Assembly.lenient` reports them and does not fail: for tools and for tests
+of a warning. A mutation that gives such a warning is rejected (`reassemble` is strict too).
+
+Rules:
+
+- **WarningFailsTool**: a warning that no allow allows fails the tool.
+- **AllowSuppressesAtSite**: a site that allows the kinds of all its warnings passes.
+- **UnusedAllowIsError**: an allow of a kind the tool checks, that its site does not give, is
+  an error `unused @allow("id"): no id warning here`. Two details:
+  - A DSL site is the connection declaration in its reactor class: all instances share it (as
+    one `@nowarn` covers every run of its code). The allow is used when any instance warns.
+  - Each tool checks its own kinds only (`lfs check` does not report `host-ignored`, so an
+    `@allow("host-ignored")` is not unused for it), and only when it has no other error (a tool
+    that failed may have skipped the check that would use the allow).
+- **UnknownAllowIdIsError**: an unknown id is an error that lists the known ids.
+- **GeneratorPassesAllow**: `gen-scala` writes the assembly kinds of an `@allow` on a
+  connection into the generated `connect` (the runtime assembles again). The example
+  `modules/examples-common/lf/generator/AllowedMismatch.lf` is generated, built and run.
+- **ExporterWritesAllow**: `gen-lf` writes a DSL connection's `allow` as `@allow`.
+
+`gen-scala` fails on the validator's warnings too (lfc validates before it generates), not on
+its errors (it never did; see [lfs CLI](026-lfs-cli.md)).
 
 ## Deviations from upstream
 
 - Upstream lfc has no warning ids. The messages keep the upstream text after the id.
 - lfc prints "Setting keepalive to true because of the physical action X." as a warning. Here it
   is an info, as upstream means it: the program is fine.
+- Upstream lfc and the runtimes print warnings and go on. Here a warning fails the tool (owner
+  decision 2026-12-19): a width mismatch silently leaves channels unconnected, so accepting it
+  must be a visible decision at its site.
+- `@allow` does not exist upstream. It is an attribute, so the LF grammar does not change; only
+  attributes on `target` and `import` are new ([LF parser](020-lf-parser.md)).

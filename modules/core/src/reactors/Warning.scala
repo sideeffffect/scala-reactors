@@ -64,4 +64,12 @@ object Warning:
 
 /** A warning of assembly about one connection. */
 final case class AssemblyWarning(kind: Warning, message: String, connection: Connection):
+
+  /** The connection allows this kind. */
+  def allowed: Boolean = connection.allow.contains(kind)
   override def toString: String = s"warning[${kind.id}]: $message"
+
+/** An allow that suppresses nothing: no connection of its statement gives that warning. */
+final case class UnusedAllow(kind: Warning, connection: Connection):
+  override def toString: String =
+    s"unused allow: connection in ${connection.owner} allows ${kind.id}, but gives no such warning"

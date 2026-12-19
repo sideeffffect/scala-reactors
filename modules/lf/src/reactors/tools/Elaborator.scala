@@ -555,7 +555,12 @@ object Elaborator:
         case _ => Left(s"@$onUnhandledFault: unknown policy (it needs one string)$expected")
     }
 
-  /** Elaborates the main reactor (or the named class) and assembles it. */
+  /** The warning kinds of elaboration and assembly. */
+  val kinds: Set[Warning] = Warning.assemblyKinds + Warning.InterleavedNotBank
+
+  /** Elaborates the main reactor (or the named class) and assembles it. A warning that no `@allow`
+    * allows fails it, as an error does.
+    */
   def assemble(prog: LfProgram, cls: Option[String] = None): Either[Vector[Diagnostic], Assembly] =
     val e = Elaborator(prog)
     val root = cls.flatMap(prog.classes.get).orElse(prog.mainClass)
@@ -566,7 +571,11 @@ object Elaborator:
         try
           val r = e.instantiate(c, Map.empty, None)
           if e.diagnostics.exists(_.isError) then Left(e.diagnostics)
-          else Right(Assembly.of(r))
+          else
+            val asm = Assembly.lenient(r)
+            val found = e.diagnostics ++ asm.warnings.map(e.diagnosticOf(_, c.file, c.cls.pos))
+            val ds = Allows(prog, found.distinct, kinds, Set(prog.file))
+            if ds.exists(d => d.isError || d.isWarning) then Left(ds) else Right(asm)
         catch
           case ae: AssemblyError =>
             Left(

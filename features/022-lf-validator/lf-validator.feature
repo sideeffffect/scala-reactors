@@ -365,6 +365,7 @@ Feature: LF validator and elaborator
         s = new S()
         @enclave
         k = new[2] K()
+        @allow("width-mismatch")
         s.o -> k.i after 1 ms
       }
       """

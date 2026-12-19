@@ -35,7 +35,26 @@ object Validator:
   def reservedNames(target: Option[String]): Set[String] =
     if target.contains("Scala") then ScalaGenerator.reservedNames else Set.empty
 
+  /** The warning kinds the validator reports (elaboration and assembly included). */
+  val kinds: Set[Warning] = Set(
+    Warning.WidthMismatch,
+    Warning.WidthNotMultiple,
+    Warning.PackageImport,
+    Warning.UnusedImportedClass,
+    Warning.UnusedImport,
+    Warning.ReactionWithoutTrigger,
+    Warning.ResetOutsideMode,
+    Warning.UnspecifiedTransition,
+    Warning.MutationTarget,
+    Warning.InterleavedNotBank
+  )
+
+  /** Errors, and the warnings that no `@allow` allows (see [[Allows]]). */
   def validate(prog: LfProgram): Vector[Diagnostic] =
+    Allows(prog, all(prog), kinds, Set(prog.file))
+
+  /** Every finding, also warnings that an `@allow` allows. */
+  def all(prog: LfProgram): Vector[Diagnostic] =
     val b = Vector.newBuilder[Diagnostic]
     val file = prog.file
     def err(m: String, p: ast.Pos) = b += Diagnostic(Severity.Error, m, file, p)
@@ -97,7 +116,7 @@ object Validator:
           val inst = e.instantiate(c, Map.empty, None)
           b ++= e.diagnostics
           if !e.diagnostics.exists(_.isError) then
-            val asm = reactors.Assembly.of(inst)
+            val asm = reactors.Assembly.lenient(inst)
             asm.warnings.foreach(w => b += e.diagnosticOf(w, file, r.pos))
         catch
           case ae: AssemblyError =>

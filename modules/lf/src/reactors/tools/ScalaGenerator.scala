@@ -152,11 +152,28 @@ object ScalaGenerator:
     "weeks" -> "weeks"
   )
 
-  /** Generates one Scala file for one LF file. */
-  def generate(prog: LfProgram, o: Options): Either[Vector[Diagnostic], String] =
-    generateWithWarnings(prog, o).map(_._1)
+  /** The warning kinds of the generator. */
+  val kinds: Set[reactors.Warning] = Set(
+    reactors.Warning.PackageImport,
+    reactors.Warning.HostIgnored,
+    reactors.Warning.TypeArgsIgnored,
+    reactors.Warning.EnclaveOnFederate,
+    reactors.Warning.SerializerIgnored,
+    reactors.Warning.TardyWithoutBody,
+    reactors.Warning.TargetPropertyIgnored
+  )
 
-  /** As [[generate]], with the warnings of a successful generation. */
+  /** Generates one Scala file for one LF file. A warning (of the generator or of the validator)
+    * that no `@allow` allows fails it.
+    */
+  def generate(prog: LfProgram, o: Options): Either[Vector[Diagnostic], String] =
+    generateWithWarnings(prog, o).flatMap((src, ds) =>
+      if ds.exists(_.isWarning) then Left(ds) else Right(src)
+    )
+
+  /** As [[generate]], with the infos and the warnings (that no `@allow` allows) of a successful
+    * generation.
+    */
   def generateWithWarnings(
       prog: LfProgram,
       o: Options
@@ -189,7 +206,13 @@ object ScalaGenerator:
         header(m)
         m.reactors.foreach(reactor)
         m.reactors.find(_.kind != ast.ReactorKind.Plain).foreach(mainObject(m, _))
-        val all = diags.result()
+        // The validator's warnings fail generation too (as lfc validates before it generates).
+        // Its errors do not (generation never depended on them); with them, the validator may
+        // have skipped the checks that use an allow, so only the generator's kinds are checked.
+        val v = Validator.all(prog)
+        val checked = if v.exists(_.isError) then kinds else kinds ++ Validator.kinds
+        val all =
+          Allows(prog, (diags.result() ++ v.filter(_.isWarning)).distinct, checked, Set(file))
         if all.exists(_.isError) then Left(all) else Right(out.result() -> all)
 
     private def fileClassName: String =
@@ -918,20 +941,25 @@ object ScalaGenerator:
       val after = c.delay.map(expr(_, asTime = true))
       val delaySrc = c.delay.filterNot(literal).map(exprSource)
       val start = out.length
+      // `@allow` of assembly kinds: the runtime's `allow` (generator kinds end here).
+      val kinds = Allows.assemblyKinds(c)
+      val allow =
+        if kinds.isEmpty then ""
+        else kinds.map(k => s"Warning.$k").mkString(", allow = Set(", ", ", ")")
       (l, r) match
         case (List(a), List(b)) if !c.iterated && !c.physical =>
           after match
-            case Some(d) => line(ind, s"connect($a, $b, $d)")
-            case None    => line(ind, s"connect($a, $b)")
+            case Some(d) => line(ind, s"connect($a, $b, $d$allow)")
+            case None    => line(ind, s"connect($a, $b$allow)")
         case (List(a), List(b)) if c.physical && after.isEmpty =>
-          line(ind, s"connectPhysical($a, $b)")
+          line(ind, s"connectPhysical($a, $b$allow)")
         case (List(a), List(b)) if c.iterated && !c.physical && after.isEmpty =>
-          line(ind, s"broadcast($a, $b)")
+          line(ind, s"broadcast($a, $b$allow)")
         case _ =>
           line(
             ind,
             s"connectAll(Vector(${l.mkString(", ")}), Vector(${r.mkString(", ")}), ${c.iterated}, ${after
-                .fold("None")(d => s"Some($d)")}, ${c.physical})"
+                .fold("None")(d => s"Some($d)")}, ${c.physical}$allow)"
           )
       delaySrc.foreach { src =>
         val stmt = out.substring(start).trim

@@ -1893,8 +1893,9 @@ object Engine:
               )
             )
           deleted += r
-        case Change.Connect(from, to, after, physical) =>
-          val c = Connection(owner, m.mode, Vector(from), Vector(to), false, after, physical)
+        case Change.Connect(from, to, after, physical, allow) =>
+          val c =
+            Connection(owner, m.mode, Vector(from), Vector(to), false, after, physical, None, allow)
           val pairs = Assembly.pairs(c)
           checkDeclared(m, pairs)
           checkDomains("connect", pairs)

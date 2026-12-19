@@ -15,7 +15,9 @@ Feature: LF diagrams
         s = new Src()
         e = new[2] Echo()
         d = new Dst()
+        @allow("width-mismatch")
         s.out -> e.in after 1 ms
+        @allow("width-mismatch")
         e.out -> d.in
       }
       """

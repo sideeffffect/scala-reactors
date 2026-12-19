@@ -19,7 +19,8 @@ external entity LfFile {
     parses: Boolean
     -- The text equals the formatter's output for it.
     formatted: Boolean
-    -- `allium`-style shorthand for "the validator reports no error".
+    -- `allium`-style shorthand for "the validator reports no error and no warning that an
+    -- `@allow` does not allow" (a warning fails every tool, 033-warnings).
     valid: Boolean
     -- The program elaborates and assembles (no causality loop, widths match).
     assembles: Boolean
@@ -150,7 +151,7 @@ rule FmtRejectsParseErrors {
     ensures: invocation.err != ""
 }
 
--- `check f`: `ok` when the validator finds no error.
+-- `check f`: `ok` when the validator finds no error and no warning (that no `@allow` allows).
 rule CheckAccepts {
     when: CheckRuns(invocation, file)
     requires: file.valid
@@ -158,7 +159,8 @@ rule CheckAccepts {
     ensures: invocation.out = "ok"
 }
 
--- `check f`: exit code 1 and one diagnostic per problem (file:line:column: message).
+-- `check f`: exit code 1 and one diagnostic per problem (file:line:column: message), also for a
+-- warning alone (033-warnings).
 rule CheckRejects {
     when: CheckRuns(invocation, file)
     requires: not file.valid

@@ -1,6 +1,6 @@
 # Fail on Warning, Allow per Site
 
-> Sources: Project owner, 2026-12-19 (principle and answers below); first-hand inventory of warning sites, 2026-12-19; implementation stage A (kinds, severities), 2026-12-19
+> Sources: Project owner, 2026-12-19 (principle and answers below); first-hand inventory of warning sites, 2026-12-19; implementation stages A (kinds, severities), B (attributes), C (fail by default, allow), 2026-12-19
 > Raw: none (owner decision)
 
 ## Overview
@@ -66,7 +66,19 @@ warned, and its extra channels stayed silently unconnected
 - **Stage B (done 2026-12-19): attributes on `import` and `target`**, both parsers, formatter
   (each attribute on its own line), `AstGen`; 020 `TopLevelAttributesAreParsed`, 021
   `AttributesOnOwnLines`. See [LF Tools](lf-tools.md).
-- Stage C: fail by default, `@allow`, `allow`.
+- **Stage C (done 2026-12-19): fail by default, `@allow`, `allow`.** `Connection.allow`
+  (`modules/core/src/reactors/Model.scala`; `connect`, `connectAll`, `broadcast`,
+  `connectPhysical`, `Mutation.connect` take `allow`). `Assembly.of` = strict, throws on
+  `Assembly.problems` (warnings not allowed, `UnusedAllow`); `Assembly.lenient` reports;
+  `reassemble` is strict (a mutation that warns is rejected). LF: `Allows`
+  (`modules/lf/src/reactors/tools/Allows.scala`) applies `@allow` per tool (`Validator.kinds`,
+  `Elaborator.kinds`, `ScalaGenerator.kinds`). `lfs check` exit 1 on a warning (no `ok`);
+  `gen-scala` (file and tree) exit 1; the generator writes `allow = Set(Warning.X)` for assembly
+  kinds; `LfExporter` writes `@allow`. Feature 033 rules `WarningFailsTool`, `InfoNeverFails`,
+  `AllowSuppressesAtSite`, `UnusedAllowIsError`, `UnknownAllowIdIsError`,
+  `GeneratorPassesAllow`, `ExporterWritesAllow`; example
+  `modules/examples-common/lf/generator/AllowedMismatch.lf` (generated, built, run). 011 width
+  scenarios use `allow`; 022 and 025 test programs that had real mismatches got `@allow`.
 
 Refinements of the design (stage A):
 
@@ -83,6 +95,27 @@ Refinements of the design (stage A):
 - Unevaluated time is an error also for target code (`timer t({= 1.sec =})`), which the time
   checks leave to the Scala compiler: elaboration cannot evaluate it. 022 scenario
   `InvalidTimeValueIsError` changed accordingly.
+
+Refinements of the design (stage C):
+
+- **DSL site = class + declaration index.** One DSL statement runs once per instance. The site
+  of a connection is `(owner class, className, index among the owner's connection decls)`, so
+  bank members and instances share one allow, used when any instance warns (one `@nowarn` covers
+  every run of its code). A site per instance would make a parameter-dependent mismatch
+  (`Pair(2)` fine, `Pair(3)` warns) need an allow that is unused in one instance.
+- **Unused only for the tool's own kinds.** `lfs check` (validator) never sees `host-ignored`;
+  an `@allow("host-ignored")` must not be unused for it. Each tool passes its kind set to
+  `Allows`.
+- **Unused only without other errors.** A failed tool may skip the check that would use the
+  allow (an error in elaboration hides the width check).
+- **`gen-scala` also fails on the validator's warnings** (lfc validates before generating). Not on
+  its errors: generation never depended on them, and changing that is a separate decision. With
+  validator errors, only the generator's kinds are checked for unused allows.
+- `Elaborator.assemble` (used by `levels`, `diagram`, tests) fails on a warning too, through
+  `Allows` on the lenient assembly. `ScalaGenerator.generate` is strict; `generateWithWarnings`
+  returns infos (and nothing else on success).
+- Statement positions include the attribute lines: a warning on an `import` with `@allow` above
+  it is at the `@allow` line.
 
 ## See Also
 

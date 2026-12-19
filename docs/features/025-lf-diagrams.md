@@ -23,10 +23,14 @@ main reactor {
   s = new Src()
   e = new[2] Echo()
   d = new Dst()
+  @allow("width-mismatch")   // 1 into 2: e[1].in stays unconnected
   s.out -> e.in after 1 ms
+  @allow("width-mismatch")   // 2 into 1: e[1].out stays unconnected
   e.out -> d.in
 }
 ```
+
+The widths do not match, which fails every tool unless allowed ([Warnings](033-warnings.md)).
 
 The Mermaid output, simplified (`lfs diagram --mermaid`):
 

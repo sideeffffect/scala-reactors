@@ -58,7 +58,9 @@ final class Assembly private (
     val modes: Vector[Mode],
     val edges: Vector[ChannelEdge],
     val reactions: Vector[ReactionInfo],
+    /** Every warning, also allowed ones (see [[AssemblyWarning.allowed]]). */
     val warnings: Vector[AssemblyWarning],
+    val unusedAllows: Vector[UnusedAllow],
     portIds: Map[Port[?], Int],
     timerIds: Map[Timer, Int],
     actionIds: Map[Action[?], Int],
@@ -112,6 +114,10 @@ final class Assembly private (
       .toVector
       .flatMap((a, bs) => bs.toVector.map(b => ids(a) -> ids(b)))
       .sorted
+
+  /** What makes [[Assembly.of]] fail: warnings that are not allowed, and unused allows. */
+  def problems: Vector[String] =
+    warnings.filterNot(_.allowed).map(_.toString) ++ unusedAllows.map(_.toString)
 
   /** True if the program has a mutation. */
   val hasMutations: Boolean = reactions.exists(_.reaction.isMutation)
@@ -416,19 +422,30 @@ object Assembly:
     }
     memo.toMap
 
-  /** Builds and checks the program rooted at `main`. Throws [[AssemblyError]]. */
-  def of(main: Reactor): Assembly =
+  /** Builds and checks the program rooted at `main`. Throws [[AssemblyError]]. A warning fails it
+    * unless its connection allows the kind; an allow that suppresses nothing fails it too.
+    */
+  def of(main: Reactor): Assembly = checked(lenient(main))
+
+  /** As [[of]], but warnings and unused allows do not fail: they are in the result, for tools and
+    * for tests of a warning itself.
+    */
+  def lenient(main: Reactor): Assembly =
     main.structureLog.synchronized {
       val a = build(main, None)
       a.structureVersion = main.structureLog.version
       a
     }
 
+  private def checked(a: Assembly): Assembly =
+    if a.problems.nonEmpty then throw AssemblyError(a.problems)
+    a
+
   /** Assembles `main` again after mutations changed the declarations of `touched` reactors. Levels
     * are recomputed only downstream of the change ([[Dag.update]]).
     */
   private[reactors] def reassemble(old: Assembly, touched: Set[Reactor]): Assembly =
-    val n = build(old.main, Some(old -> touched))
+    val n = checked(build(old.main, Some(old -> touched)))
     // Frames name links by edge id: the federation's own connections come first, so a mutation
     // inside a federate does not renumber them.
     def ids(a: Assembly) = a.links.map(e => (e.id, a.ports(e.src), a.ports(e.dst)))
@@ -857,6 +874,25 @@ object Assembly:
       )
     }
 
+    // An allow is used when a connection of its statement gives the warning: the statement is the
+    // owner's class and the connection's place among the owner's connections, so the instances
+    // of one class (bank members) share it.
+    val ws = warnings.result()
+    def site(c: Connection): (Class[?], String, Int) =
+      val own = c.owner.decls.collect { case Decl.ConnectionDecl(x) => x }
+      (c.owner.getClass, c.owner.className, own.indexWhere(_ eq c))
+    val used = ws.filter(_.allowed).map(w => (site(w.connection), w.kind)).toSet
+    val allowing = connections.filter(_.allow.nonEmpty)
+    val bySite = allowing.groupBy(site)
+    val unused = allowing.flatMap { c =>
+      val s = site(c)
+      c.allow.toVector
+        .sortBy(_.ordinal)
+        .filterNot(k => used((s, k)))
+        .filter(_ => bySite(s).headOption.exists(_ eq c))
+        .map(UnusedAllow(_, c))
+    }
+
     Assembly(
       main,
       rs,
@@ -869,7 +905,8 @@ object Assembly:
       modes,
       edges,
       infos,
-      warnings.result(),
+      ws,
+      unused,
       portIds,
       timerIds,
       actionIds,

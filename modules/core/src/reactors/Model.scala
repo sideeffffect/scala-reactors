@@ -430,7 +430,9 @@ final class Bank[R <: Reactor] private[reactors] (val name: String, val members:
       case _                                => "?"
     BankPorts(this, portName, sets.flatMap(_.channels))
 
-/** A connection statement. Channels are paired at assembly. */
+/** A connection statement. Channels are paired at assembly. `allow`: warnings that this statement
+  * may cause (see [[Assembly.of]]).
+  */
 final case class Connection private[reactors] (
     owner: Reactor,
     mode: Option[Mode],
@@ -439,7 +441,8 @@ final case class Connection private[reactors] (
     iterated: Boolean,
     delay: Option[Duration],
     physical: Boolean,
-    link: Option[LinkSpec] = None
+    link: Option[LinkSpec] = None,
+    allow: Set[Warning] = Set.empty
 )
 
 /** Ordered declarations of a reactor, kept for assembly and LF export. */
@@ -808,29 +811,54 @@ abstract class Reactor:
 
   // Connections
 
-  protected def connect(from: PortSet[?], to: PortSet[?]): Connection =
-    connectAll(Vector(from), Vector(to), iterated = false, None, physical = false)
+  /** LF `from -> to`. `allow`: the warnings this connection may cause, for example
+    * `Set(Warning.WidthMismatch)` (LF `@allow("width-mismatch")`); others fail assembly.
+    */
+  protected def connect(
+      from: PortSet[?],
+      to: PortSet[?],
+      allow: Set[Warning] = Set.empty
+  ): Connection =
+    connectAll(Vector(from), Vector(to), iterated = false, None, physical = false, allow)
 
   /** LF `from -> to after d`. */
   protected def connect(from: PortSet[?], to: PortSet[?], after: Duration): Connection =
     connectAll(Vector(from), Vector(to), iterated = false, Some(after), physical = false)
 
+  /** LF `@allow(...) from -> to after d`. */
+  protected def connect(
+      from: PortSet[?],
+      to: PortSet[?],
+      after: Duration,
+      allow: Set[Warning]
+  ): Connection =
+    connectAll(Vector(from), Vector(to), iterated = false, Some(after), physical = false, allow)
+
   /** LF `from ~> to`: the tag comes from physical time at delivery. */
-  protected def connectPhysical(from: PortSet[?], to: PortSet[?]): Connection =
-    connectAll(Vector(from), Vector(to), iterated = false, None, physical = true)
+  protected def connectPhysical(
+      from: PortSet[?],
+      to: PortSet[?],
+      allow: Set[Warning] = Set.empty
+  ): Connection =
+    connectAll(Vector(from), Vector(to), iterated = false, None, physical = true, allow)
 
   /** LF `(from)+ -> to`: repeat the left side to fill the right side. */
-  protected def broadcast(from: PortSet[?], to: PortSet[?]): Connection =
-    connectAll(Vector(from), Vector(to), iterated = true, None, physical = false)
+  protected def broadcast(
+      from: PortSet[?],
+      to: PortSet[?],
+      allow: Set[Warning] = Set.empty
+  ): Connection =
+    connectAll(Vector(from), Vector(to), iterated = true, None, physical = false, allow)
 
   protected def connectAll(
       from: Vector[PortSet[?]],
       to: Vector[PortSet[?]],
       iterated: Boolean,
       after: Option[Duration],
-      physical: Boolean
+      physical: Boolean,
+      allow: Set[Warning] = Set.empty
   ): Connection =
-    val c = Connection(this, currentMode, from, to, iterated, after, physical)
+    val c = Connection(this, currentMode, from, to, iterated, after, physical, None, allow)
     add(Decl.ConnectionDecl(c), c)
 
   private[reactors] def addLink(

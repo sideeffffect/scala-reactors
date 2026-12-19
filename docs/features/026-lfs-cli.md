@@ -35,7 +35,7 @@ lfs-typelevel --help
 | `fmt` | prints the formatted text of each file | a file does not parse |
 | `fmt --check` | prints nothing | `not formatted: <path>` for each file that is not formatted |
 | `fmt --write` | rewrites each file that is not formatted | a file does not parse (it is not changed) |
-| `check` | prints `ok` | one diagnostic per problem: `error: <file>:<line>:<col>: <message>` |
+| `check` | prints `ok` | one diagnostic per problem: `error: <file>:<line>:<col>: <message>`, or `warning[<id>]: ...` for a warning that no `@allow` allows ([Warnings](033-warnings.md)) |
 | `levels` | `L<level> <reaction>` per reaction | the program does not assemble (for example a causality loop) |
 | `diagram` | Graphviz `digraph`, or Mermaid `flowchart` with `--mermaid` | the program does not assemble |
 | `gen-scala` | the Scala sources (printed, or written to `--out`) | parse error, or a target other than Scala |
@@ -142,8 +142,10 @@ sequenceDiagram
   end
 ```
 
-`gen-scala` does **not** run the validator. A file with an unknown trigger generates Scala that
-does not compile. Run `check` first (a scenario documents this).
+`gen-scala` does **not** fail on the validator's errors. A file with an unknown trigger generates
+Scala that does not compile. Run `check` first (a scenario documents this). It does fail (exit
+code 1, no output) on a warning, its own or the validator's, that no `@allow` allows
+([Warnings](033-warnings.md)); an info alone does not fail it.
 
 Rules **ScalaGenerated**, **OtherTargetRejected**, **TreeGenerated**.
 
