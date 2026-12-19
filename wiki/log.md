@@ -985,3 +985,9 @@
 
 ## [2026-12-19] lint | assembly warnings
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: consistent with the width notes in [LF Tools](project/lf-tools.md) (validator warns on width mismatch, as upstream).
+
+## [2026-12-19] learn | no warnings in LF examples
+- `lfs check` on all 131 files of `modules/examples-common/lf`: all `ok`, no warnings (`check` prints warnings to stderr and exits 0; a 2 → 3 width test file shows two warnings, from the validator and from assembly). Feature 027 `EveryLfFileValidates` now requires no warnings either: spec field `has_warnings`, scenario and step "without error or warning", doc. Feature scenario fixtures (e.g. `BankSteps`) build programs that warn on purpose, so a global ban would need a strict mode. `LevelPoolSuite` "back-to-back heavy levels" failed once in a full `./mill __.test` (helpers joined 70 of 200 levels, needs > 100): a CPU-load race; 5 of 5 passed alone and the full rerun passed. Updated [Literature Examples](project/literature-examples.md).
+
+## [2026-12-19] lint | LF example warnings
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [Allium Features](project/allium-features.md) needs no change (obligation id unchanged).

@@ -18,6 +18,9 @@
 external entity LfFile {
     path: String
     valid: Boolean
+    -- Assembly or the validator warns, e.g. connection widths differ: the extra channels stay
+    -- unconnected, a silent logic error (lfc warns too).
+    has_warnings: Boolean
     -- The file declares a `main` or `federated` reactor.
     has_main: Boolean
 }
@@ -105,10 +108,10 @@ rule DslTwinAgrees {
 -- Invariants
 ------------------------------------------------------------
 
--- Every LF file of the examples validates without error.
+-- Every LF file of the examples validates without error and without warning.
 invariant EveryLfFileValidates {
     for f in LfFiles:
-        f.valid
+        f.valid and not f.has_warnings
 }
 
 -- A federated example declares a `federated reactor`, the main reactor of a federation.

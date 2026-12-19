@@ -182,5 +182,5 @@ Feature: The example and conformance programs
     Then there are at least 90 example LF files and at least 80 conformance programs
 
   @obligation:invariant.EveryLfFileValidates
-  Scenario: invariant EveryLfFileValidates — all LF files validate
-    Then every example LF file validates without error
+  Scenario: invariant EveryLfFileValidates — all LF files validate, with no warning
+    Then every example LF file validates without error or warning

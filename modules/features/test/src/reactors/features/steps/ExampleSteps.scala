@@ -294,8 +294,8 @@ trait ExampleSteps extends World:
       Steps.check(Examples.conformance.size >= programs, s"${Examples.conformance.size} programs")
   }
 
-  Then("""every example LF file validates without error""") { () =>
-    val errs =
-      Examples.lfFiles(Examples.lfDir).flatMap(f => Validator.validate(load(f)).filter(_.isError))
-    Steps.equal(errs, Vector.empty, "errors in example LF files")
+  Then("""every example LF file validates without error or warning""") { () =>
+    // Warnings too: a width mismatch only warns, and its extra channels stay unconnected.
+    val ds = Examples.lfFiles(Examples.lfDir).flatMap(f => Validator.validate(load(f)))
+    Steps.equal(ds, Vector.empty, "diagnostics in example LF files")
   }
