@@ -49,13 +49,15 @@ object EffectCapabilitySteps:
         out.set(1)
       }
 
+  /** A cast that `BodyCheck` does not see (it checks the body, not the methods it calls). */
+  def smuggle[C](using c: Ctx[Nothing]): Ctx[C] = c.asInstanceOf[Ctx[C]]
+
   /** Reaches `Rng` or `Io` through a cast, without the declaration (no safe mode here). */
   final class Smuggler(kind: String) extends Reactor:
     val out = output[Int]
     reaction(startup).effects(out) {
-      val c = summon[Ctx[Nothing]]
-      if kind == "Rng" then out.set(Rng.nextInt(10)(using c.asInstanceOf[Ctx[Rng]]))
-      else Io.println("sneaked")(using c.asInstanceOf[Ctx[Io]])
+      if kind == "Rng" then out.set(Rng.nextInt(10)(using smuggle[Rng]))
+      else Io.println("sneaked")(using smuggle[Io])
     }
 
 /** Steps of `features/034-effect-capabilities`. */

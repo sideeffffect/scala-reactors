@@ -11,7 +11,7 @@ reaction ends, and the engine still checks what the compiler cannot see.
 |---|---|
 | Spec | [`specs/033-safe-dsl.allium`](../../specs/033-safe-dsl.allium) |
 | Scenarios | [`features/033-safe-dsl/`](../../features/033-safe-dsl/) |
-| Code | `modules/core/src/reactors/Context.scala` (`Ctx`, `PhysicalCtx`, `LiveContext`, `Effects`), `Model.scala` (`ReactionBuilder`, `Reaction.Of`, `Reactor.In`/`Out`/`Multi`, `physicalSource`), `Dsl.scala` (top-level functions, safe mode), `BodyCheck.scala`, `Engine.scala` (`runBody`); `modules/lf/src/reactors/tools/ScalaGenerator.scala`; tests `modules/core/test/src/reactors/CompileChecksSuite.scala` |
+| Code | `modules/core/src/reactors/Context.scala` (`Ctx`, `ClockCtx`, `PhysicalCtx`, `LiveContext`, `Effects`), `Model.scala` (`ReactionBuilder`, `Reaction.Of`, `Reactor.In`/`Out`/`Multi`, `physicalSource`), `Dsl.scala` (top-level functions, safe mode), `BodyCheck.scala`, `Engine.scala` (`runBody`); `modules/lf/src/reactors/tools/ScalaGenerator.scala`; tests `modules/core/test/src/reactors/CompileChecksSuite.scala` |
 | Wiki | [Safe Scala for scala-reactors](../../wiki/project/safe-scala-for-reactors.md), [Safe Mode and Capture Checking](../../wiki/scala/safe-mode-and-capture-checking.md) |
 
 ## Example
@@ -43,9 +43,11 @@ flowchart LR
   src --> cc[Capture checking]
   src --> safe[Safe mode: generated LF code]
   types --> e1[write, schedule, start, setMode only declared effects]
-  types --> e2[physical time only with PhysicalCtx]
-  det --> e3[no Random, clocks, System, Thread in a body]
+  types --> e2[physical time only with ClockCtx / PhysicalCtx]
+  types --> e9[watchdog handler: ClockCtx, action effects only]
+  det --> e3[no Random, clocks, System, Thread, executors in a body]
   det --> e4[read only declared ports and actions; own state only]
+  det --> e10[context is never a value]
   cc --> e5[context cannot leave the reaction]
   safe --> e6[no var, no mutable object, no I/O, no casts]
   run[Run time, every reactor] --> e7[context closes after its reaction]
@@ -60,9 +62,13 @@ flowchart LR
 | read an undeclared port or action | `ReactorError` at run time | compile error: `undeclared read` (`BodyCheck`) |
 | use the state of another reactor | `ReactorError` at run time | compile error: `state of another reactor` (`BodyCheck`) |
 | `scala.util.Random`, `java.time.*.now`, `System`, `Thread.sleep` in a body | allowed | compile error: `nondeterministic reaction body` (`BodyCheck`) |
-| physical time or `sleep` in a logical reaction | allowed | compile error: needs `PhysicalCtx` |
+| physical time or `sleep` in a logical reaction | allowed | compile error: needs `ClockCtx` |
 | physical time minus a raw logical time (`physicalNow - tag.time`) | a `Long`, silently | compile error: `PhysicalTime` is opaque |
-| keep the context (in a state, a field, a closure) | lost writes, no error | compile error with capture checking; run time: `ReactorError` |
+| keep the context (in a state, a field, a closure) | lost writes, no error | compile error with capture checking (`LeakRejected`); run time: `ReactorError` |
+| keep or pass the context as a value (`kept = Some(summon[Ctx[Nothing]])`) | run-time `ReactorError` without capture checking | compile error in every source: `reaction context used as a value` (`ContextAsValueRejected`) |
+| give a closure over the context to another thread (`Executor.execute`, `Future`) | passed capture checking and safe mode; run-time `ReactorError` | compile error: `runs code on another thread` (`ThreadHandOffRejected`) |
+| a watchdog handler writes a port, switches a mode, starts a watchdog | run-time `ReactorError` "watchdog w handler cannot ..." (or assembly error for the effect) | compile error: `Required: reactors.Action` for the effect, `No given instance of type reactors.Ctx[...]` without it (`WatchdogHandlerEffectNotActionRejected`) |
+| a watchdog handler calls `updateDeadline` / `checkDeadline` | run-time `ReactorError` / always `false` | compile error: `No given instance of type reactors.PhysicalCtx` (`WatchdogHandlerDeadlineRejected`) |
 | `var` or a mutable object in a reactor | allowed; not reset on restart | compile error in safe mode |
 | I/O, threads, casts, reflection in a body | allowed | compile error in safe mode |
 | throw a checked exception (`Exception`, not `RuntimeException`) that the builder does not declare (saferExceptions) | a fault, or the run fails | compile error: `The capability to throw exception` (`UndeclaredThrowRejected`); declare it with `.throws[X]` |
@@ -134,7 +140,41 @@ sequenceDiagram
 
 - `physicalReaction(a, ...)`, whose first trigger is a physical action;
 - `reaction(...).withPhysicalTime`; LF: the `@physical` attribute on a reaction;
-- deadline, tardy and watchdog handlers (they react to physical time by nature).
+- deadline and tardy handlers (they react to physical time by nature).
+
+A watchdog handler gets a `ClockCtx[E]`: `physicalTime`, `physicalNow` and `sleep`, but no
+deadline operations (a handler has no deadline). Its effects are typed `Action[?]`.
+
+```mermaid
+classDiagram
+  Ctx <|-- ClockCtx
+  ClockCtx <|-- PhysicalCtx
+  Ctx <|-- MutCtx
+  class Ctx {
+    tag
+    elapsed
+  }
+  class ClockCtx {
+    physicalTime
+    physicalNow()
+    sleep(d)
+  }
+  class PhysicalCtx {
+    checkDeadline(b)
+    updateDeadline(d)
+  }
+  note for ClockCtx "watchdog handler"
+  note for PhysicalCtx "physical reactions, deadline and tardy handlers"
+```
+
+What a watchdog handler may do follows reactor-c's `CWatchdogGenerator`: the handler gets `self`
+(the state of its reactor), its action effects and the watchdog itself; it reads no input and
+writes no output. So a handler here reads and writes state, schedules the actions it declares,
+reads physical time and may `requestStop()`. A port, a mode transition or a watchdog as a handler
+effect does not compile (`Required: reactors.Action`); without the effect, no `Ctx` permits writing
+the port, switching the mode or starting the watchdog. The engine's `HandlerCtx` still throws for
+these operations, for code that the types do not see (the untyped `rc`, LF programs elaborated at
+run time).
 
 Physical time has its own opaque type, `PhysicalTime` (ns since the epoch), so it cannot be mixed
 with logical time by accident (`PhysicalTimeIsNotLogicalTime`):
@@ -167,7 +207,42 @@ and the engine rejects the read at run time (spec 002).
 `Context.scala`, `Model.scala` and `Dsl.scala` are capture-checked: `Ctx` extends
 `caps.SharedCapability`, `Reactor` extends `caps.Pure`, and the builders take bodies by value as
 pure context functions (`Ctx[E] ?-> Unit`). So a reactor in a capture-checked source cannot keep
-its context in a state, a field or a closure.
+its context in a state, a field, a closure, a global `var`, a `caps.Mutable` object or the payload
+of an action (`LeakRejected`).
+
+### The context cannot leave its reaction
+
+Three compile-time layers and one run-time layer:
+
+```mermaid
+flowchart TB
+  k[a body keeps its context] --> v{named as a value?}
+  v -- "yes: kept = Some(summon[Ctx[..]])" --> e1[BodyCheck: reaction context used as a value<br/>every source]
+  v -- "no: a closure, a helper" --> t{handed to a thread API?}
+  t -- "Executor, Future, ..." --> e2[BodyCheck: runs code on another thread<br/>every source]
+  t -- no --> c{capture-checked source?}
+  c -- yes --> e3[capture checking: cannot flow]
+  c -- no --> r[run time: reaction context used after its reaction]
+```
+
+- **Context as a value** (`ContextAsValueRejected`): in a body the context may only be a `using`
+  argument or the receiver of a member (`summon[Ctx[Nothing]].tag`). This needs no capture
+  checking.
+- **Thread hand-off** (`ThreadHandOffRejected`): Java and `scala.concurrent` signatures are not
+  capture-checked, so `ex.execute(() => out.set(1))` passes capture checking, and also safe mode,
+  which checks static references only (`ex` is a constructor parameter). `BodyCheck` rejects the
+  members of `Executor`, `ExecutorService`, `Executors`, `ForkJoinPool`, `CompletableFuture`,
+  `java.util.Timer`, `Future`, `Promise` and `ExecutionContext`, also an override in a subclass.
+- **Capture checking** (`LeakRejected`) catches every other path in a capture-checked source,
+  including closures and helper methods.
+- **Run time** (`ContextClosedAfterReaction`), defence in depth: `LiveContext` closes after the
+  body. What still reaches it: a closure over the context in a source without capture checking, a
+  helper method that stores its `using` context (the macro sees only the body), and callbacks of
+  other libraries that are not capture-checked.
+
+An exclusive capability (`caps.ExclusiveCapability`) or a classifier instead of
+`SharedCapability` does not help: a parameter of an unchecked library is `^{any}` and accepts
+every capability (raw E53).
 
 For safe mode, the DSL's classes and objects are `@caps.assumeSafe` (also the companions of case
 classes and enums: safe code calls their synthetic `apply` and cases). A top-level function
@@ -304,6 +379,11 @@ flowchart LR
 6. **Subtypes on connections.** A connection may carry a subtype of the destination's type.
    Upstream compares type names (the TypeScript target uses assignability); readers only read, so
    Scala's subtyping is sound here.
+7. **Watchdog handlers: actions only, no modes.** reactor-c's `CWatchdogGenerator` also accepts a
+   mode as a handler effect (`lf_set_mode` from the handler thread). Here handler effects are typed
+   `Action[?]`: a mode switch from a handler thread would need its own end-of-tag rule, which this
+   runtime does not have. A handler that must switch a mode schedules an action, and a reaction to
+   it switches the mode.
 
 The run-time close of the context is stricter than reactor-c, where a pointer to `self` kept after
 a reaction is undefined behaviour.

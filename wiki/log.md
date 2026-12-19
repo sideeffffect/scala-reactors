@@ -1018,8 +1018,17 @@
 ## [2026-12-08] lint | checked exceptions: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: 013, 023 and 033 docs name the new rules; the safe-mode article now records that safe mode does not close `unsafeExceptions`; the Mill stale-macro gotcha is in project-setup.
 
+## [2026-12-19] learn | context escape closed at compile time; watchdog handlers get `ClockCtx` (E53-E59)
+- Raw: raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, project/allium-features.md, index.md.
+
+## [2026-12-19] lint | context escape and ClockCtx: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: no article still says watchdog handlers get `PhysicalCtx`; 014 and 033 docs name the new rules; the mode-effect deviation of watchdog handlers is now listed in 014 and 033; the old layer-0 note (run-time close) stays as history.
+
 ## [2026-12-19] learn | effect capabilities: `uses[Io]`, `uses[Rng]`, replay of pure reactions (E60-E66)
 - Raw: raw/scala/2026-12-19-io-and-rng-capabilities.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, scala/implementation-gotchas.md, project/allium-features.md, index.md. Feature 034 (spec, doc, scenarios).
 
 ## [2026-12-19] lint | effect capabilities: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: 033 still says safe mode rejects I/O (true; 034 adds the check for every source); Layer 5 now points to the replay complement; no article claims bodies may print. allium-features status counts (2026-12-06) are old; 034 added as a dated note.
+
+## [2026-12-19] lint | merge of context escape (E53-E59) into effect capabilities: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: both BodyCheck rule lists are documented (033 and 034); the 034 test that reached a capability through `val c = summon[...]` now uses a helper outside the body (recorded in project/safe-scala-for-reactors.md).

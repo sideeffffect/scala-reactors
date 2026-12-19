@@ -38,8 +38,11 @@ reaction(w) -> fired {= lf_set(fired, self->handled); =}
 | react | `reaction(w)` | `reaction(w)` | runs at the expiry tag |
 
 A reaction must declare the watchdog as an effect to start or stop it. The handler may read and
-write the state of its reactor and schedule the actions it declares (`watchdog(d, a)(...)`).
-It may not write ports or change modes.
+write the state of its reactor, schedule the actions it declares (`watchdog(d, a)(...)`), read
+physical time and request a stop. Its context is a `ClockCtx[E]` (033), and its effects are typed
+`Action[?]`: a port, a mode transition or a watchdog as a handler effect, a port write, a mode
+switch, a watchdog start and `updateDeadline` are compile errors. A handler reads no port
+(`BodyCheck`). The engine still checks all of these at run time, for code the types do not see.
 
 ## Life of a watchdog
 
@@ -123,14 +126,17 @@ CPU load the first expiry came at 150 ms instead of 350 ms (1 of 30 runs with 64
 Invariants:
 
 - **ExpiryAtLogicalExpiration**: the expiry is at the expiration, also in real time.
-- **HandlerEffectsAreOwnActions**: assembly rejects a handler effect that is not an action of the
-  watchdog's reactor.
+- **HandlerEffectsAreOwnActions**: a handler effect that is not an action does not compile
+  (`Required: reactors.Action`); assembly rejects an action of another reactor.
 - **HandlerExcludesOwnerReactions**: the handler never runs while a reaction of its reactor runs.
 
 ## Deviations from upstream
 
-- **The handler sees physical time** (033): it gets a `PhysicalCtx`. Starting or stopping a
-  watchdog needs the watchdog among the reaction's effects at compile time.
+- **The handler sees physical time** (033): it gets a `ClockCtx` (physical time, no deadline).
+  Starting or stopping a watchdog needs the watchdog among the reaction's effects at compile time.
+- **Handler effects are actions only.** reactor-c (`CWatchdogGenerator`) also accepts modes as
+  handler effects. Here a mode switch from a handler thread is not supported: the handler
+  schedules an action, and a reaction to it switches the mode (033 deviation 7).
 - **Fast mode** has no physical time, so the expiry is a logical event: logical time reaches the
   expiration. reactor-c supports watchdogs only in the threaded runtime with physical time. Fast
   and real-time runs give the same expiry tag (scenario "in real time the expiry is at the tag

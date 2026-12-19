@@ -10,6 +10,10 @@ import scala.quoted.*
   *   - **checked exceptions**: no `scala.unsafeExceptions` (it would switch off `CanThrow`);
   *   - **external I/O**: only through [[Io]] (`uses[Io]`), not `println`, `Console`, `java.io`,
   *     `java.nio`, `java.net`, ... (feature 034);
+  *   - **context escape**: no thread hand-off (`Executor`, `Future`, ...: their signatures are not
+  *     capture-checked, so a closure over the context would pass capture checking), and the
+  *     context is never a value (`summon[Ctx[...]]` stored or passed explicitly), also without
+  *     capture checking;
   *   - **declared reads**: a port is read only if it is a trigger, a source or an effect of the
   *     reaction, an action only if it is a trigger; a state only if it belongs to this reactor.
   *
@@ -47,10 +51,34 @@ object BodyCheck:
     "java.lang.Thread$"
   )
 
+  /** Owners whose members run code on another thread: a closure given to them could keep the
+    * context after the reaction (their signatures are not capture-checked).
+    */
+  private val threadOwners = Set(
+    "java.util.concurrent.Executor",
+    "java.util.concurrent.ExecutorService",
+    "java.util.concurrent.ScheduledExecutorService",
+    "java.util.concurrent.Executors",
+    "java.util.concurrent.Executors$",
+    "java.util.concurrent.ForkJoinPool",
+    "java.util.concurrent.CompletableFuture",
+    "java.util.concurrent.CompletableFuture$",
+    "java.util.Timer",
+    "scala.concurrent.Future",
+    "scala.concurrent.Future$",
+    "scala.concurrent.Promise",
+    "scala.concurrent.Promise$",
+    "scala.concurrent.ExecutionContext",
+    "scala.concurrent.ExecutionContext$",
+    "scala.concurrent.ExecutionContextExecutor"
+  )
+
   /** A reason if `fullName` (of a symbol and its owner) is nondeterministic. */
   def reason(fullName: String, ownerName: String, name: String): Option[String] =
     if forbiddenOwners.contains(ownerName) || forbiddenOwners.contains(fullName) then
       Some(s"$fullName is nondeterministic")
+    else if threadOwners.contains(ownerName) || threadOwners.contains(fullName) then
+      Some(s"$fullName runs code on another thread")
     else if name == "now" && ownerName.startsWith("java.time.") then
       Some(s"$fullName reads the physical clock")
     else if fullName == "java.util.UUID.randomUUID" then Some(s"$fullName is random")
@@ -215,6 +243,20 @@ object BodyCheck:
     val tree = unwrap(body.asTerm)
     val seen = scala.collection.mutable.Set.empty[Symbol]
     val reported = scala.collection.mutable.Set.empty[(Int, String)]
+
+    // The context may appear only as a `using` argument, as the receiver of a member, or as the
+    // value of an inliner binding: as any other value it could be kept after the reaction.
+    def strip(t: Term): Term = t match
+      case Inlined(_, _, e) => strip(e)
+      case Typed(e, _)      => strip(e)
+      case Block(Nil, e)    => strip(e)
+      case _                => t
+    val ctxType = TypeRepr.of[Ctx[Nothing]]
+    val allowed = java.util.IdentityHashMap[Tree, Unit]()
+    def allow(t: Term): Unit = { val _ = allowed.put(strip(t), ()) }
+    def isUsing(f: Term): Boolean = f.tpe.widen match
+      case m: MethodType => m.isImplicit
+      case _             => false
     val traverser = new TreeTraverser:
       override def traverseTree(t: Tree)(owner: Symbol): Unit =
         t match
@@ -241,13 +283,31 @@ object BodyCheck:
                 case _ => ()
           case _ => ()
         t match
+          case Apply(f, as) if isUsing(f) => as.foreach(allow)
+          case Select(q, _)               => allow(q)
+          case v: ValDef if isBinding(v.symbol) => v.rhs.foreach(allow)
+          case i: Ident
+              if !allowed.containsKey(i) && i.symbol.isTerm && !isBinding(i.symbol) &&
+                i.tpe.widen <:< ctxType =>
+            report.error(
+              "reaction context used as a value: it may only be a `using` argument, so that it " +
+                "cannot outlive its reaction",
+              i.pos
+            )
+          case _ => ()
+        t match
           case r: Ref if !r.symbol.isNoSymbol =>
             val s = r.symbol
             val o = s.maybeOwner
             val on = if o.isNoSymbol then "" else o.fullName
-            reason(s.fullName, on, s.name).foreach(m =>
-              report.error(s"nondeterministic reaction body: $m", r.pos)
-            )
+            // `pool.execute` of a `ThreadPoolExecutor` overrides `Executor.execute`.
+            reason(s.fullName, on, s.name)
+              .orElse(
+                s.allOverriddenSymbols
+                  .flatMap(x => reason(x.fullName, x.owner.fullName, x.name))
+                  .nextOption()
+              )
+              .foreach(m => report.error(s"nondeterministic reaction body: $m", r.pos))
             uncheckedThrows(s.fullName, on).foreach(m =>
               report.error(s"unchecked exceptions in a reaction body: $m", r.pos)
             )

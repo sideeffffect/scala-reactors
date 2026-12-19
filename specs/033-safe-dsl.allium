@@ -15,6 +15,9 @@
 --      `@physical`), and deadline, tardy and watchdog handlers. Upstream allows it everywhere.
 --   3. Random numbers, the system clock and threads are compile errors in a reaction body, with no
 --      escape hatch. Upstream allows them; they break determinism.
+--   5. A watchdog handler's effects are actions only, and it cannot switch modes. reactor-c
+--      (CWatchdogGenerator) also accepts modes as handler effects. Not supported here: a mode
+--      switch from a handler thread would need its own end-of-tag rule.
 --   4. A connection may carry a subtype of the destination's value type. Upstream compares the type
 --      names (the TypeScript target uses assignability); Scala's subtyping is sound here because
 --      readers only read.
@@ -23,7 +26,8 @@
 -- 2026 "Tracking Capabilities for Safer Agents" (raw/scala/2026-03-01-arxiv-tracking-capabilities-
 -- for-safer-agents.md); compile experiments (raw/scala/2026-12-07-safe-mode-reactor-dsl-
 -- experiments.md, raw/scala/2026-12-08-core-safe-dsl-experiments.md).
--- Implementation: modules/core/src/reactors/Context.scala (`Ctx`, `PhysicalCtx`, `LiveContext`),
+-- Implementation: modules/core/src/reactors/Context.scala (`Ctx`, `ClockCtx`, `PhysicalCtx`,
+-- `LiveContext`),
 -- Model.scala (`ReactionBuilder`, `Reaction.Of`), Dsl.scala (top-level functions, safe mode),
 -- BodyCheck.scala, Engine.scala (`runBody`); modules/lf/src/reactors/tools/ScalaGenerator.scala.
 
@@ -77,6 +81,10 @@ entity RunFailure {
 
 -- A context kept after its reaction (in a field, a closure, another thread) fails when it is used.
 -- Before, its writes went into the buffer of a finished reaction and were lost without an error.
+-- Defence in depth: since ContextAsValueRejected, LeakRejected and ThreadHandOffRejected, only code
+-- that the compile-time checks cannot see keeps a context: a closure over it in a source without
+-- capture checking, a helper method that stores its `using` context, a callback of a library
+-- that is not capture-checked.
 rule ContextClosedAfterReaction {
     when: ContextUsed(context)
     requires: context.finished
@@ -119,12 +127,57 @@ rule UndeclaredEffectRejected {
 
 -- The context cannot leave the reaction: not in a state, a field or a closure kept in a state
 -- (capture checking: `Ctx` is a capability, `Reactor` extends `caps.Pure`, bodies are pure
--- context functions). Sources without capture checking get the run-time check
--- (ContextClosedAfterReaction).
+-- context functions). Also not in a global `var`, a `caps.Mutable` object or an action's payload.
+-- Libraries without capture-checked signatures (Java, `scala.concurrent`) accept any capability:
+-- ThreadHandOffRejected closes the thread APIs. Sources without capture checking get
+-- ContextAsValueRejected and the run-time check (ContextClosedAfterReaction).
 rule LeakRejected {
     when: Compiled(source)
     requires: source.capture_checked and keeps_capability(source)
     ensures: Compilation.created(source: source, accepted: false, error: "cannot flow")
+}
+
+-- The context is not a value: in a body it may only be a `using` argument (also of a DSL method) or
+-- the receiver of a member (`summon[Ctx[Nothing]].tag`). So `kept = Some(summon[Ctx[Nothing]])` and
+-- `val c = summon[Ctx[Nothing]]` do not compile, also without capture checking (`BodyCheck`).
+-- Before, a source without capture checking could keep it and failed at run time
+-- (ContextClosedAfterReaction).
+rule ContextAsValueRejected {
+    when: Compiled(source)
+    requires: names_context_as_value(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "reaction context used as a value")
+}
+
+-- A body cannot hand work to another thread: `Executor`, `ExecutorService`, `Executors`,
+-- `ForkJoinPool`, `CompletableFuture`, `java.util.Timer`, `scala.concurrent.Future`, `Promise`,
+-- `ExecutionContext`, also a subclass method that overrides one of theirs. Their signatures are not
+-- capture-checked, so a closure over the context passes capture checking, and even safe mode
+-- passes a method of an `Executor` value (it checks static references only). Thread hand-off is
+-- also nondeterministic.
+rule ThreadHandOffRejected {
+    when: Compiled(source)
+    requires: body_hands_off_to_thread(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "runs code on another thread")
+}
+
+-- A watchdog handler gets a `ClockCtx[E]`: physical time, state, `requestStop`, and `schedule` of
+-- the actions it declares. Its effects are typed `Action[?]`: a port, a mode transition or a
+-- watchdog as a handler effect does not compile (014 HandlerEffectsAreOwnActions). Without such an
+-- effect, no `Ctx` permits a port write, a mode switch or a watchdog start (UndeclaredEffectRejected).
+-- Before, the handler got the full context and the engine threw "watchdog w handler cannot ...".
+rule WatchdogHandlerEffectNotActionRejected {
+    when: Compiled(source)
+    requires: watchdog_handler_names_non_action_effect(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "Required: reactors.Action")
+}
+
+-- `checkDeadline` and `updateDeadline` need a `PhysicalCtx`. A watchdog handler has no deadline, so
+-- they do not compile in it. Before, `updateDeadline` failed at run time and `checkDeadline`
+-- returned false.
+rule WatchdogHandlerDeadlineRejected {
+    when: Compiled(source)
+    requires: watchdog_handler_uses_deadline(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.PhysicalCtx")
 }
 
 -- In safe mode, a reactor has no `var` and no field that holds a mutable object or a capability:
@@ -152,13 +205,14 @@ rule NondeterminismRejected {
     ensures: Compilation.created(source: source, accepted: false, error: "nondeterministic reaction body")
 }
 
--- Physical time (also `sleep`, `checkDeadline`, `updateDeadline`) is readable only where the
--- context is a `PhysicalCtx`: a reaction triggered by a physical action (`physicalReaction`), one
--- declared `withPhysicalTime` (LF `@physical`), and deadline, tardy and watchdog handlers.
+-- Physical time (also `sleep`) is readable only where the context is a `ClockCtx`: a `PhysicalCtx`
+-- (a reaction triggered by a physical action (`physicalReaction`), one declared `withPhysicalTime`
+-- (LF `@physical`), deadline and tardy handlers) or the `ClockCtx` of a watchdog handler.
+-- `checkDeadline` and `updateDeadline` need a `PhysicalCtx` (their error names `PhysicalCtx`).
 rule PhysicalTimeOnlyInPhysicalReactions {
     when: Compiled(source)
     requires: logical_reaction_reads_physical_time(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "PhysicalCtx")
+    ensures: Compilation.created(source: source, accepted: false, error: "ClockCtx")
 }
 
 -- A link between federates needs a `Codec[T]` given for its value type `T` (016): built in for

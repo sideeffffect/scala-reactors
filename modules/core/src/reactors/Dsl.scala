@@ -48,19 +48,19 @@ def setMode(m: Mode)(using c: Ctx[m.reset.type & m.history.type]): Unit = c.rc.s
 def requestStop()(using c: Ctx[Nothing]): Unit = c.rc.requestStop()
 
 /** Physical time when the reaction started. */
-def physicalTime(using c: PhysicalCtx[Nothing]): PhysicalTime =
+def physicalTime(using c: ClockCtx[Nothing]): PhysicalTime =
   PhysicalTime.fromNanos(c.physicalTime)
 
-/** LF `lf_time_physical()`. See [[PhysicalCtx.physicalNow]]. */
-def physicalNow(using c: PhysicalCtx[Nothing]): PhysicalTime =
+/** LF `lf_time_physical()`. See [[ClockCtx.physicalNow]]. */
+def physicalNow(using c: ClockCtx[Nothing]): PhysicalTime =
   PhysicalTime.fromNanos(c.physicalNow())
 
 /** LF `lf_time_physical_elapsed()`: physical time now since the start of the run. */
-def physicalElapsed(using c: PhysicalCtx[Nothing]): Duration =
+def physicalElapsed(using c: ClockCtx[Nothing]): Duration =
   Duration.nanos(c.physicalNow() - c.startTime)
 
-/** LF `lf_sleep(d)`. See [[PhysicalCtx.sleep]]. */
-def sleep(d: Duration)(using c: PhysicalCtx[Nothing]): Unit = c.sleep(d)
+/** LF `lf_sleep(d)`. See [[ClockCtx.sleep]]. */
+def sleep(d: Duration)(using c: ClockCtx[Nothing]): Unit = c.sleep(d)
 
 /** LF `lf_check_deadline(self, invoke)`. See [[PhysicalCtx.checkDeadline]]. */
 def checkDeadline(invokeHandler: Boolean = true)(using c: PhysicalCtx[Nothing]): Boolean =
