@@ -257,6 +257,7 @@ in `Reactor` shadow user classes. Explicit child field types drop `Enclosing`.
 ## See Also
 
 - [Safe Mode and Capture Checking](../scala/safe-mode-and-capture-checking.md)
+- [Ports as Capabilities](../scala/ports-as-capabilities.md): alternative to `Ctx[E]`, capture set as effect set (research, 2026-12-19)
 - [Scala 3 Features for a Reactor DSL](../scala/scala3-features-for-reactor-dsl.md)
 - [Scala Design Options](scala-design-options.md)
 - [Runtime Implementation](runtime-implementation.md)
