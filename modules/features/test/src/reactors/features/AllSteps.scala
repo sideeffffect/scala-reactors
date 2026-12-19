@@ -12,6 +12,7 @@ trait AllSteps
     with ConnectionSteps
     with DeadlineSteps
     with DeterminismSteps
+    with EffectCapabilitySteps
     with EnclaveSteps
     with ExampleSteps
     with FederationSteps

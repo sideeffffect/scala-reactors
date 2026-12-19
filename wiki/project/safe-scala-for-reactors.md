@@ -1,7 +1,7 @@
 # Safe Scala for scala-reactors: Research and Roadmap
 
-> Sources: first-hand compile experiments (3.10.1, context escape, watchdog `ClockCtx`), 2026-12-19; lf-lang CWatchdogGenerator (master), 2026-12-19; first-hand compile experiments against `modules/core` (8407a5f) and a model DSL, Scala 3.10.1 and 3.11.0-RC1 nightly, 2026-12-07; Scala 3 Reference (safe mode, capture checking), 2026; Odersky et al. (arXiv:2603.00991), 2026-03-01
-> Raw: [Context escape and watchdog context](../../raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md); [Core safe DSL experiments](../../raw/scala/2026-12-08-core-safe-dsl-experiments.md); [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Project-wide flags and core cc](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
+> Sources: first-hand compile and test runs (3.10.1, `uses[Io]`/`uses[Rng]`, replay), 2026-12-19; first-hand compile experiments (3.10.1, context escape, watchdog `ClockCtx`), 2026-12-19; lf-lang CWatchdogGenerator (master), 2026-12-19; first-hand compile experiments against `modules/core` (8407a5f) and a model DSL, Scala 3.10.1 and 3.11.0-RC1 nightly, 2026-12-07; Scala 3 Reference (safe mode, capture checking), 2026; Odersky et al. (arXiv:2603.00991), 2026-03-01
+> Raw: [Io and Rng capabilities, replay](../../raw/scala/2026-12-19-io-and-rng-capabilities.md); [Context escape and watchdog context](../../raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md); [Core safe DSL experiments](../../raw/scala/2026-12-08-core-safe-dsl-experiments.md); [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Project-wide flags and core cc](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
 
 ## Overview
 
@@ -39,7 +39,7 @@ capture-checked, and `strictEquality` is on for all main code. See
 | keep a `ReactionContext` (or a closure over it) after the reaction | **not detected**: writes go to the buffer of a finished reaction | capture checking on the DSL signatures (tested, E4) | 0 (runtime) + 2 |
 | hidden state in a `var` of a reactor or a global `object` | allowed; a `var` is not reset on restart (supervision) and not exported to LF | safe mode rejects the `var` (tested, E3) | 1 |
 | one mutable object shared by two reactors (race under parallel levels) | allowed | `separationChecking` + `consume` (tested, E8) | 4 |
-| I/O, threads, `Future`, `println` in a reaction body | allowed | safe mode (tested, E1) | 1 |
+| I/O, threads, `Future`, `println` in a reaction body | allowed (2026-12-19: direct I/O rejected in every body, I/O only through `uses[Io]`, feature 034) | safe mode (tested, E1) | 1 |
 | `out := v` (pure syntax) in an imperative body: no effect | silent | `-Wvalue-discard`, `-Wnonunit-statement` (tested, E10) | 0 |
 | use of a port `val` before its declaration | `null` passed to the builder (run-time outcome not tested) | `-Wsafe-init` (tested, E10; noisy) | 0 |
 | `Duration`/`Tag` compared with an unrelated type | partly rejected, misleading message | `strictEquality` + `CanEqual` givens | 0 |
@@ -131,7 +131,8 @@ safe). Options: a check in the existing body macros (`ReactionBuilder.apply` alr
 typed tree via `SourceText.of`) that rejects `scala.util.Random`, `*.now()` and
 `physicalNow`/`physicalTime` outside reactions triggered by physical actions; or a separate
 `PhysicalContext` capability given only to such reactions. A macro sees only the body, not methods
-that it calls.
+that it calls. Since 2026-12-19 the run-time complement exists: `verifyDeterminism` replays pure
+reactions and catches what the macro cannot see (see Effect Capabilities below).
 
 ## Implementation (2026-12-07)
 
@@ -182,6 +183,29 @@ core, then delete it ([experiments E25–E33](../../raw/scala/2026-12-08-core-sa
 
 Real bug found by the typed effects: `Spacing.lf` wrote `late` from a deadline handler without
 declaring it (`reaction(a) -> out, late` now).
+
+## Effect Capabilities: `uses[Io]`, `uses[Rng]`, replay (2026-12-19)
+
+Feature [034](../../docs/features/034-effect-capabilities.md)
+([E60–E66](../../raw/scala/2026-12-19-io-and-rng-capabilities.md)), on the pattern of `.throws[X]`:
+
+| Item | Design | Code |
+|------|--------|------|
+| declaration | `uses[C]` adds phantom `C` to `E` of `Ctx[E]` (no second context parameter); `object Io`/`object Rng` take `using Ctx[Io]`/`Ctx[Rng]` with `@implicitNotFound` on the parameter | `Capabilities.scala`; `ReactionBuilder.uses`, `MutationBuilder.uses` |
+| random numbers | per run: SplitMix64 seeded by program seed, relative tag, reaction name; same seed, same run on both families | `IoDriver.scala` `SplitMix`; `RunConfig.seed`; LF `seed`, `--seed` |
+| I/O | only through `Io` → `IoDriver` (`Default`, `Recording`); `BodyCheck.externalIo` rejects `println`, `Console`, `java.io/nio/net`, `scala.io`, processes in every body | `IoDriver.scala`, `BodyCheck.scala` |
+| purity | `Reaction.isPure` = no `Io`, no physical time; `Rng` keeps a reaction pure | `Model.scala` |
+| replay | `verifyDeterminism`: pure reaction runs twice into two buffers before commit; `Replay.diff` of `Replay.Outcome`; mismatch is a `ReactorError`, not a fault; hook meant for rollback and speculation | `Replay.scala`, `Engine.scala` `runOne` |
+| LF | generator adds `.uses[Io]`/`.uses[Rng]` when the body names `Io.`/`Rng.` (fail-safe: a miss does not compile) | `ScalaGenerator.capabilitiesOf` |
+
+Test gotcha (after the context-escape check, E53–E59): a test body that reaches `Io`/`Rng` without
+the declaration cannot hold the context in a `val` ("reaction context used as a value"); the cast
+goes into a helper outside the body, `def smuggle[C](using c: Ctx[Nothing]): Ctx[C]`, called as
+`Rng.nextInt(10)(using smuggle[Rng])` (034 steps).
+
+Rejected: `uses[Io]` on every generated body (no reaction would be pure, replay would check
+nothing); a new LF attribute `@io` (changes LF). Open: rollback and speculative execution on the
+replay hook; replay of mutations (needs comparable `Change`s); `Io` in watchdog handlers.
 
 ## Decisions and Open Questions
 

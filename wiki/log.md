@@ -1033,6 +1033,15 @@
 ## [2026-12-19] lint | ports as capabilities: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: new article linked from two articles and the index; verdicts cite experiment numbers; no contradiction with E25 (inferred effect sets widen) — E87 repeats it for capture-set parameters.
 
+## [2026-12-19] learn | effect capabilities: `uses[Io]`, `uses[Rng]`, replay of pure reactions (E60-E66)
+- Raw: raw/scala/2026-12-19-io-and-rng-capabilities.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, scala/implementation-gotchas.md, project/allium-features.md, index.md. Feature 034 (spec, doc, scenarios).
+
+## [2026-12-19] lint | effect capabilities: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 033 still says safe mode rejects I/O (true; 034 adds the check for every source); Layer 5 now points to the replay complement; no article claims bodies may print. allium-features status counts (2026-12-06) are old; 034 added as a dated note.
+
+## [2026-12-19] lint | merge of context escape (E53-E59) into effect capabilities: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: both BodyCheck rule lists are documented (033 and 034); the 034 test that reached a capability through `val c = summon[...]` now uses a helper outside the body (recorded in project/safe-scala-for-reactors.md).
+
 ## [2026-12-19] learn | separation checking in the engine: probes, Dag (E70-E73)
 - Raw: raw/scala/2026-12-19-engine-separation-checking.md. Created: scala/engine-separation-checking.md. Updated: index.md.
 

@@ -136,6 +136,9 @@ runs only `CoverageGateSuite`, `ObligationTagLintSuite`, the two family runners 
 `CrossFeaturesSuite` (about 90 s per family). Counted 2026-12-06 after the federation parity
 merge; `ObligationTagLint.allowList` is empty.
 
+2026-12-19: feature 034 (effect capabilities) adds 38 obligations (9 shape, out of scope) and
+28 scenarios per family.
+
 Found while specifying (each with a scenario):
 
 - Federations (029): with `after d > 0` two sender tags can map to one receiver tag; the second

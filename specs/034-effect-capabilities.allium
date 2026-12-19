@@ -1,0 +1,182 @@
+-- allium: 3
+-- Effect capabilities: a reaction body may use deterministic random numbers (`Rng`) and external
+-- I/O (`Io`) only if its builder declares them, as it declares checked exceptions (033
+-- `UndeclaredThrowRejected`): `reaction(t).uses[Rng]`, `reaction(t).uses[Io]`. The engine records
+-- per reaction whether it is pure (no `Io`, no physical time). A debug run option re-executes each
+-- pure reaction on the same snapshot and fails the run if the second run differs. This is a feature
+-- of this project, not of upstream Lingua Franca.
+-- Deviations from upstream (argued in docs/features/034-effect-capabilities.md):
+--   1. Upstream bodies may print, read files and draw random numbers freely (reactor-c `printf`,
+--      `rand`). Here I/O and random numbers need a declaration; direct I/O is a compile error.
+--   2. LF has no effect annotation. The Scala generator declares `uses[Io]` (`uses[Rng]`) for a body
+--      that names `Io.` (`Rng.`); a body that reaches them only through a helper does not compile.
+--   3. Random numbers come from a per-run generator seeded by the program seed (target property
+--      `seed`, default 0), the tag and the reaction name; upstream `rand()` has one global state.
+-- Sources: Lee, "Determinism" (2021) and Lohstroh et al., "Reactors" (2019) for determinism of
+-- reactions; Steele, Lea, Flood, "Fast splittable pseudorandom number generators" (OOPSLA 2014)
+-- for SplitMix64; compile and run experiments (raw/scala/2026-12-19-io-and-rng-capabilities.md).
+-- Implementation: modules/core/src/reactors/Capabilities.scala (`Capability`, `Io`, `Rng`),
+-- IoDriver.scala (`IoDriver`, `SplitMix`), Replay.scala (`Replay`), Model.scala
+-- (`ReactionBuilder.uses`, `Reaction.isPure`), Engine.scala (`RunConfig.seed`,
+-- `RunConfig.verifyDeterminism`, `Scheduler.runOne`), BodyCheck.scala (`externalIo`);
+-- modules/lf/src/reactors/tools/ScalaGenerator.scala (`capabilitiesOf`, target property `seed`).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A Scala source that defines reactors (also one generated from LF).
+external entity Source {
+    name: String
+}
+
+-- A program run: its seed and whether it verifies determinism.
+external entity Program {
+    seed: Integer
+    verify_determinism: Boolean
+}
+
+-- One run of one reaction body at one tag. `pure`: no `uses[Io]` and no physical time.
+external entity ReactionRun {
+    program: Program
+    reaction: String
+    uses_io: Boolean
+    uses_rng: Boolean
+    pure: Boolean
+}
+
+-- A reaction of an LF program, as the Scala generator sees it.
+external entity LfReaction {
+    body: String
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- The result of compiling a source.
+entity Compilation {
+    source: Source
+    accepted: Boolean
+    error: String
+}
+
+-- The random numbers one reaction run draws. `seed`: derived from the program seed, the tag
+-- relative to the start and the reaction's full name.
+entity RandomStream {
+    run: ReactionRun
+    seed: Integer
+}
+
+-- The second run of a pure reaction, and whether its effects match the first run.
+entity Replay {
+    run: ReactionRun
+    matched: Boolean
+}
+
+-- The failure of a run.
+entity RunFailure {
+    run: ReactionRun
+    message: String
+}
+
+-- What the Scala generator writes for one LF reaction.
+entity GeneratedReaction {
+    reaction: LfReaction
+    declares_io: Boolean
+    declares_rng: Boolean
+}
+
+------------------------------------------------------------
+-- Rules: compile time
+------------------------------------------------------------
+
+-- `Io.println`, `Io.readFile`, ... need `Ctx[Io]`, and `Rng.nextInt`, ... need `Ctx[Rng]`. The body
+-- gets `Ctx[E | C]` only from `uses[C]` (`Ctx` is contravariant). The missing given names the fix.
+rule UndeclaredCapabilityRejected {
+    when: Compiled(source)
+    requires: uses_undeclared_capability(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "on the reaction builder")
+}
+
+-- A body does I/O only through `Io`: `BodyCheck` rejects `println`, `print`, `printf`, `Console`,
+-- `java.io`, `java.nio`, `java.net`, `scala.io`, `scala.sys.process` and processes in every body,
+-- with or without `uses[Io]` and safe mode, so the engine knows every impure reaction. Exceptions
+-- of these packages (`IOException`) and `java.nio.charset` stay allowed.
+rule DirectIoRejected {
+    when: Compiled(source)
+    requires: body_does_direct_io(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "external I/O in a reaction body")
+}
+
+------------------------------------------------------------
+-- Rules: run time
+------------------------------------------------------------
+
+-- Each run of a reaction that declares `uses[Rng]` gets its own generator (SplitMix64), seeded by
+-- the program seed, the tag relative to the start and the reaction's full name. The same seed gives
+-- the same numbers on every family and worker count; another seed gives other numbers.
+rule RandomNumbersFromSeed {
+    when: ReactionStarted(run)
+    requires: run.uses_rng
+    ensures: RandomStream.created(run: run, seed: seed_of(run.program.seed, run.reaction))
+}
+
+-- Code that the compiler cannot check (a cast in a source without safe mode) may reach `Io` or
+-- `Rng` without the declaration; the engine rejects it at run time.
+rule UndeclaredCapabilityFailsAtRunTime {
+    when: ReactionStarted(run)
+    requires: reaches_undeclared_capability(run)
+    ensures: RunFailure.created(run: run, message: "which it does not declare")
+}
+
+-- With `verifyDeterminism` (`--verify-determinism`), the engine runs a pure reaction a second time
+-- into a fresh buffer, before the first run commits: same port and action values, same state, same
+-- `Rng` seed. Equal effects (writes, schedules, state, mode, stop, watchdogs) pass.
+rule ReplayAcceptsDeterministicReaction {
+    when: ReactionFinished(run)
+    requires: run.program.verify_determinism
+    requires: run.pure
+    requires: same_effects_on_second_run(run)
+    ensures: Replay.created(run: run, matched: true)
+}
+
+-- A pure reaction whose second run differs (it reads hidden mutable state that the compiler did
+-- not see) fails the run with a `ReactorError`, before its effects commit.
+rule ReplayDetectsNondeterminism {
+    when: ReactionFinished(run)
+    requires: run.program.verify_determinism
+    requires: run.pure
+    requires: not same_effects_on_second_run(run)
+    ensures: RunFailure.created(run: run, message: "is not deterministic")
+}
+
+-- A reaction that declares `uses[Io]` is never run twice: its effects are outside the program.
+rule IoReactionNotReplayed {
+    when: ReactionFinished(run)
+    requires: run.program.verify_determinism
+    requires: run.uses_io
+    ensures: not exists Replay{run: run}
+}
+
+------------------------------------------------------------
+-- Rules: LF
+------------------------------------------------------------
+
+-- LF has no effect annotation: the generator adds `.uses[Io]` (`.uses[Rng]`) to a reaction whose
+-- body names `Io.` (`Rng.`).
+rule GeneratorDeclaresNamedCapabilities {
+    when: Generated(reaction)
+    requires: names_capability(reaction.body)
+    ensures: GeneratedReaction.created(reaction: reaction, declares_io: names_io(reaction.body), declares_rng: names_rng(reaction.body))
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- `Rng` keeps a reaction pure: its numbers depend only on the seed, the tag and the name.
+invariant RngKeepsReactionPure {
+    for r in ReactionRuns:
+        r.uses_rng and not r.uses_io implies r.pure
+}

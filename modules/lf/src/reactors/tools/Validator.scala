@@ -10,10 +10,11 @@ import reactors.lf as ast
 object Validator:
 
   /** Names a main or federated reactor's parameter may not have: flags of the generated `main`
-    * (upstream C: fast, timeout, keepalive, workers, id, rti, help; this project: trace, federate).
+    * (upstream C: fast, timeout, keepalive, workers, id, rti, help; this project: trace, federate,
+    * seed).
     */
   val reservedParams: Set[String] =
-    Set("fast", "timeout", "keepalive", "workers", "id", "rti", "help", "trace", "federate")
+    Set("fast", "timeout", "keepalive", "workers", "id", "rti", "help", "trace", "federate", "seed")
 
   val knownTargets: Set[String] =
     Set("C", "CCpp", "Cpp", "Python", "TypeScript", "Rust", "uC", "Polyglot", "Scala")
