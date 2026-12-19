@@ -68,10 +68,16 @@ object WatchdogSteps:
     val w = watchdog(3.ms)(())
     reaction(startup).dynamicEffects()(if stop then w.stop() else w.start())
 
-  /** A watchdog whose handler names an output port as its effect. */
-  final class PortEffect extends Reactor:
-    val out = output[Int]
-    val w = watchdog(3.ms, out)(())
+  /** A reactor with an action. */
+  final class WithAction extends Reactor:
+    val a = logicalAction[Int]()
+
+  /** A watchdog whose handler names an action of a child as its effect (a port does not compile:
+    * handler effects are typed `Action[?]`).
+    */
+  final class ChildActionEffect extends Reactor:
+    val c = child(WithAction())
+    val w = watchdog(3.ms, c.a)(())
 
   /** A reaction elsewhere that blocks at 50 ms until `ran` opens (at most 5 s; `waited` tells
     * whether it opened).
@@ -153,8 +159,8 @@ trait WatchdogSteps extends World:
     program = Some(() => UndeclaredUse(stop = true))
   }
 
-  Given("""a watchdog whose handler declares an output port as its effect""") { () =>
-    program = Some(() => PortEffect())
+  Given("""a watchdog whose handler declares an action of a child as its effect""") { () =>
+    program = Some(() => ChildActionEffect())
   }
 
   Given(

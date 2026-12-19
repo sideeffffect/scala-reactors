@@ -983,10 +983,12 @@ abstract class Reactor extends caps.Pure:
   // Watchdogs
 
   /** LF `watchdog w(timeout) -> effects {= handler =}`: `effects` (actions of this reactor) are
-    * what the handler may schedule. The handler may read physical time and no ports.
+    * what the handler may schedule. The handler gets a [[ClockCtx]]: it may read physical time,
+    * the state of its reactor and request a stop; it cannot write ports, switch modes, start
+    * watchdogs or update a deadline (compile errors). It reads no ports ([[BodyCheck]]).
     */
   protected inline def watchdog(timeout: Duration)(
-      handler: PhysicalCtx[Nothing] ?-> Unit
+      handler: ClockCtx[Nothing] ?-> Unit
   )(using n: ValName): Watchdog =
     watchdogWith(
       n.value,
@@ -994,12 +996,12 @@ abstract class Reactor extends caps.Pure:
       Vector(),
       Body.Imperative(
         c => handler(using c),
-        BodyCheck.inspectHandler[PhysicalCtx[Nothing] ?-> Unit](handler, Vector())
+        BodyCheck.inspectHandler[ClockCtx[Nothing] ?-> Unit](handler, Vector())
       )
     )
 
   protected inline def watchdogNamed(name: String, timeout: Duration)(
-      handler: PhysicalCtx[Nothing] ?-> Unit
+      handler: ClockCtx[Nothing] ?-> Unit
   ): Watchdog =
     watchdogWith(
       name,
@@ -1007,12 +1009,12 @@ abstract class Reactor extends caps.Pure:
       Vector(),
       Body.Imperative(
         c => handler(using c),
-        BodyCheck.inspectHandler[PhysicalCtx[Nothing] ?-> Unit](handler, Vector())
+        BodyCheck.inspectHandler[ClockCtx[Nothing] ?-> Unit](handler, Vector())
       )
     )
 
-  protected inline def watchdog(timeout: Duration, e1: EffectRef)(
-      handler: PhysicalCtx[e1.Key] ?-> Unit
+  protected inline def watchdog(timeout: Duration, e1: Action[?])(
+      handler: ClockCtx[e1.Key] ?-> Unit
   )(using n: ValName): Watchdog =
     watchdogWith(
       n.value,
@@ -1020,12 +1022,12 @@ abstract class Reactor extends caps.Pure:
       Vector(e1),
       Body.Imperative(
         c => handler(using c),
-        BodyCheck.inspectHandler[PhysicalCtx[e1.Key] ?-> Unit](handler, Vector(e1))
+        BodyCheck.inspectHandler[ClockCtx[e1.Key] ?-> Unit](handler, Vector(e1))
       )
     )
 
-  protected inline def watchdogNamed(name: String, timeout: Duration, e1: EffectRef)(
-      handler: PhysicalCtx[e1.Key] ?-> Unit
+  protected inline def watchdogNamed(name: String, timeout: Duration, e1: Action[?])(
+      handler: ClockCtx[e1.Key] ?-> Unit
   ): Watchdog =
     watchdogWith(
       name,
@@ -1033,12 +1035,12 @@ abstract class Reactor extends caps.Pure:
       Vector(e1),
       Body.Imperative(
         c => handler(using c),
-        BodyCheck.inspectHandler[PhysicalCtx[e1.Key] ?-> Unit](handler, Vector(e1))
+        BodyCheck.inspectHandler[ClockCtx[e1.Key] ?-> Unit](handler, Vector(e1))
       )
     )
 
-  protected inline def watchdog(timeout: Duration, e1: EffectRef, e2: EffectRef)(
-      handler: PhysicalCtx[e1.Key | e2.Key] ?-> Unit
+  protected inline def watchdog(timeout: Duration, e1: Action[?], e2: Action[?])(
+      handler: ClockCtx[e1.Key | e2.Key] ?-> Unit
   )(using n: ValName): Watchdog =
     watchdogWith(
       n.value,
@@ -1046,12 +1048,12 @@ abstract class Reactor extends caps.Pure:
       Vector(e1, e2),
       Body.Imperative(
         c => handler(using c),
-        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key] ?-> Unit](handler, Vector(e1, e2))
+        BodyCheck.inspectHandler[ClockCtx[e1.Key | e2.Key] ?-> Unit](handler, Vector(e1, e2))
       )
     )
 
-  protected inline def watchdogNamed(name: String, timeout: Duration, e1: EffectRef, e2: EffectRef)(
-      handler: PhysicalCtx[e1.Key | e2.Key] ?-> Unit
+  protected inline def watchdogNamed(name: String, timeout: Duration, e1: Action[?], e2: Action[?])(
+      handler: ClockCtx[e1.Key | e2.Key] ?-> Unit
   ): Watchdog =
     watchdogWith(
       name,
@@ -1059,12 +1061,12 @@ abstract class Reactor extends caps.Pure:
       Vector(e1, e2),
       Body.Imperative(
         c => handler(using c),
-        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key] ?-> Unit](handler, Vector(e1, e2))
+        BodyCheck.inspectHandler[ClockCtx[e1.Key | e2.Key] ?-> Unit](handler, Vector(e1, e2))
       )
     )
 
-  protected inline def watchdog(timeout: Duration, e1: EffectRef, e2: EffectRef, e3: EffectRef)(
-      handler: PhysicalCtx[e1.Key | e2.Key | e3.Key] ?-> Unit
+  protected inline def watchdog(timeout: Duration, e1: Action[?], e2: Action[?], e3: Action[?])(
+      handler: ClockCtx[e1.Key | e2.Key | e3.Key] ?-> Unit
   )(using n: ValName): Watchdog =
     watchdogWith(
       n.value,
@@ -1072,12 +1074,12 @@ abstract class Reactor extends caps.Pure:
       Vector(e1, e2, e3),
       Body.Imperative(
         c => handler(using c),
-        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key | e3.Key] ?-> Unit](handler, Vector(e1, e2, e3))
+        BodyCheck.inspectHandler[ClockCtx[e1.Key | e2.Key | e3.Key] ?-> Unit](handler, Vector(e1, e2, e3))
       )
     )
 
-  protected inline def watchdogNamed(name: String, timeout: Duration, e1: EffectRef, e2: EffectRef, e3: EffectRef)(
-      handler: PhysicalCtx[e1.Key | e2.Key | e3.Key] ?-> Unit
+  protected inline def watchdogNamed(name: String, timeout: Duration, e1: Action[?], e2: Action[?], e3: Action[?])(
+      handler: ClockCtx[e1.Key | e2.Key | e3.Key] ?-> Unit
   ): Watchdog =
     watchdogWith(
       name,
@@ -1085,12 +1087,12 @@ abstract class Reactor extends caps.Pure:
       Vector(e1, e2, e3),
       Body.Imperative(
         c => handler(using c),
-        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key | e3.Key] ?-> Unit](handler, Vector(e1, e2, e3))
+        BodyCheck.inspectHandler[ClockCtx[e1.Key | e2.Key | e3.Key] ?-> Unit](handler, Vector(e1, e2, e3))
       )
     )
 
-  protected inline def watchdog(timeout: Duration, e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef)(
-      handler: PhysicalCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit
+  protected inline def watchdog(timeout: Duration, e1: Action[?], e2: Action[?], e3: Action[?], e4: Action[?])(
+      handler: ClockCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit
   )(using n: ValName): Watchdog =
     watchdogWith(
       n.value,
@@ -1098,12 +1100,12 @@ abstract class Reactor extends caps.Pure:
       Vector(e1, e2, e3, e4),
       Body.Imperative(
         c => handler(using c),
-        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit](handler, Vector(e1, e2, e3, e4))
+        BodyCheck.inspectHandler[ClockCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit](handler, Vector(e1, e2, e3, e4))
       )
     )
 
-  protected inline def watchdogNamed(name: String, timeout: Duration, e1: EffectRef, e2: EffectRef, e3: EffectRef, e4: EffectRef)(
-      handler: PhysicalCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit
+  protected inline def watchdogNamed(name: String, timeout: Duration, e1: Action[?], e2: Action[?], e3: Action[?], e4: Action[?])(
+      handler: ClockCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit
   ): Watchdog =
     watchdogWith(
       name,
@@ -1111,7 +1113,7 @@ abstract class Reactor extends caps.Pure:
       Vector(e1, e2, e3, e4),
       Body.Imperative(
         c => handler(using c),
-        BodyCheck.inspectHandler[PhysicalCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit](handler, Vector(e1, e2, e3, e4))
+        BodyCheck.inspectHandler[ClockCtx[e1.Key | e2.Key | e3.Key | e4.Key] ?-> Unit](handler, Vector(e1, e2, e3, e4))
       )
     )
 

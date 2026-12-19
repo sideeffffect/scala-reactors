@@ -9,19 +9,17 @@ import reactors.tools.{LfProgram, ScalaGenerator}
 /** Programs of `features/033-safe-dsl`. */
 object SafeDslSteps:
 
-  /** Keeps the context of its startup reaction and writes through it at 1 ms (`keep = true`), or
-    * writes through the context of the 1 ms reaction (`keep = false`). A test without capture
-    * checking: with it, keeping the context does not compile.
+  /** Keeps a closure over the context of its startup reaction and calls it at 1 ms (`keep = true`),
+    * or writes through the context of the 1 ms reaction (`keep = false`). A test without capture
+    * checking: with it, keeping the closure does not compile. The context itself cannot be kept as
+    * a value (`BodyCheck`), a closure can.
     */
   final class Keeper(keep: Boolean) extends Reactor:
-    private var kept: Option[Ctx[Nothing]] = None
+    private var later: Option[() => Unit] = None
     val t = timer(1.ms)
     val out = output[Int]
-    reaction(startup).effects(out) { kept = Some(summon[Ctx[Nothing]]) }
-    reaction(t).effects(out) {
-      val c = if keep then kept.getOrElse(summon[Ctx[Nothing]]) else summon[Ctx[Nothing]]
-      c.rc.write(out, 1)
-    }
+    reaction(startup).effects(out) { later = Some(() => out.set(1)) }
+    reaction(t).effects(out) { if keep then later.foreach(_()) else out.set(1) }
 
   /** A startup reaction with a dynamic effect list (`out` or nothing) that writes `out`. */
   final class DynamicWriter(declare: Boolean) extends Reactor:
@@ -73,7 +71,7 @@ trait SafeDslSteps extends World:
        |""".stripMargin
 
   Given(
-    """a reactor that keeps the context of its startup reaction and writes through it at 1 ms"""
+    """a reactor that keeps a closure over the context of its startup reaction and calls it at 1 ms"""
   ) { () =>
     program = Some(() => Keeper(keep = true))
   }
@@ -121,6 +119,8 @@ trait SafeDslSteps extends World:
   ) { () =>
     program = Some(() => SharedArray())
   }
+
+  Given("""the plain source:""") { (text: String) => source = s"import reactors.*\n\n$text\n" }
 
   Given("""the capture-checked source:""") { (text: String) =>
     source = withImports("captureChecking", text)

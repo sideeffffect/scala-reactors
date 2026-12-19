@@ -18,12 +18,13 @@ trait Ctx[-E] extends caps.SharedCapability:
 
   private[reactors] def rc: ReactionContext
 
-/** The context of a body that may read physical time: a reaction declared with `withPhysicalTime`
-  * (or `physicalReaction`), and deadline, tardy and watchdog handlers (physical time triggers them
-  * anyway).
+/** The context of a body that may read the physical clock but has no deadline: a watchdog handler
+  * (physical time triggers it anyway). It has no `checkDeadline` or `updateDeadline`, and the
+  * handler's effects are actions only (`Reactor.watchdog`), so a port write, a mode switch or a
+  * watchdog start does not compile in a handler.
   */
 @caps.assumeSafe
-trait PhysicalCtx[-E] extends Ctx[E]:
+trait ClockCtx[-E] extends Ctx[E]:
 
   /** Physical time (ns since epoch) when the reaction started. */
   def physicalTime: Long
@@ -33,6 +34,12 @@ trait PhysicalCtx[-E] extends Ctx[E]:
 
   /** LF `lf_sleep(d)`: the body takes `d` more physical time. */
   def sleep(d: Duration): Unit
+
+/** The context of a body that may read physical time: a reaction declared with `withPhysicalTime`
+  * (or `physicalReaction`), and deadline and tardy handlers (physical time triggers them anyway).
+  */
+@caps.assumeSafe
+trait PhysicalCtx[-E] extends ClockCtx[E]:
 
   /** LF `lf_check_deadline(self, invoke)`: true if physical time is now past the tag plus the
     * deadline of this reaction; then, with `invokeHandler`, the deadline handler runs at once.

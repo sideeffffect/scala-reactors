@@ -1018,6 +1018,21 @@
 ## [2026-12-08] lint | checked exceptions: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: 013, 023 and 033 docs name the new rules; the safe-mode article now records that safe mode does not close `unsafeExceptions`; the Mill stale-macro gotcha is in project-setup.
 
+## [2026-12-19] learn | context escape closed at compile time; watchdog handlers get `ClockCtx` (E53-E59)
+- Raw: raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, project/allium-features.md, index.md.
+
+## [2026-12-19] lint | context escape and ClockCtx: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: no article still says watchdog handlers get `PhysicalCtx`; 014 and 033 docs name the new rules; the mode-effect deviation of watchdog handlers is now listed in 014 and 033; the old layer-0 note (run-time close) stays as history.
+
+## [2026-12-19] ingest | capture checking sources: reference pages (basics, classes, polymorphism members, advanced, checked exceptions, mutability delta), compiler path tests, Capturing Types (TOPLAS 2023), Degrees of Separation (OOPSLA 2024), What's in the Box (2025), System Capybara (2026)
+- Raw: raw/scala/2026-12-19-scala3-ref-cc-*.md, raw/scala/2026-12-19-scala3-tests-path-capabilities.md, raw/scala/2023-11-01-toplas-capturing-types.md, raw/scala/2024-04-29-oopsla-degrees-of-separation.md, raw/scala/2025-09-09-arxiv-whats-in-the-box-capless.md, raw/scala/2026-07-10-arxiv-system-capybara-separation.md. Compiled into scala/ports-as-capabilities.md.
+
+## [2026-12-19] learn | ports as capabilities: research prototype `capports` (E80-E95)
+- Raw: raw/scala/2026-12-19-ports-as-capabilities-experiments.md. New: scala/ports-as-capabilities.md. Updated: scala/safe-mode-and-capture-checking.md, project/safe-scala-for-reactors.md (See Also), index.md. Decision: research module, not a feature (no Allium spec).
+
+## [2026-12-19] lint | ports as capabilities: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: new article linked from two articles and the index; verdicts cite experiment numbers; no contradiction with E25 (inferred effect sets widen) — E87 repeats it for capture-set parameters.
+
 ## [2026-12-19] learn | separation checking in the engine: probes, Dag (E70-E73)
 - Raw: raw/scala/2026-12-19-engine-separation-checking.md. Created: scala/engine-separation-checking.md. Updated: index.md.
 

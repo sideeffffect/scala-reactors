@@ -231,7 +231,8 @@ class CompileChecksSuite extends munit.FunSuite:
           |class LeakCtx extends Reactor:
           |  val in = input[Int]
           |  val box = state[$tpe](None)
-          |  reaction(in) { box.set(Some(summon[Ctx[Nothing]])) }
+          |  def grab(using c: Ctx[Nothing]): Ctx[Nothing]^{c} = c
+          |  reaction(in) { box.set(Some(grab)) }
           |""".stripMargin),
         "cannot flow"
       )
@@ -256,7 +257,8 @@ class CompileChecksSuite extends munit.FunSuite:
         |class K extends Reactor:
         |  val in = input[Int]
         |  val box = state[Option[Ctx[Nothing]]](None)
-        |  reaction(in)(()).deadline(1.ms)(box.set(Some(summon[Ctx[Nothing]])))
+        |  def grab(using c: Ctx[Nothing]): Ctx[Nothing]^{c} = c
+        |  reaction(in)(()).deadline(1.ms)(box.set(Some(grab)))
         |""".stripMargin),
       "cannot flow"
     )
@@ -268,10 +270,112 @@ class CompileChecksSuite extends munit.FunSuite:
         |class K extends Reactor:
         |  val in = input[Int]
         |  var kept: Option[Ctx[Nothing]^] = None
-        |  reaction(in) { kept = Some(summon[Ctx[Nothing]]) }
+        |  def grab(using c: Ctx[Nothing]): Ctx[Nothing]^{c} = c
+        |  reaction(in) { kept = Some(grab) }
         |""".stripMargin),
       "cannot flow"
     )
+  }
+
+  private def plain(body: String): String = s"import reactors.*\n\n$body\n"
+
+  for (label, stmt) <- Seq(
+      "stored in a field" -> "kept = Some(summon[Ctx[Nothing]])",
+      "bound to a local" -> "{ val c = summon[Ctx[Nothing]]; kept = None }",
+      "passed as an explicit argument" -> "keep(summon[Ctx[Nothing]])"
+    )
+  do
+    test(s"without capture checking, the context cannot be $label") {
+      rejects(
+        plain(s"""
+          |class K extends Reactor:
+          |  val in = input[Int]
+          |  var kept: Option[Ctx[Nothing]] = None
+          |  def keep(c: Ctx[Nothing]): Unit = kept = Some(c)
+          |  reaction(in) { $stmt }
+          |""".stripMargin),
+        "reaction context used as a value"
+      )
+    }
+
+  test("without capture checking, the context works as a using argument and a receiver") {
+    accepts(plain("""
+      |class K extends Reactor:
+      |  val in = input[Int]
+      |  val out = output[Int]
+      |  def helper(x: Long)(using Ctx[out.type]): Unit = out.set(x.toInt)
+      |  reaction(in).effects(out) {
+      |    List(1, 2).foreach(x => out.set(x))
+      |    helper(summon[Ctx[Nothing]].tag.microstep)
+      |    if elapsed.isPositive then requestStop()
+      |  }
+      |""".stripMargin))
+  }
+
+  for (label, src) <- Seq(
+      "an Executor in safe mode" -> safe("""
+        |class K(ex: java.util.concurrent.Executor) extends Reactor:
+        |  val in = input[Int]
+        |  val out = output[Int]
+        |  reaction(in).effects(out) { ex.execute(() => out.set(1)) }
+        |""".stripMargin),
+      "a ThreadPoolExecutor (an override)" -> Compile.checked("""
+        |class K(ex: java.util.concurrent.ThreadPoolExecutor) extends Reactor:
+        |  val in = input[Int]
+        |  val out = output[Int]
+        |  reaction(in).effects(out) { ex.execute(() => out.set(1)) }
+        |""".stripMargin),
+      "a Future" -> Compile.checked("""
+        |import scala.concurrent.*
+        |class K(ec: ExecutionContext) extends Reactor:
+        |  val in = input[Int]
+        |  val out = output[Int]
+        |  reaction(in).effects(out) { val _ = Future(out.set(1))(using ec) }
+        |""".stripMargin)
+    )
+  do
+    test(s"a body cannot hand a closure over the context to $label") {
+      rejects(src, "runs code on another thread")
+    }
+
+  test("a watchdog handler cannot update a deadline") {
+    rejects(
+      safe("""
+        |class K extends Reactor:
+        |  val w = watchdog(1.ms)(updateDeadline(1.ms))
+        |""".stripMargin),
+      "No given instance of type reactors.PhysicalCtx"
+    )
+  }
+
+  for (label, decl, effect) <- Seq(
+      ("a port", "val out = output[Int]", "out"),
+      ("a mode transition", "val m = mode", "m.reset"),
+      ("a watchdog", "val v = watchdog(1.ms)(())", "v")
+    )
+  do
+    test(s"a watchdog handler cannot name $label as its effect") {
+      rejects(
+        safe(s"""
+          |class K extends Reactor:
+          |  $decl
+          |  val w = watchdog(1.ms, $effect)(())
+          |""".stripMargin),
+        "Required: reactors.Action"
+      )
+    }
+
+  test("a watchdog handler reads the clock and state, schedules its action and stops") {
+    accepts(safe("""
+      |class K extends Reactor:
+      |  val a = logicalAction[Int]()
+      |  val n = state(0)
+      |  val w = watchdog(1.ms, a) {
+      |    n.update(_ + 1)
+      |    a.schedule(n.get)
+      |    if (physicalNow - physicalTime).isPositive then requestStop()
+      |  }
+      |""".stripMargin))
   }
 
   test("scala.util.Random in a reaction body does not compile") {
@@ -317,7 +421,7 @@ class CompileChecksSuite extends munit.FunSuite:
         |  val out = output[PhysicalTime]
         |  reaction(t).effects(out) { out.set(physicalNow) }
         |""".stripMargin),
-      "PhysicalCtx"
+      "ClockCtx"
     )
   }
 
@@ -328,7 +432,7 @@ class CompileChecksSuite extends munit.FunSuite:
         |  val t = timer()
         |  reaction(t) { sleep(1.ms) }
         |""".stripMargin),
-      "PhysicalCtx"
+      "ClockCtx"
     )
   }
 
