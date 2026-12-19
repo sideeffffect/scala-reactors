@@ -4,9 +4,22 @@
 -- Sources: LF handbook "Reactions", "Inputs and Outputs", "Parameters and State Variables",
 -- "Composing Reactors" (raw/lingua-franca/lf-handbook-reactions.md, ...); Lohstroh 2020 thesis
 -- ch. 2 (reactions, the nine principles); Lohstroh et al. CyPhy 2019 §3.
--- Implementation: modules/core/src/reactors/Model.scala `Reactor`, `Reaction`, `ReactionBuilder`,
--- `State`, `Body`; Context.scala `ReactionContext`, `View`, `Effects`; Engine.scala `Ctx`
--- (access checks), `commit`; Meta.scala `SourceText`, `Code`.
+-- Implementation: modules/core/src/reactors/cap/Reactor.scala `reaction`, `dynamicReaction`, `state`;
+-- cap/Builders.scala `ReactionBuilder` (`reads`, `writes`, explicit capture set), `DynamicBuilder`;
+-- cap/Elements.scala `State`, `State.Of`; Model.scala `Reactor`, `Reaction`, `State`, `Body`;
+-- Context.scala `ReactionContext`, `View`, `Effects`; Engine.scala `Ctx` (access checks of
+-- dynamic reactions), `commit`; Meta.scala `SourceText`, `Code`.
+-- Deviations from upstream (argued in docs/features/002-reactions.md):
+--   1. Static and dynamic reactions. A static reaction (builder and body in a capture-checked
+--      source) may use only what it declares: an undeclared access is a compile error
+--      (StaticAccessCheckedAtCompileTime). LF scopes the body in the generated code, so an
+--      undeclared port is usually a target-compiler error too, but `self` state is not checked. A
+--      dynamic reaction (`dynamicReaction`, programs built from data) is checked at run time
+--      (ReactionReadsPort, ReactionWritesPort, ReactionWritesState).
+--   2. State is declared per reaction (`reads(s)`, `writes(s)`); in LF every reaction of a reactor
+--      may read and write all of its state. The declarations give each reaction a footprint, so
+--      separate reactions of one reactor may share a level (004 PriorityEdgeRelaxed). The LF
+--      generator infers them from the body, so LF files stay as upstream.
 
 ------------------------------------------------------------
 -- External Entities
@@ -16,6 +29,11 @@
 external entity Tag {
     time: Integer
     microstep: Integer
+}
+
+-- A Scala source with reactors (see 034-safe-dsl).
+external entity Source {
+    name: String
 }
 
 -- A port of a reactor (see 003-connections). Timers, actions and `startup`/`shutdown` are triggers
@@ -54,6 +72,13 @@ entity Reaction {
     sources: Set<Port>
     effects: Set<Port>
     kind: imperative | pure
+    -- static: `reaction(...)` in a capture-checked source, checked by the compiler; dynamic:
+    -- `dynamicReaction()`, its declarations are values, checked by the engine at run time.
+    checking: static | dynamic
+    -- The state it declares: `reads(s)` (read only) and `writes(s)` (read and write). A dynamic
+    -- reaction declares none and may use all state of its reactor.
+    reads_state: Set<StateVariable>
+    writes_state: Set<StateVariable>
     -- What the body computes from its inputs and state (equal for equal behaviour).
     behaviour: String
     -- The body as written, without outer braces and common indentation.
@@ -71,6 +96,13 @@ entity StateVariable {
     type_name: String
     initial_source: String
     value: String
+}
+
+-- The result of compiling a source: accepted, or rejected with an error.
+entity Compilation {
+    source: Source
+    accepted: Boolean
+    error: String
 }
 
 -- One run of a reaction at a tag. `position` is its place in the order of the tag.
@@ -100,7 +132,7 @@ entity PortWrite {
 
 -- A declared reaction gets the next index of its reactor; its body source is kept for tools.
 rule ReactionDeclared {
-    when: ReactionDeclaredIn(owner, label, triggers, sources, effects, kind, behaviour, written_body)
+    when: ReactionDeclaredIn(owner, label, triggers, sources, effects, kind, checking, reads_state, writes_state, behaviour, written_body)
     ensures: Reaction.created(
         owner: owner,
         index: owner.reactions.count + 1,
@@ -109,6 +141,9 @@ rule ReactionDeclared {
         sources: sources,
         effects: effects,
         kind: kind,
+        checking: checking,
+        reads_state: reads_state,
+        writes_state: writes_state,
         behaviour: behaviour,
         body_source: strip_braces_and_indentation(written_body)
     )
@@ -147,18 +182,19 @@ rule ReactionTriggered {
     )
 }
 
--- A reaction reads only declared ports: its triggers, sources and effects. An undeclared read is
--- an error that fails the run. In a static reaction an undeclared read is a compile error already
--- (034 UndeclaredReadRejected, capture checking); this rule is the run-time check of dynamic
--- reactions.
+-- A reaction reads only declared ports: its triggers, sources and effects. Static form: an
+-- undeclared read does not compile (StaticAccessCheckedAtCompileTime), so a static reaction never
+-- reaches the failure of this rule and the engine skips the check for it. Dynamic form: the engine
+-- checks each read; an undeclared read fails the run ("which it does not declare").
 rule ReactionReadsPort {
     when: ReactionReads(execution, port)
     requires: port in execution.reaction.readable
     ensures: ReadAnswered(execution: execution, port: port, value: port.value)
 }
 
--- A reaction writes only its declared effects. The port is then present at the tag. An undeclared
--- write is a compile error (034 UndeclaredEffectRejected) unless the reaction is dynamic.
+-- A reaction writes only its declared effects. The port is then present at the tag. Static form:
+-- an undeclared write does not compile (StaticAccessCheckedAtCompileTime). Dynamic form: an
+-- undeclared write fails the run ("not among its effects").
 rule ReactionWritesPort {
     when: ReactionWrites(execution, port, value)
     requires: port in execution.reaction.effects
@@ -166,13 +202,44 @@ rule ReactionWritesPort {
     ensures: port.value = value
 }
 
--- A reaction reads and writes only the state of its own reactor. In a static reaction this is a
--- compile error already (034 ForeignStateRejected); this rule is the run-time check of dynamic
--- reactions (also a helper method that hides the use from BodyCheck).
+-- A reaction reads and writes only the state of its own reactor. Static form: `reads`/`writes` of
+-- another reactor's state do not compile (ForeignStateDeclarationRejected), and a use of undeclared
+-- state neither (StaticAccessCheckedAtCompileTime). Dynamic form: `BodyCheck` rejects `child.count`
+-- in the body; a helper method hides it, so the engine checks the owner at run time ("writes
+-- state").
 rule ReactionWritesState {
     when: ReactionSetsState(execution, state, value)
     requires: state.owner = execution.reaction.owner
     ensures: state.value = value
+}
+
+-- The static form of ReactionReadsPort, ReactionWritesPort and ReactionWritesState: the body of a
+-- static reaction is a context function whose capture set is what the builder declares (triggers
+-- and sources read-only, effects in full, `reads` state read-only, `writes` state in full). A use of
+-- any other port, action, state or element of its reactor, also through a helper that takes it as
+-- an argument, is a capture-checking error. Same check as 034 UndeclaredReadRejected,
+-- UndeclaredEffectRejected, ForeignStateRejected.
+rule StaticAccessCheckedAtCompileTime {
+    when: Compiled(source)
+    requires: static_body_uses_undeclared_element(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "is not included in the allowed capture set")
+}
+
+-- State declared with `reads(s)` is read-only in the body: a write (`set`, `update`, `modify`) is a
+-- call of an update method on a read-only capability.
+rule ReadOnlyStateWriteRejected {
+    when: Compiled(source)
+    requires: static_body_writes_state_declared_reads(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "is not included in the allowed capture set")
+}
+
+-- `reads` and `writes` take only state of the declaring reactor: a state value carries its owner
+-- type (`State.Of[T, R]`, `State[?] { type Owner = R }`), and the builder requires the owner to be
+-- the reactor that declares the reaction.
+rule ForeignStateDeclarationRejected {
+    when: Compiled(source)
+    requires: declares_state_of_another_reactor(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "type Owner =")
 }
 
 -- An exception in a reaction body fails the run, unless a supervisor handles the fault
@@ -187,7 +254,10 @@ rule FailingReactionFailsRun {
 -- Invariants
 ------------------------------------------------------------
 
--- Reactions of one reactor never overlap. At one tag they run in declaration order.
+-- At one tag, the reactions of one reactor take effect in declaration order: `position` is the
+-- place of the reaction's commit in the tag. Reactions whose footprints interfere never overlap.
+-- Two reactions with a relaxed priority edge (004 PriorityEdgeRelaxed) may run in parallel; their
+-- footprints are separate and the engine commits them in declaration order.
 invariant ReactionsOfOneReactorRunInDeclarationOrder {
     for a in ReactionExecutions:
         for b in ReactionExecutions:

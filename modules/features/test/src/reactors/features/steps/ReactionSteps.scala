@@ -96,15 +96,13 @@ trait ReactionSteps extends World:
     Steps.equal(run.valuesOf("main.log").map(_._2), Vector(s), "what the reaction read")
   }
 
-  // A static reaction of the capability DSL that breaks a rule does not compile: the step proves
-  // it with the compiler, then runs the dynamic form, which the engine checks at run time.
+  // The static form of these rules is a compile error (scenarios of rule
+  // StaticAccessCheckedAtCompileTime); the engine checks the dynamic form at run time.
   Given("""a reaction that reads a port it does not declare""") { () =>
-    Steps.rejected(badReadStatic, "is not included in the allowed capture set")
     program = Some(() => BadRead())
   }
 
   Given("""a reaction that writes a port that is not among its effects""") { () =>
-    Steps.rejected(badWriteStatic, "is not included in the allowed capture set")
     program = Some(() => BadWrite())
   }
 
@@ -117,7 +115,6 @@ trait ReactionSteps extends World:
   }
 
   Given("""a reaction that writes the state of its child counter""") { () =>
-    Steps.rejected(stateThiefStatic, "StateThief.this")
     program = Some(() => StateThief())
   }
 

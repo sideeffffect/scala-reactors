@@ -43,7 +43,7 @@ Feature: Reactions
     And the reaction read "startup, absent, 5"
 
   @obligation:rule-failure.ReactionReadsPort.1
-  Scenario: rule ReactionReadsPort — reading an undeclared port fails the run
+  Scenario: rule ReactionReadsPort — in a dynamic reaction, reading an undeclared port fails the run
     Given a reaction that reads a port it does not declare
     When the program runs in fast mode with timeout 10 ms
     Then the reaction error of the run contains "which it does not declare"
@@ -55,7 +55,7 @@ Feature: Reactions
     Then the run writes 7 to port "main.out" at the tags (0 ms, 0)
 
   @obligation:rule-failure.ReactionWritesPort.1
-  Scenario: rule ReactionWritesPort — writing a port that is not an effect fails the run
+  Scenario: rule ReactionWritesPort — in a dynamic reaction, writing a port that is not an effect fails the run
     Given a reaction that writes a port that is not among its effects
     When the program runs in fast mode with timeout 10 ms
     Then the reaction error of the run contains "not among its effects"
@@ -67,10 +67,91 @@ Feature: Reactions
     Then the run writes 1, 2, 3, 4 to port "main.c.out" at the tags (0 s, 0), (1 s, 0), (2 s, 0), (3 s, 0)
 
   @obligation:rule-failure.ReactionWritesState.1
-  Scenario: rule ReactionWritesState — a reaction cannot write the state of another reactor
+  Scenario: rule ReactionWritesState — a dynamic reaction cannot write the state of another reactor through a helper
     Given a reaction that writes the state of its child counter
     When the program runs in fast mode with timeout 10 ms
     Then the reaction error of the run contains "writes state"
+
+  @obligation:rule-success.StaticAccessCheckedAtCompileTime @obligation:rule-entity-creation.StaticAccessCheckedAtCompileTime.1
+  Scenario: rule StaticAccessCheckedAtCompileTime — a static reaction that reads a port it does not declare does not compile
+    Given the capture-checked source:
+      """
+      final class BadRead extends Reactor:
+        val in: Input[Int]^ = input[Int]
+        val out: Output[Int]^ = output[Int]
+        reaction(startup).effects(out)(out.set(in.getOption.getOrElse(0)))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Reference `BadRead.this.in.rd` is not included in the allowed capture set"
+
+  @obligation:rule-success.StaticAccessCheckedAtCompileTime
+  Scenario: rule StaticAccessCheckedAtCompileTime — a static reaction that writes a port that is not an effect does not compile
+    Given the capture-checked source:
+      """
+      final class BadWrite extends Reactor:
+        val out: Output[Int]^ = output[Int]
+        reaction(startup)(out.set(1))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Reference `BadWrite.this.out` is not included in the allowed capture set"
+
+  @obligation:rule-success.StaticAccessCheckedAtCompileTime
+  Scenario: rule StaticAccessCheckedAtCompileTime — a static reaction that uses state it does not declare does not compile, also through a helper
+    Given the capture-checked source:
+      """
+      final class Hidden extends Reactor:
+        val out: Output[Int]^ = output[Int]
+        val n: State.Of[Int, this.type]^ = state(0)
+        reaction(startup).effects(out)(out.set(Hidden.twice(n)))
+
+      object Hidden:
+        def twice(s: State[Int]^)(using Ctx): Int = s.get * 2
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Reference `Hidden.this.n` is not included in the allowed capture set"
+
+  @obligation:rule-success.ReadOnlyStateWriteRejected @obligation:rule-entity-creation.ReadOnlyStateWriteRejected.1
+  Scenario: rule ReadOnlyStateWriteRejected — a reaction that declares reads(n) cannot write n
+    Given the capture-checked source:
+      """
+      final class ReadsOnly extends Reactor:
+        val n: State.Of[Int, this.type]^ = state(0)
+        reaction(startup).reads(n)(n.set(1))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Reference `ReadsOnly.this.n` is not included in the allowed capture set"
+
+  @obligation:rule-success.ForeignStateDeclarationRejected @obligation:rule-entity-creation.ForeignStateDeclarationRejected.1
+  Scenario: rule ForeignStateDeclarationRejected — a reaction cannot declare the state of its child
+    Given the capture-checked source:
+      """
+      final class Counter extends Reactor:
+        val count: State.Of[Int, this.type]^ = state(0)
+
+      final class StateThief extends Reactor:
+        val c: Counter^ = child(Counter())
+        reaction(startup).writes(c.count)(c.count.set(5))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "type Owner = (StateThief.this : StateThief)"
+
+  @obligation:rule-failure.StaticAccessCheckedAtCompileTime.1 @obligation:rule-failure.ReadOnlyStateWriteRejected.1 @obligation:rule-failure.ForeignStateDeclarationRejected.1
+  Scenario: rule StaticAccessCheckedAtCompileTime, ReadOnlyStateWriteRejected, ForeignStateDeclarationRejected — a reaction that uses only what it declares compiles
+    Given the capture-checked source:
+      """
+      final class Declared extends Reactor:
+        val in: Input[Int]^ = input[Int]
+        val src: Input[Int]^ = input[Int]
+        val out: Output[Int]^ = output[Int]
+        val seen: State.Of[Int, this.type]^ = state(0)
+        val total: State.Of[Int, this.type]^ = state(0)
+        reaction(in).sources(src).effects(out).reads(seen).writes(total) {
+          total.update(_ + in.get + src.getOption.getOrElse(0) + seen.get)
+          out.set(total.get)
+        }
+      """
+    When the source is compiled
+    Then it compiles without errors
 
   @obligation:rule-success.FailingReactionFailsRun
   Scenario: rule FailingReactionFailsRun — an exception in a reaction fails the run

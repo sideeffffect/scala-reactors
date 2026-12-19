@@ -48,36 +48,21 @@ object ReactionStepsPrograms:
       log.set(s"$s, ${in.getOption.fold("absent")(_.toString)}, ${out.get}")
     }
 
-  /** Reads `in` without declaring it. A static reaction is a compile error ([[badReadStatic]]);
-    * this dynamic one is checked by the engine at run time.
+  /** Reads `in` without declaring it. A static reaction is a compile error (002
+    * StaticAccessCheckedAtCompileTime); this dynamic one is checked by the engine at run time.
     */
   final class BadRead extends Reactor:
     val in: Input[Int]^ = input[Int]
     val out: Output[Int]^ = output[Int]
     dynamicReaction().trigger(startup).effect(out)(out.set(in.getOption.getOrElse(0)))
 
-  /** [[BadRead]] with a static reaction: rejected by the compiler. */
-  val badReadStatic: String =
-    """final class BadRead extends Reactor:
-      |  val in: Input[Int]^ = input[Int]
-      |  val out: Output[Int]^ = output[Int]
-      |  reaction(startup).effects(out)(out.set(in.getOption.getOrElse(0)))
-      |""".stripMargin
-
-  /** Writes `out` without declaring it: a compile error in a static reaction
-    * ([[badWriteStatic]]); this dynamic one is checked by the engine at run time.
+  /** Writes `out` without declaring it: a compile error in a static reaction (002
+    * StaticAccessCheckedAtCompileTime); this dynamic one is checked by the engine at run time.
     */
   final class BadWrite extends Reactor:
     val in: Input[Int]^ = input[Int]
     val out: Output[Int]^ = output[Int]
     dynamicReaction().trigger(startup)(out.set(1))
-
-  /** [[BadWrite]] with a static reaction: rejected by the compiler. */
-  val badWriteStatic: String =
-    """final class BadWrite extends Reactor:
-      |  val out: Output[Int]^ = output[Int]
-      |  reaction(startup)(out.set(1))
-      |""".stripMargin
 
   final class Writes7 extends Reactor:
     val out: Output[Int]^ = output[Int]
@@ -86,7 +71,7 @@ object ReactionStepsPrograms:
   final class CounterTop extends Reactor:
     val c: Counter^ = child(Counter())
 
-  /** Writes the state of its child. A static reaction is a compile error ([[stateThiefStatic]]),
+  /** Writes the state of its child. A static reaction is a compile error (002 ForeignStateDeclarationRejected),
     * and so is `c.count.set(5)` in a dynamic body (`BodyCheck`); through a helper, which the
     * compiler does not see, the engine checks it at run time.
     */
@@ -96,13 +81,6 @@ object ReactionStepsPrograms:
 
   /** Sets the count of `c` to 5: a helper that hides the state from `BodyCheck`. */
   def poke(c: Counter^)(using Ctx): Unit = c.count.set(5)
-
-  /** [[StateThief]] with a static reaction: rejected by the compiler. */
-  val stateThiefStatic: String =
-    """final class StateThief extends Reactor:
-      |  val c: reactors.Counter^ = child(reactors.Counter())
-      |  reaction(startup).writes(c.count)(c.count.set(5))
-      |""".stripMargin
 
   final class Boom(msg: String) extends Reactor:
     reaction(startup)(throw IllegalStateException(msg))
