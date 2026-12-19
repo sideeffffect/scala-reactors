@@ -97,15 +97,3 @@ final class BankTop extends Reactor:
   val reqs: Requests^ = child(Requests(Vector(3, 0, 2, 1, 0, 4, 0)))
   val bank: DynamicBank[Int, Int]^ = child(DynamicBank[Int, Int](2, Doubling(_)))
   connect(reqs.out, bank.in)
-
-/** Static form of [[Undeclared]]: a mutation that connects into an own output it does not
-  * declare does not compile (phase 3 compile-time proof; the old DSL failed at run time).
-  */
-val undeclaredStatic: String =
-  """class Undeclared extends Reactor:
-    |  val out: Output[Int]^ = output[Int]
-    |  mutation(startup) {
-    |    val w = Mut.create("w", reactors.Worker(1))
-    |    Mut.connect(w.out, out)
-    |  }
-    |""".stripMargin

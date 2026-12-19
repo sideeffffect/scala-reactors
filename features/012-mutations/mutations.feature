@@ -67,7 +67,7 @@ Feature: Mutations
     Then port "main.l.w.out" has the values "1000 at 0 ms, 101 at 0 ms, 102 at 10 ms, 103 at 20 ms"
 
   @obligation:rule-failure.ConnectionAdded.1
-  Scenario: rule ConnectionAdded — an own output as destination must be a declared effect
+  Scenario: rule ConnectionAdded — in a dynamic mutation, an own output as destination must be a declared effect
     Given the mutation program "a mutation that connects a new worker to an own output it does not declare"
     When the program runs in fast mode with timeout 10 ms
     Then the mutation is rejected with an error containing "not among its effects"
@@ -178,3 +178,105 @@ Feature: Mutations
   @obligation:invariant.ReassembleEqualsAssemble
   Scenario: invariant ReassembleEqualsAssemble — for any sequence of structural changes, reassembly equals a full assembly
     Then for any sequence of creates, connects, disconnects and deletes, reassembly equals a full assembly
+
+  @obligation:rule-success.StaticMutationChangesDeclared @obligation:rule-entity-creation.StaticMutationChangesDeclared.1
+  Scenario: rule StaticMutationChangesDeclared — a static mutation that connects a new worker to an own output it does not declare does not compile
+    Given the capture-checked source:
+      """
+      final class Worker(val i: Int) extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        reaction(in).effects(out)(out.set(in.get))
+
+      final class Undeclared extends Reactor:
+        val out: Output[Int]^ = output[Int]
+        mutation(startup) {
+          val w = Mut.create("w", Worker(1))
+          Mut.connect(w.out, out)
+        }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Undeclared.this.out.rd` is not included in the allowed capture set"
+
+  @obligation:rule-success.StaticMutationChangesDeclared
+  Scenario: rule StaticMutationChangesDeclared — a static mutation must declare the child port it connects (stricter than the run-time rule)
+    Given the capture-checked source:
+      """
+      final class Worker(val i: Int) extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        reaction(in).effects(out)(out.set(in.get))
+
+      final class R extends Reactor:
+        val w0: Worker^ = child(Worker(0))
+        mutation(startup) {
+          val w = Mut.create("w", Worker(1))
+          Mut.connect(w0.out, w.in)
+        }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Reference `R.this.w0.out.rd` is not included in the allowed capture set {R.this.startup.rd}"
+
+  @obligation:rule-failure.StaticMutationChangesDeclared.1 @obligation:rule-failure.DeletedReactorConsumed.2
+  Scenario: rule StaticMutationChangesDeclared, DeletedReactorConsumed — a mutation that declares what it changes, wires a created reactor and deletes it last compiles
+    Given the separation-checked source:
+      """
+      final class Worker(val i: Int) extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        reaction(in).effects(out)(out.set(in.get))
+
+      final class R extends Reactor:
+        val w0: Worker^ = child(Worker(0))
+        val old: Worker^ = child(Worker(9))
+        val out: Output[Int]^ = output[Int]
+        mutation(startup).effects(out).changes(w0.out, old) {
+          val w = Mut.create("w", Worker(1))
+          Mut.connect(w0.out, w.in)
+          Mut.connect(w.out, out)
+          Mut.deleteChild(old)
+          Mut.delete(w)
+        }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.DeletedReactorConsumed @obligation:rule-entity-creation.DeletedReactorConsumed.1
+  Scenario: rule DeletedReactorConsumed — a deleted reactor cannot be used afterwards
+    Given the separation-checked source:
+      """
+      final class Worker(val i: Int) extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        reaction(in).effects(out)(out.set(in.get))
+
+      final class R extends Reactor:
+        val w0: Worker^ = child(Worker(0))
+        mutation(startup).changes(w0.out) {
+          val w = Mut.create("w", Worker(1))
+          Mut.delete(w)
+          Mut.connect(w0.out, w.in)
+        }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Illegal access to w.in.rd, which was passed as a consume parameter to method delete"
+
+  @obligation:rule-failure.DeletedReactorConsumed.1
+  Scenario: rule DeletedReactorConsumed — without separation checking, a use after delete compiles
+    Given the capture-checked source:
+      """
+      final class Worker(val i: Int) extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        reaction(in).effects(out)(out.set(in.get))
+
+      final class R extends Reactor:
+        val w0: Worker^ = child(Worker(0))
+        mutation(startup).changes(w0.out) {
+          val w = Mut.create("w", Worker(1))
+          Mut.delete(w)
+          Mut.connect(w0.out, w.in)
+        }
+      """
+    When the source is compiled
+    Then it compiles without errors

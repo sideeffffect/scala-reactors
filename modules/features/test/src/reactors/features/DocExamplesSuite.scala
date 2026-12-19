@@ -51,7 +51,6 @@ class DocExamplesSuite extends munit.FunSuite:
     "007-physical-actions",
     "009-deadlines",
     "010-modes",
-    "012-mutations",
     "013-supervision",
     "014-watchdogs",
     "015-enclaves",

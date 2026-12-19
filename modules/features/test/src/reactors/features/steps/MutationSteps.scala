@@ -122,13 +122,6 @@ trait MutationSteps extends World:
   )
 
   Given("""the mutation program {string}""") { (name: String) =>
-    // Phase 3: the static form of an undeclared connection does not compile; the dynamic form
-    // (below) is still rejected at run time.
-    if name == "a mutation that connects a new worker to an own output it does not declare" then
-      Steps.rejected(
-        undeclaredStatic,
-        "Undeclared.this.out.rd` is not included in the allowed capture set"
-      )
     program = Some(programs.getOrElse(name, throw AssertionError(s"unknown program: $name")))
   }
 

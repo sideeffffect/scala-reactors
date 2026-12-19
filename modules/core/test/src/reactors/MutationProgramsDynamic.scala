@@ -35,7 +35,8 @@ final class Rewire extends CReactor:
   }
 
 /** Connects a new worker to an own output without declaring it: a dynamic mutation, which the
-  * engine rejects at run time. The static form does not compile ([[undeclaredStatic]]).
+  * engine rejects at run time. The static form does not compile (012
+  * StaticMutationChangesDeclared).
   */
 final class Undeclared extends CReactor:
   val out: cap.Output[Int] = output[Int]
