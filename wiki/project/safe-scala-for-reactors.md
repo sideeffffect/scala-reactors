@@ -262,7 +262,8 @@ Both are extensions in `Ownership.scala` (separation checking in `Model.scala` r
 `var`s). Generated LF code imports `separationChecking`. 033 rules `ReceivedMessageIsReadOnly`,
 `UseAfterGiveRejected`, `TakeGivesPrivateCopy`. Limits: explicit field types for mutable message
 ports; a pure body cannot read an element of a received array (use `take`); `set` of a mutable
-value is not checked.
+value is not checked. All three still hold on the nightly 3.11.0-RC1-bin-20261218
+([N7](../../raw/scala/2026-12-19-nightly-compiler-probes.md)).
 
 Checked exceptions ([E48](../../raw/scala/2026-12-08-mutctx-and-canthrow-experiments.md),
 [E49-E51](../../raw/scala/2026-12-08-throws-builder-experiments.md)): owner decisions 2026-12-08:

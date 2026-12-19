@@ -1,7 +1,7 @@
 # Separation Checking in the Engine (status 2026-12)
 
 > Sources: first-hand compile experiments (3.10.1), 2026-12-19
-> Raw: [Engine separation checking experiments](../../raw/scala/2026-12-19-engine-separation-checking.md)
+> Raw: [Engine separation checking experiments](../../raw/scala/2026-12-19-engine-separation-checking.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
 
 ## Overview
 
@@ -72,6 +72,21 @@ From [E75](../../raw/scala/2026-12-19-engine-separation-checking.md):
   ([E77](../../raw/scala/2026-12-19-engine-separation-checking.md)).
 - An inner `SharedCapability` class (a reaction context) cannot reference an outer `Mutable`
   object with a tracked exclusive field, nor hold a `Mutable` field ([E77](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+
+## Nightly compiler (3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY)
+
+From [N2, N6, N7](../../raw/scala/2026-12-19-nightly-compiler-probes.md):
+
+- `core` does **not** compile: 88 errors (86 in `Engine.scala`, 2 in `Model.scala`). Main
+  cause: "update classes": an inner class or lambda of a `Mutable` class is read-only toward its
+  owner unless it is an `update class` (57 errors in `Scheduler.Ctx`/`HandlerCtx`); a plain
+  `private def` that writes an `Array` field is now rejected (16); arrays with a `.rd` capture
+  do not pass to pure `Array` parameters (`toVector`, `forall(done)`; 10).
+- Fixed: lambdas over read-only `Mutable` elements (`runs.map(_.peek)`, `opt.map(...)`)
+  compile. So the E78 reason to keep `FederateLink.scala` unchecked may be gone (not retried:
+  `core` must compile first).
+- Unchanged: storing a read-only parameter in a field still needs the capset variable; `set` of a
+  local mutable array is still not checked.
 
 ## Status per file
 
