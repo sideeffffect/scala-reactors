@@ -979,3 +979,9 @@
 
 ## [2026-12-19] lint | literature examples
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: the new article links the raw sources, the gotchas page and the project setup; `DeadlinesSuite` cites the "JVM warm-up" section, which now exists; the Deflake skill and the gotcha agree (keep the cold first run in race loops, warm up only to measure a deadline).
+
+## [2026-12-19] learn | assembly warnings in examples
+- Width mismatch is a warning in `Assembly` and lfc: deterministic, extra channels unconnected, a silent logic bug. Added `AssemblySuite` to `literature-zio`: every example assembles with no warnings; a check that a mismatch does warn. The LF `Validator` adds only LF-text checks over the same assembly, so it is not run on DSL examples. Updated [Literature Examples](project/literature-examples.md).
+
+## [2026-12-19] lint | assembly warnings
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: consistent with the width notes in [LF Tools](project/lf-tools.md) (validator warns on width mismatch, as upstream).

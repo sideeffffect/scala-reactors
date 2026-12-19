@@ -60,6 +60,15 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
   banks.
 - **Starvation adds a microstep.** `Microsteps` ends at `Tag(0, 5)`: shutdown runs one microstep
   after the last event, as in reactor-c.
+- **What checks an example.** Scala types: port value types. `Assembly.of`, at program start:
+  causality loops, one driver per channel, trigger/source/effect scopes, connection directions,
+  one initial mode, watchdog effects. A write to an undeclared effect fails only when it runs. A
+  width mismatch is only a warning (lfc too): channels pair from the start (`zip`, or repeated
+  for iterated connections) and the rest stay unconnected; deterministic, no crash, but a silent
+  logic bug. `AssemblySuite` (`modules/literature-zio/test/src/literature/AssemblySuite.scala`)
+  requires zero warnings for every example. The LF `Validator` adds only checks of LF text
+  (names, imports, target, time units) on top of the same assembly, so it adds nothing for DSL
+  programs; a construction cycle fails every test at start (stack overflow).
 - **Causality errors are `AssemblyError`**, with the reaction cycle in the message.
 - **Cold JVM.** The first real-time tag was 31 ms late cold, 3 ms warm, and over 100 ms with 12
   JVMs starting at once. Timing suites do a warm-up run and scale times (×4 CAL, ×10 deadlines,

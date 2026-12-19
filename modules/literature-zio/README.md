@@ -66,6 +66,11 @@ flowchart LR
 - **Federations in one JVM.** `Run.federation` runs all federates and the RTI in memory. The start
   tag is 1 s after the last federate is ready, as reactor-c's `DELAY_START`.
 
+- **No assembly warnings.** `AssemblySuite` assembles every program and requires zero errors and
+  zero warnings. A width mismatch is only a warning (as in lfc): its extra channels stay silently
+  unconnected. The Scala types check value types only; assembly checks the reactor rules
+  (causality loops, one driver per port, trigger, source and effect scopes, modes, watchdogs).
+
 ## Not a "feature"
 
 The repository rule "1 feature = 1 Allium spec = 1 document = 1 Gherkin directory" applies to
