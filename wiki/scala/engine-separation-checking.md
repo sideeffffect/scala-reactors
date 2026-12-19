@@ -44,6 +44,19 @@ What it does **not** check in 3.10.1:
 - A `Mutable` class cannot have a field that captures a function or a non-`Unscoped` object
   (`f: Int => R`, `current: Job^`). Keep such fields in a plain class, or mark them
   `@caps.unsafe.untrackedCaptures`.
+- **Callback any thread may call**: type it `() ->{caps.any.only[caps.SharedCapability]} Unit`
+  (`Engine.Wake`). A read-only method may call it; a closure over a `Mutable` object does not
+  conform ([E76](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+- **Effects as data, not closures**: a closure that calls a scheduler method hides the
+  scheduler. `Engine.After` (reaction side effects) and `Engine.HandlerOp` (watchdog handler
+  effects) are enums run by `Scheduler.runAfter` / `Scheduler.runOp` ([E77](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+- **Loops and `match` over read-only `Mutable` elements**: lambdas over them fail ([E78](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+- **Store a read-only parameter in a field**: abstract it in a capture-set variable bounded to
+  unscoped capabilities, `def attach[C^ <: {caps.any.only[caps.Unscoped]}](rs:
+  Vector[Scheduler^{C}])` (`Coordinator.attach`, [E78](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+- **Lock helper with a closure over `this`**: `inline def locked(inline body: ...)`; a plain
+  method fails ("argument hides capabilities ... overlap with the function prefix",
+  [E79](../../raw/scala/2026-12-19-engine-separation-checking.md)).
 
 ## Compiler gotchas (3.10.1)
 
@@ -54,6 +67,11 @@ From [E75](../../raw/scala/2026-12-19-engine-separation-checking.md):
   array assigned to a field) breaks the enum `values` of other capture-checked files
   ("synthesized tree: Policy.$values.clone()"). Assign the field first, then fill it.
 - `Runnable.run` (and other Java SAMs) is read-only: an update method cannot implement it.
+- The capabilities of a closure in a method body are charged to the method's callers: calling
+  `schedulePhysical` (which passes a closure to `platform.submit`) from an update method fails
+  ([E77](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+- An inner `SharedCapability` class (a reaction context) cannot reference an outer `Mutable`
+  object with a tracked exclusive field, nor hold a `Mutable` field ([E77](../../raw/scala/2026-12-19-engine-separation-checking.md)).
 
 ## Status per file
 
@@ -62,10 +80,31 @@ From [E75](../../raw/scala/2026-12-19-engine-separation-checking.md):
 | `modules/core/src/reactors/Dag.scala` (`Dag`, `DagDelta`) | separation checking | immutable: no `var` field compiles ([E72](../../raw/scala/2026-12-19-engine-separation-checking.md)) |
 | `modules/core/src/reactors/LevelPool.scala` (`LevelPool`, `LevelPool.Job`) | `LevelPool extends caps.Mutable` | helper threads hold `Runnable^{this.rd}`: they cannot change `est`, `woken`, `current`, nor wake helpers; `planned` and `linger` are read-only. Hatch: `Job.f` untracked ([E74](../../raw/scala/2026-12-19-engine-separation-checking.md)) |
 
-A first pass over all of `Engine.scala` gives 98 errors
-([E73](../../raw/scala/2026-12-19-engine-separation-checking.md)); it is converted class by class.
+| `modules/core/src/reactors/Engine.scala` (`Program`, `Coordinator`, `Scheduler`, `Scheduler.Priority`) | all four `extends caps.Mutable`, 53 `update def`s | the coordinator holds read-only scheduler views (`runs`): it can only call their thread-safe methods; cross-thread methods (`wakeUnsafe`, `onWake`, `enqueuePhysical`, `settle`, ...) are read-only; a reaction context and a watchdog handler context cannot change the scheduler: their effects are data (`After`, `HandlerOp`) that the driver runs ([E79](../../raw/scala/2026-12-19-engine-separation-checking.md)) |
+
+The first pass over `Engine.scala` gave 98 errors ([E73](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+
+Escape hatches left in `Engine.scala`, each with a comment: `Scheduler.coord` and the `Buffer`
+and `HandlerCtx` `var`s are `@caps.unsafe.untrackedCaptures` (a shared reaction context cannot
+reach a tracked exclusive field); `unsafeAssumePure` at the DSL boundary (`FederateLink.attach`,
+the physical handle, the `Body.Pure` view), whose signatures belong to other files.
+`FederateLink.scala` stays unchecked ([E78](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+
+## Counts (comment-free code, base 3c0d2df vs this branch)
+
+| File | `var` | `asInstanceOf` | `@caps.assumeSafe` | unsafe hatches | `update def` |
+|------|-------|----------------|--------------------|----------------|--------------|
+| `Engine.scala` | 68 → 69 | 11 → 11 | 6 → 6 | 0 → 12 | 0 → 53 |
+| `LevelPool.scala` | 11 → 12 | 0 | 0 | 0 → 1 | 0 → 4 |
+| `Dag.scala` | 3 → 3 | 0 | 0 | 0 | 0 |
+
+The `var` count grows by local loop variables (loops replace lambdas over read-only views). The
+other `asInstanceOf`s read `Any`-typed engine slots (state, port and action values, queue
+entries); the `@caps.assumeSafe`s mark the run-result case classes so safe code may call
+their `apply`. Neither is a separation-checking matter.
 
 ## See Also
 
 - [Safe Mode, Capture Checking and Related Safety Features](safe-mode-and-capture-checking.md)
 - [Scala Implementation Gotchas](implementation-gotchas.md)
+- [Ports as Capabilities](ports-as-capabilities.md): other `Mutable` class gotchas (E80–E95)

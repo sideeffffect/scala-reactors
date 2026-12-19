@@ -129,3 +129,84 @@ Bench (E74), machine shared with other agents (16 cores, load 10–16): `./mill 
 alternately three times. `heavyW4` ms/op: base 13.7, 16.3, 14.6; new 14.3, 15.1, 11.6. `fanW4`:
 base 65.0, 77.1, 59.1; new 63.1, 77.9, 51.8. No regression. (A first single run showed `zio
 heavyW4` 14.0 → 37.6 ± 21.6: noise.)
+
+## E76. A callback any thread may call: `Wake`
+
+`Scheduler.waiter` stored a `() => Unit`. Calling a stored `() => Unit` from a read-only method is
+an exclusive use (`() => Unit` is `() ->{any} Unit`), so `wakeUnsafe` (called by other threads)
+had to be an update method. Fix: `type Wake = () ->{caps.any.only[caps.SharedCapability]} Unit`
+(in `object Engine`). A probe confirmed that a closure that captures a `Mutable` object does not
+conform to `Wake`; a closure over shared capabilities (a driver's `Dispatcher`) does.
+`caps.any.only[caps.SharedCapability]` is source syntax (unlike `any.rd`).
+
+## E77. Classifier limits that shaped `Engine.scala`
+
+- A `Mutable` class may hold only `Unscoped` fields; `Unscoped` and `SharedCapability` cannot be
+  combined in one class.
+- `Ctx` (a reaction context) extends `ReactionContext`, a `SharedCapability`. An inner shared
+  class cannot reference an outer `Mutable` object that has a tracked exclusive field
+  (`coord: Coordinator^`), and cannot hold a `Mutable` field (`buf: Buffer^`). So:
+  `Scheduler.coord` is `@caps.unsafe.untrackedCaptures` (the coordinator is lock-guarded and
+  shared by all schedulers), and `Buffer` stays a plain class with six untracked `var`s.
+- `Buffer.after` held closures that call scheduler methods. Replaced by data: `enum After`
+  (`Physical`, `StartWatchdog`, `StopWatchdog`), run by `Scheduler.runAfter`.
+- The watchdog handler context (`HandlerCtx`) collected `() => Unit` effects:
+  `ArrayBuffer[() => Unit]` "hides enclosing instance of class Scheduler". Replaced by data:
+  `enum HandlerOp` (`Physical(handle, v, extra)`, `Logical`, `Stop`), run by `Scheduler.runOp`.
+- 3.10.1 charges the capabilities of a closure in a method body to the method's callers:
+  `runOp` calling `schedulePhysical` (whose body passes a closure to `platform.submit`) failed
+  with "References {Scheduler.this.rd, reactors.Engine, any.only[SharedCapability]} are not all
+  included in the allowed capture set {Scheduler.this.rd}". Storing the physical handle
+  (`handleOf(a)`, made pure with `unsafeAssumePure`) in `HandlerOp.Physical` and calling
+  `h.schedule` avoids it.
+
+## E78. Lambdas over read-only `Mutable` elements
+
+`schedulers.foreach(_.release())`-style lambdas over a `Vector[Scheduler]` (read-only elements)
+fail with a self-contradictory message (the lambda's own type is "not included" in itself). Loops
+(`while`) and `match` (instead of `Option.flatMap`/`foreach`) work. `FederateLink.scala` was
+tried as a `Mutable` class and reverted: the coordinator's lambdas over `link` fail the same way.
+
+Storing a read-only parameter in a field also fails: in
+`update def attach(rs: Vector[Scheduler])`, `runs = ... rs(k) ...` gives "Local any in the type
+of parameter rs leaks into capture scope of method attach", and after the store every use of
+`runs` reports the same. `consume`, `unsafeAssumePure` on the element (it instantiates a fresh
+exclusive root) and an untracked `runs` do not help. A capture-set variable bounded to unscoped
+capabilities does: `update def attach[C^ <: {caps.any.only[caps.Unscoped]}](rs:
+Vector[Scheduler^{C}])`. Without the bound: "capability `C` is not classified as trait Unscoped".
+
+## E79. `Engine.scala` result
+
+`Program`, `Coordinator`, `Scheduler` and `Scheduler.Priority` extend `caps.Mutable`; 53
+`update def`s. The 98 first-pass errors are gone. Fixes in the separation phase:
+
+- `Coordinator.locked(body: BitSet => A)` called with closures over `Coordinator.this` failed
+  ("argument hides capabilities {Coordinator.this} ... overlap with the function prefix"); typing
+  `body` as `BitSet ->{this} A` failed on the read-only scheduler views (`any.rd`). `inline def
+  locked(inline body: ...)` passes: the check sees the inlined body.
+- `attach`: capture-set variable (E78).
+- `HandlerCtx`: `HandlerOp` (E77).
+
+Escape hatches left (each with a comment in the code): `Scheduler.coord` untracked; six `Buffer`
+vars and `HandlerCtx.slept` untracked (a shared context cannot hold a tracked `var`);
+`unsafeAssumePure` for `FederateLink.attach` (not capture-checked), the physical handle
+(`Context.scala` returns a pure handle), and the `Body.Pure` view (`LiveContext` takes a pure
+`View`). No `asInstanceOf` or `@caps.assumeSafe` was removable in `Engine.scala`: the casts read
+`Any`-typed engine slots (state, action values), and the `assumeSafe`s mark calls into
+non-safe-mode code.
+
+Bench: `./mill bench.runJmh -f 1 -wi 3 -w 1 -i 5 -r 1 -p shape=heavyW4,fanW4
+'ReactionBench.(zio|typelevelVirtual)'`, base 3c0d2df and new alternated three times, ms/op
+(shared machine, load 5–6):
+
+| Benchmark | base | new |
+|-----------|------|-----|
+| zio heavyW4 | 11.8, 11.7, 12.1 | 11.9, 11.7, 12.1 |
+| zio fanW4 | 52.3, 52.9, 55.6 | 52.6, 52.1, 53.6 |
+| typelevelVirtual heavyW4 | 16.4, 16.1, 16.3 | 19.0, 16.4, 18.4 |
+| typelevelVirtual fanW4 | 320, 325, 391 | 435, 321, 347 |
+
+zio: no change. typelevelVirtual heavyW4 looked 0–15% slower; three more alternated runs of it
+alone, under heavier load, gave base 53.8, 26.6, 58.5 and new 34.3, 73.6, 85.7 (errors ±18 to
+±182): noise dominates. Both families run the same engine code, and zio is unchanged, so no
+regression is assumed; re-measure on a quiet machine.

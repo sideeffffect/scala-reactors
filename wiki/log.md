@@ -1053,3 +1053,9 @@
 
 ## [2026-12-19] lint | LevelPool: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: runtime-implementation.md describes LevelPool behaviour only (wake rule, grain), which did not change; no edit needed.
+
+## [2026-12-19] learn | Engine.scala under separation checking (E76-E79)
+- Raw: raw/scala/2026-12-19-engine-separation-checking.md (E76 shared-only `Wake` callback, E77 classifier limits and effects as data, E78 lambdas over read-only elements and storing a read-only parameter, E79 result). Updated: scala/engine-separation-checking.md (patterns, gotchas, status, counts), scala/safe-mode-and-capture-checking.md (See Also), index.md.
+
+## [2026-12-19] lint | Engine separation checking: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: runtime-implementation.md, deterministic-supervision.md and deflake-real-time-scenarios.md name `Buffer.after` by behaviour (deferred effects); still true (now `After` data). Replay.scala doc says `after` entries are closures: stale, fixed in the next commit.
