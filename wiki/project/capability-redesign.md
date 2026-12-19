@@ -1,7 +1,7 @@
 # Capability Redesign: Ports as Capabilities in Core
 
 > Sources: owner interview, 2026-12-19; System Capybara (Xu, Bračevac, Pham, Zhao, Odersky; arXiv 2607.09383), 2026-07-10; Scala 3 nightly reference, capture checking, 2026-12-18; first-hand nightly compiler probes (`cc/nightly-probes`, 0ee81ab), 2026-12-19; port of the project to the nightly (phase 1), 2026-12-19
-> Raw: [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [System Capybara (full)](../../raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md); [Nightly cc index](../../raw/scala/2026-12-19-nightly-cc-index.md); [Changes since 3.10.1](../../raw/scala/2026-12-19-nightly-cc-changes-since-3.10.1.md); [Nightly version](../../raw/scala/2026-12-19-nightly-cc-compiler-version.md); [Capybara PR 22218](../../raw/scala/2026-12-19-project-capybara-scala3-pr-22218.md); [Scoped capabilities](../../raw/scala/2026-12-19-nightly-cc-scoped-capabilities.md)
+> Raw: [Phase 2a cap DSL probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [System Capybara (full)](../../raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md); [Nightly cc index](../../raw/scala/2026-12-19-nightly-cc-index.md); [Changes since 3.10.1](../../raw/scala/2026-12-19-nightly-cc-changes-since-3.10.1.md); [Nightly version](../../raw/scala/2026-12-19-nightly-cc-compiler-version.md); [Capybara PR 22218](../../raw/scala/2026-12-19-project-capybara-scala3-pr-22218.md); [Scoped capabilities](../../raw/scala/2026-12-19-nightly-cc-scoped-capabilities.md)
 
 ## Overview
 
@@ -32,7 +32,7 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 1. **Elements are capabilities.** Ports, actions, timers and state cells extend `caps.Mutable`;
    reading is a normal method, writing an `update` method. Each is `fresh` per reactor, so two
    reactors never alias (Capybara roots).
-2. **A reaction body is `Ctx ?->{C} Unit`.** `C` is an explicit capture-set argument built from
+2. **A reaction body is `(Context[K], Uses[U], CanThrow[X]) ?->{C} Unit`** (owner text: `Ctx ?->{C} Unit`). `C` is an explicit capture-set argument built from
    dependent builder parameters: triggers and sources as `.rd`, effects and `writes` state in
    full, `reads` state as `.rd`. Never inferred (inferred sets widen; probe e). An undeclared read
    or write is a capture-checking error; the `BodyCheck` read check goes.
@@ -56,6 +56,11 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
   checked.
 - `inline def` helpers that compiled on 3.10.1 fail on the nightly: inline arguments are now
   checked against the signature (give closure parameters explicit capture sets).
+- A capability-typed type argument (`B[..., Ctx, ...]`) gets a fresh root and every body then
+  captures `any`; `Ctx & Io` as a body parameter lets the context escape → one capability class
+  with marker type arguments, one parameter per context
+  ([Q6–Q8](../../raw/scala/2026-12-19-phase2a-cap-dsl.md)).
+- `Mutable` fields are seen `.rd` inside a by-name declaration block → `inMode(m)` is a statement.
 - A curried context-function body (`Ctx ?-> CanThrow[X] ?-> Unit`) and a closure for a match-type
   context parameter fail; phase 1 uses `(CtxOf[K, E] & Ctx[E], CanThrow[X]) ?-> Unit`
   ([P7–P8](../../raw/scala/2026-12-19-nightly-port-of-core.md)).
@@ -68,6 +73,15 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
    ([port](../../raw/scala/2026-12-19-nightly-port-of-core.md)); `FederateLink.scala` stays unchecked.
 2. New DSL core from `capports`: elements, builders, contexts, state declarations, split views,
    `par`, classifiers; drop run-time checks the compiler proves.
+   - **2a done 2026-12-19**: package `reactors.cap` beside the old DSL
+     ([Capability DSL](../scala/capability-dsl.md)): elements, builders with explicit capture
+     sets, per-reaction state, `Context[K]` contexts, `Uses[Io/Rng]`, `throws`, modes (statement
+     form), watchdogs, deadlines, supervision, physical sources, `give`/`take`; runs on both
+     runtimes. Contexts are separate parameters with marker type arguments: an intersection
+     `Ctx & Io` lets the context escape, a type parameter for the context type breaks every body
+     ([probes Q6–Q8](../../raw/scala/2026-12-19-phase2a-cap-dsl.md)).
+   - **2b open**: split views for banks and multiports, typed `par`, mutations, the assembly that
+     consumes the builder, removal of run-time checks.
 3. Port: LF generator (state inference, helpers to objects), examples, `literature-zio`, features
    steps, runtimes, crosscheck, bench.
 4. Features 1:1:1: rewrite 033, update 034 and others, new obligations for state declarations,
@@ -76,6 +90,7 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 
 ## See Also
 
+- [Capability DSL](../scala/capability-dsl.md)
 - [Ports as Capabilities](../scala/ports-as-capabilities.md)
 - [Engine Separation Checking](../scala/engine-separation-checking.md)
 - [Safe Scala for scala-reactors](safe-scala-for-reactors.md)

@@ -1165,3 +1165,9 @@
 
 ## [2026-12-19] lint | phase 1 nightly port
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: [Ports as Capabilities](scala/ports-as-capabilities.md) and [Capability Redesign](project/capability-redesign.md) no longer imply that `core` fails on the nightly; [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md) names the new body type; the `literature-zio` real-time suites are flaky under machine load on both compilers (P9), as [Deflake Real-Time Scenarios](skills/deflake-real-time-scenarios.md) expects.
+
+## [2026-12-19] learn | phase 2a: the capability DSL `reactors.cap`
+- Raw: `raw/scala/2026-12-19-phase2a-cap-dsl.md`: probes Q1–Q8 (uses as classifiers / global objects / inline fail; `Ctx & Io` lets the context escape; a capability-typed type argument makes every body capture `any`; `Context[K]` with markers works), S-snippets (escape per context kind, safe mode allows Random and `Instant.now`, `give` needs separation checking), `inMode` closure sees fields `.rd`, state owner refinement, `setMode` name clash with generated LF code, Zinc enum glitch. New [The Capability DSL](scala/capability-dsl.md); updated [Capability Redesign](project/capability-redesign.md) (2a done, 2b open, new compiler limits).
+
+## [2026-12-19] lint | phase 2a cap DSL
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [Capability Redesign](project/capability-redesign.md) design item 2 says `Ctx ?->{C} Unit`; the implemented body is `(Context[K], Uses[U], CanThrow[X]) ?->{C} Unit` (noted in the 2a status and the new article). The old-DSL body type is not open to the intersection escape (probe), so [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md) needs no change.
