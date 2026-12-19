@@ -1,11 +1,11 @@
 # ZIO Blocks
 
-> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; release v0.0.57, issue #2064, PR #2065, dotty-cps-async #143 and PR #146, 2026-12-05; PR #2065 review and merge, snapshot `0.0.58+6-82201d4f`, 2026-12-10; dotty-cps-async 1.4.1/1.4.2 and zio-blocks #2092, 2026-12-15; DCA #250 reply and 1.4.2 on Maven Central, 2026-12-15; zio-parser and zio-blocks repos, 2026-12-02
+> Sources: ZIO, zio-blocks docs (async, installation, resource), 2026-10-05; first-hand use in `runtime-zio`, 2026-12-02; issue #2039 and PRs #2040, #2041, 2026-12-02; PRs #2040 (merge state) and #2057, 2026-12-04; release v0.0.57, issue #2064, PR #2065, dotty-cps-async #143 and PR #146, 2026-12-05; PR #2065 review and merge, snapshot `0.0.58+6-82201d4f`, 2026-12-10; dotty-cps-async 1.4.1/1.4.2 and zio-blocks #2092, 2026-12-15; DCA #250 reply and 1.4.2 on Maven Central, 2026-12-15; #2057 and #2095 merged, snapshot `0.0.58+20-8bbf3635`, 2026-12-19; zio-parser and zio-blocks repos, 2026-12-02
 > Raw: [Async reference](../../raw/scala/zio-blocks-async-reference.md); [Installation](../../raw/scala/zio-blocks-installation.md); [Resource reference](../../raw/scala/zio-blocks-resource-reference.md); [Wake and drive internals](../../raw/scala/2026-10-05-zio-blocks-async-runner-source.md); [zio-parser and zio-blocks parsers](../../raw/scala/2026-12-02-zio-parser-and-zio-blocks-parsers.md)
 
 ## Overview
 
-[zio-blocks](https://github.com/zio/zio-blocks) (snapshot `0.0.58+6-82201d4f-SNAPSHOT`, see Build) is a family of small Scala 3 libraries
+[zio-blocks](https://github.com/zio/zio-blocks) (snapshot `0.0.58+20-8bbf3635-SNAPSHOT`, see Build) is a family of small Scala 3 libraries
 without an effect system: `async` (`Async[A]`), `scope` (`Scope`, `Resource`, `Wire`),
 `streams`, `ringbuffer`, `chunk`, `schema` and more. This project uses `async`, `scope` and
 `streams` in `runtime-zio` (`modules/runtime-zio/src/reactors/zio/Runtime.scala`).
@@ -32,14 +32,15 @@ needed.
 - Scala 3.10 needs the `zio-blocks-next-<module>` artifacts; they are compiled with
   `-experimental`, so the calling module needs `-experimental` too (Mill:
   `mvn"dev.zio::zio-blocks-next-async:<version>"`). `zio-blocks-<module>` is for Scala 2.13 / 3.9.
-- Version (2026-12-10): snapshot `0.0.58+6-82201d4f-SNAPSHOT`, because #2065 merged after the
-  0.0.58 release. `Common.repositories` in `build.mill` adds the snapshots repository. Move to the
+- Version (2026-12-19): snapshot `0.0.58+20-8bbf3635-SNAPSHOT`, because #2065, #2057 and #2095
+  (dotty-cps-async 1.4.2) merged after the 0.0.58 release. Before: `0.0.58+6-82201d4f` (2026-12-10).
+  Snapshot number: `+N` = `ahead_by` of `gh api repos/zio/zio-blocks/compare/v0.0.58...<sha>`. `Common.repositories` in `build.mill` adds the snapshots repository. Move to the
   next release (0.0.59 or later) when it is out, and remove that repository.
 - `async` pulls in `dotty-cps-async` (direct style) and `combinators`.
 - Under `-Werror`, code that calls `Async.async` gets "unused explicit parameter" (from
-  dotty-cps-async's `cps.async`, fixed in its 1.4.2). Fix since 2026-12-15: `runtime-zio` adds
-  `dotty-cps-async` `Versions.dottyCpsAsync` = 1.4.2 to its `mvnDeps`, which overrides the
-  1.4.0 that zio-blocks brings. The `-Wconf:msg=unused explicit parameter:s` is removed.
+  dotty-cps-async's `cps.async`, fixed in its 1.4.2). Fixed: zio-blocks uses 1.4.2 since #2095
+  (2026-12-15), so the snapshot brings it. No `-Wconf` and no pin. From 2026-12-15 to 2026-12-19
+  `runtime-zio` pinned 1.4.2 itself; the pin is removed.
   The "Catching Throwable" `-Wconf` was removed on 2026-12-10 (fixed by #2065). Causes and
   upstream status: see the `-Wconf` bullet under Gotchas.
 - `cellar` cannot read these jars (TASTy from a newer compiler). Read the sources jar from the
@@ -134,7 +135,7 @@ needed.
   `0.0.58+6-82201d4f` for `async` although the CI log said "published"; Mill resolved it anyway.
   Check the CI job log ("published zio-blocks-next-async_3 ...") instead.
 - **Follow-up PR [zio/zio-blocks#2057](https://github.com/zio/zio-blocks/pull/2057)** (opened
-  2026-12-04, from the #2041 review). Gotcha: a `NonFatal` catch at the waker is not enough if an
+  2026-12-04, from the #2041 review; approved and merged 2026-12-16, in the `+20` snapshot). Gotcha: a `NonFatal` catch at the waker is not enough if an
   outer `catch Throwable` wraps the call. JVM `driveUntilWait` called `publish` → `wakeAll` inside
   its catch-all; the run was already settled, so the catch's `publish(Failure(...))` lost its CAS
   and the fatal error vanished. Fix: `publish` returns whether it won; `wakeAll` runs after the

@@ -964,3 +964,9 @@
 
 ## [2026-12-15] lint | dotty-cps-async pin
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: the "not on Maven Central yet" text is kept as history, with the later status after it; the index summary no longer says to wait.
+
+## [2026-12-19] learn | zio-blocks snapshot 0.0.58+20-8bbf3635
+- zio-blocks #2057 (approved, merged 2026-12-16) and #2095 (dotty-cps-async 1.4.2, merged 2026-12-15) are in snapshot `0.0.58+20-8bbf3635`. `build.mill` uses it and drops the own dotty-cps-async pin. The snapshot list again lacked the version; the CI log showed it published and Mill resolved it. Checks pass. Updated [ZIO Blocks](scala/zio-blocks.md), [Scala Project Setup](scala/project-setup.md).
+
+## [2026-12-19] lint | zio-blocks snapshot
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: no page still names `82201d4f` as current or `dottyCpsAsync`; #2057 is no longer "open" in the index.
