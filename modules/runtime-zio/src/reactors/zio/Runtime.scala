@@ -301,5 +301,34 @@ object LfMain:
       runFederation(make(o), base, rest.toSeq)
     )
 
+  // Programs of the capability DSL (`reactors.cap`): generated LF code.
+
+  def run(main: reactors.cap.Reactor, base: RunConfig, args: Seq[String]): Unit =
+    run(reactors.cap.Program.root(main), base, args)
+
+  def run(
+      params: Vector[LfOptions.Param],
+      make: LfOptions.Overrides => reactors.cap.Reactor,
+      base: RunConfig,
+      args: Seq[String]
+  )(using DummyImplicit): Unit =
+    run(params, o => reactors.cap.Program.root(make(o)), base, args)
+
+  def runFederation(main: reactors.cap.Federation, base: RunConfig, args: Seq[String]): Unit =
+    runFederation(reactors.cap.Program.root(main).asInstanceOf[Federation], base, args)
+
+  def runFederation(
+      params: Vector[LfOptions.Param],
+      make: LfOptions.Overrides => reactors.cap.Federation,
+      base: RunConfig,
+      args: Seq[String]
+  )(using DummyImplicit): Unit =
+    runFederation(
+      params,
+      o => reactors.cap.Program.root(make(o)).asInstanceOf[Federation],
+      base,
+      args
+    )
+
   /** Start time = last federate's clock + this, as LF (about 1 s): room for clock skew. */
   val startDelay: Duration = 1.sec

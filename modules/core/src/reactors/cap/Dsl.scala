@@ -11,6 +11,14 @@ import reactors.{Duration, PhysicalTime, Tag}
 
 def tag(using c: Ctx): Tag = c.tag
 def elapsed(using c: Ctx): Duration = c.elapsed
+def startTime(using c: Ctx): Long = c.startTime
+def elapsedTag(using c: Ctx): Tag = c.elapsedTag
+
+/** The tag at which the value on `p` was intended (federated: the sender's tag). */
+def intendedTag[T](p: Port[T])(using c: Ctx): Option[Tag] = p.intendedTag
+/** LF `interleaved(b.out)`: the channels of bank ports, member-minor. */
+def interleaved[T](m: Multiport[T]^): Multiport[T]^{m} = Multiport.interleaved(m)
+def physicalTime(using @implicitNotFound(clock) c: ClockCtx): PhysicalTime = c.physicalTime
 def requestStop()(using c: Ctx): Unit = c.requestStop()
 def physicalNow(using @implicitNotFound(clock) c: ClockCtx): PhysicalTime = c.physicalNow
 def physicalElapsed(using @implicitNotFound(clock) c: ClockCtx): Duration = c.physicalElapsed
@@ -26,3 +34,27 @@ private final val clock =
   "physical time needs `withPhysicalTime` (or `physicalReaction`) on the reaction builder"
 private final val deadline =
   "deadline operations need `withPhysicalTime` (or `physicalReaction`); a watchdog handler has none"
+
+// What a reactor program needs from the engine package: `import reactors.cap.*` is enough.
+export reactors.{
+  Codec,
+  Coordination,
+  Copy,
+  Duration,
+  Fault,
+  FaultKind,
+  Host,
+  IoDriver,
+  LfOptions,
+  OnUnhandledFault,
+  PhysicalHandle,
+  PhysicalTime,
+  Policy,
+  ReactorError,
+  RestartScope,
+  RunConfig,
+  RunResult,
+  Tag,
+  Warning
+}
+export reactors.{ns, us, ms, sec, minutes, hours, days, weeks}

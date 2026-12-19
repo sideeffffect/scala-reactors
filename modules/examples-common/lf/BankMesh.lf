@@ -8,7 +8,7 @@ reactor Node(bank_index: Int = 0, n: Int = 2) {
   output got: String
 
   reaction(startup) -> out {=
-    (0 until n).foreach(j => out(j).set(10 * bank_index + j))
+    (0 until n).foreach(j => out.set(j, 10 * bank_index + j))
   =}
 
   reaction(in) -> got {=
@@ -22,7 +22,7 @@ reactor Sum(n: Int = 3) {
 
   @pure
   reaction(in) -> total {=
-    v => total := v.values(in).flatten.sum
+    total := in.values.flatten.sum
   =}
 }
 

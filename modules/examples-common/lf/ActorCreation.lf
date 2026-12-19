@@ -37,14 +37,15 @@ main reactor ActorCreation(n: Int = 10) {
 
   mutation(t) {=
     val i = made.get
-    current.get.foreach { a =>
-      Mutation.disconnect(a.out, sink.in)
-      Mutation.delete(a)
-    }
+    current.get match
+      case Some(a) =>
+        Mut.disconnect(a.out, sink.in)
+        Mut.deleteChild(a)
+      case None => ()
     if i >= n then current.set(None)
     else
-      val a = Mutation.create(s"a$i", Actor(i))
-      Mutation.connect(a.out, sink.in)
+      val a = Mut.create(s"a$i", Actor(i))
+      Mut.connect(a.out, sink.in)
       made.set(i + 1)
       current.set(Some(a))
   =}

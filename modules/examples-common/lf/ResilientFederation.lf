@@ -37,7 +37,7 @@ reactor Gather(capacity: Int = 2) {
   input[capacity] in: Int
   output out: {= Vector[(Int, Int)] =}
 
-  reaction(in) -> out {= out.set(in.presentChannels.map(i => i -> in(i).get)) =}
+  reaction(in) -> out {= out.set(in.presentChannels.map(i => i -> in.get(i))) =}
 }
 
 // DynamicBank in LF: a job per request in a free slot, FIFO when full, deleted after it answers.
@@ -51,26 +51,34 @@ reactor Bank(capacity: Int = 2) {
   state spawned: Long = 0
 
   mutation spawn(in, release) {=
+    // Loops and matches, not lambdas, over the jobs: a lambda parameter of a type with a
+    // reactor in it does not type check under capture checking (wiki: capture-checking
+    // compiler issues, P3-F8).
     val freed = release.getOption.getOrElse(Vector.empty)
-    val afterRelease = slots.get.zipWithIndex.map((s, i) => if freed.contains(i) then None else s)
+    var next = slots.get
+    var f = 0
+    while f < freed.size do
+      val i = freed(f)
+      next(i) match
+        case Some(r) =>
+          Mut.disconnect(r.response, gather.in(i))
+          Mut.deleteChild(r)
+        case None => ()
+      next = next.updated(i, None)
+      f += 1
     val queue = pending.get ++ in.getOption.toVector
-    val free = afterRelease.indices.filter(afterRelease(_).isEmpty).toVector
+    val free = next.indices.filter(next(_).isEmpty).toVector
     val (now, later) = queue.splitAt(free.size)
     val n0 = spawned.get
-    freed.foreach(i =>
-      slots.get(i).foreach { r =>
-        Mutation.disconnect(r.response, gather.in(i))
-        Mutation.delete(r)
-      }
-    )
-    val made = now.zip(free).zipWithIndex.map { case ((req, slot), k) =>
-      val r = Mutation.create(s"r${n0 + k}", Job(req))
-      Mutation.connect(r.response, gather.in(slot))
-      slot -> r
-    }
-    slots.set(made.foldLeft(afterRelease)((s, sr) => s.updated(sr._1, Some(sr._2))))
+    var k = 0
+    while k < now.size do
+      val r = Mut.create(s"r${n0 + k}", Job(now(k)))
+      Mut.connect(r.response, gather.in(free(k)))
+      next = next.updated(free(k), Some(r))
+      k += 1
+    slots.set(next)
     pending.set(later)
-    spawned.set(n0 + made.size)
+    spawned.set(n0 + k)
   =}
 
   reaction(gather.out) -> out, release {=

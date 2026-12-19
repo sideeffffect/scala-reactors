@@ -272,5 +272,5 @@ Feature: Effect capabilities
       main reactor { c = new Count() }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "reaction(t).effects(out) {"
+    Then the generated Scala contains "reaction(t).effects(out).writes(n) {"
     And the generated Scala does not contain "uses["

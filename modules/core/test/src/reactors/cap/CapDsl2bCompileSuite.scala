@@ -186,3 +186,36 @@ class CapDsl2bCompileSuite extends munit.FunSuite:
       "i is not an input port"
     )
   }
+
+  test("a channel (m(i)) of an effect is written; of a trigger it is read") {
+    accepts(sep(r + """
+      |  val mi = multiInput[Int](2)
+      |  reaction(t).effects(m) { m.set(0, 1); m.set(1, m(0).getOption.getOrElse(2)) }
+      |  reaction(mi).effects(x) { if mi(0).isPresent then x.set(mi(0).get) }
+      |  val ws = bank(2)(i => W(i))
+      |  val ins = ws.inputs[W](_.in)
+      |  reaction(t).effects(ins)(ins.set(1, 3))
+      |  val outs = ws.outputs[W](_.out)
+      |  reaction(outs).effects(x)(x.set(outs(0).get + outs.member(1)(0).get))
+      |
+      |def build(): Program = Program.of(R())
+      |""".stripMargin))
+  }
+
+  test("a channel view (m(i)) is read-only, also of an effect") {
+    rejects(
+      sep(r + """
+      |  reaction(t).effects(m)(m(0).set(1))
+      |""".stripMargin),
+      "Cannot call update method set of reactors.cap.Port[Int]^{R.this.m.rd}"
+    )
+  }
+
+  test("writing a channel of a trigger multiport is rejected") {
+    rejects(
+      sep(r + """
+      |  reaction(m).effects(x)(m.set(0, 1))
+      |""".stripMargin),
+      "Reference `R.this.m` is not included in the allowed capture set {R.this.m.rd, R.this.x}"
+    )
+  }

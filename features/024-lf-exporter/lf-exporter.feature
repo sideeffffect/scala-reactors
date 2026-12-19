@@ -74,8 +74,8 @@ Feature: Scala to LF exporter
     When the LF validator checks the program
     Then the validator reports no errors
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = federateNamed(\"a\", One(), Host.local, None, onUnhandledFault = OnUnhandledFault.FailFederate)"
-    And the generated Scala contains "val b = federateNamed(\"b\", Dst(), Host.local, None)"
+    Then the generated Scala contains "val a: Federate[One] = federateNamed[One](\"a\", One(), Host.local, None, onUnhandledFault = OnUnhandledFault.FailFederate)"
+    And the generated Scala contains "val b: Federate[Dst] = federateNamed[Dst](\"b\", Dst(), Host.local, None)"
 
   @obligation:rule-success.DefaultFederatePolicyIsNotExported @obligation:rule-failure.FailingFederatePolicyIsExported.1
   Scenario: rule DefaultFederatePolicyIsNotExported, FailingFederatePolicyIsExported — a federate with the default policy writes no @on_unhandled_fault and generates back with the default

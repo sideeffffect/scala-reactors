@@ -420,12 +420,16 @@ object LfExporter:
         case _               => Nil
       ) ++ Option.when(x.deadlineIsFault)(ast.Attribute(SupervisionLf.deadlineFault, Nil)) ++
         Option.when(x.readsPhysicalTime)(ast.Attribute("physical", Nil))
+      // The LF code that the generator recorded, if the Scala body differs from it.
+      def src(field: String, scala: String): String = owner.lfSourceOf(x, field).getOrElse(scala)
       val code = x.body match
         case Body.Empty => None
-        case b          => Some(body(b.source))
-      val dl =
-        x.deadline.map(d => ast.Deadline(timeExpr(d.delay), d.handler.map(h => body(h.source))))
-      val tardy = x.tardyHandler.map(h => ast.Lateness.Tardy(Some(body(h.source))))
+        case b          => Some(body(src("code", b.source)))
+      val dl = x.deadline.map(d =>
+        ast.Deadline(timeExpr(d.delay), d.handler.map(h => body(src("deadlineCode", h.source))))
+      )
+      val tardy =
+        x.tardyHandler.map(h => ast.Lateness.Tardy(Some(body(src("tardyCode", h.source)))))
       ast.Reaction(attrs, x.isMutation, x.label, triggers, sources, effects, code, tardy, dl)()
 
     /** LF host after `at`: `address:port`, IPv6 in brackets. */

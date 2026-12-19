@@ -296,14 +296,16 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
     obj(name).filter(_.getClass.getMethods.exists(_.getName == "program")) match
       case Some(o) =>
         try
-          val prog = o.getClass.getMethod("program").invoke(o).asInstanceOf[Reactor]
+          val prog = reactors.cap.Program.coreOf(o.getClass.getMethod("program").invoke(o))
           val cfg = o.getClass.getMethod("config").invoke(o).asInstanceOf[RunConfig]
           Right(prog -> Some(cfg))
         catch case e: (ReflectiveOperationException | ClassCastException) => Left(s"$name: $e")
       case None =>
         try
           Right(
-            Class.forName(name).getDeclaredConstructor().newInstance().asInstanceOf[Reactor] -> None
+            reactors.cap.Program.coreOf(
+              Class.forName(name).getDeclaredConstructor().newInstance()
+            ) -> None
           )
         catch
           case e: (ReflectiveOperationException | ClassCastException) =>

@@ -16,7 +16,7 @@ import reactors.{Body, BodyCheck, Duration, ReactionContext}
 
 /** The declared lists of a reaction, for the engine. */
 private[cap] final case class Decl(
-    owner: Shell,
+    owner: ShellOps,
     triggers: Vector[reactors.TriggerRef],
     sources: Vector[reactors.SourceRef],
     effects: Vector[reactors.EffectRef],
@@ -27,10 +27,13 @@ private[cap] final case class Decl(
     reads: Set[reactors.State[?]] = Set.empty,
     writes: Set[reactors.State[?]] = Set.empty
 ):
-  def register(body: Body): reactors.Reaction =
+  def register(body: Body): reactors.Reaction = registerDynamic(body).markStatic()
+
+  /** As [[register]], for a body that capture checking did not check: the engine checks it. */
+  def registerDynamic(body: Body): reactors.Reaction =
     val r0 = owner.mkReaction(label, triggers, sources, effects, body)
     val r1 = if throwing then r0.markThrows() else r0
-    val r2 = r1.markUses(uses).markState(reads, writes).markStatic()
+    val r2 = r1.markUses(uses).markState(reads, writes)
     if physical then r2.markPhysical() else r2
 
 private[cap] object Decl:
@@ -55,6 +58,16 @@ final class ReactionBuilder[C^, K, U, X <: Exception, O] private[cap] (d: Decl):
       s: Vector[reactors.SourceRef] = Vector.empty,
       e: Vector[reactors.EffectRef] = Vector.empty
   ): Decl = d.copy(sources = d.sources ++ s, effects = d.effects ++ e)
+
+  /** More triggers (a reaction with more than four triggers). Read-only in the body. */
+  def triggers(t1: Trigger^): ReactionBuilder[{C, t1.rd}, K, U, X, O] =
+    ReactionBuilder(d.copy(triggers = d.triggers :+ t1.triggerRef))
+  def triggers(t1: Trigger^, t2: Trigger^): ReactionBuilder[{C, t1.rd, t2.rd}, K, U, X, O] =
+    ReactionBuilder(d.copy(triggers = d.triggers ++ Vector(t1.triggerRef, t2.triggerRef)))
+  def triggers(t1: Trigger^, t2: Trigger^, t3: Trigger^): ReactionBuilder[{C, t1.rd, t2.rd, t3.rd}, K, U, X, O] =
+    ReactionBuilder(d.copy(triggers = d.triggers ++ Vector(t1.triggerRef, t2.triggerRef, t3.triggerRef)))
+  def triggers(t1: Trigger^, t2: Trigger^, t3: Trigger^, t4: Trigger^): ReactionBuilder[{C, t1.rd, t2.rd, t3.rd, t4.rd}, K, U, X, O] =
+    ReactionBuilder(d.copy(triggers = d.triggers ++ Vector(t1.triggerRef, t2.triggerRef, t3.triggerRef, t4.triggerRef)))
 
   /** Sources: read, but do not trigger. Read-only in the body. */
   def sources(s1: Source^): ReactionBuilder[{C, s1.rd}, K, U, X, O] =
@@ -121,6 +134,17 @@ final class ReactionBuilder[C^, K, U, X <: Exception, O] private[cap] (d: Decl):
     // A throw is a fault for the engine; the compiler checked `X` in the body.
     Reaction[C, U](d.register(Decl.body(rc => body(using Decl.live[Context[K]](rc), Decl.live[Uses[U]](rc)), code)))
 
+  /** A pure reaction: the body reads (with its context) and returns the [[Effects]] to apply,
+    * built with `p := v`, `a.scheduled(v)`, `s := v`, `w.started()`, `t.switched`.
+    */
+  inline def pure(body: Context[K] ?->{C} Effects): Reaction[C, U]^{C} =
+    makePure(body, BodyCheck.inspect[Context[K] ?->{C} Effects](body, ()))
+
+  private[cap] def makePure(body: Context[K] ?->{C} Effects, code: String): Reaction[C, U]^{C} =
+    val run: reactors.View => reactors.Effects[Any] = v =>
+      body(using Decl.live[Context[K]](v.asInstanceOf[ReactionContext])).core
+    Reaction[C, U](d.register(Body.Pure(run.unsafeAssumePure, code)))
+
   /** A reaction declaration without a body (LF). */
   def declared: Reaction[C, U]^{C} = Reaction[C, U](d.register(Body.Empty))
 
@@ -162,6 +186,11 @@ final class Reaction[C^, U] private[cap] (private[cap] val core: reactors.Reacti
     val _ = core.deadlineHint(d)
     Reaction[C, U](core)
 
+  /** Records the LF source of a field (the deadline), for LF export. */
+  def withLfSource(field: String, source: String): Reaction[C, U]^{C} =
+    val _ = core.withLfSource(field, source)
+    Reaction[C, U](core)
+
   def name: String = core.fqn
 
 /** Builder returned by `watchdog(timeout)`. The handler may schedule the declared actions and use
@@ -170,7 +199,7 @@ final class Reaction[C^, U] private[cap] (private[cap] val core: reactors.Reacti
   */
 @caps.assumeSafe
 final class WatchdogBuilder[C^, O] private[cap] (
-    owner: Shell,
+    owner: ShellOps,
     name: String,
     timeout: Duration,
     effects: Vector[reactors.EffectRef]
@@ -179,9 +208,23 @@ final class WatchdogBuilder[C^, O] private[cap] (
     WatchdogBuilder(owner, name, timeout, effects :+ a1.effectRef)
   def effects(a1: Action[?]^, a2: Action[?]^): WatchdogBuilder[{C, a1, a2}, O] =
     WatchdogBuilder(owner, name, timeout, effects ++ Vector(a1.effectRef, a2.effectRef))
+  def effects(a1: Action[?]^, a2: Action[?]^, a3: Action[?]^): WatchdogBuilder[{C, a1, a2, a3}, O] =
+    WatchdogBuilder(owner, name, timeout, effects ++ Vector(a1.effectRef, a2.effectRef, a3.effectRef))
+  def effects(a1: Action[?]^, a2: Action[?]^, a3: Action[?]^, a4: Action[?]^): WatchdogBuilder[{C, a1, a2, a3, a4}, O] =
+    WatchdogBuilder(owner, name, timeout, effects ++ Vector(a1.effectRef, a2.effectRef, a3.effectRef, a4.effectRef))
   def reads(s1: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1.rd}, O] = WatchdogBuilder(owner, name, timeout, effects)
+  def reads(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1.rd, s2.rd}, O] =
+    WatchdogBuilder(owner, name, timeout, effects)
+  def reads(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^, s3: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1.rd, s2.rd, s3.rd}, O] =
+    WatchdogBuilder(owner, name, timeout, effects)
+  def reads(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^, s3: State[?] { type Owner = O }^, s4: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1.rd, s2.rd, s3.rd, s4.rd}, O] =
+    WatchdogBuilder(owner, name, timeout, effects)
   def writes(s1: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1}, O] = WatchdogBuilder(owner, name, timeout, effects)
   def writes(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1, s2}, O] =
+    WatchdogBuilder(owner, name, timeout, effects)
+  def writes(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^, s3: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1, s2, s3}, O] =
+    WatchdogBuilder(owner, name, timeout, effects)
+  def writes(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^, s3: State[?] { type Owner = O }^, s4: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1, s2, s3, s4}, O] =
     WatchdogBuilder(owner, name, timeout, effects)
 
   /** The expiry handler. */
@@ -222,3 +265,77 @@ final class MutationBuilder[C^, O] private[cap] (d: Decl):
   private[cap] def make(body: (Ctx, Mut) ?->{C} Unit, code: String): Reaction[C, Any]^{C} =
     val run: ReactionContext => Unit = rc => body(using Decl.live[Ctx](rc), Decl.live[Mut](rc))
     Reaction[C, Any](d.register(Body.Mutate(run.unsafeAssumePure, code)))
+
+/** Builder returned by `dynamicReaction(triggers)`: for programs built from data (random
+  * networks, interpreters), whose elements are not known at compile time. The body may use any
+  * element; the engine checks each access against the declared lists at run time (the only
+  * reactions it still checks).
+  */
+@caps.assumeSafe
+final class DynamicBuilder[K, O] private[cap] (d: Decl):
+  // One element each: generated code chains them (a `Vector` of fields fails the separation
+  // checker, see the phase 3 notes).
+  def trigger(t: Trigger^): DynamicBuilder[K, O] = DynamicBuilder(d.copy(triggers = d.triggers :+ t.triggerRef))
+  def source(x: Source^): DynamicBuilder[K, O] = DynamicBuilder(d.copy(sources = d.sources :+ x.sourceRef))
+  def effect(x: Effect^): DynamicBuilder[K, O] = DynamicBuilder(d.copy(effects = d.effects :+ x.effectRef))
+  def read(s: State[?] { type Owner = O }^): DynamicBuilder[K, O] = DynamicBuilder(d.copy(reads = d.reads + s.core))
+  def write(s: State[?] { type Owner = O }^): DynamicBuilder[K, O] = DynamicBuilder(d.copy(writes = d.writes + s.core))
+  def sources(ss: Vector[Source]): DynamicBuilder[K, O] =
+    DynamicBuilder(d.copy(sources = d.sources ++ ss.asInstanceOf[Vector[Source^{}]].map(_.sourceRef)))
+  def effects(es: Vector[Effect]): DynamicBuilder[K, O] =
+    DynamicBuilder(d.copy(effects = d.effects ++ es.asInstanceOf[Vector[Effect^{}]].map(_.effectRef)))
+  def reads(ss: Vector[State[?] { type Owner = O }]): DynamicBuilder[K, O] =
+    DynamicBuilder(d.copy(reads = d.reads ++ ss.asInstanceOf[Vector[State[?]^{}]].map(_.core)))
+  def writes(ss: Vector[State[?] { type Owner = O }]): DynamicBuilder[K, O] =
+    DynamicBuilder(d.copy(writes = d.writes ++ ss.asInstanceOf[Vector[State[?]^{}]].map(_.core)))
+  def named(n: String): DynamicBuilder[K, O] = DynamicBuilder(d.copy(label = Some(n)))
+  def uses[V](using k: Uses.Kind[V]): DynamicBuilder[K, O] = DynamicBuilder(d.copy(uses = d.uses + k.kind))
+  def throwing: DynamicBuilder[K, O] = DynamicBuilder(d.copy(throwing = true))
+  def withPhysicalTime: DynamicBuilder[Physical, O] = DynamicBuilder(d.copy(physical = true))
+
+  /** The body; it may also use `Io` and `Rng` (checked at run time). */
+  inline def apply(body: (Context[K], Uses[Io & Rng]) ?=> Unit): DynamicReaction =
+    make(body, BodyCheck.inspect[(Context[K], Uses[Io & Rng]) ?=> Unit](body, ()))
+
+  private[cap] def make(body: (Context[K], Uses[Io & Rng]) ?=> Unit, code: String): DynamicReaction =
+    val run: ReactionContext => Unit = rc => body(using Decl.live[Context[K]](rc), Decl.live[Uses[Io & Rng]](rc))
+    DynamicReaction(d.registerDynamic(Body.Imperative(run.unsafeAssumePure, code)))
+
+  /** A pure body (see [[ReactionBuilder.pure]]). */
+  inline def pure(body: Context[K] ?=> Effects): DynamicReaction =
+    makePure(body, BodyCheck.inspect[Context[K] ?=> Effects](body, ()))
+
+  private[cap] def makePure(body: Context[K] ?=> Effects, code: String): DynamicReaction =
+    val run: reactors.View => reactors.Effects[Any] = v =>
+      body(using Decl.live[Context[K]](v.asInstanceOf[ReactionContext])).core
+    DynamicReaction(d.registerDynamic(Body.Pure(run.unsafeAssumePure, code)))
+
+  /** A mutation body (see [[MutationBuilder]]), checked at run time. */
+  inline def mutation(body: (Ctx, Mut) ?=> Unit): DynamicReaction =
+    makeMutation(body, BodyCheck.inspect[(Ctx, Mut) ?=> Unit](body, ()))
+
+  private[cap] def makeMutation(body: (Ctx, Mut) ?=> Unit, code: String): DynamicReaction =
+    val run: ReactionContext => Unit = rc => body(using Decl.live[Ctx](rc), Decl.live[Mut](rc))
+    DynamicReaction(d.registerDynamic(Body.Mutate(run.unsafeAssumePure, code)))
+
+  def declared: DynamicReaction = DynamicReaction(d.registerDynamic(Body.Empty))
+
+/** A reaction of a [[DynamicBuilder]]. */
+@caps.assumeSafe
+final class DynamicReaction private[cap] (private[cap] val core: reactors.Reaction):
+  inline def deadline(d: Duration)(handler: (PhysicalCtx, Uses[Io & Rng]) ?=> Unit): DynamicReaction =
+    setDeadline(d, handler, BodyCheck.inspect[(PhysicalCtx, Uses[Io & Rng]) ?=> Unit](handler, ()))
+  private[cap] def setDeadline(d: Duration, handler: (PhysicalCtx, Uses[Io & Rng]) ?=> Unit, code: String): DynamicReaction =
+    val run: ReactionContext => Unit = rc => handler(using Decl.live[PhysicalCtx](rc), Decl.live[Uses[Io & Rng]](rc))
+    val _ = core.setDeadline(reactors.Deadline(d, Some(Body.Imperative(run.unsafeAssumePure, code))))
+    this
+  def deadlineHint(d: Duration): DynamicReaction =
+    val _ = core.deadlineHint(d)
+    this
+  def deadlineFault(d: Duration): DynamicReaction =
+    val _ = core.deadlineFault(d)
+    this
+  def withLfSource(field: String, source: String): DynamicReaction =
+    val _ = core.withLfSource(field, source)
+    this
+  def name: String = core.fqn

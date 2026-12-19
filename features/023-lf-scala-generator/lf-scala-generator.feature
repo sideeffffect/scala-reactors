@@ -84,8 +84,8 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      val s = federateNamed("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
-      val d = federateNamed("d", Dst(), Host("::1", 15102), None)
+      val s: Federate[Src] = federateNamed[Src]("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
+      val d: Federate[Dst] = federateNamed[Dst]("d", Dst(), Host("::1", 15102), None)
       """
 
   @obligation:rule-success.PhysicalAttributeGivesPhysicalTime
@@ -143,7 +143,7 @@ Feature: LF to Scala generator
       federated reactor { a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = federateNamed(\"a\", A(), Host.local, None)"
+    Then the generated Scala contains "val a: Federate[A] = federateNamed[A](\"a\", A(), Host.local, None)"
 
   @obligation:rule-success.FederateKeepsUnhandledFaultPolicy
   Scenario: rule FederateKeepsUnhandledFaultPolicy — @on_unhandled_fault("fail_federate") gives OnUnhandledFault.FailFederate
@@ -155,8 +155,8 @@ Feature: LF to Scala generator
       federated reactor { @maxwait(10 ms) @on_unhandled_fault("fail_federate") a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = federateNamed(\"a\", A(), Host.local, Some(10.ms), onUnhandledFault = OnUnhandledFault.FailFederate)"
-    And the generated Scala contains "val b = federateNamed(\"b\", B(), Host.local, None)"
+    Then the generated Scala contains "val a: Federate[A] = federateNamed[A](\"a\", A(), Host.local, Some(10.ms), onUnhandledFault = OnUnhandledFault.FailFederate)"
+    And the generated Scala contains "val b: Federate[B] = federateNamed[B](\"b\", B(), Host.local, None)"
 
   @obligation:rule-failure.FederateKeepsUnhandledFaultPolicy.1
   Scenario: rule FederateKeepsUnhandledFaultPolicy — "stop_federation" and no attribute give the default policy
@@ -168,7 +168,7 @@ Feature: LF to Scala generator
       federated reactor { @on_unhandled_fault("stop_federation") a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = federateNamed(\"a\", A(), Host.local, None)"
+    Then the generated Scala contains "val a: Federate[A] = federateNamed[A](\"a\", A(), Host.local, None)"
     And the generated Scala does not contain "onUnhandledFault"
 
   @obligation:rule-success.FederationHoldsOnlyFederates @obligation:rule-entity-creation.FederationHoldsOnlyFederates.1
@@ -228,7 +228,7 @@ Feature: LF to Scala generator
       main reactor { @enclave a = new A() }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = enclaveNamed(\"a\", A())"
+    Then the generated Scala contains "val a: A^ = enclaveNamed(\"a\", A())"
 
   @obligation:rule-success.SuperviseIsGenerated
   Scenario: rule SuperviseIsGenerated — @supervise becomes superviseNamed with the strategy
@@ -250,9 +250,9 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      val sup: Action[Vector[Fault]] = superviseNamed("sup", Vector(a) ++ b.members, Strategy(
+      val sup: LogicalAction[Vector[Fault]]^ = superviseNamed("sup", Vector(a) ++ b.members, Strategy(
       RestartScope.RestForOne
-      Vector(a.wd) ++ b.members.map(_.wd)
+      Vector(a.wd) ++ b.watchdogsNamed("wd")
       FaultKind.WatchdogExpired -> Directive.Switch(Down.reset)
       """
 

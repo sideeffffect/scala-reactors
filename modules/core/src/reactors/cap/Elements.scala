@@ -57,6 +57,9 @@ sealed abstract class Port[T] private[cap] (private[cap] val core: reactors.Port
   /** Makes the port present with value `v` at the current tag. */
   update def set(v: T)(using c: Ctx): Unit = c.rc.write(core, v)
 
+  /** The effect of a pure reaction that sets the port. */
+  update def :=(v: T): Effects = Effects(reactors.Effect.SetPort(core, v))
+
   /** Sends a mutable value without a copy. `consume`: the caller cannot use `v` afterwards. */
   update def give(consume v: T^)(using c: Ctx): Unit = c.rc.write(core, v.unsafeAssumePure)
 
@@ -75,13 +78,16 @@ sealed trait Ports[T] extends Source, Effect:
   * channel and the separation checker can tell the channels apart (see [[Split2]]).
   */
 @caps.assumeSafe
-sealed abstract class Multiport[T] private[cap] (private[cap] val core: reactors.PortSet[T])
-    extends Ports[T]:
+sealed abstract class Multiport[T] private[cap] (
+    private[cap] val core: reactors.PortSet[T],
+    private[cap] val groups: Vector[reactors.PortSet[T]]
+) extends Ports[T]:
   private[cap] def portSet: reactors.PortSet[T] = core
   private[cap] def triggerRef: reactors.TriggerRef = core
   private[cap] def sourceRef: reactors.SourceRef = core
   private[cap] def effectRef: reactors.EffectRef = core
   private[cap] def view(ch: reactors.Port[T]): Port[T]^
+  private[cap] def group(ps: reactors.PortSet[T]): Multiport[T]^
 
   def name: String = core.toString
   def width: Int = core.width
@@ -94,8 +100,35 @@ sealed abstract class Multiport[T] private[cap] (private[cap] val core: reactors
   /** The values of all channels, by index. */
   def values(using c: Ctx): Vector[Option[T]] = core.channels.map(c.rc.read)
 
+  /** True if some channel is present. */
+  def anyPresent(using c: Ctx): Boolean = core.channels.exists(c.rc.read(_).isDefined)
+
+  /** The indices of the present channels. */
+  def presentChannels(using c: Ctx): Vector[Int] =
+    core.channels.indices.filter(i => c.rc.read(core.channels(i)).isDefined).toVector
+
   /** Makes channel `i` present with value `v` at the current tag. */
   update def set(i: Int, v: T)(using c: Ctx): Unit = c.rc.write(channel(i), v)
+
+  /** Sets channel `j` of bank member `i`, for the same multiport of every member (LF
+    * `b[i].out[j]`).
+    */
+  update def set(i: Int, j: Int, v: T)(using c: Ctx): Unit = c.rc.write(groupOf(i).channels(j), v)
+
+  /** Channel `i`, read-only (LF `in(i).get`): reading it needs the multiport as a trigger or
+    * source. Write a channel with [[set]] (`out.set(i, v)`), which needs it as an effect.
+    */
+  def apply(i: Int): Port[T]^{this.rd} = channelView(i).asInstanceOf[Port[T]^{this.rd}]
+
+  /** The channels of bank member `i`, read-only, for the same multiport of every member (LF
+    * `b[i].in`).
+    */
+  def member(i: Int): Multiport[T]^{this.rd} =
+    group(groupOf(i)).asInstanceOf[Multiport[T]^{this.rd}]
+
+  private def groupOf(i: Int): reactors.PortSet[T] =
+    if groups.isEmpty then throw reactors.ReactorError(s"$name is not a multiport of a bank")
+    groups(i)
 
   private[cap] def check(n: Int): Unit =
     if width != n then
@@ -109,6 +142,14 @@ sealed abstract class Multiport[T] private[cap] (private[cap] val core: reactors
 // 2026-12-18).
 @caps.assumeSafe
 object Multiport:
+  /** LF `interleaved(b.out)`: the channels of bank ports, member-minor. */
+  def interleaved[T](m: Multiport[T]^): Multiport[T]^{m} = m.core match
+    case bp: reactors.BankPorts[T] @unchecked =>
+      m match
+        case _: MultiInput[?] => MultiInput(bp.interleaved, Vector.empty).asInstanceOf[Multiport[T]^{m}]
+        case _                => MultiOutput(bp.interleaved, Vector.empty).asInstanceOf[Multiport[T]^{m}]
+    case _ => throw reactors.ReactorError(s"interleaved($m): not a bank port")
+
   extension [T](consume m: Multiport[T]^)
     /** One capability per channel; consumes the multiport (use [[Split2.all]] for the whole). */
     def split2(): Split2[T]^ =
@@ -123,13 +164,21 @@ object Multiport:
 
 /** An input multiport, or the inputs of a bank (an effect of the bank's parent). */
 @caps.assumeSafe
-final class MultiInput[T] private[cap] (core: reactors.PortSet[T]) extends Multiport[T](core):
+final class MultiInput[T] private[cap] (
+    core: reactors.PortSet[T],
+    groups: Vector[reactors.PortSet[T]]
+) extends Multiport[T](core, groups):
   private[cap] def view(ch: reactors.Port[T]): Port[T]^ = Input(ch)
+  private[cap] def group(ps: reactors.PortSet[T]): Multiport[T]^ = MultiInput(ps, Vector.empty)
 
 /** An output multiport, or the outputs of a bank (a trigger of the bank's parent). */
 @caps.assumeSafe
-final class MultiOutput[T] private[cap] (core: reactors.PortSet[T]) extends Multiport[T](core):
+final class MultiOutput[T] private[cap] (
+    core: reactors.PortSet[T],
+    groups: Vector[reactors.PortSet[T]]
+) extends Multiport[T](core, groups):
   private[cap] def view(ch: reactors.Port[T]): Port[T]^ = Output(ch)
+  private[cap] def group(ps: reactors.PortSet[T]): Multiport[T]^ = MultiOutput(ps, Vector.empty)
 
 // Split views. Each channel is a field of its own, so the separation checker treats `v.c0` and
 // `v.c1` as separate capabilities; `all` captures exactly the channels, so it interferes with each
@@ -190,6 +239,10 @@ sealed abstract class Action[T] private[cap] (private[cap] val core: reactors.Ac
   update def schedule(v: T, extra: Duration = Duration.Zero)(using c: Ctx): Unit =
     c.rc.schedule(core, v, extra)
 
+  /** The effect of a pure reaction that schedules the action. */
+  update def scheduled(v: T, extra: Duration = Duration.Zero): Effects =
+    Effects(reactors.Effect.Schedule(core, v, extra))
+
   override def toString: String = name
 
 /** A logical action. */
@@ -237,6 +290,11 @@ final class Watchdog private[cap] (private[cap] val core: reactors.Watchdog)
   update def start(extra: Duration = Duration.Zero)(using c: Ctx): Unit =
     c.rc.watchdogStart(core, extra)
   update def stop()(using c: Ctx): Unit = c.rc.watchdogStop(core)
+
+  /** The effects of a pure reaction that start or stop the watchdog. */
+  update def started(extra: Duration = Duration.Zero): Effects =
+    Effects(reactors.Effect.WatchdogStart(core, extra))
+  update def stopped: Effects = Effects(reactors.Effect.WatchdogStop(core))
   override def toString: String = core.fqn
 
 /** A mode of a modal reactor. Switching to it is an effect: declare [[reset]] or [[history]]. */
@@ -258,6 +316,9 @@ final class Transition private[cap] (private[cap] val core: reactors.ModeTransit
   /** Switches to the mode at the end of the tag (LF `lf_set_mode`). */
   update def set()(using c: Ctx): Unit = c.rc.setMode(core.mode)
 
+  /** The effect of a pure reaction that switches to the mode. */
+  update def switched: Effects = Effects(reactors.Effect.SetMode(core.mode))
+
 /** Reactor state. A body declares it per reaction: `reads(s)` (read-only) or `writes(s)`. Only
   * a reaction of its [[Owner]] may declare it (another reactor's state is a type error).
   */
@@ -266,8 +327,15 @@ class State[T] private[cap] (private[cap] val core: reactors.State[T]) extends c
   /** The reactor this state belongs to (`R.this.type`). */
   type Owner
   def get(using c: Ctx): T = c.rc.stateGet(core)
+  def apply()(using c: Ctx): T = c.rc.stateGet(core)
   update def set(v: T)(using c: Ctx): Unit = c.rc.stateSet(core, v)
   update def modify(f: T => T)(using c: Ctx): Unit = c.rc.stateSet(core, f(c.rc.stateGet(core)))
+
+  /** As [[modify]] (LF target code: `count.update(_ + 1)`). */
+  update def update(f: T => T)(using c: Ctx): Unit = c.rc.stateSet(core, f(c.rc.stateGet(core)))
+
+  /** The effect of a pure reaction that sets the state. */
+  update def :=(v: T): Effects = Effects(reactors.Effect.SetState(core, v))
   override def toString: String = core.fqn
 
 @caps.assumeSafe
@@ -283,3 +351,18 @@ final class Supervisor private[cap] (private[cap] val core: reactors.Supervisor)
     extends caps.Mutable:
   val faults: LogicalAction[Vector[reactors.Fault]]^ = LogicalAction(core.faults)
   override def toString: String = core.fqn
+
+/** The effects of a pure reaction (`ReactionBuilder.pure`), applied in order. */
+@caps.assumeSafe
+final class Effects private[cap] (private[cap] val core: reactors.Effects[Any]):
+  def ++(o: Effects): Effects = new Effects(core ++ o.core)
+
+@caps.assumeSafe
+object Effects:
+  private[cap] def apply(e: reactors.Effect): Effects = new Effects(reactors.Effects(Vector(e)))
+  val none: Effects = new Effects(reactors.Effects.none)
+
+  /** Stops the program at the next microstep. */
+  val stop: Effects = Effects(reactors.Effect.RequestStop)
+  def all(es: IterableOnce[Effects]): Effects =
+    new Effects(reactors.Effects(es.iterator.flatMap(_.core.items).toVector))

@@ -142,6 +142,26 @@ object Code:
 @caps.assumeSafe
 object BankSelect:
   def impl[R: Type](bank: Expr[Any], f: Expr[Any], input: Boolean)(using Quotes): Expr[Any] =
+    PortSelect
+      .impl[R](bank, f, input, if input then "inputsNamed" else "outputsNamed", withClass = true)
+
+/** Federate port selectors: `s.out(_.out)` expands to `s.outNamed[T]("out")`. */
+@caps.assumeSafe
+object FederateSelect:
+  def impl[R: Type](fed: Expr[Any], f: Expr[Any], input: Boolean)(using Quotes): Expr[Any] =
+    PortSelect.impl[R](fed, f, input, if input then "inNamed" else "outNamed", withClass = false)
+
+@caps.assumeSafe
+private object PortSelect:
+  def impl[R: Type](
+      recv: Expr[Any],
+      f: Expr[Any],
+      input: Boolean,
+      method: String,
+      withClass: Boolean
+  )(using
+      Quotes
+  ): Expr[Any] =
     import quotes.reflect.*
     def strip(t: Term): Term = t match
       case Inlined(_, _, e) => strip(e)
@@ -167,10 +187,9 @@ object BankSelect:
     val name = Expr(field)
     elem.asType match
       case '[t] =>
-        val b = bank.asTerm
-        val m = if input then "inputsNamed" else "outputsNamed"
-        Select
-          .unique(b, m)
+        val args = if withClass then List(cls.asTerm, name.asTerm) else List(name.asTerm)
+        quotes.reflect.Select
+          .unique(recv.asTerm, method)
           .appliedToType(TypeRepr.of[t])
-          .appliedToArgs(List(cls.asTerm, name.asTerm))
+          .appliedToArgs(args)
           .asExpr

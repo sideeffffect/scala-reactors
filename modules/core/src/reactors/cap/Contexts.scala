@@ -135,12 +135,12 @@ object Mut:
     * body (nightly 2026-12-18: "refers to enclosing instance"), so here the compiler does not
     * reject a later use; the engine does (the child is gone).
     */
-  def deleteChild(r: Reactor^)(using m: Mut): Unit = m.rc.change(reactors.Change.Delete(r.core))
+  def deleteChild(r: Reactor)(using m: Mut): Unit = m.rc.change(reactors.Change.Delete(r.core))
 
-  def connect[T](from: Ports[? <: T]^, to: Ports[T]^)(using m: Mut): Unit =
+  def connect[T](from: Ports[? <: T], to: Ports[T])(using m: Mut): Unit =
     m.rc.change(reactors.Change.Connect(from.portSet, to.portSet, None, physical = false))
 
-  def disconnect[T](from: Ports[? <: T]^, to: Ports[T]^)(using m: Mut): Unit =
+  def disconnect[T](from: Ports[? <: T], to: Ports[T])(using m: Mut): Unit =
     m.rc.change(reactors.Change.Disconnect(from.portSet, to.portSet))
 
 /** The one run-time context; the body sees it through the types its builder declares. */

@@ -24,12 +24,11 @@ final class GeneratedMain(f: Path, main: String):
       .fold(Vector.empty[LfOptions.Param])(_.invoke(obj).asInstanceOf[Vector[LfOptions.Param]])
 
   def program(o: LfOptions.Overrides): Reactor =
-    if o.values.isEmpty then cls.getMethod("program").invoke(obj).asInstanceOf[Reactor]
+    if o.values.isEmpty then reactors.cap.Program.coreOf(cls.getMethod("program").invoke(obj))
     else
-      cls
-        .getMethod("program", classOf[LfOptions.Overrides])
-        .invoke(obj, o)
-        .asInstanceOf[Reactor]
+      reactors.cap.Program.coreOf(
+        cls.getMethod("program", classOf[LfOptions.Overrides]).invoke(obj, o)
+      )
 
   /** Runs the generated `main` in this JVM; returns what it printed. */
   def main(args: Array[String]): String =

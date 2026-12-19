@@ -37,7 +37,7 @@ object Examples:
     val c = Class.forName(s"${packageOf(f)}.${main}Main$$")
     val obj = c.getField("MODULE$").get(null)
     (
-      () => c.getMethod("program").invoke(obj).asInstanceOf[Reactor],
+      () => reactors.cap.Program.coreOf(c.getMethod("program").invoke(obj)),
       c.getMethod("config").invoke(obj).asInstanceOf[RunConfig]
     )
 

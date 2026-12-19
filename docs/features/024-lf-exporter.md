@@ -57,7 +57,9 @@ main reactor Top { h = new Hello() }
 ```
 
 Reaction bodies come from the source text that a macro captures. Recorded LF expressions
-(`lfSource`) win over values.
+(`lfSource`) win over values. A generated reaction whose Scala text differs from its LF code
+records the LF code (`withLfSource("code" | "deadlineCode" | "tardyCode", ...)`,
+[LF to Scala Generator](023-lf-scala-generator.md)); export uses it.
 
 ## Rules
 
