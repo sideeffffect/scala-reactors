@@ -68,7 +68,8 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
   width mismatch is only a warning (lfc too): channels pair from the start (`zip`, or repeated
   for iterated connections) and the rest stay unconnected; deterministic, no crash, but a silent
   logic bug. `AssemblySuite` (`modules/literature-zio/test/src/literature/AssemblySuite.scala`)
-  requires zero warnings for every example. The LF `Validator` adds only checks of LF text
+  requires zero warnings for every example. Feature 027 (`EveryLfFileValidates`) requires the same for the 131 LF
+  examples (all clean on 2026-12-19, checked with `lfs check`, which exits 0 on warnings). The LF `Validator` adds only checks of LF text
   (names, imports, target, time units) on top of the same assembly, so it adds nothing for DSL
   programs; a construction cycle fails every test at start (stack overflow).
 - **Causality errors are `AssemblyError`**, with the reaction cycle in the message.

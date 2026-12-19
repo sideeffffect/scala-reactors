@@ -134,7 +134,8 @@ stateDiagram-v2
   added), the target and the preambles.
 - **DslTwinAgrees**: the Scala DSL twin of `ResilientFederation` (with the library
   `DynamicBank`) gives the same trace as the generated program.
-- **EveryLfFileValidates**, **CorporaComplete** (at least 90 LF files, at least 80 conformance
+- **EveryLfFileValidates** (no error and no warning: a width mismatch only warns, and its extra
+  channels stay unconnected), **CorporaComplete** (at least 90 LF files, at least 80 conformance
   programs), **FederatedExamplesHaveMain**.
 
 ## Deviations from upstream
