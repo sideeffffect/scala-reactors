@@ -1,0 +1,70 @@
+-- allium: 3
+-- Warnings: every warning of the runtime's assembly and of the LF tools has a kind with a stable
+-- kebab-case id, and its message shows the id: `warning[width-mismatch]: ...`. A notice that
+-- never fails is an info (`info: ...`).
+-- Source: project owner, 2026-12-19 (wiki/project/fail-on-warning.md). Upstream lfc has no warning
+-- ids: its warnings are plain messages.
+-- Implementation: modules/core/src/reactors/Warning.scala `Warning`, `AssemblyWarning`;
+-- modules/lf/src/reactors/tools/LfProgram.scala `Severity`, `Diagnostic`.
+--
+-- Deviations from upstream (see docs/features/033-warnings.md):
+-- * Warning ids do not exist upstream; messages keep the upstream text after the id.
+-- * The keepalive notice of lfc (a warning upstream) is an info here.
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- One finding of a tool or of assembly, as printed.
+entity Finding {
+    severity: error | warning | info
+    -- The id of the warning kind; null for errors and infos.
+    kind: String?
+    -- The printed line.
+    text: String
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- The warning kinds (`Warning.values`), by id.
+    ids: Set<String> = { "width-mismatch", "width-not-multiple", "package-import", "unused-imported-class", "unused-import", "reaction-without-trigger", "reset-outside-mode", "unspecified-transition", "mutation-target", "interleaved-not-bank", "host-ignored", "type-args-ignored", "enclave-on-federate", "serializer-ignored", "tardy-without-body", "target-property-ignored" }
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- A warning prints its kind: `warning[<id>]: <file>:<line>:<column>: <message>` from the LF
+-- tools, `warning[<id>]: <message>` from assembly.
+rule WarningShowsKind {
+    when: finding: Finding.created
+    requires: finding.severity = warning
+    ensures: finding.text = with_kind(finding.kind)
+}
+
+-- An info prints as `info: <file>:<line>:<column>: <message>`, without a kind.
+rule InfoShownPlain {
+    when: finding: Finding.created
+    requires: finding.severity = info
+    ensures: finding.kind = null
+    ensures: finding.text = plain(finding)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Every warning has a kind, and the kind is one of the ids.
+invariant WarningHasKind {
+    for f in Findings:
+        f.severity = warning implies f.kind in config.ids
+}
+
+-- Ids are kebab case (lower-case words joined by `-`) and name one kind each.
+invariant IdsAreKebabCaseAndUnique {
+    for id in config.ids:
+        is_kebab_case(id) and kinds_with_id(id) = 1
+}

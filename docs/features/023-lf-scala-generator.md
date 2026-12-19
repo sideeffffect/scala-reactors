@@ -70,7 +70,8 @@ object PipelineMain:
   `superviseNamed("sup", Vector(a) ++ b.members, Strategy(...))`. A bad attribute is an error.
 - **PhysicalActionImpliesKeepalive**: a physical action anywhere in the program (also in an
   imported file or a mode) and no `keepalive` target property: the config gets
-  `keepalive = true` and the generator warns
+  `keepalive = true` and the generator reports the info (not a warning, see
+  [Warnings](033-warnings.md))
   `Setting keepalive to true because of the physical action a.` (as lfc,
   `GeneratorUtils.accommodatePhysicalActionsIfPresent`, for the C, Python and TS targets).
   A connection between enclaves does not count, as in lfc: lfc runs this check before
@@ -92,7 +93,7 @@ flowchart TD
   f -- no --> k
   k{"target property<br/>keepalive?"} -- set --> keep["RunConfig(keepalive = value)<br/>no warning"]
   k -- not set --> p{"physical action<br/>in the program?<br/>(an enclave connection<br/>does not count)"}
-  p -- yes --> auto["RunConfig(keepalive = true)<br/>warning, as lfc"]
+  p -- yes --> auto["RunConfig(keepalive = true)<br/>info (lfc: a warning)"]
   p -- no --> off["RunConfig()<br/>keepalive off"]
 ```
 
@@ -177,6 +178,8 @@ The generated `main` calls `LfMain.runFederation`: without flags all federates r
 - Serializers: the runtime has one serialization, the `Codec` in scope; it stands for upstream
   `native` and `custom`. `proto` and `ros2` are errors. Upstream ignores a serializer on a
   connection that is not between federates; here it is a warning.
+- The keepalive notice is an info, not a warning as in lfc (owner decision 2026-12-19,
+  [Warnings](033-warnings.md)).
 - `@absent_after` on a physical link is an error. Upstream ignores it: a physical link does not
   hold back the receiver.
 - In-memory programs without a file name (`LfProgram.fromString` with its default name) give an

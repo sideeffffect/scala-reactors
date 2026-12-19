@@ -997,3 +997,9 @@
 
 ## [2026-12-19] lint | fail on warning
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) and the 022 doc still describe warnings as non-fatal; they change with the implementation commit.
+
+## [2026-12-19] learn | warning kinds and severities (fail on warning, stage A)
+- `reactors.Warning` (16 kebab ids), `AssemblyWarning`, `Diagnostic.kind`, `Severity.Info`; render `warning[id]: ...`. Keepalive notice is info; unevaluated time (also target code) is an error. Warnings sit at their statement's position (interleaved and unspecified transition moved). Width dedupe: elaborator maps connections to LF statements, validator keeps the first per (kind, file, pos). New feature 033-warnings; 022 `UnevaluatedTimeIsError`, `WidthWarningReportedOnce`; 023 info. gen-scala stderr has no final newline (`show(errs).trim`), so scenarios use "contains". 019 `UnhandledFederateFaultStopsFederation` (ZIO, decentralized, real time) failed once in a full run and 1 of 3 alone ("final tag (100 ms, 0)"); still flaky, unrelated; the full rerun passed. Updated [Fail on Warning](project/fail-on-warning.md), [LF Tools](project/lf-tools.md), [Allium Features](project/allium-features.md).
+
+## [2026-12-19] lint | warning kinds
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) no longer calls the keepalive notice a warning; the fail-on-warning inventory matches the 16 ids; warnings still do not fail (stage C).

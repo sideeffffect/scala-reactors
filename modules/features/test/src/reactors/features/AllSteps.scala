@@ -40,4 +40,5 @@ trait AllSteps
     with TransportSteps
     with UpstreamSteps
     with VirtualClockSteps
+    with WarningSteps
     with WatchdogSteps

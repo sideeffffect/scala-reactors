@@ -845,14 +845,14 @@ Feature: LF validator and elaborator
     Then the validator reports an error that mentions "Invalid time value"
 
   @obligation:rule-failure.InvalidTimeValueIsError.1
-  Scenario: rule InvalidTimeValueIsError — target code as a time is left to the Scala compiler
+  Scenario: rule InvalidTimeValueIsError — target code as a time is not an invalid time value (elaboration rejects it, UnevaluatedTimeIsError)
     Given the LF program for the tools:
       """
       target Scala
       main reactor { timer t(0, {= 10.ms =})  reaction(t) {= () =} }
       """
     When the LF validator checks the program
-    Then the validator reports no errors
+    Then the validator reports no error that mentions "Invalid time value"
 
   @obligation:rule-success.AfterDelayNeedsTimeOrParameter @obligation:rule-entity-creation.AfterDelayNeedsTimeOrParameter.1
   Scenario: rule AfterDelayNeedsTimeOrParameter — target code as an after delay is an error
@@ -891,6 +891,27 @@ Feature: LF validator and elaborator
       reactor A { output o: Int }
       reactor B { input i: Int  reaction(i) {= () =} }
       main reactor(d: time = 2 ms) { a = new A()  b = new B()  c = new B()  a.o -> b.i after 1 ms  a.o -> c.i after d }
+      """
+    When the LF validator checks the program
+    Then the validator reports no errors
+
+  @obligation:rule-success.UnevaluatedTimeIsError @obligation:rule-entity-creation.UnevaluatedTimeIsError.1
+  Scenario: rule UnevaluatedTimeIsError — a timer offset in target code is an error (elaboration cannot evaluate it)
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor { timer t({= 1.sec =})  reaction(t) {= () =} }
+      """
+    When the LF validator checks the program
+    Then the validator reports an error that mentions "cannot evaluate `1.sec` as a time"
+    And the validator reports no warning that mentions "evaluate"
+
+  @obligation:rule-failure.UnevaluatedTimeIsError.1
+  Scenario: rule UnevaluatedTimeIsError — a time literal and a time parameter evaluate
+    Given the LF program for the tools:
+      """
+      target Scala
+      main reactor(p: time = 2 sec) { timer t(1 sec, p)  reaction(t) {= () =} }
       """
     When the LF validator checks the program
     Then the validator reports no errors
@@ -1248,6 +1269,20 @@ Feature: LF validator and elaborator
       """
     When the LF validator checks the program
     Then the validator reports no error that mentions "Cannot connect"
+
+  @obligation:invariant.WidthWarningReportedOnce
+  Scenario: invariant WidthWarningReportedOnce — the width check and assembly (of the class and of main) report one mismatch once
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor A { output[2] o: Int }
+      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor Inner { a = new A()  b = new B()  a.o -> b.i }
+      main reactor { x = new Inner() }
+      """
+    When the LF validator checks the program
+    Then the validator reports 1 warning of kind "width-mismatch"
+    And the validator reports a warning that mentions "Left width 2 does not match right width 3"
 
   # ---- Modes
 

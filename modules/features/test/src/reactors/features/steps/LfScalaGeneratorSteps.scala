@@ -16,13 +16,10 @@ trait LfScalaGeneratorSteps extends LfToolsWorld:
       .getOrElse(sys.error("not generated"))
       .fold(ds => throw AssertionError(s"generation failed:\n${ds.mkString("\n")}"), identity)
 
-  private def warnings: Vector[String] =
-    generatedWith
-      .getOrElse(sys.error("not generated"))
-      .toOption
-      .toVector
-      .flatMap(_._2)
-      .map(_.message)
+  private def diagnostics: Vector[Diagnostic] =
+    generatedWith.getOrElse(sys.error("not generated")).toOption.toVector.flatMap(_._2)
+
+  private def warnings: Vector[String] = diagnostics.map(_.message)
 
   private def generate(pkg: String): Unit =
     generatedWith = Some(
@@ -59,8 +56,13 @@ trait LfScalaGeneratorSteps extends LfToolsWorld:
     Steps.check(warnings.contains(w), s"no warning '$w' in: ${warnings.mkString("; ")}")
   }
 
-  Then("""the Scala generator gives no warning about keepalive""") { () =>
-    Steps.equal(warnings.filter(_.contains("keepalive")), Vector.empty, "keepalive warnings")
+  Then("""the Scala generator informs {string}""") { (w: String) =>
+    val infos = diagnostics.filter(_.severity == Severity.Info).map(_.message)
+    Steps.check(infos.contains(w), s"no info '$w' in: ${diagnostics.mkString("; ")}")
+  }
+
+  Then("""the Scala generator says nothing about keepalive""") { () =>
+    Steps.equal(warnings.filter(_.contains("keepalive")), Vector.empty, "keepalive diagnostics")
   }
 
   Then("""the Scala generator reports no errors""") { () =>

@@ -156,7 +156,7 @@ trait BankSteps extends World:
     )
   }
 
-  private def warnings: Vector[String] = Assembly.of(program.get()).warnings
+  private def warnings: Vector[String] = Assembly.of(program.get()).warnings.map(_.toString)
 
   Then("""the connection gives a width warning""") { () =>
     Steps.check(warnings.exists(_.contains("width")), s"no width warning: $warnings")

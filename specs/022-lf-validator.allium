@@ -28,8 +28,11 @@
 -- * Reserved names: upstream checks the reserved words of each target; here the Scala target
 --   reserves the names of `Reactor` members (`name`, `parent`, `startup`, ...). Scala keywords are
 --   allowed (the generator quotes them). The `__` prefix is checked for every target.
--- * Times: target code (`{= ... =}`) as a time is left to the target compiler, as upstream does
---   for C++; upstream rejects it for the other targets.
+-- * Times: the checks leave target code (`{= ... =}`) as a time to the target compiler, as
+--   upstream does for C++; but elaboration cannot evaluate it, and that is an error (owner
+--   decision 2026-12-19, wiki/project/fail-on-warning.md: guessing 0 changes the timing).
+-- * Each warning has a kind with a stable id (033-warnings); the width check and assembly
+--   report one width problem of a connection once.
 -- * Widths: upstream uses parameter defaults; here an instance's literal arguments count too, so
 --   an instance that overrides a width parameter gets no false warning.
 -- * Not checked: the main reactor name against the file name, target properties, host addresses,
@@ -207,6 +210,8 @@ entity ConnectionStatement {
     iterated: Boolean
     left_width: Integer?
     right_width: Integer?
+    -- Width warnings that the validator reports for this statement.
+    width_warning_count: Integer
 }
 
 -- A port on the right side of a connection, with the writers that can be active with it: two
@@ -562,6 +567,14 @@ rule IteratedWidthMustDivide {
     ensures: Diagnostic.created(file: conn.file, severity: warning, subject: "does not divide right width")
 }
 
+-- A time that elaboration cannot evaluate (target code; a time parameter without a value) is an
+-- error. Before 2026-12-19 it was a warning and elaboration used 0.
+rule UnevaluatedTimeIsError {
+    when: time: TimeExpression.created
+    requires: time.position = other and time.form = code
+    ensures: Diagnostic.created(file: time.file, severity: error, subject: "cannot evaluate")
+}
+
 -- Upstream checkConnection: a port has one writer, counting only writers that can be active
 -- together (a connection and a reaction in different modes of one reactor do not conflict).
 rule PortAlreadyEffectIsError {
@@ -741,6 +754,13 @@ invariant LevelsFollowDataPath {
 invariant LoopVerdictAgreesWithDsl {
     for c in DependencyCycles:
         c.delayed or exists Diagnostic{file: c.file, severity: error, subject: "causality loop"}
+}
+
+-- The width check of the statement and the assembly of the elaborated program find the same
+-- width problem; the validator reports it once (the first one, at the connection).
+invariant WidthWarningReportedOnce {
+    for c in ConnectionStatements:
+        c.width_warning_count <= 1
 }
 
 -- The elaborated LF program and the same network built with the Scala DSL have the same levels,

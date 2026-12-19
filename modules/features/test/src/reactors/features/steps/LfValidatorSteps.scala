@@ -139,6 +139,14 @@ trait LfValidatorSteps extends LfToolsWorld:
     Steps.equal(errs, Vector.empty, s"serializer errors with $s")
   }
 
+  Then("""the validator reports {int} warning(s) of kind {string}""") { (n: Int, id: String) =>
+    Steps.equal(
+      diagnostics.filter(_.kind.exists(_.id == id)).size,
+      n,
+      s"warnings of kind $id in:\n${diagnostics.mkString("\n")}"
+    )
+  }
+
   Then("""the validator reports no errors""") { () =>
     Steps.equal(errorMessages, Vector.empty, "errors")
   }

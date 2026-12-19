@@ -58,7 +58,7 @@ final class Assembly private (
     val modes: Vector[Mode],
     val edges: Vector[ChannelEdge],
     val reactions: Vector[ReactionInfo],
-    val warnings: Vector[String],
+    val warnings: Vector[AssemblyWarning],
     portIds: Map[Port[?], Int],
     timerIds: Map[Timer, Int],
     actionIds: Map[Action[?], Int],
@@ -439,7 +439,7 @@ object Assembly:
   private def build(main: Reactor, prev: Option[(Assembly, Set[Reactor])]): Assembly =
     if main.parent.isDefined then throw AssemblyError(Vector(s"$main is not a top-level reactor"))
     val errors = Vector.newBuilder[String]
-    val warnings = Vector.newBuilder[String]
+    val warnings = Vector.newBuilder[AssemblyWarning]
 
     val reactors = Vector.newBuilder[Reactor]
     def walk(r: Reactor): Unit =
@@ -511,12 +511,20 @@ object Assembly:
           // As lfc (`ReactorInstance.connectPortInstances`): warn, repeat the left side, the last
           // repetition may be partial.
           if l.isEmpty || r.size % l.size != 0 then
-            warnings += s"connection in ${c.owner}: right width ${r.size} is not a multiple of left width ${l.size}"
+            warnings += AssemblyWarning(
+              Warning.WidthNotMultiple,
+              s"connection in ${c.owner}: right width ${r.size} is not a multiple of left width ${l.size}",
+              c
+            )
           if l.isEmpty then Vector.empty
           else r.indices.map(i => l(i % l.size) -> r(i)).toVector
         else
           if l.size != r.size then
-            warnings += s"connection in ${c.owner}: left width ${l.size} != right width ${r.size}"
+            warnings += AssemblyWarning(
+              Warning.WidthMismatch,
+              s"connection in ${c.owner}: left width ${l.size} != right width ${r.size}",
+              c
+            )
           l.zip(r)
       pairs.foreach { (s, d) =>
         val srcOk = ((s.owner eq c.owner) && s.isInput) ||

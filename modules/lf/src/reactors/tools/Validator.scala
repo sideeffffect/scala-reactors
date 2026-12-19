@@ -1,6 +1,6 @@
 package reactors.tools
 
-import reactors.{AssemblyError, Duration}
+import reactors.{AssemblyError, Duration, Warning}
 import reactors.lf as ast
 
 /** Semantic checks of an LF program after upstream `LFValidator.java` (lf-lang f98cfbe): target,
@@ -39,7 +39,7 @@ object Validator:
     val b = Vector.newBuilder[Diagnostic]
     val file = prog.file
     def err(m: String, p: ast.Pos) = b += Diagnostic(Severity.Error, m, file, p)
-    def warn(m: String, p: ast.Pos) = b += Diagnostic(Severity.Warning, m, file, p)
+    def warn(k: Warning, m: String, p: ast.Pos) = b += Diagnostic.warning(k, m, file, p)
     val model = prog.model
     val target = model.target.map(_.name)
 
@@ -76,7 +76,11 @@ object Validator:
     model.imports.foreach(i =>
       i.source match
         case ast.ImportSource.Package(p) =>
-          warn(s"package import <$p> is not supported; its classes are unknown", i.pos)
+          warn(
+            Warning.PackageImport,
+            s"package import <$p> is not supported; its classes are unknown",
+            i.pos
+          )
         case _ => ()
     )
 
@@ -94,13 +98,15 @@ object Validator:
           b ++= e.diagnostics
           if !e.diagnostics.exists(_.isError) then
             val asm = reactors.Assembly.of(inst)
-            asm.warnings.foreach(w => warn(w, r.pos))
+            asm.warnings.foreach(w => b += e.diagnosticOf(w, file, r.pos))
         catch
           case ae: AssemblyError =>
             val msgs = if generic then ae.errors.filterNot(_.contains("cannot")) else ae.errors
             msgs.foreach(m => err(m, r.pos))
       }
-    b.result().distinct
+    // The width check above and assembly report the same connection: keep the first.
+    b.result()
+      .distinctBy(d => if d.kind.exists(Warning.assemblyKinds) then (d.kind, d.file, d.pos) else d)
 
   /** Upstream `checkName`: no `__` prefix, no reserved word of the target. */
   private def checkName(
@@ -115,7 +121,7 @@ object Validator:
   /** Upstream `checkImport` / `checkImportedReactor`: warn about imports that nothing uses. */
   private def checkImports(
       prog: LfProgram,
-      warn: (String, ast.Pos) => Unit
+      warn: (Warning, String, ast.Pos) => Unit
   ): Unit =
     val used: Set[String] = prog.model.reactors.flatMap { r =>
       r.superClasses ++ allMembers(r.members).collect { case i: ast.Instantiation =>
@@ -125,8 +131,9 @@ object Validator:
     prog.model.imports.foreach { imp =>
       val names = imp.reactors.map(ir => ir.alias.getOrElse(ir.name))
       val unused = names.filterNot(used)
-      unused.foreach(n => warn(s"Unused reactor class: $n", imp.pos))
-      if names.nonEmpty && unused.size == names.size then warn("Unused import.", imp.pos)
+      unused.foreach(n => warn(Warning.UnusedImportedClass, s"Unused reactor class: $n", imp.pos))
+      if names.nonEmpty && unused.size == names.size then
+        warn(Warning.UnusedImport, "Unused import.", imp.pos)
     }
 
   /** Upstream `checkInstantiation` / `checkImportedReactor`: the instantiation graph of classes
@@ -213,7 +220,7 @@ object Validator:
       elab: Elaborator,
       c: ClassRef,
       err: (String, ast.Pos) => Unit,
-      warn: (String, ast.Pos) => Unit
+      warn: (Warning, String, ast.Pos) => Unit
   ): Unit =
     val target = prog.model.target.map(_.name)
     val chain = elab.linearize(c, c.file)
@@ -448,7 +455,8 @@ object Validator:
             )
         }
       case r: ast.Reaction =>
-        if r.triggers.isEmpty then warn("Reaction has no trigger.", r.pos)
+        if r.triggers.isEmpty then
+          warn(Warning.ReactionWithoutTrigger, "Reaction has no trigger.", r.pos)
         r.triggers.foreach {
           case ast.Trigger.Ref(ref) =>
             kind(ref) match
@@ -464,7 +472,7 @@ object Validator:
               case None    => err(s"unknown trigger ${elab.show(ref)}", ref.pos)
           case ast.Trigger.Reset =>
             if modes.isEmpty && !insideModes(prog, c) then
-              warn("reset trigger outside a modal context", r.pos)
+              warn(Warning.ResetOutsideMode, "reset trigger outside a modal context", r.pos)
           case _ => ()
         }
         val trigRefs = r.triggers.collect { case ast.Trigger.Ref(t) => t }
@@ -491,8 +499,9 @@ object Validator:
                 val m = modeDecls.find(_.name.contains(ref.variable))
                 if m.exists(transitionMatters(prog, classes, elab, _)) then
                   warn(
+                    Warning.UnspecifiedTransition,
                     "You should specify a transition type! Reset and history transitions have different effects on this target mode. Currently, a reset type is implicitly assumed.",
-                    ref.pos
+                    r.pos
                   )
               case Some("in") =>
                 err(s"Cannot have an input of this reactor as an effect: ${ref.variable}", ref.pos)
@@ -508,7 +517,11 @@ object Validator:
         r.deadline.foreach(d => checkTime(d.delay, r.pos, "deadline"))
         val mutTargets = Set("TypeScript", "Scala")
         if r.mutation && !prog.model.target.exists(t => mutTargets(t.name)) then
-          warn("mutations are only supported by the TypeScript and Scala targets", r.pos)
+          warn(
+            Warning.MutationTarget,
+            "mutations are only supported by the TypeScript and Scala targets",
+            r.pos
+          )
       case cn: ast.Connection =>
         cn.left.foreach { ref =>
           kind(ref) match
@@ -546,8 +559,12 @@ object Validator:
         if l != r then
           if cn.iterated then
             if l == 0 || r % l != 0 then
-              warn(s"Left width $l does not divide right width $r", cn.pos)
-          else warn(s"Left width $l does not match right width $r", cn.pos)
+              warn(
+                Warning.WidthNotMultiple,
+                s"Left width $l does not divide right width $r",
+                cn.pos
+              )
+          else warn(Warning.WidthMismatch, s"Left width $l does not match right width $r", cn.pos)
       cn.right.foreach { rp =>
         if reactions.exists { (r, rm) =>
             overlap(cm, rm) && r.effects.exists {

@@ -1,6 +1,6 @@
 # Fail on Warning, Allow per Site
 
-> Sources: Project owner, 2026-12-19 (principle and answers below); first-hand inventory of warning sites, 2026-12-19
+> Sources: Project owner, 2026-12-19 (principle and answers below); first-hand inventory of warning sites, 2026-12-19; implementation stage A (kinds, severities), 2026-12-19
 > Raw: none (owner decision)
 
 ## Overview
@@ -50,6 +50,36 @@ warned, and its extra channels stayed silently unconnected
   non-generic class; `@enclave` on a federate; serializers ignored; tardy clause without body;
   target property ignored; implicit keepalive (becomes info).
 - `LfProgram`: package import unsupported. `LfExporter`: its own warning list.
+
+## Status
+
+- **Stage A (done 2026-12-19): kinds and severities.** `reactors.Warning`
+  (`modules/core/src/reactors/Warning.scala`) has 16 kinds: `width-mismatch`,
+  `width-not-multiple`, `package-import`, `unused-imported-class`, `unused-import`,
+  `reaction-without-trigger`, `reset-outside-mode`, `unspecified-transition`, `mutation-target`,
+  `interleaved-not-bank`, `host-ignored`, `type-args-ignored`, `enclave-on-federate`,
+  `serializer-ignored`, `tardy-without-body`, `target-property-ignored`. `Assembly.warnings` is
+  `Vector[AssemblyWarning]` (kind, message, connection); `Diagnostic` has `kind` and
+  `Severity.Info`; both render `warning[id]: ...`. Keepalive notice is info; unevaluated time is
+  an error. Feature 033-warnings (rendering, ids); 022 `UnevaluatedTimeIsError`,
+  `WidthWarningReportedOnce`; 023 keepalive info.
+- Stage B: attributes on `import` and `target`. Stage C: fail by default, `@allow`, `allow`.
+
+Refinements of the design (stage A):
+
+- Every warning is reported at the position of its **statement**, so an allow on the statement
+  can match it by `(file, pos)`. Moved: `interleaved-not-bank` (was at the `VarRef`),
+  `unspecified-transition` (was at the effect `VarRef`, now the reaction).
+- Width dedupe: the elaborator records the LF statement of each connection it makes
+  (`Elaborator.siteOf`, an identity map), so an assembly warning becomes a diagnostic at the
+  connection (`Elaborator.diagnosticOf`), not at the class. The validator keeps the first
+  diagnostic per `(kind, file, pos)` for the two width kinds; this also merges the copies that
+  each elaborated class (a class alone and inside main) gave.
+- `unused-imported-class` and `unused-import` both fire for an import whose only class is unused
+  (as upstream: two messages); an allow for it needs both ids.
+- Unevaluated time is an error also for target code (`timer t({= 1.sec =})`), which the time
+  checks leave to the Scala compiler: elaboration cannot evaluate it. 022 scenario
+  `InvalidTimeValueIsError` changed accordingly.
 
 ## See Also
 

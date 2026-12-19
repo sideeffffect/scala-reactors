@@ -33,7 +33,7 @@ class AssemblySuite extends munit.FunSuite:
 
   programs.foreach { (name, make) =>
     test(s"$name assembles without warnings") {
-      assertEquals(Assembly.of(make()).warnings, Vector.empty[String])
+      assertEquals(Assembly.of(make()).warnings, Vector.empty[AssemblyWarning])
     }
   }
 

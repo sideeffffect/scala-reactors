@@ -151,7 +151,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
       val dl = ri.inferredDeadline.fold("")(d => s" deadline ${d.show}")
       s"L${ri.level} ${ri.reaction.fqn}$dl"
     }
-    Outcome(0, lines.mkString("", "\n", "\n"), asm.warnings.map(w => s"warning: $w\n").mkString)
+    Outcome(0, lines.mkString("", "\n", "\n"), asm.warnings.map(w => s"$w\n").mkString)
   }
 
   private def diagram(rest: List[String]): Outcome = assembled(rest) { asm =>

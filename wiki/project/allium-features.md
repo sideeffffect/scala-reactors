@@ -61,6 +61,7 @@ implementations; a deviation needs an argument in the document and the spec.
 | 030 | inheritance | `extends`: chain order, inherited members and reactions, diamond once, cycles and conflicts |
 | 031 | parameters | defaults, arguments, derived values, `--name value [unit]` on generated mains, validation |
 | 032 | imports | relative paths, aliases, missing file/class, import cycles, name conflicts, imported preambles |
+| 033 | warnings | warning kinds with kebab ids, `warning[id]` rendering, info severity; fail by default and allow per site (added 2026-12-19, [Fail on Warning](fail-on-warning.md)) |
 
 ## Not covered (deliberately, 2026-12-06)
 

@@ -168,7 +168,9 @@ object ScalaGenerator:
     private val diags = Vector.newBuilder[Diagnostic]
     private val out = StringBuilder()
     private def err(m: String, p: ast.Pos) = diags += Diagnostic(Severity.Error, m, file, p)
-    private def warn(m: String, p: ast.Pos) = diags += Diagnostic(Severity.Warning, m, file, p)
+    private def warn(k: reactors.Warning, m: String, p: ast.Pos) =
+      diags += Diagnostic.warning(k, m, file, p)
+    private def info(m: String, p: ast.Pos) = diags += Diagnostic(Severity.Info, m, file, p)
     private def line(indent: Int, s: String): Unit =
       if s.isEmpty then out ++= "\n" else out ++= ("  " * indent) + s + "\n"
     private def block(indent: Int, code: String): Unit =
@@ -217,7 +219,11 @@ object ScalaGenerator:
         }
         imp.source match
           case ast.ImportSource.Package(p) =>
-            warn(s"package import <$p>: classes must exist in ${o.pkg}", imp.pos)
+            warn(
+              reactors.Warning.PackageImport,
+              s"package import <$p>: classes must exist in ${o.pkg}",
+              imp.pos
+            )
           case _ => ()
       }
       // File-level preambles of imported files (also transitively) are visible, as in upstream C
@@ -462,7 +468,8 @@ object ScalaGenerator:
         }.toSet
       )
       val federated = r.kind == ast.ReactorKind.Federated
-      if !federated then r.host.foreach(_ => warn("`at host` is ignored", r.pos))
+      if !federated then
+        r.host.foreach(_ => warn(reactors.Warning.HostIgnored, "`at host` is ignored", r.pos))
       if federated then
         all.foreach {
           case _: (ast.Instantiation | ast.Connection | ast.Preamble | ast.Method) => ()
@@ -673,11 +680,16 @@ object ScalaGenerator:
 
     private def instance(ind: Int, i: ast.Instantiation): Unit =
       checkName(i.name, i.pos)
-      if !inFederation then i.host.foreach(_ => warn("`at host` is ignored", i.pos))
+      if !inFederation then
+        i.host.foreach(_ => warn(reactors.Warning.HostIgnored, "`at host` is ignored", i.pos))
       val cls = classOf(i.reactorClass)
       val generic = cls.forall(_.typeParams.nonEmpty)
       if !generic && i.typeArgs.nonEmpty then
-        warn(s"${i.reactorClass} is not generic; type arguments are ignored", i.pos)
+        warn(
+          reactors.Warning.TypeArgsIgnored,
+          s"${i.reactorClass} is not generic; type arguments are ignored",
+          i.pos
+        )
       val targs =
         if i.typeArgs.isEmpty || !generic then ""
         else i.typeArgs.map(tpe(_, i.pos)).mkString("[", ", ", "]")
@@ -700,7 +712,12 @@ object ScalaGenerator:
         Elaborator.onUnhandledFaultOf(i, federate = false).foreach(_.left.foreach(err(_, i.pos)))
       i.width match
         case None if inFederation =>
-          if enclave then warn("@enclave on a federate is ignored: a federate is one", i.pos)
+          if enclave then
+            warn(
+              reactors.Warning.EnclaveOnFederate,
+              "@enclave on a federate is ignored: a federate is one",
+              i.pos
+            )
           val at = i.host.fold("Host.local")(hostExpr(_, i.pos))
           val maxwait =
             timeAttr(i.attributes, "maxwait", i.pos).flatten.fold("None")(d => s"Some($d)")
@@ -893,7 +910,9 @@ object ScalaGenerator:
       (own ++ children).foldLeft(0L)(math.max)
 
     private def localConnection(ind: Int, c: ast.Connection, s: Scope): Unit =
-      c.serializer.foreach(_ => warn("serializers are ignored", c.pos))
+      c.serializer.foreach(_ =>
+        warn(reactors.Warning.SerializerIgnored, "serializers are ignored", c.pos)
+      )
       val l = c.left.map(portRef(_, s))
       val r = c.right.map(portRef(_, s))
       val after = c.delay.map(expr(_, asTime = true))
@@ -924,7 +943,7 @@ object ScalaGenerator:
       val tardy = r.lateness.flatMap {
         case ast.Lateness.Tardy(Some(code)) => Some(code)
         case ast.Lateness.Tardy(None)       =>
-          warn("a tardy clause without a body is ignored", r.pos)
+          warn(reactors.Warning.TardyWithoutBody, "a tardy clause without a body is ignored", r.pos)
           None
         // STP and STAA (upstream, for backward compatibility): the handler is the tardy handler;
         // the value is the `absentAfter` of links into the ports the reaction reads (`link`).
@@ -1005,11 +1024,15 @@ object ScalaGenerator:
           case ("workers", ast.Element.Lit(ast.Literal.Int(n)))           => Some(s"workers = $n")
           case ("coordination", _) if r.kind == ast.ReactorKind.Federated => None
           case (k, _)                                                     =>
-            warn(s"target property $k is ignored", m.target.get.pos)
+            warn(
+              reactors.Warning.TargetPropertyIgnored,
+              s"target property $k is ignored",
+              m.target.get.pos
+            )
             None
       }
       // lfc (GeneratorUtils.accommodatePhysicalActionsIfPresent, C/Python/TS targets): a physical
-      // action in the program and no `keepalive` property set keepalive, with a warning.
+      // action in the program and no `keepalive` property set keepalive, with a notice (info).
       val auto = Option
         .unless(federated || props.exists(_.key == "keepalive"))(
           (m +: prog.imported.values.toVector).iterator
@@ -1019,7 +1042,7 @@ object ScalaGenerator:
         )
         .flatten
       auto.foreach(a =>
-        warn(s"Setting keepalive to true because of the physical action ${a.name}.", a.pos)
+        info(s"Setting keepalive to true because of the physical action ${a.name}.", a.pos)
       )
       val run = if federated then "runFederation" else "run"
       // Parameters that the command line can set: a type of LfOptions.ParamKind and a default.
