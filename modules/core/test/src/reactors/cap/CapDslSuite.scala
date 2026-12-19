@@ -56,5 +56,5 @@ class CapDslSuite extends munit.FunSuite:
   }
 
   test("the reactor's core has the user's class name") {
-    assertEquals(Reactor.toCore(Pipeline()).className, "Pipeline")
+    assertEquals(Program.of(Pipeline()).root.className, "Pipeline")
   }

@@ -334,13 +334,39 @@ object Assembly:
     def differentModes(a: Reaction, b: Reaction): Boolean = (a.mode, b.mode) match
       case (Some(x), Some(y)) => x ne y
       case _                  => false
+    // Reactions of one reactor run in declaration order, unless their footprints are separate
+    // (then the order is not observable and they may share a level).
     for
       i <- g.indices
       j <- (i + 1) until g.size
-      if !differentModes(g(i), g(j))
+      if !differentModes(g(i), g(j)) && !Footprint.mayReorder(g(i), g(j))
     do e += (g(i) -> g(j))
     nearestMutation(r).foreach(m => reactions.foreach(x => e += (m -> x)))
     Contribution(nodes, e.result())
+
+  /** The engine runs a level in parallel: no two reactions of one level may interfere (see
+    * [[Footprint]]), except reactions of different modes of one reactor (never active together). A
+    * violation is a bug of the level assignment.
+    */
+  private def proveLevelsSeparate(infos: Vector[ReactionInfo]): Unit =
+    def exclusive(a: ReactionInfo, b: ReactionInfo): Boolean =
+      a.chain.exists(ma => b.chain.exists(mb => (ma.owner eq mb.owner) && (ma ne mb)))
+    infos.groupBy(_.level).valuesIterator.foreach { rs =>
+      val fps = rs.map(ri => ri -> Footprint.of(ri.reaction))
+      val writers = mutable.HashMap.empty[AnyRef, List[ReactionInfo]]
+      fps.foreach((ri, f) => f.writes.foreach(w => writers(w) = ri :: writers.getOrElse(w, Nil)))
+      fps.foreach { (ri, f) =>
+        (f.reads ++ f.writes).foreach { x =>
+          writers.getOrElse(x, Nil).find(o => (o ne ri) && !exclusive(o, ri)).foreach { o =>
+            throw AssemblyError(
+              Vector(
+                s"internal: ${o.reaction} and ${ri.reaction} share level ${ri.level} but both use $x"
+              )
+            )
+          }
+        }
+      }
+    }
 
   /** Reaction-to-reaction edges: from each reaction, the reactions reachable through ports only.
     * `keep` restricts the nodes walked.
@@ -792,6 +818,20 @@ object Assembly:
           }; add `after`"
     }
 
+    // `par` groups: the compiler proved them separate (separation checking); this catches code
+    // compiled without it.
+    reactionList.filter(_.parGroup.isDefined).groupBy(r => (r.owner, r.parGroup)).values.foreach {
+      rs =>
+        for
+          i <- rs.indices
+          j <- (i + 1) until rs.size
+        do
+          val o = Footprint.of(rs(i)).overlap(Footprint.of(rs(j)))
+          if o.nonEmpty then
+            errors += s"par: ${rs(i)} and ${rs(j)} are not separate (both use ${o.mkString(", ")}); " +
+              "compile with separationChecking"
+    }
+
     val errs = errors.result()
     if errs.nonEmpty then throw AssemblyError(errs)
 
@@ -873,6 +913,8 @@ object Assembly:
         p.effWatchdogs
       )
     }
+
+    proveLevelsSeparate(infos)
 
     // An allow is used when a connection of its statement gives the warning: the statement is the
     // owner's class and the connection's place among the owner's connections, so the instances

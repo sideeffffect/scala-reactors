@@ -134,3 +134,43 @@ object Code:
       case (Some(n), '}') => if n == 0 then None else Some(n - 1)
       case (acc, _)       => acc
     } == Some(0)
+
+/** Bank port selectors: `ws.inputs[Worker](_.in)`. The lambda type checks against the member class
+  * (the field exists and is a port) and then disappears, so capture checking never sees it; the
+  * expansion is `ws.inputsNamed[T]("Worker", "in")` with `T` the port's value type.
+  */
+@caps.assumeSafe
+object BankSelect:
+  def impl[R: Type](bank: Expr[Any], f: Expr[Any], input: Boolean)(using Quotes): Expr[Any] =
+    import quotes.reflect.*
+    def strip(t: Term): Term = t match
+      case Inlined(_, _, e) => strip(e)
+      case Block(Nil, e)    => strip(e)
+      case Typed(e, _)      => strip(e)
+      case _                => t
+    def fail = report.errorAndAbort("select one port of the member, as in `_.in`")
+    val (field, tpe) = strip(f.asTerm) match
+      case Lambda(List(p), body) =>
+        strip(body) match
+          case s @ Select(id: Ident, name) if id.name == p.name => (name, s.tpe.widen)
+          case _                                                => fail
+      case _ => fail
+    val kind = if input then "reactors.cap.Input" else "reactors.cap.Output"
+    val elem = tpe.baseClasses.find(_.fullName == kind) match
+      case Some(c) =>
+        tpe.baseType(c) match
+          case AppliedType(_, List(t)) => t
+          case _                       => fail
+      case None =>
+        report.errorAndAbort(s"$field is not an ${if input then "input" else "output"} port")
+    val cls = Expr(TypeRepr.of[R].typeSymbol.name)
+    val name = Expr(field)
+    elem.asType match
+      case '[t] =>
+        val b = bank.asTerm
+        val m = if input then "inputsNamed" else "outputsNamed"
+        Select
+          .unique(b, m)
+          .appliedToType(TypeRepr.of[t])
+          .appliedToArgs(List(cls.asTerm, name.asTerm))
+          .asExpr

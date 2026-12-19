@@ -444,6 +444,34 @@ final class Reaction private[reactors] (
   private[reactors] def markPhysical(): Reaction =
     phys = true
     this
+
+  private var stateFp: Option[(Set[State[?]], Set[State[?]])] = None
+
+  /** The state the body reads and writes, if declared per reaction (capability DSL `reads`,
+    * `writes`); `None`: it may use every state of its reactor.
+    */
+  def stateFootprint: Option[(Set[State[?]], Set[State[?]])] = stateFp
+  private[reactors] def markState(reads: Set[State[?]], writes: Set[State[?]]): Reaction =
+    stateFp = Some((reads -- writes, writes))
+    this
+
+  private var static = false
+
+  /** True if the compiler proved the body's accesses (capability DSL): the engine does not check
+    * them again at run time.
+    */
+  def isStatic: Boolean = static
+  private[reactors] def markStatic(): Reaction =
+    static = true
+    this
+
+  private var parId: Option[Int] = None
+
+  /** The `par` group of the reaction (capability DSL): the compiler proved its members separate. */
+  def parGroup: Option[Int] = parId
+  private[reactors] def markPar(group: Int): Reaction =
+    parId = Some(group)
+    this
   def deadline: Option[Deadline] = dl
   private var td: Option[Body] = None
 
@@ -883,7 +911,13 @@ abstract class Reactor extends caps.Pure:
   final lazy val reset: Builtin = Builtin(BuiltinKind.Reset, this)
 
   private[reactors] def checkOpen(): Unit =
-    if sealedFlag then throw ReactorError(s"$fqn is already assembled; it cannot change")
+    if sealedFlag && !frozenStatically then
+      throw ReactorError(s"$fqn is already assembled; it cannot change")
+
+  /** True if the compiler proves that nothing declares after assembly (the capability DSL:
+    * `Program.of` consumes the reactor).
+    */
+  private[reactors] def frozenStatically: Boolean = false
 
   private[reactors] def seal(): Unit =
     if !sealedFlag then declaredDecls = Some(declBuf.toVector)

@@ -139,3 +139,11 @@ object CapPrograms:
       }
       .deadline(1.sec) { out.set("late") }
     reaction(expired).effects(out).reads(late) { out.set(s"wd${late.get}") }
+
+  /** `par` over two reactions that write one port. Without `separationChecking` (this file) it
+    * compiles; the assembly rejects it.
+    */
+  final class BadPar extends Reactor:
+    val t = timer(Duration.Zero, 1.ms)
+    val out = output[Int]
+    par(reaction(t).effects(out)(out.set(1)), reaction(t).effects(out)(out.set(2)))

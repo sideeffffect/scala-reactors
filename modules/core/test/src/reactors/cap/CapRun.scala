@@ -14,8 +14,10 @@ object CapRun:
     def submit(f: Long => Unit): Unit = f(now())
     def submitBlocking(f: Long => Unit): Unit = f(now())
 
-  def apply(main: Reactor, cfg: RunConfig): RunResult =
-    val asm = Assembly.of(Reactor.toCore(main))
+  def apply(main: Reactor, cfg: RunConfig): RunResult = apply(Program.of(main), cfg)
+
+  def apply(p: Program, cfg: RunConfig): RunResult =
+    val asm = Assembly.of(p.root)
     val prog = Engine.program(asm, cfg, now(), platform)
     val s = prog.schedulers match
       case Vector(one) => one

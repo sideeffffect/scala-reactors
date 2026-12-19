@@ -37,8 +37,8 @@ sealed trait Effect extends Element:
   */
 @caps.assumeSafe
 sealed abstract class Port[T] private[cap] (private[cap] val core: reactors.Port[T])
-    extends Source,
-      Effect:
+    extends Ports[T]:
+  private[cap] def portSet: reactors.PortSet[T] = core
   private[cap] def triggerRef: reactors.TriggerRef = core
   private[cap] def sourceRef: reactors.SourceRef = core
   private[cap] def effectRef: reactors.EffectRef = core
@@ -61,6 +61,107 @@ sealed abstract class Port[T] private[cap] (private[cap] val core: reactors.Port
   update def give(consume v: T^)(using c: Ctx): Unit = c.rc.write(core, v.unsafeAssumePure)
 
   override def toString: String = name
+
+/** A port or a group of ports (multiport, the same port of every bank member): what `connect`
+  * takes.
+  */
+@caps.assumeSafe
+sealed trait Ports[T] extends Source, Effect:
+  private[cap] def portSet: reactors.PortSet[T]
+
+/** A multiport (LF `input[4] in: T`) or the same port of every bank member (LF `b.out`), as one
+  * capability: declared as an effect, the body may write any channel. [[split2]] (`split3`,
+  * `split4`) consumes it and gives one capability per channel, so a reaction can declare one
+  * channel and the separation checker can tell the channels apart (see [[Split2]]).
+  */
+@caps.assumeSafe
+sealed abstract class Multiport[T] private[cap] (private[cap] val core: reactors.PortSet[T])
+    extends Ports[T]:
+  private[cap] def portSet: reactors.PortSet[T] = core
+  private[cap] def triggerRef: reactors.TriggerRef = core
+  private[cap] def sourceRef: reactors.SourceRef = core
+  private[cap] def effectRef: reactors.EffectRef = core
+  private[cap] def view(ch: reactors.Port[T]): Port[T]^
+
+  def name: String = core.toString
+  def width: Int = core.width
+  private def channel(i: Int): reactors.Port[T] = core.channels(i)
+
+  def isPresent(i: Int)(using c: Ctx): Boolean = c.rc.read(channel(i)).isDefined
+  def getOption(i: Int)(using c: Ctx): Option[T] = c.rc.read(channel(i))
+  def get(i: Int)(using c: Ctx): T = c.rc.read(channel(i)).getOrElse(absent(s"port $name[$i]"))
+
+  /** The values of all channels, by index. */
+  def values(using c: Ctx): Vector[Option[T]] = core.channels.map(c.rc.read)
+
+  /** Makes channel `i` present with value `v` at the current tag. */
+  update def set(i: Int, v: T)(using c: Ctx): Unit = c.rc.write(channel(i), v)
+
+  private[cap] def check(n: Int): Unit =
+    if width != n then
+      throw reactors.ReactorError(s"$name has width $width; split$n needs width $n")
+  private[cap] def channelView(i: Int): Port[T]^ = view(core.channels(i))
+
+  override def toString: String = name
+
+// Extension methods, not `consume` methods of the class: a second `consume def` whose body
+// passes `this` on is rejected ("hidden by the previous definition of method split2", nightly
+// 2026-12-18).
+@caps.assumeSafe
+object Multiport:
+  extension [T](consume m: Multiport[T]^)
+    /** One capability per channel; consumes the multiport (use [[Split2.all]] for the whole). */
+    def split2(): Split2[T]^ =
+      m.check(2)
+      Split2(m.channelView(0), m.channelView(1), m)
+    def split3(): Split3[T]^ =
+      m.check(3)
+      Split3(m.channelView(0), m.channelView(1), m.channelView(2), m)
+    def split4(): Split4[T]^ =
+      m.check(4)
+      Split4(m.channelView(0), m.channelView(1), m.channelView(2), m.channelView(3), m)
+
+/** An input multiport, or the inputs of a bank (an effect of the bank's parent). */
+@caps.assumeSafe
+final class MultiInput[T] private[cap] (core: reactors.PortSet[T]) extends Multiport[T](core):
+  private[cap] def view(ch: reactors.Port[T]): Port[T]^ = Input(ch)
+
+/** An output multiport, or the outputs of a bank (a trigger of the bank's parent). */
+@caps.assumeSafe
+final class MultiOutput[T] private[cap] (core: reactors.PortSet[T]) extends Multiport[T](core):
+  private[cap] def view(ch: reactors.Port[T]): Port[T]^ = Output(ch)
+
+// Split views. Each channel is a field of its own, so the separation checker treats `v.c0` and
+// `v.c1` as separate capabilities; `all` captures exactly the channels, so it interferes with each
+// of them. Two different split groups of one class may be reported as overlapping (field roots
+// are per class): sound, but conservative.
+
+/** Two channels of a multiport, as separate capabilities. */
+@caps.assumeSafe
+final class Split2[T] private[cap] (val c0: Port[T]^, val c1: Port[T]^, w: Multiport[T]^)
+    extends caps.Mutable:
+  val all: Multiport[T]^{c0, c1} = w.unsafeAssumePure
+
+/** Three channels of a multiport, as separate capabilities. */
+@caps.assumeSafe
+final class Split3[T] private[cap] (
+    val c0: Port[T]^,
+    val c1: Port[T]^,
+    val c2: Port[T]^,
+    w: Multiport[T]^
+) extends caps.Mutable:
+  val all: Multiport[T]^{c0, c1, c2} = w.unsafeAssumePure
+
+/** Four channels of a multiport, as separate capabilities. */
+@caps.assumeSafe
+final class Split4[T] private[cap] (
+    val c0: Port[T]^,
+    val c1: Port[T]^,
+    val c2: Port[T]^,
+    val c3: Port[T]^,
+    w: Multiport[T]^
+) extends caps.Mutable:
+  val all: Multiport[T]^{c0, c1, c2, c3} = w.unsafeAssumePure
 
 /** An input port. */
 @caps.assumeSafe

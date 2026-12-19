@@ -11,8 +11,18 @@ import reactors.{Body, Duration, PhysicalHandle, Policy, ReactionContext, Strate
   */
 private[cap] final class Shell(cls: String) extends reactors.Reactor:
   override def className: String = cls
+  // `Program.of` consumes the reactor: nothing declares after assembly (compile-time).
+  override private[reactors] def frozenStatically: Boolean = true
   def mkInput[T](n: String, t: String): reactors.Port[T] = inputNamed[T](n, t)
   def mkOutput[T](n: String, t: String): reactors.Port[T] = outputNamed[T](n, t)
+  def mkMulti[T](n: String, t: String, input: Boolean, width: Int): reactors.MultiPort[T] =
+    multiportNamed[T](n, t, input, width, width.toString).asInstanceOf[reactors.MultiPort[T]]
+  def mkBank(n: String, ms: Vector[Shell]): reactors.Bank[Shell] =
+    bankNamed[Shell](n, ms.size)(ms(_))
+  def portNamed(n: String, input: Boolean): reactors.Port[?] =
+    decls.collectFirst {
+      case reactors.Decl.PortDecl(p: reactors.Port[?]) if p.name == n && p.isInput == input => p
+    }.getOrElse(throw reactors.ReactorError(s"$fqn has no ${if input then "input" else "output"} $n"))
   def mkTimer(n: String, offset: Duration, period: Option[Duration]): reactors.Timer =
     timerNamed(n, offset, period)
   def mkAction[T](
@@ -34,8 +44,8 @@ private[cap] final class Shell(cls: String) extends reactors.Reactor:
   def mkSupervisor(n: String, cs: Vector[Shell], s: Strategy): reactors.Supervisor =
     superviseNamed(n, cs, s)
   def mkConnect(
-      from: reactors.Port[?],
-      to: reactors.Port[?],
+      from: reactors.PortSet[?],
+      to: reactors.PortSet[?],
       after: Option[Duration],
       physical: Boolean
   ): Unit =
@@ -140,12 +150,48 @@ abstract class Reactor extends caps.Mutable:
       n: ValName
   ): Supervisor^ = Supervisor(core.mkSupervisor(n.value, Vector(c1.core, c2.core, c3.core), strategy))
 
-  protected def connect[T](from: Port[? <: T]^, to: Port[T]^): Unit =
-    core.mkConnect(from.core, to.core, None, physical = false)
-  protected def connect[T](from: Port[? <: T]^, to: Port[T]^, after: Duration): Unit =
-    core.mkConnect(from.core, to.core, Some(after), physical = false)
-  protected def connectPhysical[T](from: Port[? <: T]^, to: Port[T]^): Unit =
-    core.mkConnect(from.core, to.core, None, physical = true)
+  /** LF `from -> to`. Ports, multiports and bank ports; the value types match. The assembly checks
+    * direction, hierarchy and width.
+    */
+  protected def connect[T](from: Ports[? <: T]^, to: Ports[T]^): Unit =
+    core.mkConnect(from.portSet, to.portSet, None, physical = false)
+  protected def connect[T](from: Ports[? <: T]^, to: Ports[T]^, after: Duration): Unit =
+    core.mkConnect(from.portSet, to.portSet, Some(after), physical = false)
+  protected def connectPhysical[T](from: Ports[? <: T]^, to: Ports[T]^): Unit =
+    core.mkConnect(from.portSet, to.portSet, None, physical = true)
+
+  // Multiports and banks
+
+  /** LF `input[width] name: T`. [[Multiport.split2]] gives one capability per channel. */
+  protected def multiInput[T](width: Int)(using n: ValName, t: TypeName[T]): MultiInput[T]^ =
+    MultiInput(core.mkMulti[T](n.value, t.value, input = true, width))
+
+  /** LF `output[width] name: T`. */
+  protected def multiOutput[T](width: Int)(using n: ValName, t: TypeName[T]): MultiOutput[T]^ =
+    MultiOutput(core.mkMulti[T](n.value, t.value, input = false, width))
+
+  /** LF `name = new[width] R()`: `make(i)` builds member `i` (its `bank_index`). The bank's ports
+    * are [[Bank.inputs]] and [[Bank.outputs]]; split them for one capability per member.
+    */
+  protected def bank[R <: Reactor](width: Int)(make: Int => R^)(using n: ValName): Bank^ =
+    val ms = Vector.tabulate(width)(i => make(i).unsafeAssumePure)
+    Bank(core.mkBank(n.value, ms.map(_.core)), ms.asInstanceOf[Vector[Reactor^{}]])
+
+  // Parallel reactions
+
+  // A group is named by the index of its first reaction (unique in the reactor).
+  private def markPar(rs: reactors.Reaction*): Unit = rs.foreach(_.markPar(rs.head.index))
+
+  /** These reactions may run in parallel: their footprints (what each declares) must be separate.
+    * With `separationChecking`, an overlap is a compile error (System Capybara `par`); without
+    * it, the assembly reports it. Separate reactions of one reactor share a level, so the engine
+    * runs them at once (`RunConfig.workers`).
+    */
+  protected def par(r1: Reaction[?, ?]^, r2: Reaction[?, ?]^): Unit = markPar(r1.core, r2.core)
+  protected def par(r1: Reaction[?, ?]^, r2: Reaction[?, ?]^, r3: Reaction[?, ?]^): Unit =
+    markPar(r1.core, r2.core, r3.core)
+  protected def par(r1: Reaction[?, ?]^, r2: Reaction[?, ?]^, r3: Reaction[?, ?]^, r4: Reaction[?, ?]^): Unit =
+    markPar(r1.core, r2.core, r3.core, r4.core)
 
   // Reactions
 
@@ -160,6 +206,14 @@ abstract class Reactor extends caps.Mutable:
     ReactionBuilder(decl(t1.triggerRef, t2.triggerRef, t3.triggerRef))
   protected def reaction(t1: Trigger^, t2: Trigger^, t3: Trigger^, t4: Trigger^): ReactionBuilder[{t1.rd, t2.rd, t3.rd, t4.rd}, Logical, Any, Nothing, Reactor.this.type] =
     ReactionBuilder(decl(t1.triggerRef, t2.triggerRef, t3.triggerRef, t4.triggerRef))
+
+  /** A mutation (reactor-cpp style): a reaction that may create, delete and connect children
+    * (see [[Mut]]). Declare what it may change with `changes`.
+    */
+  protected def mutation(t1: Trigger^): MutationBuilder[{t1.rd}, Reactor.this.type] =
+    MutationBuilder(decl(t1.triggerRef))
+  protected def mutation(t1: Trigger^, t2: Trigger^): MutationBuilder[{t1.rd, t2.rd}, Reactor.this.type] =
+    MutationBuilder(decl(t1.triggerRef, t2.triggerRef))
 
   /** A reaction whose body may also read physical time (typically triggered by a physical
     * action).
@@ -184,5 +238,20 @@ abstract class Reactor extends caps.Mutable:
 @caps.assumeSafe
 object Reactor:
 
-  /** The core reactor of `r`, for [[reactors.Assembly]] and the runtimes. */
-  def toCore(r: Reactor^): reactors.Reactor = r.core
+  /** The core reactor of `r`. */
+  private[cap] def toCore(r: Reactor^): reactors.Reactor = r.core
+
+/** A program ready to run: [[of]] consumes its main reactor, so (with `separationChecking`) no code
+  * can use or change the reactor afterwards: the program is frozen at compile time.
+  */
+@caps.assumeSafe
+final class Program private (private[cap] val main: Shell):
+
+  /** The core reactor, for [[reactors.Assembly]] and the runtimes (`reactors.typelevel.Runtime`,
+    * `reactors.zio.Runtime`).
+    */
+  def root: reactors.Reactor = main
+
+@caps.assumeSafe
+object Program:
+  def of(consume main: Reactor^): Program = Program(main.core)

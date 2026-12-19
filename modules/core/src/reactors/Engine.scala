@@ -1526,7 +1526,9 @@ object Engine:
       // engine's view is the reaction context, a capability that reads the scheduler.
       val view: View = ctx.unsafeAssumePure
       b match
-        case Body.Imperative(f, _) => LiveContext.using(ctx, Some(view))(f)
+        // Capture checking proved that a capability-DSL body cannot keep its context.
+        case Body.Imperative(f, _) if ctx.isStatic => f(ctx)
+        case Body.Imperative(f, _)                 => LiveContext.using(ctx, Some(view))(f)
         case Body.Pure(f, _)       =>
           ctx.applyEffects(LiveContext.using(ctx, Some(view))(l => f(l.unsafeAssumePure)))
         case Body.Empty        => ()
@@ -2673,6 +2675,11 @@ object Engine:
       private def r = ri.reaction
       private val nano0 = System.nanoTime()
 
+      // The compiler proved what a capability-DSL body reads and writes (`Reaction.isStatic`):
+      // the checks below are only for bodies it did not check (the old DSL, `dynamicEffects`).
+      private val dyn = !ri.reaction.isStatic
+      def isStatic: Boolean = !dyn
+
       def physicalNow(): Long = platform.bodyTime match
         case BodyTime.Real    => physicalTime + (System.nanoTime() - nano0)
         case BodyTime.Virtual => physicalTime + buf.slept
@@ -2694,7 +2701,7 @@ object Engine:
 
       def read[T](p: Port[T]): Option[T] =
         val pid = asm.portId(p)
-        if !ri.readPorts.contains(pid) then
+        if dyn && !ri.readPorts.contains(pid) then
           throw ReactorError(s"$r reads $p, which it does not declare")
         buf.ports.get(pid) match
           case Some(v) => Some(v.asInstanceOf[T])
@@ -2703,19 +2710,19 @@ object Engine:
 
       def write[T](p: Port[T], v: T): Unit =
         val pid = asm.portId(p)
-        if !ri.writePorts.contains(pid) then
+        if dyn && !ri.writePorts.contains(pid) then
           throw ReactorError(s"$r writes $p, which is not among its effects")
         buf.ports(pid) = v
 
       def readAction[T](a: Action[T]): Option[T] =
         val aid = asm.actionId(a)
-        if !ri.triggerActions.contains(aid) then
+        if dyn && !ri.triggerActions.contains(aid) then
           throw ReactorError(s"$r reads $a, which is not among its triggers")
         if actEpoch(aid) == epoch then Some(actVal(aid).asInstanceOf[T]) else None
 
       def schedule[T](a: Action[T], v: T, extra: Duration): Unit =
         val aid = asm.actionId(a)
-        if !ri.effectActions.contains(aid) then
+        if dyn && !ri.effectActions.contains(aid) then
           throw ReactorError(s"$r schedules $a, which is not among its effects")
         if a.physical then
           // reactor-c reads `lf_time_physical()` at the call, not after the reaction.
@@ -2724,12 +2731,12 @@ object Engine:
         else buf.schedules += ((aid, v, extra))
 
       def stateGet[T](s: State[T]): T =
-        if s.owner ne r.owner then throw ReactorError(s"$r reads state $s of another reactor")
+        if dyn && (s.owner ne r.owner) then throw ReactorError(s"$r reads state $s of another reactor")
         val i = asm.stateId(s)
         buf.states.getOrElse(i, stateVal(i)).asInstanceOf[T]
 
       def stateSet[T](s: State[T], v: T): Unit =
-        if s.owner ne r.owner then throw ReactorError(s"$r writes state $s of another reactor")
+        if dyn && (s.owner ne r.owner) then throw ReactorError(s"$r writes state $s of another reactor")
         buf.states(asm.stateId(s)) = v
 
       def timerPresent(t: Timer): Boolean = timerEpoch(asm.timerId(t)) == epoch
@@ -2745,20 +2752,20 @@ object Engine:
       // Feature 034: one generator per run of the body, from the seed, the tag and the name.
       private lazy val rng = SplitMix.forReaction(cfg.seed, current.relativeTo(startTime), r.fqn)
       override def random: SplitMix =
-        if !r.usesRng then throw ReactorError(s"$r uses Rng, which it does not declare (uses[Rng])")
+        if dyn && !r.usesRng then throw ReactorError(s"$r uses Rng, which it does not declare (uses[Rng])")
         rng
       override def io: IoDriver =
-        if !r.usesIo then throw ReactorError(s"$r does I/O, which it does not declare (uses[Io])")
+        if dyn && !r.usesIo then throw ReactorError(s"$r does I/O, which it does not declare (uses[Io])")
         cfg.io
 
       def change(c: Change): Unit =
-        if !r.isMutation then
+        if dyn && !r.isMutation then
           throw ReactorError(s"$r changes the structure, but it is not a mutation")
         buf.changes = buf.changes :+ c
 
       private def ownWatchdog(w: Watchdog, what: String): Int =
         val i = asm.watchdogId(w)
-        if !ri.effectWatchdogs.contains(i) then
+        if dyn && !ri.effectWatchdogs.contains(i) then
           throw ReactorError(s"$r ${what}s $w, which is not among its effects")
         i
 

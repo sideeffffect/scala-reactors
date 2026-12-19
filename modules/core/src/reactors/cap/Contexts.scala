@@ -110,11 +110,45 @@ sealed abstract class Io
 @caps.assumeSafe
 sealed abstract class Rng
 
+/** The context of a mutation body: it may change the program's structure (see [[Mut$]]). */
+@caps.assumeSafe
+@implicitNotFound("this needs a mutation context: call it inside a `mutation` body")
+sealed trait Mut extends Base
+
+/** Structural changes, for a mutation body. The engine applies them in call order after the
+  * mutation's level.
+  */
+@caps.assumeSafe
+object Mut:
+
+  /** Adds `r` as a child named `name`; its startup reactions run at the current tag. */
+  def create[R <: Reactor](name: String, r: R^)(using m: Mut): R^{r} =
+    m.rc.change(reactors.Change.Create(name, r.core))
+    r
+
+  /** Deletes a child: its shutdown reactions run at the current tag. `consume`: the body cannot
+    * use `r` afterwards.
+    */
+  def delete(consume r: Reactor^)(using m: Mut): Unit = m.rc.change(reactors.Change.Delete(r.core))
+
+  /** Deletes a declared child (a field). A field cannot be passed to a `consume` parameter from a
+    * body (nightly 2026-12-18: "refers to enclosing instance"), so here the compiler does not
+    * reject a later use; the engine does (the child is gone).
+    */
+  def deleteChild(r: Reactor^)(using m: Mut): Unit = m.rc.change(reactors.Change.Delete(r.core))
+
+  def connect[T](from: Ports[? <: T]^, to: Ports[T]^)(using m: Mut): Unit =
+    m.rc.change(reactors.Change.Connect(from.portSet, to.portSet, None, physical = false))
+
+  def disconnect[T](from: Ports[? <: T]^, to: Ports[T]^)(using m: Mut): Unit =
+    m.rc.change(reactors.Change.Disconnect(from.portSet, to.portSet))
+
 /** The one run-time context; the body sees it through the types its builder declares. */
 @caps.assumeSafe
 private[cap] final class Live(private[cap] val rc: ReactionContext)
     extends Context[Physical],
-      Uses[Nothing]
+      Uses[Nothing],
+      Mut
 
 @caps.assumeSafe
 object Io:
