@@ -38,6 +38,25 @@ final class PhysicalProbe(
   }
   reaction(l)(())
 
+/** A main reactor whose physical source reads the start time from its handle, waits until `atMs`
+  * after it, then schedules `a` with payload 1. The reaction to `a` writes it to `out` and stops.
+  */
+final class StartTimeSource(atMs: Long) extends Reactor:
+  val a: Action[Int] = physicalAction[Int]()
+  val out: Out[Int] = output[Int]
+  val seen: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong(-1L)
+  physicalSource(a) { h =>
+    seen.set(h.startTime)
+    // The handle's start time is wall-clock ns since the epoch.
+    val wait = (h.startTime + atMs * 1000000L - System.currentTimeMillis * 1000000L) / 1000000L
+    if wait > 0 then Thread.sleep(wait)
+    h.schedule(1)
+  }
+  reaction(a).effects(out) {
+    out.set(a.get)
+    requestStop()
+  }
+
 object PhysicalActionSteps:
 
   /** Inputs without `Shrink`: shrinking leaves the generators' ranges. */
@@ -201,6 +220,36 @@ trait PhysicalActionSteps extends VirtualClockSteps:
         }
       )
     catch case e: Exception => failure = Some(e)
+  }
+
+  private var startSource = Option.empty[(StartTimeSource, Long)]
+
+  Given(
+    """a physical source that waits until {int} ms after the start time on its handle, then schedules the physical action with payload 1"""
+  ) { (ms: Int) =>
+    startSource = Some((StartTimeSource(ms.toLong), ms.toLong))
+  }
+
+  When(
+    """the program runs in real time with keepalive and timeout {duration}, and the reaction to the physical action requests stop"""
+  ) { (timeout: Duration) =>
+    val (main, _) = startSource.getOrElse(sys.error("no physical source"))
+    try result = Some(family.runSync(main, RunConfig(keepalive = true, timeout = Some(timeout))))
+    catch case e: Exception => failure = Some(e)
+  }
+
+  Then("""the start time on the handle is the start time of the run""") { () =>
+    val (main, _) = startSource.getOrElse(sys.error("no physical source"))
+    Steps.equal(main.seen.get, run.startTime, "start time on the handle")
+  }
+
+  Then("""the reaction to the physical action reads payload 1 at a tag of {int} ms or later""") {
+    (ms: Int) =>
+      val got = run.valuesOf("main.out")
+      Steps.check(
+        got.map(_._2) == Vector(1) && got.forall(_._1.time >= ms.toLong * 1000000L),
+        s"got $got, want payload 1 at ${ms} ms or later"
+      )
   }
 
   Then("""^the physical action delivers (.+)$""") { (s: String) =>

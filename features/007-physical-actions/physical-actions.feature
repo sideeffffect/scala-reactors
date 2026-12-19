@@ -112,6 +112,13 @@ Feature: Physical actions
     Then the reaction to the physical action reads the payloads "1, 2"
     And the run ends before the timeout
 
+  @obligation:rule-success.OutsideReadsStartTime
+  Scenario: rule OutsideReadsStartTime — a source thread times its call from the start time on its handle
+    Given a physical source that waits until 40 ms after the start time on its handle, then schedules the physical action with payload 1
+    When the program runs in real time with keepalive and timeout 1 sec, and the reaction to the physical action requests stop
+    Then the start time on the handle is the start time of the run
+    And the reaction to the physical action reads payload 1 at a tag of 40 ms or later
+
   @obligation:invariant.TagNotBeforeCall @obligation:invariant.SameInstantKeepsCallOrder
   Scenario: invariants TagNotBeforeCall, SameInstantKeepsCallOrder — for any feed of calls
     Then for any min delay and gaps between calls, under a virtual clock and any scheduler seed, each event is at the call time + min delay, and calls at one instant pile up in call order

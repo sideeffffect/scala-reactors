@@ -1135,3 +1135,9 @@
 
 ## [2026-12-19] lint | merge of main (fail-on-warning) into the safe-DSL branch
 - Script: `python3 scripts/wiki-lint.py`: 69 articles, 0 errors. Heuristic: index conflict only (adjacent rows); kept both rows.
+
+## [2026-12-19] learn | feature 007 covers PhysicalHandle.startTime
+- New rule `OutsideReadsStartTime` in `specs/007-physical-actions.allium`, document section "Start time for source threads", scenario in `features/007-physical-actions/` (step `StartTimeSource` in `PhysicalActionSteps.scala`). Updated [Literature Examples](project/literature-examples.md): the handle's start time is epoch ns, compare with `System.currentTimeMillis`, not `System.nanoTime`.
+
+## [2026-12-19] lint | feature 007 startTime
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: no other article claims that `startTime` lacks a spec.

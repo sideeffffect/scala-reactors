@@ -105,8 +105,10 @@ after the start time, so each press came about 60 ms late. Under parallel test l
 then fell after the frame analysis, and the "every pedal deadline is missed" test failed. Fix in
 core: `PhysicalHandle.startTime` (`modules/core/src/reactors/Context.scala`, implemented in
 `Engine.scala` `handleOf`), LF `lf_time_start()`, which reactor-c lets any thread call. With it the
-presses land at 540, 870 and 1200 ms, as designed. Documented in
-[Physical Actions](../../docs/features/007-physical-actions.md), "Deviations from upstream".
+presses land at 540, 870 and 1200 ms, as designed. Feature 007 rule `OutsideReadsStartTime`
+(spec, [document](../../docs/features/007-physical-actions.md) "Start time for source threads",
+and a scenario on both families) covers it. The handle's start time is wall-clock ns since the
+epoch (`Engine.wallNanos`), not `System.nanoTime`: compare it with `System.currentTimeMillis`.
 
 **Gotcha:** after the core change, an incremental `./mill core.compile` reported 10
 capture-checking errors in unchanged code of `Engine.scala` ("capability `m.rd` cannot flow into

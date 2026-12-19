@@ -89,6 +89,25 @@ microstep, where shutdown reactions run (as `lf_request_stop`). If the program w
 physical event at physical time 60 ms and the last tag was (30 ms, 0), the run ends at
 (30 ms, 1).
 
+## Start time for source threads
+
+A source thread (`physicalSource(a) { h => ... }`) reads the program's start time from its
+handle: `h.startTime`, in ns since the epoch, as `lf_time_start()` in reactor-c. Every tag is
+relative to this instant. So the thread can time its calls against logical time, for example
+"schedule 40 ms after the start". An offset from the moment its own thread starts is not enough,
+because the startup reaction that starts the thread can run late (in a federation, about 60 ms
+after the start time).
+
+```mermaid
+sequenceDiagram
+    participant P as Program
+    participant S as Source thread
+    P->>P: start time T (tag 0, 0)
+    P->>S: startup reaction starts the thread (late)
+    S->>S: h.startTime = T, sleep until T + 40 ms
+    S->>P: h.schedule(1) → tag (≥ 40 ms, 0)
+```
+
 ## Keepalive
 
 A program that waits for physical events needs `keepalive = true`. Without it, an empty event
@@ -138,6 +157,8 @@ One scenario also feeds the action from a real thread with the real clock, then 
   from another thread drops events that the loop has not reached yet; the real-time scenario
   waits until each payload was handled before it stops (a loop lagging under CPU load once
   dropped both payloads).
+- **OutsideReadsStartTime**: a source thread reads the start time of the program from its
+  handle; it is the instant that every tag is relative to.
 - **TagNotBeforeCall** (invariant): an event is never before call time + min_delay.
 - **SameInstantKeepsCallOrder** (invariant): calls at one instant keep their order in superdense
   time.
