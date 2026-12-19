@@ -991,3 +991,9 @@
 
 ## [2026-12-19] lint | LF example warnings
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: [Allium Features](project/allium-features.md) needs no change (obligation id unchanged).
+
+## [2026-12-19] learn | fail on warning (owner decision)
+- Owner: a warning fails by default; ignoring it is opt-in per warning. Answers on scope (all tools), per-site granularity, `@allow` attribute, kebab ids, attributes on import/target, keepalive notice as info, unevaluated time as error. Inventory of ~25 warning sites. New [Fail on Warning, Allow per Site](project/fail-on-warning.md).
+
+## [2026-12-19] lint | fail on warning
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) and the 022 doc still describe warnings as non-fatal; they change with the implementation commit.

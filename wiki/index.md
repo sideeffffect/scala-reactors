@@ -17,6 +17,7 @@ Research plan, decisions, open questions and status.
 | [Allium Features: Spec, Document, Scenarios](project/allium-features.md) | Every feature 1:1:1 as Allium spec, Markdown doc, Gherkin scenarios on both families; 32 features (counts 827 obligations, 528 scenarios per family are for 001–028); owner answers, build (Family, AllSteps, FeatureRunner, CoverageGateSuite, @cross), bugs found, keepalive decision, multi-agent skill, gotchas | 2026-12-06 |
 | [Feature Interplay](project/feature-interplay.md) | How mutations, supervision, enclaves, watchdogs and federation compose: interaction matrix with tests, restart restores declared structure, static enclave/federate edges, federate faults stop the federation, concurrency design (StructureLog, RW lock), ResilientFederation example (all features in LF and DSL), bugs, gotchas | 2026-12-07 |
 | [Literature Examples](project/literature-examples.md) | `literature-zio`: 13 hand-written DSL examples from papers, handbook and playground, with READMEs and tests; not a feature; watchdog follows the paper (playground order wrong at `(expiration, 0)`), bully not federated (`link` lacks banks), cold-JVM warm-up and scaled times | 2026-12-19 |
+| [Fail on Warning, Allow per Site](project/fail-on-warning.md) | Owner decision 2026-12-19: every warning fails (runtime and all LF tools) unless allowed at its site (`@allow("id")`, DSL `allow = Set(...)`); kebab ids; attributes on import/target; keepalive notice becomes info, unevaluated time an error; inventory of warning sites | 2026-12-19 |
 
 ## reactors
 
