@@ -94,11 +94,12 @@ the physical handle, the `Body.Pure` view), whose signatures belong to other fil
 
 | File | `var` | `asInstanceOf` | `@caps.assumeSafe` | unsafe hatches | `update def` |
 |------|-------|----------------|--------------------|----------------|--------------|
-| `Engine.scala` | 68 → 69 | 11 → 11 | 6 → 6 | 0 → 12 | 0 → 53 |
+| `Engine.scala` | 68 → 69 | 11 → 10 | 6 → 6 | 0 → 12 | 0 → 53 |
 | `LevelPool.scala` | 11 → 12 | 0 | 0 | 0 → 1 | 0 → 4 |
 | `Dag.scala` | 3 → 3 | 0 | 0 | 0 | 0 |
 
-The `var` count grows by local loop variables (loops replace lambdas over read-only views). The
+The `var` count grows by local loop variables (loops replace lambdas over read-only views). One
+`asInstanceOf` became a type pattern (`case a: AssemblyError` in mutation rejection). The
 other `asInstanceOf`s read `Any`-typed engine slots (state, port and action values, queue
 entries); the `@caps.assumeSafe`s mark the run-result case classes so safe code may call
 their `apply`. Neither is a separation-checking matter.

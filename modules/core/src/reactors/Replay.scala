@@ -11,7 +11,7 @@ package reactors
 object Replay:
 
   /** What one run of a body did, by element name. `after`: count of side effects outside the tag
-    * (physical schedules, real-time watchdogs), which are closures and not comparable.
+    * (physical schedules, real-time watchdogs; `Engine.After`), compared by count only.
     */
   final case class Outcome(
       writes: Vector[(String, Any)],

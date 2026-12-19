@@ -1059,3 +1059,6 @@
 
 ## [2026-12-19] lint | Engine separation checking: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: runtime-implementation.md, deterministic-supervision.md and deflake-real-time-scenarios.md name `Buffer.after` by behaviour (deferred effects); still true (now `After` data). Replay.scala doc says `after` entries are closures: stale, fixed in the next commit.
+
+## [2026-12-19] lint | Engine cast removed, Replay doc fixed: 0 errors, 0 auto-fixed
+- Script clean. engine-separation-checking.md counts updated (`asInstanceOf` 11 → 10 in Engine.scala).

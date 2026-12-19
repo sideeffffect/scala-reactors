@@ -1991,9 +1991,9 @@ object Engine:
               made.foreach(_.detach())
               val why = e match
                 case r: Rejected => rejection(m, r.why)
-                case a           =>
+                case a: AssemblyError =>
                   s"mutation $m at ${current.relativeTo(startTime)} rejected: " +
-                    a.asInstanceOf[AssemblyError].errors.mkString("; ")
+                    a.errors.mkString("; ")
               if faultable(owner) then
                 failed(rid) =
                   Buffer.failed(Fault.Crashed(owner.fqn, m.fqn, ReactorError(why).toString))
