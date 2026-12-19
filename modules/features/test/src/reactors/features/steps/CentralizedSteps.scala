@@ -41,7 +41,7 @@ trait CentralizedSteps extends FederationSteps:
         case "loop" => fedProgram = Some(FedProgram.Loop(coordination(c), None, Duration.Zero))
         case "sourced-loop" =>
           val coord = coordination(c)
-          customFederation = Some(() => FedPorts.SourcedLoop(coord))
+          customFederation = Some(() => FedPortsPrograms.SourcedLoop(coord))
           fedCoordination = Some(coord)
         case other => throw AssertionError(s"no federated program $other")
       val a = Assembly.of(federation())

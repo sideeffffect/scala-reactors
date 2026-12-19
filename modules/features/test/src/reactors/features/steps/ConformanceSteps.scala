@@ -108,10 +108,14 @@ object Reference:
   private val cfg75 = RunConfig(timeout = Some(75.ms))
 
   def supervision: Vector[Program] =
-    SupervisionPrograms.deterministic.map((n, make) => Program("supervision", n, make, cfg75))
+    SupervisionPrograms.deterministic.map((n, make) =>
+      Program("supervision", n, () => cap.Program.coreOf(make()), cfg75)
+    )
 
   def interplay: Vector[Program] =
-    InterplayPrograms.deterministic.map((n, make) => Program("interplay", n, make, cfg75))
+    InterplayPrograms.deterministic.map((n, make) =>
+      Program("interplay", n, () => cap.Program.coreOf(make()), cfg75)
+    )
 
 /** Steps of `features/028-cross-family-conformance`. */
 trait ConformanceSteps extends World:

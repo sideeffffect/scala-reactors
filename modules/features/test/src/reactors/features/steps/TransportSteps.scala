@@ -13,9 +13,13 @@ import FederationSupport.*
 object TransportSteps:
 
   /** A federation with an RTI host and two relays; `bHost = None`: b has no `at`. */
-  final class Placed(bHost: Option[Host]) extends Federation(rti = Host("127.0.0.1", 15999)):
-    val a = federate(FedPrograms.Relay(), at = Host("10.0.0.7", 15046))
-    val b = bHost.fold(federate(FedPrograms.Relay()))(h => federate(FedPrograms.Relay(), at = h))
+  final class Placed(bHost: Option[Host]) extends cap.Federation(rti = Host("127.0.0.1", 15999)):
+    val a: cap.Federate[FedPrograms.Relay] =
+      federate[FedPrograms.Relay](FedPrograms.Relay(), at = Host("10.0.0.7", 15046))
+    val b: cap.Federate[FedPrograms.Relay] = federate[FedPrograms.Relay](
+      FedPrograms.Relay(),
+      at = bHost.getOrElse(Host.local)
+    )
 
   // Times over the whole range (NEVER = Long.MinValue, negative, FOREVER), microsteps from 0 up.
   private val tag: Gen[Tag] = Gen.frequency(
@@ -183,11 +187,11 @@ trait TransportSteps extends FederationSteps:
 
   Given(
     """a federation with its RTI at 127.0.0.1:15999, federate a at 10.0.0.7:15046 and federate b without a host"""
-  ) { () => placed = Some(Assembly.of(Placed(None))) }
+  ) { () => placed = Some(Assembly.of(cap.Program.coreOf(Placed(None)))) }
 
   Given(
     """a federation with its RTI at 127.0.0.1:15999, federate a at 10.0.0.7:15046 and federate b at 10.0.0.8:15047"""
-  ) { () => placed = Some(Assembly.of(Placed(Some(Host("10.0.0.8", 15047))))) }
+  ) { () => placed = Some(Assembly.of(cap.Program.coreOf(Placed(Some(Host("10.0.0.8", 15047)))))) }
 
   Then("""the node addresses are {string}""") { (exp: String) =>
     val got = addrs.toVector

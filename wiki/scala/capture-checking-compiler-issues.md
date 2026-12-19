@@ -1,7 +1,7 @@
 # Capture-Checking Compiler Issues and Upstream Status
 
 > Sources: first-hand compile probes on Scala 3.10.1, 3.10.2-RC3 and nightlies 2026-11-19 to 2026-12-18 (pinned 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY); read-only search of scala/scala3 issues and PRs, 2026-12-19
-> Raw: [Upstream search, phases 1 and 2a](../../raw/scala/2026-12-19-upstream-cc-issue-search.md); [Phase 2b compiler findings F1–F7](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port, P3-F8–P3-F13](../../raw/scala/2026-12-19-phase3-port.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2a probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
+> Raw: [Upstream search, phases 1 and 2a](../../raw/scala/2026-12-19-upstream-cc-issue-search.md); [Phase 2b compiler findings F1–F7](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port, P3-F8–P3-F14](../../raw/scala/2026-12-19-phase3-port.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2a probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
 
 ## Overview
 
@@ -57,6 +57,7 @@ then add the row with the state and the date.
 | P3-F11 | Crash `CyclicReference: Cyclic reference involving trait Async` in the cc phase while it rechecks `IO.asyncForIO`, for `Resource.pure[IO, Int](1).use(IO.pure)` in a capture-checked file (cats-effect 3) | none found (queries in the raw file) | Call `Resource.use` from files without capture checking (`bench/ReactionBench.scala`) |
 | P3-F12 | A lambda `Job(_)` (fresh reactor) does not conform to a class parameter `I -> Responder[O]^` ("`fresh` cannot flow into capture set {any}"); with `I => ...` the class fails "not included in the allowed capture set {any} of the self type" | none found | Private constructor plus companion `apply(make: I => R^)` that passes `make.unsafeAssumePure` (`cap/DynamicBank.scala`) |
 | P3-F13 | A class `ZB[C^]` with `def add(x: AnyRef^): ZB[{C, x}]`, used from a source of the same compilation run: "Reference `C` is not included in the allowed capture set {} ... uses C". From another module (TASTy) it compiles; incremental builds hide it | none exact; related [#27843](https://github.com/scala/scala3/issues/27843) (open), [#26544](https://github.com/scala/scala3/issues/26544) (open) | Reactors built with the DSL live in the module `library`, after `core` (`modules/library/src/reactors/cap/DynamicBank.scala`) |
+| P3-F14 | Not capture checking: a method called through an `export` of an opaque type's companion (`reactors.cap.*` exports `Duration`) returns a value on which the companion's extension methods are not found: `Duration.nanos(x).show` fails "value show is not a member of reactors.Duration" (also on 3.9.0). `(physicalNow - tag).toNanos` fails the same way | none exact; related [#24014](https://github.com/scala/scala3/issues/24014) (open, givens of an exported opaque type) | Ascribe: `val d: Duration = Duration.nanos(x); d.show`, or use `physicalNow.toNanos - tag.time` |
 
 ## Tooling
 

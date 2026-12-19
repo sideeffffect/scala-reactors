@@ -1246,3 +1246,11 @@
 
 ## [2026-12-19] lint | phase 3 step 3b/4 part 1
 - Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: level-parallel article now names `Assembly.priorityOrder`; no other article describes the feature-step layout.
+
+## [2026-12-19] learn | phase 3 step 3b/4 part 2
+- Ported mutation, supervision, federation and interplay programs and the steps of 012, 013, 016–019, 028 and `crosscheck` to the capability DSL; new `Mut.supervise`, `Mut.connect(..., after)`, `MutationBuilder.named`.
+- Compile-time proof for 012 (undeclared connection in a mutation). Finding P3-F14 (export of an opaque companion hides its extension methods) with repro and upstream search.
+- Checks: munit 277 tests, 1 failed (known flaky `DeadlinesSuite`; alone 2 of 2 passed); 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 3b/4 part 2
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: compiler-issues table has P3-F14; raw link label updated to P3-F8–P3-F14.

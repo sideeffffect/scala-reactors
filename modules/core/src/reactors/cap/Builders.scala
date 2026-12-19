@@ -242,6 +242,7 @@ final class WatchdogBuilder[C^, O] private[cap] (
   */
 @caps.assumeSafe
 final class MutationBuilder[C^, O] private[cap] (d: Decl):
+  def named(n: String): MutationBuilder[C, O] = MutationBuilder(d.copy(label = Some(n)))
   def effects(e1: Effect^): MutationBuilder[{C, e1}, O] =
     MutationBuilder(d.copy(effects = d.effects :+ e1.effectRef))
   def effects(e1: Effect^, e2: Effect^): MutationBuilder[{C, e1, e2}, O] =

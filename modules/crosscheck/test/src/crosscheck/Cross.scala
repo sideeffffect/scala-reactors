@@ -18,6 +18,8 @@ trait CrossSteps extends AllSteps:
   private var crossCfg = RunConfig(fast = true, timeout = Some(100.ms))
   private var crossMerged: Option[(Vector[RunResult], RunResult)] = None
 
+  private def fed(f: cap.Federation): Federation = cap.Program.coreOf(f).asInstanceOf[Federation]
+
   private def loopback(n: Int): Map[Int, Host] =
     val sockets = (0 to n).map(_ => java.net.ServerSocket(0))
     try
@@ -31,12 +33,14 @@ trait CrossSteps extends AllSteps:
     val co = Coordination.valueOf(c.capitalize)
     p match
       case "pipeline" =>
-        crossMake = Some(() => FedPipeline(co))
-        crossTwin = Some(() => PipelineTwin())
+        crossMake = Some(() => fed(FedPipeline(co)))
+        crossTwin = Some(() => cap.Program.coreOf(PipelineTwin()))
         crossCfg = RunConfig(fast = true, timeout = Some(100.ms))
       case "bank" =>
-        crossMake = Some(() => InterplayPrograms.FedBank(co))
-        crossTwin = Some(() => InterplayPrograms.SupervisedBank(InterplayPrograms.bankRequests))
+        crossMake = Some(() => fed(InterplayPrograms.FedBank(co)))
+        crossTwin = Some(() =>
+          cap.Program.coreOf(InterplayPrograms.SupervisedBank(InterplayPrograms.bankRequests))
+        )
         crossCfg = RunConfig(fast = true, timeout = Some(20.ms))
       case other => sys.error(s"unknown cross federation $other")
   }

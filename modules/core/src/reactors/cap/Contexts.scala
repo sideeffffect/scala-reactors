@@ -140,8 +140,16 @@ object Mut:
   def connect[T](from: Ports[? <: T], to: Ports[T])(using m: Mut): Unit =
     m.rc.change(reactors.Change.Connect(from.portSet, to.portSet, None, physical = false))
 
+  /** A connection with a logical delay (LF `from -> to after d`). */
+  def connect[T](from: Ports[? <: T], to: Ports[T], after: Duration)(using m: Mut): Unit =
+    m.rc.change(reactors.Change.Connect(from.portSet, to.portSet, Some(after), physical = false))
+
   def disconnect[T](from: Ports[? <: T], to: Ports[T])(using m: Mut): Unit =
     m.rc.change(reactors.Change.Disconnect(from.portSet, to.portSet))
+
+  /** Puts `child` (a child of the supervisor's reactor) under `s`. */
+  def supervise(s: Supervisor^, child: Reactor^)(using m: Mut): Unit =
+    m.rc.change(reactors.Change.Supervise(s.core, child.core))
 
 /** The one run-time context; the body sees it through the types its builder declares. */
 @caps.assumeSafe

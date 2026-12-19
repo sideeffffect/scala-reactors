@@ -3,59 +3,19 @@ package reactors.features.steps
 import examples.{Examples, ResilientDsl}
 import reactors.*
 import reactors.InterplayPrograms.*
+import reactors.InterplayDynamic.*
+import reactors.cap.Strategy
 import reactors.features.Steps
 
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import FederationSupport.*
+import reactors.features.steps.InterplayStepsPrograms.*
 
 object InterplaySteps:
 
-  /** Sends one value at 50 ms, after the sink opened `gate`; opens `posted` at (50 ms, 1), when the
-    * value has been sent (remote outputs leave at the end of the tag).
-    */
-  final class GatedOnce(gate: CountDownLatch, posted: CountDownLatch) extends Reactor:
-    val t = timer(50.ms)
-    val sent = logicalAction[Unit]()
-    val out = output[Int]
-    val gated = output[Boolean]
-    reaction(t).effects(out, gated, sent) {
-      gated.set(gate.await(5, TimeUnit.SECONDS))
-      out.set(5)
-      sent.schedule(())
-    }
-    reaction(sent)(posted.countDown())
-
-  /** `GuardedSink` that opens `gate` at its 60 ms tick, when it has left 50 ms (maxwait 0 lets it
-    * run its ticks without the link), and at 100 ms waits for `posted` (`waited` tells whether it
-    * opened).
-    */
-  final class GatedGuardedSink(gate: CountDownLatch, posted: CountDownLatch) extends Reactor:
-    val in = input[Int]
-    val s = child(FedPrograms.FedSink(10.ms))
-    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), s)
-    val log = output[Vector[Fault]]
-    val tick = timer(Duration.Zero, 10.ms)
-    val waited = output[Boolean]
-    connect(in, s.in)
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
-    reaction(tick).effects(waited) {
-      if elapsed == 60.ms then gate.countDown()
-      if elapsed == 100.ms then waited.set(posted.await(5, TimeUnit.SECONDS))
-    }
-
-  /** The guarded pipeline with one value, for 50 ms, that the sender holds until the sink has left
-    * 50 ms: the value is tardy however loaded the machine is.
-    */
-  final class GatedGuardedPipeline extends Federation(Coordination.Decentralized):
-    private val gate = CountDownLatch(1)
-    private val posted = CountDownLatch(1)
-    val src = federate(GatedOnce(gate, posted))
-    val sink = federate(GatedGuardedSink(gate, posted), maxwait = Some(Duration.Zero))
-    link(src.out(_.out), sink.in(_.in))
-
   /** The programs of the interplay scenarios, by the name the scenarios use. */
-  val programs: Map[String, () => Reactor] = Map(
+  val programs: Map[String, () => Any] = Map(
     "watchdog nursery" -> (() => WdNursery()),
     "enclave bank" -> (() => EnclaveBank(true)),
     "bank without enclaves" -> (() => EnclaveBank(false)),
@@ -80,7 +40,9 @@ object InterplaySteps:
   )
 
   def program(name: String): Reactor =
-    programs.getOrElse(name, throw AssertionError(s"no interplay program $name"))()
+    cap.Program.coreOf(
+      programs.getOrElse(name, throw AssertionError(s"no interplay program $name"))()
+    )
 
   /** A fault as the scenarios write it: `Crashed(r, reaction, error)`. */
   def showFault(v: Any): String = v match
@@ -196,8 +158,9 @@ trait InterplaySteps extends FederationSteps:
 
   // Federation
 
-  private def runInterplayFed(make: () => Federation, c: RunConfig, how: String): Unit =
-    customFederation = Some(make)
+  private def runInterplayFed(mk: () => cap.Federation, c: RunConfig, how: String): Unit =
+    customFederation = Some(mk)
+    def make(): Federation = coreFed(mk())
     fedConfig = Some(c)
     val n = Assembly.of(make()).federates.size
     val began = System.nanoTime()

@@ -57,10 +57,10 @@ trait FederationSteps extends World:
       case other              => sys.error(s"not a loop: $other")
 
   /** A federation of another feature's steps; overrides [[fedProgram]] when set. */
-  protected var customFederation: Option[() => Federation] = None
+  protected var customFederation: Option[() => cap.Federation] = None
 
   /** The program without federates of [[customFederation]]. */
-  protected var customTwin: Option[() => Reactor] = None
+  protected var customTwin: Option[() => Any] = None
 
   /** The coordination of [[customFederation]]. */
   protected var fedCoordination: Option[Coordination] = None
@@ -69,15 +69,20 @@ trait FederationSteps extends World:
     case p: FedProgram.Pipeline => p.c
     case l: FedProgram.Loop     => l.c)
 
-  protected def federation(): Federation = customFederation.fold(build(fedProg))(_())
+  /** The engine federation of `f`. */
+  protected def coreFed(f: cap.Federation): Federation =
+    cap.Program.coreOf(f).asInstanceOf[Federation]
 
-  private def build(p: FedProgram): Federation = p match
+  protected def federation(): Federation =
+    coreFed(customFederation.fold(build(fedProg))(_()))
+
+  private def build(p: FedProgram): cap.Federation = p match
     case FedProgram.Pipeline(c, a, mw, s, aa) => FedPrograms.Pipeline(c, a, mw, s, aa)
     case FedProgram.Loop(c, mw, aa)           => FedPrograms.Loop(c, mw, aa)
 
-  protected def twin(): Reactor = customTwin.fold(fedTwin())(_())
+  protected def twin(): Reactor = cap.Program.coreOf(customTwin.fold(fedTwin())(_()))
 
-  private def fedTwin(): Reactor = fedProg match
+  private def fedTwin(): Any = fedProg match
     case FedProgram.Pipeline(_, a, _, s, _) => FedPrograms.PipelineTwin(a, s)
     case FedProgram.Loop(_, _, _)           => FedPrograms.LoopTwin()
 
@@ -301,13 +306,15 @@ trait FederationSteps extends World:
   }
 
   When("""the federation is assembled""") { () =>
-    final class Bad extends Federation():
-      val a = federate(FedPrograms.Relay())
-      val b = federate(FedPrograms.Relay())
-      // `connect` does not compile here (a federate is not a typed child); the run-time check.
-      connectDynamic(Vector(a.reactor.out), Vector(b.reactor.in), false, None, physical = false)
+    final class Bad extends cap.Federation():
+      private val ra = FedPrograms.Relay()
+      private val rb = FedPrograms.Relay()
+      val a: cap.Federate[FedPrograms.Relay] = federate[FedPrograms.Relay](ra)
+      val b: cap.Federate[FedPrograms.Relay] = federate[FedPrograms.Relay](rb)
+      // A plain connection between the federates' reactors: the assembly rejects it.
+      connect(ra.out, rb.in)
     asmResult =
-      try Right(Assembly.of(if badFederation then Bad() else federation()))
+      try Right(Assembly.of(if badFederation then coreFed(Bad()) else federation()))
       catch case e: Exception => Left(e)
   }
 
