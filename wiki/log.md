@@ -1141,3 +1141,9 @@
 
 ## [2026-12-19] lint | feature 007 startTime
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: no other article claims that `startTime` lacks a spec.
+
+## [2026-12-19] ingest | nightly capture-checking reference, System Capybara paper (full)
+- Raw: `raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md` (full paper text; the 2026-07-10 file is an excerpt), `raw/scala/2026-12-19-nightly-cc-*.md` (pages and sections not saved before, changes since 3.10.1, nightly version `3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY`), `raw/scala/2026-12-19-nightly-relaxed-null-checks.md`, `raw/scala/2026-12-19-project-capybara-scala3-pr-22218.md`. Compiled into the redesign article in the next commit.
+
+## [2026-12-19] lint | raw ingest
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: raw only; no article changed yet.
