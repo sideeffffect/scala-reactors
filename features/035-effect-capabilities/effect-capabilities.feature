@@ -13,7 +13,7 @@ Feature: Effect capabilities
       """
       class Hello extends Reactor:
         val t = timer()
-        reaction(t) { Io.println("hello") }
+        reaction(t)(Io.println("hello"))
       """
     When the source is compiled
     Then compilation fails with an error that mentions "I/O needs `uses[Io]` on the reaction builder"
@@ -25,7 +25,7 @@ Feature: Effect capabilities
       class Dice extends Reactor:
         val t = timer()
         val out = output[Int]
-        reaction(t).effects(out) { out.set(Rng.nextInt(6)) }
+        reaction(t).effects(out)(out.set(Rng.nextInt(6)))
       """
     When the source is compiled
     Then compilation fails with an error that mentions "random numbers need `uses[Rng]` on the reaction builder"
@@ -37,13 +37,13 @@ Feature: Effect capabilities
       class Dice extends Reactor:
         val t = timer()
         val out = output[Int]
-        reaction(t).uses[Rng].effects(out) { out.set(Rng.between(1, 7)) }
+        reaction(t).uses[Rng].effects(out)(out.set(Rng.between(1, 7)))
         reaction(t).effects(out).uses[Io].uses[Rng] {
           val n = Rng.nextInt(6)
           Io.println(s"rolled $n")
           if Io.fileExists("log.txt") then Io.appendFile("log.txt", s"$n\n")
         }
-        mutation(t).uses[Io] { Io.println("mutation") }
+        mutation(t).uses[Io](Io.println("mutation"))
       """
     When the source is compiled
     Then it compiles without errors
@@ -54,7 +54,7 @@ Feature: Effect capabilities
       """
       class Hello extends Reactor:
         val t = timer()
-        reaction(t).uses[Io] { println("hello") }
+        reaction(t).uses[Io](println("hello"))
       """
     When the source is compiled
     Then compilation fails with an error that mentions "external I/O in a reaction body: scala.Predef.println does I/O"
@@ -66,9 +66,9 @@ Feature: Effect capabilities
       class Reader extends Reactor:
         val t = timer()
         val out = output[String]
-        reaction(t).effects(out) { out.set(java.nio.file.Files.readString(java.nio.file.Path.of("a.txt"))) }
-        reaction(t).effects(out) { out.set(java.net.URI("http://example.com").toString) }
-        reaction(t) { Console.out.flush() }
+        reaction(t).effects(out)(out.set(java.nio.file.Files.readString(java.nio.file.Path.of("a.txt"))))
+        reaction(t).effects(out)(out.set(java.net.URI("http://example.com").toString))
+        reaction(t)(Console.out.flush())
       """
     When the source is compiled
     Then compilation fails with an error that mentions "java.nio.file.Files.readString does I/O"

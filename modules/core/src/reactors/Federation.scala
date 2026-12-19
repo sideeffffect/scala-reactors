@@ -82,76 +82,15 @@ final case class LinkSpec(codec: Codec[Any], absentAfter: Duration)
 /** A federate: a top-level instance of a [[Federation]] that runs in its own program. Its ports are
   * reachable only through [[out]] and [[in]], which [[Federation.link]] requires.
   */
-@caps.assumeSafe
-final class Federate[R <: Reactor] private[reactors] (val reactor: R):
-  def name: String = reactor.name
-  def spec: FederateSpec = reactor.federateSpec.getOrElse(FederateSpec(Host.local, None))
-  def out[T](select: R => Output[T]): Federate.Out[T] = Federate.Out(select(reactor))
-  def in[T](select: R => Input[T]): Federate.In[T] = Federate.In(select(reactor))
-  override def toString: String = s"federate $name at ${spec.host}"
-
-@caps.assumeSafe
-object Federate:
-  /** An output port of a federate, as seen from the federation. */
-  final class Out[T] private[reactors] (val port: Output[T])
-
-  /** An input port of a federate, as seen from the federation. */
-  final class In[T] private[reactors] (val port: Input[T])
-
-/** LF `federated reactor`: location is explicit. Each `federate` runs as its own program at its
-  * host; values cross only through `link`s, which carry a [[Codec]] and a timing contract (`after`,
-  * `absentAfter`; the receiver's `maxwait`). A federation has no reactions, ports or state of its
-  * own. Run it with a runtime's `runFederation` (all federates in one JVM) or `runFederate` (one).
-  * Coordination is centralized by default, as LF.
+/** The engine side of an LF `federated reactor` ([[reactors.cap.Federation]] declares it): its
+  * children are the federates, its links carry a [[Codec]] and a timing contract. Coordination is
+  * centralized by default, as LF.
   */
 @caps.assumeSafe
 abstract class Federation(
     val coordination: Coordination = Coordination.Centralized,
     val rti: Host = Host("localhost", Host.DefaultPort)
-) extends Reactor:
-
-  /** LF `@maxwait(d) name = new R() at host`. No maxwait: wait forever (reactor-c PR #583).
-    * `onUnhandledFault`: see [[OnUnhandledFault]] (LF: `@on_unhandled_fault("fail_federate")`).
-    */
-  protected def federate[R <: Reactor](
-      r: R,
-      at: Host = Host.local,
-      maxwait: Option[Duration] = None,
-      onUnhandledFault: OnUnhandledFault = OnUnhandledFault.StopFederation
-  )(using n: ValName): Federate[R] = federateNamed(n.value, r, at, maxwait, onUnhandledFault)
-
-  protected def federateNamed[R <: Reactor](
-      name: String,
-      r: R,
-      at: Host,
-      maxwait: Option[Duration],
-      onUnhandledFault: OnUnhandledFault = OnUnhandledFault.StopFederation
-  ): Federate[R] =
-    r.markFederate(FederateSpec(at, maxwait, onUnhandledFault))
-    Federate(childNamed(name, r))
-
-  /** LF `@absent_after(a) from -> to after d` between two federates. `after = None` keeps the tag.
-    */
-  protected def link[T](
-      from: Federate.Out[T],
-      to: Federate.In[T],
-      after: Option[Duration] = None,
-      absentAfter: Duration = Duration.Zero
-  )(using c: Codec[T]): Connection =
-    addLink(from.port, to.port, after, physical = false, spec(c, absentAfter))
-
-  /** LF `from ~> to after d` between federates: the receiver tags the value with its physical clock
-    * at arrival plus `after`. It adds no coordination (no maxwait, no grants).
-    */
-  protected def linkPhysical[T](
-      from: Federate.Out[T],
-      to: Federate.In[T],
-      after: Option[Duration] = None
-  )(using c: Codec[T]): Connection =
-    addLink(from.port, to.port, after, physical = true, spec(c, Duration.Zero))
-
-  private def spec[T](c: Codec[T], absentAfter: Duration): LinkSpec =
-    LinkSpec(c.asInstanceOf[Codec[Any]], absentAfter)
+) extends Reactor
 
 // Companions, so that safe code may call the synthetic `apply`.
 @caps.assumeSafe

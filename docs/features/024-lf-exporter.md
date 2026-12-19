@@ -121,7 +121,7 @@ A DSL connection with `allow = Set(Warning.WidthMismatch)` is exported with
 
 ## Deviations from upstream
 
-- `@physical` is an attribute of this project (033: physical time is opt-in).
+- `@physical` is an attribute of this project (034: physical time is opt-in).
 - `coordination` is always written for a federation, although both this project (since
   2026-12-07) and upstream LF default to centralized. The file then states its coordination, and
   it means the same for versions of this project that defaulted to decentralized.

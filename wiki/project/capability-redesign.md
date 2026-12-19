@@ -1,7 +1,7 @@
 # Capability Redesign: Ports as Capabilities in Core
 
-> Sources: owner interview, 2026-12-19; System Capybara (Xu, Bračevac, Pham, Zhao, Odersky; arXiv 2607.09383), 2026-07-10; Scala 3 nightly reference, capture checking, 2026-12-18; first-hand nightly compiler probes (`cc/nightly-probes`, 0ee81ab), 2026-12-19; port of the project to the nightly (phase 1), 2026-12-19
-> Raw: [Phase 2a cap DSL probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [System Capybara (full)](../../raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md); [Nightly cc index](../../raw/scala/2026-12-19-nightly-cc-index.md); [Changes since 3.10.1](../../raw/scala/2026-12-19-nightly-cc-changes-since-3.10.1.md); [Nightly version](../../raw/scala/2026-12-19-nightly-cc-compiler-version.md); [Capybara PR 22218](../../raw/scala/2026-12-19-project-capybara-scala3-pr-22218.md); [Scoped capabilities](../../raw/scala/2026-12-19-nightly-cc-scoped-capabilities.md)
+> Sources: owner interview, 2026-12-19; System Capybara (Xu, Bračevac, Pham, Zhao, Odersky; arXiv 2607.09383), 2026-07-10; Scala 3 nightly reference, capture checking, 2026-12-18; first-hand nightly compiler probes (`cc/nightly-probes`, 0ee81ab), 2026-12-19; port of the project to the nightly (phase 1), 2026-12-19; port of all users and deletion of the old DSL (phase 3), 2026-12-19
+> Raw: [Phase 3 port](../../raw/scala/2026-12-19-phase3-port.md); [Phase 2a cap DSL probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [System Capybara (full)](../../raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md); [Nightly cc index](../../raw/scala/2026-12-19-nightly-cc-index.md); [Changes since 3.10.1](../../raw/scala/2026-12-19-nightly-cc-changes-since-3.10.1.md); [Nightly version](../../raw/scala/2026-12-19-nightly-cc-compiler-version.md); [Capybara PR 22218](../../raw/scala/2026-12-19-project-capybara-scala3-pr-22218.md); [Scoped capabilities](../../raw/scala/2026-12-19-nightly-cc-scoped-capabilities.md)
 
 ## Overview
 
@@ -11,6 +11,9 @@ becomes the core DSL. The `Ctx[E]` phantom-type DSL of the
 [safe DSL](safe-scala-for-reactors.md) is replaced, not kept beside it. All work lands in draft
 PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 
+Status (2026-12-19): phases 1, 2 and 3 are done. `reactors.cap` is the only DSL; the old DSL and
+`modules/capports` are deleted. Next: phase 4 (features 1:1:1) and phase 5 (bench).
+
 ## Owner decisions (interview 2026-12-19)
 
 | Topic | Decision |
@@ -19,12 +22,12 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 | Old DSL | Replace it: one DSL; port examples, LF generator, `literature-zio`, features, both runtimes |
 | Helpers (body cannot call its reactor's methods) | Companion-object helpers and pure function `val`s; the LF generator moves LF methods there |
 | Delivery | Everything in PR #8 |
-| Run-time checks | Drop every run-time check that the type system or the assembly check proves; keep only for dynamic code (`dynamicEffects`, `connectDynamic`) |
+| Run-time checks | Drop every run-time check that the type system or the assembly check proves; keep only for dynamic code (`dynamicReaction`, `connectDynamic`, `Mut.deleteChild`) |
 | Parallelism | Level-parallel engine (footprints separate, assembly-proved) **and** a typed `par` combinator for users (compile-time separation) |
 | State | Declared per reaction (`reads(s)`, `writes(s)`): read-only vs write checked by the compiler. Deviation from LF, argued in docs |
 | LF state declarations | The generator infers them from the body (as for `Io.`/`Rng.`); LF files stay upstream-compatible |
 | Banks, multiports | Split views: each member is its own capability (Capybara disjoint splitting) |
-| Mutations | `MutCtx` capability; created reactors are `fresh`; deleting a reactor `consume`s it |
+| Mutations | `Mut` capability; created reactors are `fresh`; deleting a reactor `consume`s it |
 | Performance | Report only (JMH before/after in the wiki), no gate |
 
 ## Design
@@ -79,7 +82,7 @@ Upstream status of every limit (issue and PR links, bugs vs intended changes): [
 
 1. Compiler bump: pinned nightly, fix `core` (88 errors), all tests green. **Done 2026-12-19**
    ([port](../../raw/scala/2026-12-19-nightly-port-of-core.md)); `FederateLink.scala` stays unchecked.
-2. New DSL core from `capports`: elements, builders, contexts, state declarations, split views,
+2. New DSL core from the `capports` prototype (deleted in phase 3): elements, builders, contexts, state declarations, split views,
    `par`, classifiers; drop run-time checks the compiler proves.
    - **2a done 2026-12-19**: package `reactors.cap` beside the old DSL
      ([Capability DSL](../scala/capability-dsl.md)): elements, builders with explicit capture
@@ -97,7 +100,20 @@ Upstream status of every limit (issue and PR links, bugs vs intended changes): [
      checks skipped for static reactions. Compiler findings F1–F7 with upstream links in the
      [raw file](../../raw/scala/2026-12-19-phase2b-cap-dsl.md).
 3. Port: LF generator (state inference, helpers to objects), examples, `literature-zio`, features
-   steps, runtimes, crosscheck, bench.
+   steps, runtimes, crosscheck, bench. **Done 2026-12-19**
+   ([raw](../../raw/scala/2026-12-19-phase3-port.md)):
+   - step 1: the LF generator emits `reactors.cap` (state reads and writes inferred);
+   - step 2: examples, runtimes, crosscheck, bench; module `library` (cap `DynamicBank`);
+   - step 3: `literature-zio` and the hand-written programs;
+   - step 4: all feature steps; every scenario keeps its expectation, or proves a compile error
+     where the old one was a run-time error of a static access (002, 012, 014, 034, 035);
+   - step 5: old DSL, `Ownership.scala`, `DynamicBank.scala` (core), the engine federation sugar
+     and `modules/capports` deleted; specs and docs of 034 and 035 rewritten; 034
+     `ConnectionLevelRejected` became an assembly check; watchdog-handler run-time checks removed.
+   - Compiler findings P3-F8..P3-F16 in
+     [Capture-Checking Compiler Issues](../scala/capture-checking-compiler-issues.md).
+   - Relaxed priority edges: two static reactions of one reactor without shared declarations get
+     one level; the edges still count for causality loops. Spec it in phase 4 (004, 028).
 4. Features 1:1:1: rewrite 034, update 035 and others, new obligations for state declarations,
    `par`, split views, consume on delete.
 5. Bench report and wiki.

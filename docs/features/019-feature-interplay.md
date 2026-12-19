@@ -11,7 +11,7 @@ enclaves and between federates stay static.
 |---|---|
 | Spec | [`specs/019-feature-interplay.allium`](../../specs/019-feature-interplay.allium) |
 | Scenarios | [`features/019-feature-interplay/`](../../features/019-feature-interplay/) |
-| Code | `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `restructure`, `startTree`, `raise`, `fireWatchdog`, `claimExpired`), `Model.scala` (`Reactor.restoreDeclared`, `Supervisor.supervised`), `Mutation.scala` (`Change.Supervise`, `Mutation.supervise`, `StructureLog`), `Assembly.scala` (`supervisorChildren`, `edgeBetween`) |
+| Code | `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `restructure`, `startTree`, `raise`, `fireWatchdog`, `claimExpired`), `Model.scala` (`Reactor.restoreDeclared`, `Supervisor.supervised`), `Mutation.scala` (`Change.Supervise`, `StructureLog`), `cap/Contexts.scala` (`Mut.supervise`), `Assembly.scala` (`supervisorChildren`, `edgeBetween`) |
 | Programs | `modules/core/test/src/reactors/InterplayPrograms.scala`, `FedPrograms.scala`; example `modules/examples-common/lf/ResilientFederation.lf` and its DSL twin `modules/examples-common/test/src/examples/ResilientDsl.scala` |
 | Steps | `modules/features/test/src/reactors/features/steps/InterplaySteps.scala` |
 | Wiki | [Feature Interplay](../../wiki/project/feature-interplay.md), [Deterministic Supervision](../../wiki/project/deterministic-supervision.md), [Mutations](../../wiki/reactors/mutations.md), [Federation Implementation](../../wiki/project/federation-implementation.md) |
@@ -66,7 +66,7 @@ gantt
 ## Rest-for-one and start order
 
 Rest-for-one restarts the failed child and every child started after it. The start order is
-declared children first, then dynamic children in `Mutation.supervise` order (Erlang/OTP).
+declared children first, then dynamic children in `Mut.supervise` order (Erlang/OTP).
 
 ```mermaid
 flowchart LR
@@ -174,7 +174,7 @@ The Scala DSL twin (library `DynamicBank`) gives the same trace.
 - **BoundaryChangeRejected**: a mutation that changes an enclave or federate boundary is rejected.
 - **FailedMutationIsFault**: an exception or a rejected change in a mutation of a supervised
   reactor is a `Crashed` fault; without a supervisor the run fails.
-- **CreatedChildSupervised**: `Mutation.supervise` adds a created reactor to a supervisor; a
+- **CreatedChildSupervised**: `Mut.supervise` adds a created reactor to a supervisor; a
   deleted child is not restarted.
 - **RestartRestoresDeclared**: a restart restores the declared structure.
 - **RestForOneFollowsStartOrder**: rest-for-one restarts only children started after the failed

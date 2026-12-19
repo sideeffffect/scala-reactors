@@ -72,9 +72,9 @@ entity Message {
 -- container or an output of a child; its destination is an output of the container or an input of
 -- a child. A destination has at most one source (a connection, or the reactions of one reactor);
 -- modal reactors may have one per mode (010-modes, rule ModalSourcesShareDestination).
--- The typed `connect` also checks direction, level and value types at compile time (033 rules
--- ConnectionLevelRejected, ConnectionTypeMismatchRejected); this rule is the assembly's check, for
--- `connectDynamic` (programs built from data) and the backstop.
+-- The typed `connect` checks the value types at compile time (034 rule
+-- ConnectionTypeMismatchRejected). This rule is the assembly's check of direction and level, for
+-- every connection (034 rule ConnectionLevelRejected).
 rule ConnectionAccepted {
     when: ConnectionDeclared(container, source, destination, kind, delay)
     requires:

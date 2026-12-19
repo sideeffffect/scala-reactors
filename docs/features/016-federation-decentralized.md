@@ -41,7 +41,7 @@ final class Pipeline extends Federation(Coordination.Decentralized):
 
 - A federate's ports are reachable only through `out(_.port)` and `in(_.port)`. A plain
   `connect` between two federates is an assembly error ("use `link`").
-- A link needs a `Codec[T]` at compile time (033 rule `LinkWithoutCodecRejected`). Givens exist
+- A link needs a `Codec[T]` at compile time (034 rule `LinkWithoutCodecRejected`). Givens exist
   for `Int`, `Long`, `Double`, `Float`, `Short`, `Byte`, `Char`, `Boolean`, `String`, `Unit`,
   `Duration`, and for tuples, `Option`, `List` and `Vector` of encodable values. A case class, an
   enum or a sealed trait gets one with `derives Codec`; `Codec.via` builds one through another type.

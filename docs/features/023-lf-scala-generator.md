@@ -63,9 +63,9 @@ federate needs one too (the inferred type has its own root capability:
 [compiler issues](../../wiki/scala/capture-checking-compiler-issues.md) P3-F10). The `main` method passes `args.toList`:
 an `Array` is mutable, so safe code cannot pass it on.
 Each file also imports `language.experimental.separationChecking`: a received message is
-read-only; `in.take` copies it and `out.give(v)` sends without a copy (033).
+read-only; `in.take` copies it and `out.give(v)` sends without a copy (034).
 It also imports `language.experimental.saferExceptions`: a body cannot throw a checked exception
-(LF has no `throws`), unless it catches it itself (033 `UndeclaredThrowRejected`).
+(LF has no `throws`), unless it catches it itself (034 `UndeclaredThrowRejected`).
 
 ### The capability DSL in generated code
 
@@ -244,7 +244,7 @@ The generated `main` calls `LfMain.runFederation`: without flags all federates r
   held in state is deleted with `Mut.deleteChild`, and a lambda over a value whose type holds a
   reactor does not compile (`match` and loops instead; compiler issue P3-F8).
 - `@physical` on a reaction is an attribute of this project. A reaction without it cannot read
-  physical time or sleep (033): upstream lets every reaction do that.
+  physical time or sleep (034): upstream lets every reaction do that.
 - A bank of federates is an error. Upstream allows it (test `C/federated/DistributedBank.lf`).
 - A federated reactor holds only federates and connections. Upstream
   (`FedValidator.validateFederatedReactor`) also allows top-level reactions that touch the ports

@@ -57,7 +57,7 @@ external entity Body {
     owner: Reactor
     -- `deadlineFault(d)` / LF `@deadline_fault`: a deadline miss is a fault, no handler runs.
     has_deadline_fault: Boolean
-    -- `throws[X]` on the builder: the body may throw the checked exception `X` (033
+    -- `throws[X]` on the builder: the body may throw the checked exception `X` (034
     -- `UndeclaredThrowRejected`).
     declares_throws: Boolean
 }

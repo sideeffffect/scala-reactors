@@ -44,3 +44,32 @@ object SafeDslStepsPrograms:
     val o: ArrayObserver^ = child(ArrayObserver())
     connect(s.out, c.in)
     connect(s.out, o.in)
+
+  /** A node with an input and an output. */
+  final class Node extends Reactor:
+    val in: Input[Int]^ = input[Int]
+    val out: Output[Int]^ = output[Int]
+
+  /** Connects the input of a child to the input of another child: a reversed level. */
+  final class InputToInput extends Reactor:
+    val a: Node^ = child(Node())
+    val b: Node^ = child(Node())
+    connect(a.in, b.in)
+
+  /** A node inside a container. */
+  final class Mid extends Reactor:
+    val d: Node^ = child(Node())
+
+  /** Connects the output of a grandchild to the input of a child: it skips a level. */
+  final class SkipLevel extends Reactor:
+    val m: Mid^ = child(Mid())
+    val n: Node^ = child(Node())
+    connect(m.d.out, n.in)
+
+  /** A plain connection between the reactors of two federates (not a `link`). */
+  final class PlainFederation extends Federation():
+    private val ra: Node^ = Node()
+    private val rb: Node^ = Node()
+    val a: Federate[Node] = federate[Node](ra)
+    val b: Federate[Node] = federate[Node](rb)
+    connect(ra.out, rb.in)

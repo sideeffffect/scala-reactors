@@ -20,6 +20,13 @@ final class Doubler extends Reactor:
   val out: Output[Int]^ = output[Int]
   reaction(in).effects(out)(out.set(in.get * 2))
 
+/** A body and a deadline handler, for the source text kept for LF export. */
+final class BodyText extends Reactor:
+  val in: Input[Int]^ = input[Int]
+  val out: Output[Int]^ = output[Int]
+  reaction(in).effects(out)(out.set(in.get * 2))
+  reaction(in)(()).deadline(1.ms)(requestStop())
+
 final class Sink extends Reactor:
   val in: Input[Int]^ = input[Int]
   val seen: State.Of[Vector[(Tag, Int)], this.type]^ = state(Vector.empty[(Tag, Int)])

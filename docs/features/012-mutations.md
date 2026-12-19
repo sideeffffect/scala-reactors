@@ -10,7 +10,7 @@ run-time state. Any number of workers gives the same trace.
 |---|---|
 | Spec | [`specs/012-mutations.allium`](../../specs/012-mutations.allium) |
 | Scenarios | [`features/012-mutations/`](../../features/012-mutations/) |
-| Code | `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`), `Model.scala` (`Reactor.mutation`, `MutationBuilder`), `Engine.scala` (`restructure`, `applyChanges`, `finishMutations`, `remap`), `Assembly.scala` (`reassemble`), `Dag.scala` (`Dag`, `DagDelta`), `DynamicBank.scala` (`DynamicBank`, `Responder`) |
+| Code | `modules/core/src/reactors/cap/Contexts.scala` (`Mut`), `cap/Reactor.scala` (`Reactor.mutation`), `cap/Builders.scala` (`MutationBuilder`), `Mutation.scala` (`Change`), `Engine.scala` (`restructure`, `applyChanges`, `finishMutations`, `remap`), `Assembly.scala` (`reassemble`), `Dag.scala` (`Dag`, `DagDelta`); `modules/library/src/reactors/cap/DynamicBank.scala` (`DynamicBank`, `Responder`) |
 | Test programs | `modules/core/test/src/reactors/MutationPrograms.scala` (`Spawner`, `LazyTop`, `Rewire`, `Sieve`, `BankTop`, ...) |
 | Wiki | [Mutations in the Scala Runtime](../../wiki/reactors/mutations.md), [Dynamism, Location Transparency and Supervision](../../wiki/concurrency/dynamism-location-supervision.md), [Feature Interplay](../../wiki/project/feature-interplay.md) |
 
@@ -18,12 +18,12 @@ run-time state. Any number of workers gives the same trace.
 
 ```scala
 final class Spawner extends Reactor:
-  val t = timer(Duration.Zero, 10.ms)
-  val n = state(0)
-  val sink = child(Sink())
-  mutation(t) {
-    val w = Mutation.create(s"w${n.get}", Worker(n.get)) // the created reactor is its own handle
-    Mutation.connect(w.out, sink.in)
+  val t: Timer^ = timer(Duration.Zero, 10.ms)
+  val n: State[Int]^ = state(0)
+  val sink: Sink^ = child(Sink())
+  mutation(t).changes(sink.in).writes(n) {
+    val w = Mut.create(s"w${n.get}", Worker(n.get)) // the created reactor is its own handle
+    Mut.connect(w.out, sink.in)
     n.set(n.get + 1)                                     // ordinary effects, as in a reaction
   }
 ```
@@ -35,8 +35,8 @@ reactor Spawner {
   state n: Int = 0
   sink = new Sink()
   mutation(t) -> sink.in {=
-    val w = Mutation.create(s"w${n.get}", Worker(n.get))
-    Mutation.connect(w.out, sink.in)
+    val w = Mut.create(s"w${n.get}", Worker(n.get))
+    Mut.connect(w.out, sink.in)
   =}
 }
 ```
@@ -47,12 +47,14 @@ reactor Spawner {
 | `delete(r)` | the child `r` and every reactor inside it run shutdown at this tag and are gone after it |
 | `connect(a, b)` (also `after`, `connectPhysical`) | adds a connection in the mutation's reactor |
 | `disconnect(a, b)` | removes that connection |
-| `out.set(v)`, `a.schedule(v)`, `s.set(v)` | ordinary effects, as in a reaction; only declared ones compile (033 `UndeclaredMutationEffectRejected`) |
+| `out.set(v)`, `a.schedule(v)`, `s.set(v)` | ordinary effects, as in a reaction; only declared ones compile (034 `UndeclaredMutationEffectRejected`) |
 
-The body is direct style, like a reaction body. It gets a `MutCtx[E]`: a `Ctx[E]` that also
-permits the structural changes above. Each change call adds one `Change` to a buffer; the engine
-applies the buffer after the level, in call order. A reaction gets no `MutCtx`, so a structural
-change there does not compile (033 `StructuralChangeOutsideMutationRejected`). If the body throws,
+The body is direct style, like a reaction body. It gets a `Ctx` and a `Mut`, which permits the
+structural changes above (`Mut.create`, `Mut.delete`, `Mut.deleteChild`, `Mut.connect`, ...).
+`changes(...)` declares the children and ports that the body deletes or connects, `effects`,
+`reads` and `writes` the rest, as in a reaction. Each change call adds one `Change` to a buffer;
+the engine applies the buffer after the level, in call order. A reaction gets no `Mut`, so a
+structural change there does not compile (034 `StructuralChangeOutsideMutationRejected`). If the body throws,
 the whole buffer is dropped: a mutation applies all its changes or none.
 
 ## When the changes apply

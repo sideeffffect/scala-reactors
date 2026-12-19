@@ -9,7 +9,7 @@ tag. The expiration is logical time: start tag + timeout + extra.
 |---|---|
 | Spec | [`specs/014-watchdogs.allium`](../../specs/014-watchdogs.allium) |
 | Scenarios | [`features/014-watchdogs/`](../../features/014-watchdogs/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Watchdog`, `Reactor.watchdog`); `Engine.scala` (`watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `HandlerCtx`, `armedOnly`); `Assembly.scala` (handler effects) |
+| Code | `modules/core/src/reactors/cap/Reactor.scala` (`Reactor.watchdog`), `cap/Builders.scala` (`WatchdogBuilder`), `Model.scala` (`Watchdog`); `Engine.scala` (`watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `HandlerCtx`, `armedOnly`); `Assembly.scala` (handler effects) |
 | Wiki | [Runtime Implementation](../../wiki/project/runtime-implementation.md) (Watchdogs), [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (Watchdogs), [Feature Interplay](../../wiki/project/feature-interplay.md) |
 | Sources | [reactor-c watchdog.c and CWatchdogGenerator](../../raw/runtimes/2026-12-02-reactor-c-watchdog.md), [starvation](../../raw/runtimes/2026-12-03-reactor-c-watchdog-starvation.md), [Asch et al. 2025](../../raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md) |
 
@@ -39,10 +39,11 @@ reaction(w) -> fired {= lf_set(fired, self->handled); =}
 
 A reaction must declare the watchdog as an effect to start or stop it. The handler may read and
 write the state of its reactor, schedule the actions it declares (`watchdog(d, a)(...)`), read
-physical time and request a stop. Its context is a `ClockCtx[E]` (033), and its effects are typed
+physical time and request a stop. Its context is a `ClockCtx` (034), and its effects are typed
 `Action[?]`: a port, a mode transition or a watchdog as a handler effect, a port write, a mode
-switch, a watchdog start and `updateDeadline` are compile errors. A handler reads no port
-(`BodyCheck`). The engine still checks all of these at run time, for code the types do not see.
+switch, a watchdog start and `updateDeadline` are compile errors. A handler reads no port: no port
+is in its capture set. The engine still checks all of these at run time, for code the types do not
+see (dynamic reactions, LF programs elaborated at run time).
 
 ## Life of a watchdog
 
@@ -127,16 +128,16 @@ Invariants:
 
 - **ExpiryAtLogicalExpiration**: the expiry is at the expiration, also in real time.
 - **HandlerEffectsAreOwnActions**: a handler effect that is not an action does not compile
-  (`Required: reactors.Action`); assembly rejects an action of another reactor.
+  (`Required: reactors.cap.Action`); assembly rejects an action of another reactor.
 - **HandlerExcludesOwnerReactions**: the handler never runs while a reaction of its reactor runs.
 
 ## Deviations from upstream
 
-- **The handler sees physical time** (033): it gets a `ClockCtx` (physical time, no deadline).
+- **The handler sees physical time** (034): it gets a `ClockCtx` (physical time, no deadline).
   Starting or stopping a watchdog needs the watchdog among the reaction's effects at compile time.
 - **Handler effects are actions only.** reactor-c (`CWatchdogGenerator`) also accepts modes as
   handler effects. Here a mode switch from a handler thread is not supported: the handler
-  schedules an action, and a reaction to it switches the mode (033 deviation 7).
+  schedules an action, and a reaction to it switches the mode (034 deviation 7).
 - **Fast mode** has no physical time, so the expiry is a logical event: logical time reaches the
   expiration. reactor-c supports watchdogs only in the threaded runtime with physical time. Fast
   and real-time runs give the same expiry tag (scenario "in real time the expiry is at the tag

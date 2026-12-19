@@ -59,13 +59,11 @@ flowchart TB
   destination is an output of the container or an input of a child. A destination has at most one
   source: one connection, or the reactions of one reactor.
 
-  `connect`, `connectPhysical`, `broadcast` and `connectAll` check the direction, the level and
-  the value types at **compile time** (feature
-  [033](034-safe-dsl.md), rules `ConnectionLevelRejected` and `ConnectionTypeMismatchRejected`):
-  each port type carries its direction (`Dir`), its owner (`Owner`) and the owner's container
-  (`Up`, set by `child`, `bank` and `enclave`). `connectDynamic` takes untyped ends, for programs
-  built from data (the LF elaborator, random networks); the assembly checks it with the errors below.
-  The scenarios of this feature use `connectDynamic` to reach these run-time checks.
+  `connect`, `connectPhysical` and `broadcast` check the value types at **compile time** (feature
+  [034](034-safe-dsl.md), rule `ConnectionTypeMismatchRejected`). The direction and the level are
+  checked by the assembly, with the errors below, for every connection (034 rule
+  `ConnectionLevelRejected`). `connectDynamic` takes untyped ends, for programs built from data
+  (the LF elaborator, random networks). The scenarios of this feature use `connectDynamic`.
   - `connectDynamic(Vector(s.in), Vector(t.in), ...)`: `main.s.in cannot be a source here`.
   - `connect(a.out, b.out)` through `connectDynamic`: `main.b.out cannot be a destination here`.
   - two connections into `s.in`: `port main.s.in has 2 sources; at most one is allowed`.

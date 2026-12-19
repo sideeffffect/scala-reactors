@@ -9,7 +9,7 @@ statement wires many reactors.
 |---|---|
 | Spec | [`specs/011-banks-and-multiports.allium`](../../specs/011-banks-and-multiports.allium) |
 | Scenarios | [`features/011-banks-and-multiports/`](../../features/011-banks-and-multiports/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Bank`, `Bank.ports`, `BankPorts`, `MultiPort`, `Interleaved`, `interleaved`, `Reactor.bank`, `Reactor.multiInput`, `Reactor.broadcast`), `Assembly.scala` (`pairs`, width checks) |
+| Code | `modules/core/src/reactors/cap/Banks.scala` (`Bank`, `inputs`, `outputs`, `interleaved`), `cap/Elements.scala` (`Multiport`, `MultiInput`, `MultiOutput`, `Split2`..`Split4`), `cap/Reactor.scala` (`Reactor.bank`, `Reactor.multiInput`, `Reactor.broadcast`), `Model.scala` (`BankPorts`, `MultiPort`, `Interleaved`), `Assembly.scala` (`pairs`, width checks) |
 | Wiki | [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (Multiports and banks), [Runtime Implementation](../../wiki/project/runtime-implementation.md) |
 
 ## Declaring banks and multiports

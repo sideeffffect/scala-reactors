@@ -123,7 +123,7 @@ main reactor {
 }
 ```
 
-In the DSL, `connect` (and `connectAll`, `broadcast`, `connectPhysical`, `Mutation.connect`) take
+In the DSL, `connect` (and `connectAll`, `broadcast`, `connectPhysical`) take
 `allow`:
 
 ```scala

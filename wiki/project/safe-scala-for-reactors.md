@@ -5,6 +5,14 @@
 
 ## Overview
 
+> **Status 2026-12-19: the `Ctx[E]` phantom-type DSL described in the tables below is deleted.**
+> Phase 3 of the [capability redesign](capability-redesign.md) replaced it with the capability DSL
+> `reactors.cap` ([Capability DSL](../scala/capability-dsl.md)): elements are capabilities, a body's
+> capture set is its declaration, and the `BodyCheck` read check is gone. Safe mode, `BodyCheck`
+> (determinism, I/O, thread hand-off, context as a value), `uses[Io]`/`uses[Rng]`, `throws`, clocks
+> and the closed context stay. The current rules and error texts are in
+> [feature 034](../../docs/features/034-safe-dsl.md). This article keeps the history of the design.
+
 Goal: reactor programs written only in the Safe Scala subset, with misuse caught at compile time.
 Result of the research (2026-12-07): it is possible **today on 3.10.1**, in layers. (1) Stable
 compiler options and a small runtime fix close the cheapest holes, with no experimental code. (2) A
@@ -16,7 +24,7 @@ two reactors. Safe mode does not give determinism: `scala.util.Random`, `java.ti
 the physical-time methods of `ReactionContext` stay callable, so a determinism check is a separate
 item. General facts on the features: [Safe Mode and Capture Checking](../scala/safe-mode-and-capture-checking.md).
 
-**Status 2026-12-07: implemented** as feature 034
+**Status 2026-12-07: implemented** (old DSL, replaced 2026-12-19) as feature 034
 ([doc](../../docs/features/034-safe-dsl.md), [spec](../../specs/034-safe-dsl.allium)): module
 `safe` (`modules/safe/src/reactors/safe/`, `SafeReactor`, `Ctx`, `PhysicalCtx`, `Handle`,
 `BodyCheck`, `time`, `policy`, `supervision`, `mutations`) and the run-time close in core
@@ -298,7 +306,7 @@ in `Reactor` shadow user classes. Explicit child field types drop `Enclosing`.
 ## See Also
 
 - [Safe Mode and Capture Checking](../scala/safe-mode-and-capture-checking.md)
-- [Ports as Capabilities](../scala/ports-as-capabilities.md): alternative to `Ctx[E]`, capture set as effect set (research, 2026-12-19)
+- [Ports as Capabilities](../scala/ports-as-capabilities.md): alternative to `Ctx[E]`, capture set as effect set (research, 2026-12-19; became `reactors.cap`)
 - [Scala 3 Features for a Reactor DSL](../scala/scala3-features-for-reactor-dsl.md)
 - [Scala Design Options](scala-design-options.md)
 - [Runtime Implementation](runtime-implementation.md)

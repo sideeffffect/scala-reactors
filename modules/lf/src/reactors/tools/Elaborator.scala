@@ -383,16 +383,14 @@ final class Elaborator(prog: LfProgram):
           case Some(Right(bank)) =>
             if bank.members.forall(_.ports.contains(ref.variable)) then
               Some(
-                bank.ports[Any, PortDirection](m =>
-                  m.ports(ref.variable).asInstanceOf[PortSet[Any]]
-                )
+                BankPorts(bank, ref.variable, bank.members.flatMap(_.ports(ref.variable).channels))
               )
             else None
           case None => None
     val result = found.map { ps =>
       if ref.interleaved then
         ps match
-          case b: BankPorts[?] => interleaved(b)
+          case b: BankPorts[?] => b.interleaved
           case other           =>
             warn(
               Warning.InterleavedNotBank,

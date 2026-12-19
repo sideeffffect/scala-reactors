@@ -4,8 +4,9 @@
 -- of channels and pairs them in order.
 -- Sources: LF handbook "Multiports and Banks" (raw/lingua-franca/lf-handbook-multiports-and-banks.md);
 -- Lohstroh 2020 thesis (banks and multiports); reactor-c `lf_multiport_iterator`.
--- Implementation: modules/core/src/reactors/Model.scala `Bank`, `BankPorts`, `MultiPort`,
--- `Interleaved`, `Reactor.bank`, `Reactor.broadcast`; Assembly.scala `pairs` (connection pairing).
+-- Implementation: modules/core/src/reactors/cap/Banks.scala `Bank`; cap/Elements.scala `Multiport`;
+-- cap/Reactor.scala `Reactor.bank`, `Reactor.broadcast`; Model.scala `BankPorts`, `MultiPort`,
+-- `Interleaved`; Assembly.scala `pairs` (connection pairing).
 --
 -- Widths that do not match are a warning, as in LF (LFValidator `checkConnection`): for a plain
 -- connection the surplus channels stay unconnected; for a broadcast the left side repeats and the

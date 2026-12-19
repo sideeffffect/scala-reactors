@@ -241,31 +241,39 @@ final class WatchdogBuilder[C^, O] private[cap] (
   * the delete is a compile error (with `separationChecking`).
   */
 @caps.assumeSafe
-final class MutationBuilder[C^, O] private[cap] (d: Decl):
-  def named(n: String): MutationBuilder[C, O] = MutationBuilder(d.copy(label = Some(n)))
-  def effects(e1: Effect^): MutationBuilder[{C, e1}, O] =
+final class MutationBuilder[C^, U, X <: Exception, O] private[cap] (d: Decl):
+  def named(n: String): MutationBuilder[C, U, X, O] = MutationBuilder(d.copy(label = Some(n)))
+  def effects(e1: Effect^): MutationBuilder[{C, e1}, U, X, O] =
     MutationBuilder(d.copy(effects = d.effects :+ e1.effectRef))
-  def effects(e1: Effect^, e2: Effect^): MutationBuilder[{C, e1, e2}, O] =
+  def effects(e1: Effect^, e2: Effect^): MutationBuilder[{C, e1, e2}, U, X, O] =
     MutationBuilder(d.copy(effects = d.effects ++ Vector(e1.effectRef, e2.effectRef)))
-  def reads(s1: State[?] { type Owner = O }^): MutationBuilder[{C, s1.rd}, O] =
+  def reads(s1: State[?] { type Owner = O }^): MutationBuilder[{C, s1.rd}, U, X, O] =
     MutationBuilder(d.copy(reads = d.reads + s1.core))
-  def writes(s1: State[?] { type Owner = O }^): MutationBuilder[{C, s1}, O] =
+  def writes(s1: State[?] { type Owner = O }^): MutationBuilder[{C, s1}, U, X, O] =
     MutationBuilder(d.copy(writes = d.writes + s1.core))
-  def writes(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^): MutationBuilder[{C, s1, s2}, O] =
+  def writes(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^): MutationBuilder[{C, s1, s2}, U, X, O] =
     MutationBuilder(d.copy(writes = d.writes ++ Set[reactors.State[?]](s1.core, s2.core)))
 
+  /** The body may throw the checked exception `X2` (as [[ReactionBuilder.throws]]). */
+  def throws[X2 <: Exception]: MutationBuilder[C, U, X | X2, O] = MutationBuilder(d.copy(throwing = true))
+
+  /** The body may use effect capability `V` (as [[ReactionBuilder.uses]]). */
+  def uses[V](using k: Uses.Kind[V]): MutationBuilder[C, U & V, X, O] =
+    MutationBuilder(d.copy(uses = d.uses + k.kind))
+
   /** Children or ports the body may delete, connect or disconnect (not engine effects). */
-  def changes(x1: caps.Mutable^): MutationBuilder[{C, x1}, O] = MutationBuilder(d)
-  def changes(x1: caps.Mutable^, x2: caps.Mutable^): MutationBuilder[{C, x1, x2}, O] = MutationBuilder(d)
-  def changes(x1: caps.Mutable^, x2: caps.Mutable^, x3: caps.Mutable^): MutationBuilder[{C, x1, x2, x3}, O] =
+  def changes(x1: caps.Mutable^): MutationBuilder[{C, x1}, U, X, O] = MutationBuilder(d)
+  def changes(x1: caps.Mutable^, x2: caps.Mutable^): MutationBuilder[{C, x1, x2}, U, X, O] = MutationBuilder(d)
+  def changes(x1: caps.Mutable^, x2: caps.Mutable^, x3: caps.Mutable^): MutationBuilder[{C, x1, x2, x3}, U, X, O] =
     MutationBuilder(d)
 
-  inline def apply(body: (Ctx, Mut) ?->{C} Unit): Reaction[C, Any]^{C} =
-    make(body, BodyCheck.inspectStatic[(Ctx, Mut) ?->{C} Unit](body))
+  inline def apply(body: (Ctx, Mut, Uses[U], CanThrow[X]) ?->{C} Unit): Reaction[C, U]^{C} =
+    make(body, BodyCheck.inspectStatic[(Ctx, Mut, Uses[U], CanThrow[X]) ?->{C} Unit](body))
 
-  private[cap] def make(body: (Ctx, Mut) ?->{C} Unit, code: String): Reaction[C, Any]^{C} =
-    val run: ReactionContext => Unit = rc => body(using Decl.live[Ctx](rc), Decl.live[Mut](rc))
-    Reaction[C, Any](d.register(Body.Mutate(run.unsafeAssumePure, code)))
+  private[cap] def make(body: (Ctx, Mut, Uses[U], CanThrow[X]) ?->{C} Unit, code: String): Reaction[C, U]^{C} =
+    val run: ReactionContext => Unit =
+      rc => body(using Decl.live[Ctx](rc), Decl.live[Mut](rc), Decl.live[Uses[U]](rc))
+    Reaction[C, U](d.register(Body.Mutate(run.unsafeAssumePure, code)))
 
 /** Builder returned by `dynamicReaction(triggers)`: for programs built from data (random
   * networks, interpreters), whose elements are not known at compile time. The body may use any
@@ -296,7 +304,7 @@ final class DynamicBuilder[K, O] private[cap] (d: Decl):
 
   /** The body; it may also use `Io` and `Rng` (checked at run time). */
   inline def apply(body: (Context[K], Uses[Io & Rng]) ?=> Unit): DynamicReaction =
-    make(body, BodyCheck.inspect[(Context[K], Uses[Io & Rng]) ?=> Unit](body, ()))
+    make(body, BodyCheck.inspect[(Context[K], Uses[Io & Rng]) ?=> Unit](body))
 
   private[cap] def make(body: (Context[K], Uses[Io & Rng]) ?=> Unit, code: String): DynamicReaction =
     val run: ReactionContext => Unit = rc => body(using Decl.live[Context[K]](rc), Decl.live[Uses[Io & Rng]](rc))
@@ -304,7 +312,7 @@ final class DynamicBuilder[K, O] private[cap] (d: Decl):
 
   /** A pure body (see [[ReactionBuilder.pure]]). */
   inline def pure(body: Context[K] ?=> Effects): DynamicReaction =
-    makePure(body, BodyCheck.inspect[Context[K] ?=> Effects](body, ()))
+    makePure(body, BodyCheck.inspect[Context[K] ?=> Effects](body))
 
   private[cap] def makePure(body: Context[K] ?=> Effects, code: String): DynamicReaction =
     val run: reactors.View => reactors.Effects[Any] = v =>
@@ -313,7 +321,7 @@ final class DynamicBuilder[K, O] private[cap] (d: Decl):
 
   /** A mutation body (see [[MutationBuilder]]), checked at run time. */
   inline def mutation(body: (Ctx, Mut) ?=> Unit): DynamicReaction =
-    makeMutation(body, BodyCheck.inspect[(Ctx, Mut) ?=> Unit](body, ()))
+    makeMutation(body, BodyCheck.inspect[(Ctx, Mut) ?=> Unit](body))
 
   private[cap] def makeMutation(body: (Ctx, Mut) ?=> Unit, code: String): DynamicReaction =
     val run: ReactionContext => Unit = rc => body(using Decl.live[Ctx](rc), Decl.live[Mut](rc))
@@ -325,7 +333,7 @@ final class DynamicBuilder[K, O] private[cap] (d: Decl):
 @caps.assumeSafe
 final class DynamicReaction private[cap] (private[cap] val core: reactors.Reaction):
   inline def deadline(d: Duration)(handler: (PhysicalCtx, Uses[Io & Rng]) ?=> Unit): DynamicReaction =
-    setDeadline(d, handler, BodyCheck.inspect[(PhysicalCtx, Uses[Io & Rng]) ?=> Unit](handler, ()))
+    setDeadline(d, handler, BodyCheck.inspect[(PhysicalCtx, Uses[Io & Rng]) ?=> Unit](handler))
   private[cap] def setDeadline(d: Duration, handler: (PhysicalCtx, Uses[Io & Rng]) ?=> Unit, code: String): DynamicReaction =
     val run: ReactionContext => Unit = rc => handler(using Decl.live[PhysicalCtx](rc), Decl.live[Uses[Io & Rng]](rc))
     val _ = core.setDeadline(reactors.Deadline(d, Some(Body.Imperative(run.unsafeAssumePure, code))))

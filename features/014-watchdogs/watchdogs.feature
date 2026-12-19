@@ -78,10 +78,10 @@ Feature: Watchdogs
       """
       class Dog extends Reactor:
         val out = output[Int]
-        val w = watchdog(3.ms, out)(())
+        val w = watchdog(3.ms).effects(out)(())
       """
     When the source is compiled
-    Then compilation fails with an error that mentions "Required: reactors.Action"
+    Then compilation fails with an error that mentions "Required: reactors.cap.Action"
 
   @obligation:rule-failure.WatchdogExpires.1
   Scenario: rule WatchdogExpires — in real time a watchdog restarted in time never expires

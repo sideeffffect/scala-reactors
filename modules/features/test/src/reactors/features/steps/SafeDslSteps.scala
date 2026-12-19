@@ -36,9 +36,11 @@ trait SafeDslSteps extends World:
   private var source = ""
   private var errors = Vector.empty[String]
 
+  private var assembled: Option[Either[Throwable, Assembly]] = None
+
   private def withImports(feature: String, body: String): String =
     s"""import language.experimental.$feature
-       |import reactors.*
+       |import reactors.cap.*
        |
        |$body
        |""".stripMargin
@@ -94,7 +96,7 @@ trait SafeDslSteps extends World:
     program = Some(() => SharedArray())
   }
 
-  Given("""the plain source:""") { (text: String) => source = s"import reactors.*\n\n$text\n" }
+  Given("""the plain source:""") { (text: String) => source = s"import reactors.cap.*\n\n$text\n" }
 
   Given("""the capture-checked source:""") { (text: String) =>
     source = withImports("captureChecking", text)
@@ -107,12 +109,39 @@ trait SafeDslSteps extends World:
         |  val in = input[Int]
         |  val out = output[Int]
         |  val count = state(0)
-        |  reaction(in).effects(out) {
+        |  reaction(in).effects(out).writes(count) {
         |    count.update(_ + 1)
         |    out.set(in.get * 2)
         |  }
         |""".stripMargin
     )
+  }
+
+  Given("""a top that connects the input of a child to the input of another child""") { () =>
+    program = Some(() => InputToInput())
+  }
+
+  Given("""a top that connects the output of a grandchild to the input of a child""") { () =>
+    program = Some(() => SkipLevel())
+  }
+
+  Given("""a federation with a plain connection between the reactors of two federates""") { () =>
+    program = Some(() => PlainFederation())
+  }
+
+  When("""the program is assembled""") { () =>
+    val make = program.getOrElse(sys.error("no program"))
+    assembled = Some(
+      try Right(Assembly.of(cap.Program.coreOf(make())))
+      catch case e: Exception => Left(e)
+    )
+  }
+
+  Then("""the assembly fails with an error that mentions {string}""") { (s: String) =>
+    assembled match
+      case Some(Left(e: AssemblyError)) =>
+        Steps.check(e.getMessage.contains(s), s"error does not mention '$s': ${e.getMessage}")
+      case other => throw AssertionError(s"expected an assembly error, got $other")
   }
 
   When("""the source is compiled""") { () => errors = Compile.errors(source) }

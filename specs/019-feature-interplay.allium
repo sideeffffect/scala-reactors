@@ -9,7 +9,7 @@
 -- state).
 -- Implementation: modules/core/src/reactors/Engine.scala (`Scheduler.commit`, `restructure`,
 -- `startTree`, `raise`, `fireWatchdog`, `claimExpired`); Model.scala `Reactor.restoreDeclared`,
--- `Supervisor.supervised`; Mutation.scala `Change.Supervise`, `Mutation.supervise`.
+-- `Supervisor.supervised`; Mutation.scala `Change.Supervise`; cap/Contexts.scala `Mut.supervise`.
 
 ------------------------------------------------------------
 -- External Entities
@@ -48,7 +48,7 @@ entity StructureChange {
 }
 
 -- A child of a supervisor, declared or created by a mutation and supervised with
--- `Mutation.supervise` (OTP `start_child`).
+-- `Mut.supervise` (OTP `start_child`).
 entity Child {
     supervisor: Supervisor
     reactor: Reactor

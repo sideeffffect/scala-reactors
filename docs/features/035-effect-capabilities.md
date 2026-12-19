@@ -18,23 +18,23 @@ if the two runs differ. `Io` reactions never run twice.
 |---|---|
 | Spec | [`specs/035-effect-capabilities.allium`](../../specs/035-effect-capabilities.allium) |
 | Scenarios | [`features/035-effect-capabilities/`](../../features/035-effect-capabilities/) |
-| Code | `modules/core/src/reactors/Capabilities.scala` (`Capability`, `Io`, `Rng`), `IoDriver.scala` (`IoDriver`, `SplitMix`), `Replay.scala` (`Replay`), `Model.scala` (`ReactionBuilder.uses`, `MutationBuilder.uses`, `Reaction.isPure`), `Engine.scala` (`RunConfig.seed`/`verifyDeterminism`/`io`, `Scheduler.runOne`), `BodyCheck.scala` (`externalIo`), `LfOptions.scala` (`--seed`, `--verify-determinism`); `modules/lf/src/reactors/tools/ScalaGenerator.scala` (`capabilitiesOf`, target property `seed`) |
+| Code | `modules/core/src/reactors/cap/Contexts.scala` (`Uses`, `Io`, `Rng`), `cap/Builders.scala` (`ReactionBuilder.uses`, `MutationBuilder.uses`), `Capabilities.scala` (`Capability.Kind`), `IoDriver.scala` (`IoDriver`, `SplitMix`), `Replay.scala` (`Replay`), `Model.scala` (`Reaction.isPure`), `Engine.scala` (`RunConfig.seed`/`verifyDeterminism`/`io`, `Scheduler.runOne`), `BodyCheck.scala` (`externalIo`), `LfOptions.scala` (`--seed`, `--verify-determinism`); `modules/lf/src/reactors/tools/ScalaGenerator.scala` (`capabilitiesOf`, target property `seed`) |
 | Wiki | [Safe Scala for scala-reactors](../../wiki/project/safe-scala-for-reactors.md), [Safe Mode and Capture Checking](../../wiki/scala/safe-mode-and-capture-checking.md) |
 
 ## Example
 
 ```scala
 import language.experimental.safe
-import reactors.*
+import reactors.cap.*
 
 class Dice extends Reactor:
-  val t = timer(Duration.Zero, 1.ms)
-  val out = output[Int]
+  val t: Timer^ = timer(Duration.Zero, 1.ms)
+  val out: Output[Int]^ = output[Int]
   // Pure: the engine may run it again (replay, later rollback).
   reaction(t).uses[Rng].effects(out) { out.set(Rng.between(1, 7)) }
 
 class Logger extends Reactor:
-  val in = input[Int]
+  val in: Input[Int]^ = input[Int]
   // Impure: never run twice.
   reaction(in).uses[Io] { Io.println(s"rolled ${in.get}") }
 ```
@@ -48,32 +48,33 @@ family.runSync(Top(), RunConfig(fast = true, seed = 7, verifyDeterminism = true)
 
 | Misuse | Caught by | When | Message |
 |---|---|---|---|
-| `Io.println` without `uses[Io]` | missing `Ctx[Io]` (`@implicitNotFound`) | compile | `I/O needs `uses[Io]` on the reaction builder (then call Io.println, Io.readFile, ...)` |
-| `Rng.nextInt` without `uses[Rng]` | missing `Ctx[Rng]` | compile | `random numbers need `uses[Rng]` on the reaction builder (then call Rng.nextInt, ...)` |
+| `Io.println` without `uses[Io]` | missing `Uses[Io]` (`@implicitNotFound`) | compile | `I/O needs `uses[Io]` on the reaction builder (then call Io.println, Io.readFile, ...)` |
+| `Rng.nextInt` without `uses[Rng]` | missing `Uses[Rng]` | compile | `random numbers need `uses[Rng]` on the reaction builder (then call Rng.nextInt, ...)` |
 | `println`, `Console`, `java.io`, `java.nio`, `java.net`, `scala.io`, processes in a body | `BodyCheck` (every source, not only safe mode) | compile | `external I/O in a reaction body: scala.Predef.println does I/O; declare uses[Io] on the builder and call Io (Io.println, Io.readFile, ...)` |
 | `Io`/`Rng` reached through a cast (no safe mode) | engine | run | `reaction main.reaction_1 uses Rng, which it does not declare (uses[Rng])`, `... does I/O, which it does not declare (uses[Io])` |
 | a "pure" reaction that reads hidden state | engine with `verifyDeterminism` | run | `reaction main.reaction_1 is not deterministic at (0, 0): a second run on the same inputs differs: writes: first ..., then ...` |
 
 ```mermaid
 flowchart LR
-  B["reaction(t)"] -->|"uses[Rng]"| R["Ctx[E | Rng]"]
-  B -->|"uses[Io]"| I["Ctx[E | Io]"]
-  R --> RN["Rng.nextInt(...) needs Ctx[Rng]"]
-  I --> IO["Io.println(...) needs Ctx[Io]"]
-  B -->|"no uses"| C["Ctx[E]"]
+  B["reaction(t)"] -->|"uses[Rng]"| R["Uses[Rng]"]
+  B -->|"uses[Io]"| I["Uses[Io]"]
+  R --> RN["Rng.nextInt(...) needs Uses[Rng]"]
+  I --> IO["Io.println(...) needs Uses[Io]"]
+  B -->|"no uses"| C["Uses[Any]"]
   C -.->|"compile error"| RN
   C -.->|"compile error"| IO
 ```
 
 ## How it works
 
-`uses[C]` adds the phantom type `C` to the effect set `E` of the body's `Ctx[E]`. `Ctx` is
-contravariant, so `Ctx[E | Io]` is a `Ctx[Io]`, which every operation of `object Io` takes as a
-`using` parameter. It is the same mechanism as port writes (`out.set` needs `Ctx[out.Key]`), so a
-body keeps one context function; a second context parameter would need curried context functions
-with capabilities, which capture checking does not support yet (wiki, safe mode article). The
-builder also records the capability (`Reaction.capabilities`); the engine checks it at run time
-for code that the compiler cannot see.
+A body gets a second context parameter, `Uses[U]` (`(Ctx, Uses[U]) ?->{C} Unit`). It starts as
+`Uses[Any]`; `uses[Io]` makes it `Uses[U & Io]`. `Uses` is covariant, so `Uses[Io & Rng]` is a
+`Uses[Io]` and a `Uses[Rng]`, which the operations of `object Io` and `object Rng` take as a
+`using` parameter. The missing given names the fix (`@implicitNotFound`). It is a separate
+parameter, not an intersection with `Ctx`: the capture set of `A & B` is the meet of both, so a
+closure over it would pass as pure (raw/scala/2026-12-19-phase3-port.md). The builder also records
+the capability (`Reaction.capabilities`); the engine checks it at run time for dynamic reactions,
+which the compiler does not check.
 
 ### Random numbers
 

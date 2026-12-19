@@ -373,9 +373,9 @@ abstract class Reactor(mkCore: () -> ShellOps = Reactor.plain) extends caps.Muta
   /** A mutation (reactor-cpp style): a reaction that may create, delete and connect children
     * (see [[Mut]]). Declare what it may change with `changes`.
     */
-  protected def mutation(t1: Trigger^): MutationBuilder[{t1.rd}, Reactor.this.type] =
+  protected def mutation(t1: Trigger^): MutationBuilder[{t1.rd}, Any, Nothing, Reactor.this.type] =
     MutationBuilder(decl(t1.triggerRef))
-  protected def mutation(t1: Trigger^, t2: Trigger^): MutationBuilder[{t1.rd, t2.rd}, Reactor.this.type] =
+  protected def mutation(t1: Trigger^, t2: Trigger^): MutationBuilder[{t1.rd, t2.rd}, Any, Nothing, Reactor.this.type] =
     MutationBuilder(decl(t1.triggerRef, t2.triggerRef))
 
   /** A reaction whose body may also read physical time (typically triggered by a physical

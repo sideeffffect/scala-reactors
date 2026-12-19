@@ -1,13 +1,15 @@
 # The Capability DSL (`reactors.cap`)
 
-> Sources: first-hand implementation and compile probes on the Scala nightly 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY (phases 2a and 2b of the capability redesign), 2026-12-19
-> Raw: [Phase 2a probes and experiments](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Phase 2b probes and compiler findings](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md)
+> Sources: first-hand implementation and compile probes on the Scala nightly 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY (phases 2a, 2b and 3 of the capability redesign), 2026-12-19
+> Raw: [Phase 2a probes and experiments](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Phase 2b probes and compiler findings](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 3: port of all users](../../raw/scala/2026-12-19-phase3-port.md)
 
 ## Overview
 
 `reactors.cap` is the reactor DSL of the [capability redesign](../project/capability-redesign.md).
-Phase 2a puts it beside the old `Ctx[E]` DSL; phase 3 ports all users and deletes the old one.
-It is not a user-facing feature yet, so it has no Allium spec (1:1:1 comes in phase 4).
+Since phase 3 (2026-12-19) it is the only DSL: the LF generator emits it, every example, test and
+feature step uses it, and the old `Ctx[E]` DSL and the `capports` prototype are deleted. Features
+034 (safe DSL) and 035 (effect capabilities) specify it; the 1:1:1 refresh of the other features
+comes in phase 4.
 It runs on the unchanged engine: each `cap.Reactor` owns an adapter
 `Shell extends reactors.Reactor` (`modules/core/src/reactors/cap/Reactor.scala`, `Shell`) that
 forwards to the protected core declarations. `Program.of(main).root` freezes the top reactor
@@ -168,8 +170,32 @@ val p = Program.of(Spawner())                      // consume: the builder is fr
   "sealed" check: the compiler proves it.
 - **Run-time checks removed for static reactions.** `Reaction.isStatic` (every cap reaction):
   the engine skips the per-access checks (read, write, schedule, state owner, Rng, Io, mode,
-  watchdog) and the `LiveContext` wrapper. Old-DSL reactions, `dynamicEffects` and
-  `connectDynamic` keep them.
+  watchdog) and the `LiveContext` wrapper. Dynamic reactions (`dynamicReaction`) and
+  `connectDynamic` keep them. Since phase 3 the watchdog handler also skips its action and
+  state-owner checks (handlers come only from this DSL).
+
+## Phase 3: the only DSL
+
+- **Package.** `reactors.cap` stays the DSL package; `import reactors.cap.*` is enough. The engine
+  has the same names (`Reactor`, `Input`, `State`, `Action`), so a move to `reactors` would rename
+  every engine type and every import, for no gain.
+- **Static vs dynamic.** A static reaction (builder plus body) needs a capture-checked source
+  (`import language.experimental.captureChecking`). A source without it uses
+  `dynamicReaction().trigger(x).effects(es)`: the engine checks it at run time. Programs built
+  from data (LF elaborated at run time, random networks) are dynamic.
+- **Connections.** `connect` types only the values (`Ports[? <: T]` to `Ports[T]`). The direction,
+  the level and federate boundaries are an assembly check ("cannot be a source here", "use
+  `link`"); the old DSL had them in the types (034 rule `ConnectionLevelRejected` moved).
+- **Time types.** `Duration` and `PhysicalTime` are type aliases plus `val`s for the companions,
+  not `export`s: an exported opaque companion forwards its extension methods with the underlying
+  type (P3-F16 in [Capture-Checking Compiler Issues](capture-checking-compiler-issues.md)).
+- **BodyCheck.** The old declared-read check is gone (capture checking checks reads, also in
+  helpers). It still rejects nondeterminism, external I/O, thread hand-off, the context as a value
+  (`cap.Base`; an extension receiver is allowed), and the state of another reactor in a dynamic
+  body.
+- **Mutations** have `uses[V]` and `throws[X]`, as reactions.
+- **Compile-time proofs.** Scenarios that proved a run-time error of a static access now prove a
+  compile error, then run the dynamic form for the run-time check (002, 012, 014, 034, 035).
 
 ## Tests
 

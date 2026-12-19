@@ -5,6 +5,12 @@
 
 ## Overview
 
+> **Historical (2026-12-19).** The prototype became the core DSL `reactors.cap`
+> ([Capability DSL](capability-dsl.md)); `modules/capports` and the old `Ctx[E]` DSL were deleted
+> in phase 3 of the [capability redesign](../project/capability-redesign.md). The paths below
+> (`modules/capports/...`) are in git history (before the phase 3 step 5 commit). The text describes
+> the prototype as it was.
+
 Idea: each port, action and timer of a reactor is a capability; a reaction body is a closure
 whose **capture set** is the declared effect set; an undeclared access is a capture-checking
 error. Today's core DSL ([Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md))

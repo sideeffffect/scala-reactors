@@ -19,8 +19,8 @@ generators, loaders) for the step definitions; the other modules have no test mo
 
 | Module | Depends on | Content |
 |---|---|---|
-| `core` | none (test helpers: `RandomNetworks`, `Fixtures`, `*Programs`) | Reactor DSL, assembly, effect-free engine ([Runtime Implementation](../project/runtime-implementation.md)) |
-| `safe` | core; `-experimental`, capture checking (test: scala3-compiler, `SAFE_CLASSPATH`) | Safe Scala DSL, feature 034 ([Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md)) |
+| `core` | none (test: library, scala3-compiler, `COMPILE_CLASSPATH`; helpers `RandomNetworks`, `Fixtures`, `*Programs`) | the DSL `reactors.cap` ([Capability DSL](capability-dsl.md)), `BodyCheck`, assembly, effect-free engine ([Runtime Implementation](../project/runtime-implementation.md)) |
+| `library` | core | reactors written in the DSL (`reactors.cap.DynamicBank`); a separate module because of compiler issue P3-F13 |
 | `runtime-typelevel` | core, cats-effect, fs2 | engine driver on `IO`, `Running`, `LfMain` |
 | `runtime-zio` | core, zio-blocks-next async/scope/streams; `-experimental` | engine driver on `Async` ([ZIO Blocks](zio-blocks.md)) |
 | `lfsyntax` | none (test helpers: `AstGen`, `ParserUnderTest`, vendored corpus) | LF AST, formatter, `LfParser` trait, keywords |
@@ -33,12 +33,16 @@ generators, loaders) for the step definitions; the other modules have no test mo
 | `examples-common` | none; `lfSources` = `lf/` (test helpers: `Examples`, `Canon`, `ResilientDsl`; test dep: lf) | LF example and conformance programs |
 | `examples-typelevel` | runtime-typelevel; generated sources from `lfs-typelevel` | the examples on cats-effect |
 | `examples-zio` | runtime-zio; generated sources from `lfs-zio`; `-experimental` | the examples on zio-blocks |
-| `features` | `-experimental`; test only: safe.test, core.test, lfsyntax.test, lf, lfs-common, examples-common.test; cucumber-scala, allium-gate/-gherkin/-scalacheck | family-free step traits, `FeatureRunner`, `CoverageGateSuite` |
+| `features` | `-experimental`; test only: core.test, lfsyntax.test, lf, lfs-common, examples-common.test; cucumber-scala, allium-gate/-gherkin/-scalacheck | family-free step traits, `FeatureRunner`, `CoverageGateSuite` |
 | `literature-zio` | runtime-zio; `-experimental` | 13 hand-written examples from the literature, with READMEs and tests ([Literature Examples](../project/literature-examples.md)) |
 | `features-typelevel` | test only: features.test, examples-typelevel, lfs-typelevel; cats-effect-testkit; `-experimental` (034 steps) | `Family` object, `Glue extends AllSteps`, runs every scenario on cats-effect |
 | `features-zio` | test only: features.test, examples-zio, lfs-zio; `-experimental` | the same on zio-blocks |
 | `crosscheck` | test only: features-typelevel.test, features-zio.test; `-experimental` | runs the `@cross` scenarios of feature 028 (a federation with federates on both runtimes) |
 | `bench` | runtime-typelevel, runtime-zio; `JmhModule` (JMH 1.37, `mill-contrib-jmh` in the build header); `-experimental` | JMH benchmarks of both runtimes: `./mill bench.runJmh` ([Runtime Implementation](../project/runtime-implementation.md)) |
+
+The research module `capports` (ports as capabilities) was deleted in phase 3 of the
+[capability redesign](../project/capability-redesign.md), 2026-12-19: `reactors.cap` replaced it
+(its probes stay in git history).
 
 Rule (2026-12-03, owner): a module depends on one library family (Typelevel: cats-effect, fs2,
 cats-parse; ZIO: zio-blocks) or on none. Only `crosscheck` and `bench` use both. Shared code goes into
@@ -47,7 +51,7 @@ are one `trait LfsModule` in `build.mill`, `examples-typelevel` and `examples-zi
 `trait ExamplesModule`.
 
 Shared settings are in traits: `Common` (Scala version, flags, `ScalafmtModule`, `moduleDir`),
-`CommonTests` (munit, munit-scalacheck), `FeaturesModule` (a family's feature runner). Flags: `-deprecation -feature -unchecked -Wunused:all -Werror -language:strictEquality -experimental` (since 2026-12-07). `strictEquality` is filtered out in `CommonTests` and `ExamplesModule` (dynamically typed traces; generated LF code compares generic `T`). `-experimental` is everywhere because `core` uses capture checking in its DSL files (`Context.scala`, `Model.scala`) and the flag spreads to users ([Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md)).
+`CommonTests` (munit, munit-scalacheck), `FeaturesModule` (a family's feature runner). Flags: `-deprecation -feature -unchecked -Wunused:all -Werror -language:strictEquality -experimental` (since 2026-12-07). `strictEquality` is filtered out in `CommonTests` and `ExamplesModule` (dynamically typed traces; generated LF code compares generic `T`). `-experimental` is everywhere because `core` uses capture checking in its DSL files (`cap/`, `Context.scala`, `Model.scala`) and the flag spreads to users ([Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md)).
 
 ## Scala nightly
 

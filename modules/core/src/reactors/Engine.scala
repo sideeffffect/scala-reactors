@@ -2626,18 +2626,18 @@ object Engine:
       def write[T](p: Port[T], v: T): Unit = no(s"write $p")
       def readAction[T](a: Action[T]): Option[T] = no(s"read $a")
       // Logical actions: relative to the expiry tag (fast mode runs the handler in the loop).
+      // Handlers come only from the capability DSL: capture checking proved that the handler
+      // schedules only its declared actions and uses only the state of its reactor. The other
+      // operations are not in a `ClockCtx`; they throw only if a cast reaches them.
       def schedule[T](a: Action[T], v: T, extra: Duration): Unit =
-        if !w.effects.contains(a) then no(s"schedule $a, which is not among its effects")
         if a.physical then ops += HandlerOp.Physical(handleOf(a), v, extra)
         else if cfg.fast then ops += HandlerOp.Logical(asm.actionId(a), v, extra)
         // Real time: queued with the expiry, under the coordinator's lock (see `fireWatchdog`).
         else queued += Phys(a, v, tag.time + extra.max(Duration.Zero).toNanos)
       def stateGet[T](s: State[T]): T =
-        if s.owner ne w.owner then no(s"read state $s of another reactor")
         val i = asm.stateId(s)
         states.getOrElse(i, stateVal(i)).asInstanceOf[T]
       def stateSet[T](s: State[T], v: T): Unit =
-        if s.owner ne w.owner then no(s"write state $s of another reactor")
         states(asm.stateId(s)) = v
       def timerPresent(t: Timer): Boolean = false
       def builtinPresent(b: Builtin): Boolean = false
@@ -2676,7 +2676,7 @@ object Engine:
       private val nano0 = System.nanoTime()
 
       // The compiler proved what a capability-DSL body reads and writes (`Reaction.isStatic`):
-      // the checks below are only for bodies it did not check (the old DSL, `dynamicEffects`).
+      // the checks below are only for bodies it did not check (dynamic reactions).
       private val dyn = !ri.reaction.isStatic
       def isStatic: Boolean = !dyn
 

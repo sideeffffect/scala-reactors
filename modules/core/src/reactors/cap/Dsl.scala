@@ -44,7 +44,6 @@ export reactors.{
   Codec,
   Coordination,
   Copy,
-  Duration,
   Fault,
   FaultKind,
   Host,
@@ -52,7 +51,6 @@ export reactors.{
   LfOptions,
   OnUnhandledFault,
   PhysicalHandle,
-  PhysicalTime,
   Policy,
   ReactorError,
   RestartScope,
@@ -62,3 +60,11 @@ export reactors.{
   Warning
 }
 export reactors.{ns, us, ms, sec, minutes, hours, days, weeks}
+
+// The opaque time types by alias, not by `export`: an exported opaque companion forwards its
+// extension methods with the underlying type (`physicalNow - 5L` compiled), and hides some of
+// them (compiler findings P3-F14, P3-F16).
+type Duration = reactors.Duration
+val Duration: reactors.Duration.type = reactors.Duration
+type PhysicalTime = reactors.PhysicalTime
+val PhysicalTime: reactors.PhysicalTime.type = reactors.PhysicalTime

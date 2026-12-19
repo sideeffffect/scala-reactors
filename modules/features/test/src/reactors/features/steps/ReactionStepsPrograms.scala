@@ -86,12 +86,16 @@ object ReactionStepsPrograms:
   final class CounterTop extends Reactor:
     val c: Counter^ = child(Counter())
 
-  /** Writes the state of its child. A static reaction is a compile error ([[stateThiefStatic]]);
-    * this dynamic one is checked by the engine at run time.
+  /** Writes the state of its child. A static reaction is a compile error ([[stateThiefStatic]]),
+    * and so is `c.count.set(5)` in a dynamic body (`BodyCheck`); through a helper, which the
+    * compiler does not see, the engine checks it at run time.
     */
   final class StateThief extends Reactor:
     val c: Counter^ = child(Counter())
-    dynamicReaction().trigger(startup)(c.count.set(5))
+    dynamicReaction().trigger(startup)(poke(c))
+
+  /** Sets the count of `c` to 5: a helper that hides the state from `BodyCheck`. */
+  def poke(c: Counter^)(using Ctx): Unit = c.count.set(5)
 
   /** [[StateThief]] with a static reaction: rejected by the compiler. */
   val stateThiefStatic: String =

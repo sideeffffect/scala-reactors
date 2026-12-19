@@ -119,7 +119,7 @@ entity TardyReaction {
     generates_tardy: Boolean
 }
 
--- A reaction with the `@physical` attribute (this project only: 033 PhysicalTimeOnlyInPhysicalReactions).
+-- A reaction with the `@physical` attribute (this project only: 034 PhysicalTimeOnlyInPhysicalReactions).
 entity PhysicalReaction {
     file: LfFile
     generates_physical_time: Boolean

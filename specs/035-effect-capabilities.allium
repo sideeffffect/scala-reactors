@@ -15,9 +15,10 @@
 -- Sources: Lee, "Determinism" (2021) and Lohstroh et al., "Reactors" (2019) for determinism of
 -- reactions; Steele, Lea, Flood, "Fast splittable pseudorandom number generators" (OOPSLA 2014)
 -- for SplitMix64; compile and run experiments (raw/scala/2026-12-19-io-and-rng-capabilities.md).
--- Implementation: modules/core/src/reactors/Capabilities.scala (`Capability`, `Io`, `Rng`),
--- IoDriver.scala (`IoDriver`, `SplitMix`), Replay.scala (`Replay`), Model.scala
--- (`ReactionBuilder.uses`, `Reaction.isPure`), Engine.scala (`RunConfig.seed`,
+-- Implementation: modules/core/src/reactors/cap/Contexts.scala (`Uses`, `Io`, `Rng`),
+-- cap/Builders.scala (`ReactionBuilder.uses`, `MutationBuilder.uses`), Capabilities.scala
+-- (`Capability.Kind`), IoDriver.scala (`IoDriver`, `SplitMix`), Replay.scala (`Replay`), Model.scala
+-- (`Reaction.isPure`), Engine.scala (`RunConfig.seed`,
 -- `RunConfig.verifyDeterminism`, `Scheduler.runOne`), BodyCheck.scala (`externalIo`);
 -- modules/lf/src/reactors/tools/ScalaGenerator.scala (`capabilitiesOf`, target property `seed`).
 
@@ -91,8 +92,8 @@ entity GeneratedReaction {
 -- Rules: compile time
 ------------------------------------------------------------
 
--- `Io.println`, `Io.readFile`, ... need `Ctx[Io]`, and `Rng.nextInt`, ... need `Ctx[Rng]`. The body
--- gets `Ctx[E | C]` only from `uses[C]` (`Ctx` is contravariant). The missing given names the fix.
+-- `Io.println`, `Io.readFile`, ... need `Uses[Io]`, and `Rng.nextInt`, ... need `Uses[Rng]`. The
+-- body gets `Uses[U & C]` only from `uses[C]` (`Uses` is covariant). The missing given names the fix.
 rule UndeclaredCapabilityRejected {
     when: Compiled(source)
     requires: uses_undeclared_capability(source)

@@ -37,6 +37,8 @@ has the symptom and the fix.
   such as `Reactor_this` also occurs inside a user body). `BodyCheck.applied`, E50.
   Since the nightly port the body type is uncurried, `(CtxOf[K, E] & Ctx[E], CanThrow[X]) ?->
   Unit` (eta-expansion `body$proxy.apply(c, x)`); the chain case stays for other curried bodies.
+  (Old DSL, deleted 2026-12-19; the capability DSL body is `(Context[K], Uses[U], CanThrow[X])
+  ?->{C} Unit`.)
 - `report.info` from a macro shows only the first diagnostic at one position; debug with
   `println` and `scala-cli --server=false`.
 - `report.error` from `BodyCheck` can fire several times for one position (the body is reached on
@@ -177,6 +179,7 @@ From the [port of the project](../../raw/scala/2026-12-19-nightly-port-of-core.m
   (`class B[E, K]: def a(body: CtxOf[K, E] ?-> Unit)`, `B[Nothing, L]().a { () }`) fails on
   3.10.1 and the nightly: the closure gets the reduced parameter type with a fresh capability.
   On 3.10.1 an `inline` method hid it. Fix: intersect with the bound, `CtxOf[K, E] & Ctx[E]` (P8).
+  (Old DSL, deleted 2026-12-19: the capability DSL uses marker type arguments, no match type.)
 - Arguments of `inline` methods are now capture- and separation-checked against the signature,
   before inlining. The `inline def` workarounds of 3.10.1 (E79 `locked`, probe A3) are gone.
 - `erased` parameters need a pure argument: `body(using c, summon[CanThrow[X]])` fails ("implicit

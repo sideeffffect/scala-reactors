@@ -1261,3 +1261,13 @@
 
 ## [2026-12-19] lint | phase 3 step 3b/4 part 3
 - Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: no article change (raw only).
+
+## [2026-12-19] learn | phase 3 step 5: old DSL deleted
+- Deleted the old `Ctx[E]` DSL and `modules/capports`; `reactors.cap` is the only DSL (package kept: engine names clash). Raw: step 5 section of `raw/scala/2026-12-19-phase3-port.md`.
+- New compiler finding P3-F16 (export of an opaque companion forwards the underlying type; cause of P3-F15 and of the opaque part of P3-F14); fixed with type aliases in `cap/Dsl.scala`. Rows in capture-checking-compiler-issues.
+- 034 `ConnectionLevelRejected` moved from compile time to the assembly. Watchdog handler run-time checks for undeclared actions and foreign state removed.
+- Updated: capability-dsl (phase 3 section), capability-redesign (phase 3 done), project-setup (module table: `library`, no `safe`, no `capports`), mutations (`Mut`), allium-features (034 row), safe-scala-for-reactors and ports-as-capabilities (marked historical), implementation-gotchas, scala3-features-for-reactor-dsl, index.
+- Checks: munit 241 tests, 0 failed; 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 5
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: searched `Ctx[E]`, `CtxOf`, `MutCtx`, `capports`, `dynamicEffects`; each remaining mention is marked historical. Index dates updated for mutations and scala3-features.

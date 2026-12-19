@@ -168,7 +168,7 @@ spacing, policy and scheduler seed (200 cases each per family).
 
 ## Deviations from upstream
 
-- **Physical time is opt-in** (033). A reaction triggered by a physical action
+- **Physical time is opt-in** (034). A reaction triggered by a physical action
   (`physicalReaction`) may read physical time; a logical reaction needs `withPhysicalTime` (LF
   `@physical`). A physical source starts with `physicalSource(a)(start)`: the library runs `start`
   on its own thread, so no reaction body starts a thread. The thread reads the start time from

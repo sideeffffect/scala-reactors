@@ -10,7 +10,7 @@ races, and the result of a program does not depend on threads.
 |---|---|
 | Spec | [`specs/002-reactions.allium`](../../specs/002-reactions.allium) |
 | Scenarios | [`features/002-reactions/`](../../features/002-reactions/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Reactor`, `Reaction`, `ReactionBuilder`, `State`, `Body`, `Decl`), `Context.scala` (`ReactionContext`, `View`, `Effects`), `Engine.scala` (`Ctx.read`/`write`/`stateSet`, `commit`), `Meta.scala` (`SourceText`, `Code.strip`, `Code.dedent`) |
+| Code | `modules/core/src/reactors/cap/Reactor.scala` (`Reactor.reaction`, `dynamicReaction`), `cap/Builders.scala` (`ReactionBuilder`, `DynamicBuilder`), `Model.scala` (`Reactor`, `Reaction`, `State`, `Body`, `Decl`), `Context.scala` (`ReactionContext`, `View`, `Effects`), `Engine.scala` (`Ctx.read`/`write`/`stateSet`, `commit`), `Meta.scala` (`SourceText`, `Code.strip`, `Code.dedent`) |
 | Wiki | [Reactor Model](../../wiki/reactors/reactor-model.md), [Runtime Implementation](../../wiki/project/runtime-implementation.md), [Scala 3 Features for a Reactor DSL](../../wiki/scala/scala3-features-for-reactor-dsl.md) |
 
 ## Reactors and their hierarchy

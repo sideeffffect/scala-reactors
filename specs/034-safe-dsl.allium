@@ -1,15 +1,18 @@
 -- allium: 3
--- Safe DSL: the reactor DSL of `core` catches misuse at compile time where the type system or a
--- macro can catch it, and at run time otherwise. It uses Scala 3 capture checking, safe mode
--- (`import language.experimental.safe`) and a macro on each reaction body (`BodyCheck`). Every
--- generated LF file is compiled in safe mode. This is a feature of this project, not of upstream
--- Lingua Franca: upstream targets (C, C++, Rust, TS) trust the reaction body.
+-- Safe DSL: the capability DSL (`reactors.cap`) catches misuse at compile time where the type
+-- system or a macro can catch it, and at run time otherwise. Every element (port, action, timer,
+-- state, mode, watchdog) is a capability; a reaction body is a context function whose capture set
+-- is what its builder declares. It uses Scala 3 capture checking, safe mode (`import
+-- language.experimental.safe`) and a macro on each reaction body (`BodyCheck`). Every generated LF
+-- file is compiled in safe mode. This is a feature of this project, not of upstream Lingua Franca:
+-- upstream targets (C, C++, Rust, TS) trust the reaction body.
 -- Deviations from upstream (argued in docs/features/034-safe-dsl.md):
---   1. An undeclared read or write, or the state of another reactor, is a compile error by types
---      and a macro. Upstream generators declare locals only for declared ports, so a direct use is
---      usually a target-compiler error, but `self` access is not checked. This engine also keeps
---      its run-time check (spec 002) for code that the compiler cannot see (`dynamicEffects`,
---      helper methods).
+--   1. An undeclared read or write, or the state of another reactor, is a compile error (capture
+--      checking). Upstream generators declare locals only for declared ports, so a direct use is
+--      usually a target-compiler error, but `self` access is not checked. A static reaction needs
+--      a capture-checked source; the engine checks only dynamic reactions (`dynamicReaction`, for
+--      programs built from data) at run time (spec 002). Phase 3 removed the run-time checks of
+--      static reactions: the compiler proves them.
 --   2. Physical time (`physicalNow`, `sleep`, `checkDeadline`, `updateDeadline`) is readable only
 --      in a reaction triggered by a physical action, a reaction marked `withPhysicalTime` (LF:
 --      `@physical`), and deadline, tardy and watchdog handlers. Upstream allows it everywhere.
@@ -20,16 +23,19 @@
 --      switch from a handler thread would need its own end-of-tag rule.
 --   4. A connection may carry a subtype of the destination's value type. Upstream compares the type
 --      names (the TypeScript target uses assignability); Scala's subtyping is sound here because
---      readers only read.
+--      readers only read. Direction and level are checked at assembly (as LF's validator), not by
+--      types.
 -- Sources: Scala 3 reference, safe mode and capture checking (raw/scala/2026-02-24-scala3-ref-
 -- safe-mode.md, raw/scala/2026-12-07-scala3-ref-cc-howto-polymorphism-scoped.md); Odersky et al.
 -- 2026 "Tracking Capabilities for Safer Agents" (raw/scala/2026-03-01-arxiv-tracking-capabilities-
 -- for-safer-agents.md); compile experiments (raw/scala/2026-12-07-safe-mode-reactor-dsl-
--- experiments.md, raw/scala/2026-12-08-core-safe-dsl-experiments.md).
--- Implementation: modules/core/src/reactors/Context.scala (`Ctx`, `ClockCtx`, `PhysicalCtx`,
--- `LiveContext`),
--- Model.scala (`ReactionBuilder`, `Reaction.Of`), Dsl.scala (top-level functions, safe mode),
--- BodyCheck.scala, Engine.scala (`runBody`); modules/lf/src/reactors/tools/ScalaGenerator.scala.
+-- experiments.md, raw/scala/2026-12-08-core-safe-dsl-experiments.md, raw/scala/2026-12-19-phase3-
+-- port.md).
+-- Implementation: modules/core/src/reactors/cap/ (Contexts.scala: `Context`, `Ctx`, `ClockCtx`,
+-- `PhysicalCtx`, `Mut`, `Uses`; Builders.scala: `ReactionBuilder`, `MutationBuilder`,
+-- `WatchdogBuilder`, `DynamicBuilder`; Elements.scala; Dsl.scala: top-level functions, safe mode),
+-- modules/core/src/reactors/Context.scala (`LiveContext`), BodyCheck.scala, Assembly.scala,
+-- Engine.scala (`runBody`); modules/lf/src/reactors/tools/ScalaGenerator.scala.
 
 ------------------------------------------------------------
 -- External Entities
@@ -43,6 +49,11 @@ external entity Source {
     capture_checked: Boolean
     separation_checked: Boolean
     exception_checked: Boolean
+}
+
+-- A program, as the assembly sees it.
+external entity Program {
+    name: String
 }
 
 -- The context that the engine gives to one run of a reaction body (also a watchdog handler, a
@@ -75,6 +86,12 @@ entity RunFailure {
     message: String
 }
 
+-- The failure of an assembly: the program does not run.
+entity AssemblyFailure {
+    program: Program
+    message: String
+}
+
 ------------------------------------------------------------
 -- Rules: run time (every reactor)
 ------------------------------------------------------------
@@ -82,18 +99,18 @@ entity RunFailure {
 -- A context kept after its reaction (in a field, a closure, another thread) fails when it is used.
 -- Before, its writes went into the buffer of a finished reaction and were lost without an error.
 -- Defence in depth: since ContextAsValueRejected, LeakRejected and ThreadHandOffRejected, only code
--- that the compile-time checks cannot see keeps a context: a closure over it in a source without
--- capture checking, a helper method that stores its `using` context, a callback of a library
--- that is not capture-checked.
+-- that the compile-time checks cannot see keeps a context: a closure over it in a dynamic reaction
+-- of a source without capture checking, a helper method that stores its `using` context, a
+-- callback of a library that is not capture-checked.
 rule ContextClosedAfterReaction {
     when: ContextUsed(context)
     requires: context.finished
     ensures: RunFailure.created(context: context, message: "reaction context used after its reaction")
 }
 
--- `dynamicEffects(es*)` declares effects that the compiler cannot see (a computed list). Writes in
--- such a reaction are not checked at compile time; the engine's run-time check (spec 002) catches
--- an undeclared write.
+-- A dynamic reaction (`dynamicReaction().effects(es)`) declares effects that the compiler cannot
+-- see (a computed list). Its writes are not checked at compile time; the engine's run-time check
+-- (spec 002) catches an undeclared write.
 rule DynamicEffectsCheckedAtRunTime {
     when: ContextUsed(context)
     requires: writes_undeclared_dynamic_effect(context)
@@ -108,40 +125,43 @@ rule DynamicEffectsCheckedAtRunTime {
 -- timers, actions, state, modes, children, banks, enclaves, connections (delayed, physical,
 -- broadcast, interleaved), watchdogs, supervisors, reactions with deadlines and tardy handlers, and
 -- mutations. The DSL's classes and objects are `@caps.assumeSafe`; its top-level functions are in a
--- file compiled in safe mode.
+-- file compiled in safe mode. `Duration` and `PhysicalTime` are type aliases, not exports (an
+-- exported opaque companion forwards its extension methods with the underlying type: compiler
+-- finding P3-F16).
 rule SafeSourceAccepted {
     when: Compiled(source)
     requires: source.safe_mode and within_safe_subset(source)
     ensures: Compilation.created(source: source, accepted: true, error: "")
 }
 
--- A write, schedule, watchdog start or mode switch needs a context that permits that effect:
--- `Ctx[E]` is contravariant, `effects(out)` gives `Ctx[out.type]`, and `out.set` needs
--- `Ctx[out.type & out.Group]` (a port of a multiport, a bank or a child also matches its group).
--- Before, an undeclared write failed at run time.
+-- A write, schedule, watchdog start or mode switch uses an element as a capability: the body's
+-- capture set must contain it, and `effects(out)` adds `out` (a bank view or a multiport adds all
+-- its channels). An undeclared element is a capture-checking error. Before, an undeclared write
+-- failed at run time.
 rule UndeclaredEffectRejected {
     when: Compiled(source)
     requires: uses_undeclared_effect(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.Ctx")
+    ensures: Compilation.created(source: source, accepted: false, error: "is not included in the allowed capture set")
 }
 
 -- The context cannot leave the reaction: not in a state, a field or a closure kept in a state
--- (capture checking: `Ctx` is a capability, `Reactor` extends `caps.Pure`, bodies are pure
--- context functions). Also not in a global `var`, a `caps.Mutable` object or an action's payload.
+-- (capture checking: the context and the elements are capabilities, and a body may capture only
+-- what its builder declares). Also not in a global `var`, a `caps.Mutable` object or an action's
+-- payload.
 -- Libraries without capture-checked signatures (Java, `scala.concurrent`) accept any capability:
 -- ThreadHandOffRejected closes the thread APIs. Sources without capture checking get
 -- ContextAsValueRejected and the run-time check (ContextClosedAfterReaction).
 rule LeakRejected {
     when: Compiled(source)
     requires: source.capture_checked and keeps_capability(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "cannot flow")
+    ensures: Compilation.created(source: source, accepted: false, error: "cannot flow into capture set")
 }
 
--- The context is not a value: in a body it may only be a `using` argument (also of a DSL method) or
--- the receiver of a member (`summon[Ctx[Nothing]].tag`). So `kept = Some(summon[Ctx[Nothing]])` and
--- `val c = summon[Ctx[Nothing]]` do not compile, also without capture checking (`BodyCheck`).
--- Before, a source without capture checking could keep it and failed at run time
--- (ContextClosedAfterReaction).
+-- The context is not a value: in a body it may only be a `using` argument (also of a DSL method),
+-- the receiver of a member (`summon[Ctx].tag`) or of an extension method. So
+-- `kept = Some(summon[Ctx])` and `show(summon[Ctx])` do not compile, also in a dynamic reaction
+-- without capture checking (`BodyCheck`). Before, a source without capture checking could keep it
+-- and failed at run time (ContextClosedAfterReaction).
 rule ContextAsValueRejected {
     when: Compiled(source)
     requires: names_context_as_value(source)
@@ -160,33 +180,36 @@ rule ThreadHandOffRejected {
     ensures: Compilation.created(source: source, accepted: false, error: "runs code on another thread")
 }
 
--- A watchdog handler gets a `ClockCtx[E]`: physical time, state, `requestStop`, and `schedule` of
--- the actions it declares. Its effects are typed `Action[?]`: a port, a mode transition or a
--- watchdog as a handler effect does not compile (014 HandlerEffectsAreOwnActions). Without such an
--- effect, no `Ctx` permits a port write, a mode switch or a watchdog start (UndeclaredEffectRejected).
--- Before, the handler got the full context and the engine threw "watchdog w handler cannot ...".
+-- A watchdog handler gets a `ClockCtx`: physical time, the state it declares (`reads`, `writes`),
+-- `requestStop`, and `schedule` of the actions it declares (`watchdog(t).effects(a)`). `effects`
+-- takes `Action[?]`: a port, a mode transition or a watchdog as a handler effect does not compile
+-- (014 HandlerEffectsAreOwnActions). Without such an effect, a port write, a mode switch or a
+-- watchdog start is an undeclared capability (UndeclaredEffectRejected). Before, the handler got
+-- the full context and the engine threw "watchdog w handler cannot ...".
 rule WatchdogHandlerEffectNotActionRejected {
     when: Compiled(source)
     requires: watchdog_handler_names_non_action_effect(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "Required: reactors.Action")
+    ensures: Compilation.created(source: source, accepted: false, error: "Required: reactors.cap.Action")
 }
 
--- `checkDeadline` and `updateDeadline` need a `PhysicalCtx`. A watchdog handler has no deadline, so
--- they do not compile in it. Before, `updateDeadline` failed at run time and `checkDeadline`
--- returned false.
+-- `checkDeadline` and `updateDeadline` need a `PhysicalCtx`. A watchdog handler has a `ClockCtx`
+-- and no deadline, so they do not compile in it. Before, `updateDeadline` failed at run time and
+-- `checkDeadline` returned false.
 rule WatchdogHandlerDeadlineRejected {
     when: Compiled(source)
     requires: watchdog_handler_uses_deadline(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.PhysicalCtx")
+    ensures: Compilation.created(source: source, accepted: false, error: "a watchdog handler has none")
 }
 
--- In safe mode, a reactor has no `var` and no field that holds a mutable object or a capability:
--- all its state is in `State` (strict mutability; `Reactor` extends `caps.Pure`). So two reactors
--- cannot share a mutable object.
+-- A reaction uses no hidden state: a `var` of its reactor or a mutable object that the reactor
+-- holds is reachable only through `this` or a field, which the body may not capture (capture
+-- checking; only declared elements are allowed). All state that a body uses is in `State`,
+-- declared per reaction (`reads`, `writes`). So two reactors cannot share a mutable object through
+-- their bodies.
 rule HiddenStateRejected {
     when: Compiled(source)
-    requires: source.safe_mode and has_hidden_state(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "hidden state")
+    requires: source.capture_checked and has_hidden_state(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "is not included in the allowed capture set")
 }
 
 -- No I/O, threads, reflection or casts in safe code.
@@ -208,11 +231,11 @@ rule NondeterminismRejected {
 -- Physical time (also `sleep`) is readable only where the context is a `ClockCtx`: a `PhysicalCtx`
 -- (a reaction triggered by a physical action (`physicalReaction`), one declared `withPhysicalTime`
 -- (LF `@physical`), deadline and tardy handlers) or the `ClockCtx` of a watchdog handler.
--- `checkDeadline` and `updateDeadline` need a `PhysicalCtx` (their error names `PhysicalCtx`).
+-- `checkDeadline` and `updateDeadline` need a `PhysicalCtx`. The missing context names the fix.
 rule PhysicalTimeOnlyInPhysicalReactions {
     when: Compiled(source)
     requires: logical_reaction_reads_physical_time(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "ClockCtx")
+    ensures: Compilation.created(source: source, accepted: false, error: "physical time needs `withPhysicalTime`")
 }
 
 -- A link between federates needs a `Codec[T]` given for its value type `T` (016): built in for
@@ -231,24 +254,26 @@ rule LinkWithoutCodecRejected {
 rule PhysicalTimeIsNotLogicalTime {
     when: Compiled(source)
     requires: mixes_physical_and_logical_time(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "PhysicalTime")
+    ensures: Compilation.created(source: source, accepted: false, error: "is not a member of reactors.cap.PhysicalTime")
 }
 
--- A mutation body is direct style, like a reaction body: it gets `MutCtx[E]`, a `Ctx[E]` that
--- also permits structural changes. So a write to an undeclared element fails as in a reaction (no
--- `Ctx` for it). `dynamicEffects` permits every effect; the engine checks them at run time.
+-- A mutation body is direct style, like a reaction body: it gets a `Ctx` and a `Mut`, and its
+-- capture set is what `mutation(...)` declares (`effects`, `reads`, `writes`, `uses`, `throws`, and
+-- `changes` for the children and ports it deletes or connects). So a write to an undeclared element
+-- fails as in a reaction. A dynamic mutation (`dynamicReaction(...).mutation`) is checked at run
+-- time.
 rule UndeclaredMutationEffectRejected {
     when: Compiled(source)
     requires: mutation_has_undeclared_effect(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.Ctx")
+    ensures: Compilation.created(source: source, accepted: false, error: "is not included in the allowed capture set")
 }
 
--- `Mutation.create`, `delete`, `connect`, `disconnect` and `supervise` need a `MutCtx`, which only
--- a mutation body gets: a reaction that changes the structure does not compile.
+-- `Mut.create`, `delete`, `deleteChild`, `connect`, `disconnect` and `supervise` need a `Mut`, which
+-- only a mutation body gets: a reaction that changes the structure does not compile.
 rule StructuralChangeOutsideMutationRejected {
     when: Compiled(source)
     requires: reaction_changes_structure(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "No given instance of type reactors.MutCtx")
+    ensures: Compilation.created(source: source, accepted: false, error: "this needs a mutation context")
 }
 
 -- With `import language.experimental.saferExceptions` (`exception_checked`), a body may throw a
@@ -296,41 +321,46 @@ rule TakeGivesPrivateCopy {
     ensures: MessageSeen.created(message: message, unchanged: true)
 }
 
--- A reaction body reads a port only if the port is a trigger, a source (`uses`) or an effect of
--- the reaction, and an action only if it is a trigger (a macro on the body tree, the same rule as
--- the engine's run-time check). A watchdog handler reads no port. The check sees the body, not
--- the methods it calls; the engine checks the rest.
+-- A reaction body reads a port only if the port is a trigger, a source (`sources`) or an effect
+-- of the reaction, and an action only if it is a trigger or an effect: triggers and sources enter
+-- the capture set read-only (`in.rd`). A watchdog handler reads no port. Capture checking also
+-- sees the helpers that a body calls (a helper that takes the element as an argument).
 rule UndeclaredReadRejected {
     when: Compiled(source)
     requires: reads_undeclared_element(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "undeclared read")
+    ensures: Compilation.created(source: source, accepted: false, error: "is not included in the allowed capture set")
 }
 
--- A reaction body uses only the state of its own reactor (`child.count` is rejected).
+-- A reaction body uses only the state of its own reactor (`child.count` is rejected): `reads` and
+-- `writes` take only state of the declaring reactor (`State[?] { type Owner = O }`), and an
+-- undeclared state is not in the capture set. In a dynamic reaction (no capture checking)
+-- `BodyCheck` rejects `child.count` ("state of another reactor"); the engine checks what a helper
+-- hides (spec 002 ReactionWritesState).
 rule ForeignStateRejected {
     when: Compiled(source)
     requires: uses_state_of_another_reactor(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "state of another reactor")
+    ensures: Compilation.created(source: source, accepted: false, error: "is not included in the allowed capture set")
 }
 
--- `connect`, `connectPhysical`, `broadcast` and `connectAll` take typed ends: the values of the
--- source conform to the value type of the destination (a subtype flows to its supertype). Before,
--- the ends were `PortSet[?]`: a mismatch compiled and failed in the reader with a cast error.
+-- `connect`, `connectPhysical` and `broadcast` take typed ends (`Ports[T]`): the values of the
+-- source conform to the value type of the destination (a subtype flows to its supertype).
+-- `connectAll` (lists of ends) leaves the types to the assembly.
 rule ConnectionTypeMismatchRejected {
     when: Compiled(source)
     requires: connects_mismatched_types(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "reactors.Reactor.Target")
+    ensures: Compilation.created(source: source, accepted: false, error: "Required: reactors.cap.Ports")
 }
 
--- A connection spans one level of hierarchy (003 rule ConnectionAccepted), by types: a source is
--- an input of this reactor (`Owner = this.type`) or an output of a child (`Up = this.type`; `child`,
--- `bank` and `enclave` set it); a destination is an output of this reactor or an input of a child.
--- A reversed connection, one that skips a level, and a `connect` between federates do not compile.
--- `connectDynamic` (programs built from data) leaves the check to the assembly (003).
+-- A connection spans one level of hierarchy (003 rule ConnectionAccepted): a source is an input of
+-- this reactor or an output of a child; a destination is an output of this reactor or an input of
+-- a child. Federates connect only by `link`. The capability DSL types only the value of the ends,
+-- so the assembly checks the level: a reversed connection, one that skips a level, and a
+-- `connect` between federates fail when the program is assembled. (The old DSL checked the level
+-- by types; phase 3 moved the check to the assembly, as LF's validator does.)
 rule ConnectionLevelRejected {
-    when: Compiled(source)
-    requires: connects_across_levels(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "reactors.Reactor.Source")
+    when: Assembled(program)
+    requires: connects_across_levels(program)
+    ensures: AssemblyFailure.created(program: program, message: "cannot be a source here")
 }
 
 ------------------------------------------------------------

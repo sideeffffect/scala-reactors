@@ -2,29 +2,17 @@ package reactors
 
 import language.experimental.captureChecking
 
-/** What a reaction body can do. `E` is the set of effects the reaction declares: writing a port,
-  * scheduling an action, starting a watchdog or switching a mode needs `Ctx[e.type]` for that
-  * element `e` (see [[Port.set]]). Contravariant, so `Ctx[a.type | b.type]` permits both and
-  * `Ctx[Nothing]` (any context) permits reads. A capability: it cannot outlive the reaction
-  * (capture checking), and a copy kept anyway fails at run time.
+/** The engine side of a reaction context: untyped access to everything. The capability DSL
+  * ([[reactors.cap.Context]]) forwards to it. The engine checks declarations at run time only for
+  * bodies that the compiler did not check (dynamic reactions).
   */
 @caps.assumeSafe
-trait Ctx[-E] extends caps.SharedCapability:
+trait ReactionContext:
   def tag: Tag
   def startTime: Long
 
   /** Logical time since start. */
   def elapsed: Duration = Duration.nanos(tag.time - startTime)
-
-  private[reactors] def rc: ReactionContext
-
-/** The context of a body that may read the physical clock but has no deadline: a watchdog handler
-  * (physical time triggers it anyway). It has no `checkDeadline` or `updateDeadline`, and the
-  * handler's effects are actions only (`Reactor.watchdog`), so a port write, a mode switch or a
-  * watchdog start does not compile in a handler.
-  */
-@caps.assumeSafe
-trait ClockCtx[-E] extends Ctx[E]:
 
   /** Physical time (ns since epoch) when the reaction started. */
   def physicalTime: Long
@@ -35,12 +23,6 @@ trait ClockCtx[-E] extends Ctx[E]:
   /** LF `lf_sleep(d)`: the body takes `d` more physical time. */
   def sleep(d: Duration): Unit
 
-/** The context of a body that may read physical time: a reaction declared with `withPhysicalTime`
-  * (or `physicalReaction`), and deadline and tardy handlers (physical time triggers them anyway).
-  */
-@caps.assumeSafe
-trait PhysicalCtx[-E] extends ClockCtx[E]:
-
   /** LF `lf_check_deadline(self, invoke)`: true if physical time is now past the tag plus the
     * deadline of this reaction; then, with `invokeHandler`, the deadline handler runs at once.
     */
@@ -50,20 +32,6 @@ trait PhysicalCtx[-E] extends ClockCtx[E]:
     * later tags. The inferred deadlines do not change.
     */
   def updateDeadline(d: Duration): Unit
-
-/** The context of a mutation body: a [[Ctx]] that may also change the structure of the program
-  * ([[Mutation.create]], [[Mutation.connect]], ...). The changes take effect after the level of the
-  * mutation, in call order.
-  */
-@caps.assumeSafe
-trait MutCtx[-E] extends Ctx[E]
-
-/** The engine side of a context: untyped access to everything. The typed DSL ([[Ctx]]) forwards to
-  * it; the engine still checks declarations at run time for code that calls it directly.
-  */
-@caps.assumeSafe
-trait ReactionContext extends PhysicalCtx[Any]:
-  private[reactors] final def rc: ReactionContext = this
   def read[T](p: Port[T]): Option[T]
   def write[T](p: Port[T], v: T): Unit
   def readAction[T](a: Action[T]): Option[T]
@@ -151,7 +119,6 @@ trait PhysicalHandle[T]:
   */
 private[reactors] final class LiveContext(c: ReactionContext, v: Option[View])
     extends ReactionContext
-    with MutCtx[Any]
     with View:
   @volatile private var open = true
   def close(): Unit = open = false
