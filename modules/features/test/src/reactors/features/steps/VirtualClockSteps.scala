@@ -9,15 +9,16 @@ import reactors.features.{Outside, Steps, VirtualRun, World}
   */
 trait VirtualClockSteps extends World:
 
-  /** The outside world, built from the main reactor of the run. */
-  var outside: Vector[Reactor => Outside] = Vector.empty
+  /** The outside world, built from the main reactor of the run (as `program` gives it). */
+  var outside: Vector[Any => Outside] = Vector.empty
   var virtualRun: Option[VirtualRun] = None
 
   /** Runs `program` under a virtual clock with `cfg` and `seed`; keeps the result or the error. */
   def runVirtualProgram(cfg: RunConfig, seed: Long = 0L): Unit =
-    val main = program.getOrElse(sys.error("no program: a Given step must build one"))()
+    val user = program.getOrElse(sys.error("no program"))()
+    val main = cap.Program.coreOf(user)
     try
-      val r = family.runVirtual(main, cfg, seed, outside.map(_(main)))
+      val r = family.runVirtual(main, cfg, seed, outside.map(_(user)))
       virtualRun = Some(r)
       result = Some(r.result)
     catch case e: Exception => failure = Some(e)

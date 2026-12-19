@@ -1,30 +1,34 @@
 package reactors
 
+import language.experimental.captureChecking
+
+import reactors.cap.*
+
 // Small reactors shared by the tests.
 
 final class Counter(period: Duration = 1.sec) extends Reactor:
-  val out = output[Int]
-  val t = timer(Duration.Zero, period)
-  val count = state(0)
-  reaction(t).effects(out) {
+  val out: Output[Int]^ = output[Int]
+  val t: Timer^ = timer(Duration.Zero, period)
+  val count: State.Of[Int, this.type]^ = state(0)
+  reaction(t).effects(out).writes(count) {
     count.update(_ + 1)
     out.set(count.get)
   }
 
 final class Doubler extends Reactor:
-  val in = input[Int]
-  val out = output[Int]
+  val in: Input[Int]^ = input[Int]
+  val out: Output[Int]^ = output[Int]
   reaction(in).effects(out)(out.set(in.get * 2))
 
 final class Sink extends Reactor:
-  val in = input[Int]
-  val seen = state(Vector.empty[(Tag, Int)])
-  reaction(in)(seen.update(_ :+ (elapsedTag, in.get)))
+  val in: Input[Int]^ = input[Int]
+  val seen: State.Of[Vector[(Tag, Int)], this.type]^ = state(Vector.empty[(Tag, Int)])
+  reaction(in).writes(seen)(seen.update(_ :+ (elapsedTag, in.get)))
 
 final class Pipeline(delay: Option[Duration]) extends Reactor:
-  val c = child(Counter())
-  val d = child(Doubler())
-  val s = child(Sink())
+  val c: Counter^ = child(Counter())
+  val d: Doubler^ = child(Doubler())
+  val s: Sink^ = child(Sink())
   delay match
     case Some(x) => connect(c.out, d.in, x)
     case None    => connect(c.out, d.in)
@@ -32,9 +36,9 @@ final class Pipeline(delay: Option[Duration]) extends Reactor:
 
 /** Doubles with a pure reaction and counts inputs in pure state. */
 final class PureDoubler extends Reactor:
-  val in = input[Int]
-  val out = output[Int]
-  val n = state(0)
-  reaction(in).effects(out).pure { v =>
-    v(in).fold(Effects.none)(x => (out := x * 2) ++ (n := v(n) + 1))
+  val in: Input[Int]^ = input[Int]
+  val out: Output[Int]^ = output[Int]
+  val n: State.Of[Int, this.type]^ = state(0)
+  reaction(in).effects(out).writes(n).pure {
+    if in.isPresent then (out := in.get * 2) ++ (n := n.get + 1) else Effects.none
   }

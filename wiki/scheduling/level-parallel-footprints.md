@@ -41,6 +41,8 @@ their footprints are separate (no write of one in the reads or writes of the oth
    priority order, as lfc), levels on the graph without them (phase 3: the handbook's causality
    loop was accepted before this fix; see the
    [phase 3 raw file](../../raw/scala/2026-12-19-phase3-port.md)).
+   `Assembly.priorityOrder` lists the precedence edges plus the relaxed ones (the full LF order);
+   `Assembly.precedence` lists only the edges that levels use.
 2. `par` groups: each overlapping pair inside one `(owner, parGroup)` is an error "par: a and b
    are not separate (both use ...); compile with separationChecking". This is the backstop when
    the user file has no separation checking.

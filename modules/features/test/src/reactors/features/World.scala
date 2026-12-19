@@ -10,8 +10,14 @@ import reactors.*
 trait World extends ScalaDsl with EN:
   def family: Family
 
-  /** Builds the main reactor of the scenario; set by the `Given` steps of a feature. */
-  var program: Option[() => Reactor] = None
+  /** Builds the main reactor of the scenario (of either DSL); set by the `Given` steps of a
+    * feature. Read it with [[mainReactor]].
+    */
+  var program: Option[() => Any] = None
+
+  /** A new engine reactor from `program`. */
+  def mainReactor(): Reactor =
+    cap.Program.coreOf(program.getOrElse(sys.error("no program: a Given step must build one"))())
   var result: Option[RunResult] = None
   var failure: Option[Throwable] = None
 
@@ -19,7 +25,7 @@ trait World extends ScalaDsl with EN:
 
   /** Runs `program` with `cfg`; keeps the result or the error. */
   def runProgram(cfg: RunConfig): Unit =
-    val main = program.getOrElse(sys.error("no program: a Given step must build one"))()
+    val main = mainReactor()
     try result = Some(family.runSync(main, cfg))
     catch case e: Exception => failure = Some(e)
 
@@ -61,6 +67,16 @@ object Steps:
       case _          => sys.error(s"bad duration $s")
 
   def check(cond: Boolean, msg: => String): Unit = if !cond then throw AssertionError(msg)
+
+  /** Phase 3 compile-time proof: `snippet` (cap DSL, with `feature`, e.g. `captureChecking` or
+    * `safe`) does not compile, with an error that contains `fragment`. Steps use it where the old
+    * DSL failed at run time and the static form is now a compile error; the step then runs the
+    * `dynamicReaction` form, which the engine still checks at run time.
+    */
+  def rejected(snippet: String, fragment: String, feature: String = "captureChecking"): Unit =
+    val errs =
+      Compile.errors(s"import language.experimental.$feature\nimport reactors.cap.*\n\n$snippet")
+    check(errs.exists(_.contains(fragment)), s"static form: expected '$fragment', got $errs")
 
   def equal[A](got: A, exp: A, what: => String = ""): Unit =
     if got != exp then throw AssertionError(s"$what: expected $exp, got $got")

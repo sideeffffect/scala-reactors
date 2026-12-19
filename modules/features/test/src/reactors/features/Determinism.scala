@@ -199,25 +199,25 @@ object ScheduleExplorer:
 
 /** A random network as a federation: one federate per node, one link per edge. */
 final class RandomFederation(spec: NetSpec, coord: Coordination, delay: () => Unit = () => ())
-    extends Federation(coord):
-  val nodes: Vector[Federate[RNode]] = spec.nodes.zipWithIndex.map { (s, j) =>
+    extends cap.Federation(coord):
+  val nodes: Vector[cap.Federate[RNode]] = spec.nodes.zipWithIndex.map { (s, j) =>
     federateNamed(s"n$j", RNode(j, s, spec.inEdges(j).size, None, delay = delay), Host.local, None)
   }
   spec.nodes.indices.foreach { j =>
     spec.inEdges(j).zipWithIndex.foreach { (e, c) =>
-      link(nodes(e.from).out(_.out), nodes(j).in(_.ins(c)), e.delay.map(_.ns))
+      link(nodes(e.from).outNamed[Int]("out"), nodes(j).inNamed[Int](s"in$c"), e.delay.map(_.ns))
     }
   }
 
 /** A random network with each node in its own enclave. */
-final class RandomEnclaves(spec: NetSpec, delay: () => Unit = () => ()) extends Reactor:
+final class RandomEnclaves(spec: NetSpec, delay: () => Unit = () => ()) extends cap.Reactor:
   val nodes: Vector[RNode] = spec.nodes.zipWithIndex.map { (s, j) =>
     enclaveNamed(s"n$j", RNode(j, s, spec.inEdges(j).size, None, delay = delay))
   }
   spec.nodes.indices.foreach { j =>
     spec.inEdges(j).zipWithIndex.foreach { (e, c) =>
       // The graph comes from data: a dynamic connection (the assembly checks it).
-      val _ = connectDynamic(
+      val _ = connectAll(
         Vector(nodes(e.from).out),
         Vector(nodes(j).ins(c)),
         iterated = false,

@@ -13,7 +13,7 @@ Feature: Reactions
   @obligation:rule-entity-creation.ReactionDeclared.1
   Scenario: rule ReactionDeclared — the body source is kept without braces and common indentation
     Then the body source of the doubling reaction is "out.set(in.get * 2)"
-    And the body source of the pure doubling reaction starts with "v =>"
+    And the body source of the pure doubling reaction starts with "if in.isPresent"
     And a body that starts on its own line keeps its relative indentation
     And a body that starts after other text loses only the common indentation
 

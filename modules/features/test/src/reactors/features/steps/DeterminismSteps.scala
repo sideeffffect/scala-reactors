@@ -10,6 +10,7 @@ import reactors.features.*
 
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.locks.LockSupport
+import reactors.features.steps.DeterminismStepsPrograms.*
 
 /** Programs and properties of `features/029-determinism`. */
 object DeterminismSteps:
@@ -36,37 +37,6 @@ object DeterminismSteps:
     exp.keys.toVector.sorted.collect {
       case j if got.get(j) != exp.get(j) => s"n$j:\n${got.getOrElse(j, "")}\n---\n${exp(j)}"
     }
-
-  /** Writes `x` at startup to `out`. */
-  final class Writer(x: Int) extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(x))
-
-  /** Two writers at startup: independent reactions of one level. */
-  final class TwoWriters extends Reactor:
-    val a = child(Writer(1))
-    val b = child(Writer(2))
-
-  /** A timer-triggered writer and a timer-triggered reader that uses the written value. */
-  final class WriterReader extends Reactor:
-    val t = timer(Duration.Zero, 1.ms)
-    val n = state(0)
-    val out = output[Int]
-    reaction(t).effects(out) {
-      n.update(_ + 1)
-      out.set(n.get)
-    }
-
-  final class UsesReader extends Reactor:
-    val in = input[Int]
-    val t = timer(Duration.Zero, 1.ms)
-    val seen = output[Int]
-    reaction(t).uses(in).effects(seen)(seen.set(in.getOption.getOrElse(-1)))
-
-  final class RaceProne extends Reactor:
-    val w = child(WriterReader())
-    val r = child(UsesReader())
-    connect(w.out, r.in)
 
   /** Found by TransportJitterIrrelevant: n3 fires at (3 ms, 0) and (3 ms, 1); both messages go to
     * n2 at (14 ms, 0), so the second piles up to (14 ms, 1).
@@ -132,7 +102,7 @@ trait DeterminismSteps extends World:
   Then(
     """for seeds 0 to {int}, any topological order gives the observation of the runtime, and some seed gives another raw trace"""
   ) { (n: Int) =>
-    val main = program.get
+    val main = () => mainReactor()
     val ref = family.runSync(main(), small)
     val runs =
       (0 to n).map(s =>
@@ -150,7 +120,7 @@ trait DeterminismSteps extends World:
   Then(
     """some seed in 0 to {int} with {int} workers makes the precedence-ignoring mutant read an absent value"""
   ) { (n: Int, w: Int) =>
-    val main = program.get
+    val main = () => mainReactor()
     val ref = Observer.canonical(family.runSync(main(), small))
     val bad = (0 to n).map { s =>
       Observer.canonical(ScheduleExplorer.run(main(), small, SchedulePolicy.IgnorePrecedence, w, s))
@@ -165,7 +135,7 @@ trait DeterminismSteps extends World:
   Then(
     """with {int} worker the precedence-ignoring mutant gives the runtime's observation for seeds 0 to {int}"""
   ) { (w: Int, n: Int) =>
-    val main = program.get
+    val main = () => mainReactor()
     val ref = Observer.canonical(family.runSync(main(), small))
     (0 to n).foreach { s =>
       val got = ScheduleExplorer.run(main(), small, SchedulePolicy.IgnorePrecedence, w, s)
@@ -176,7 +146,7 @@ trait DeterminismSteps extends World:
   private def mutantProp(policy: SchedulePolicy): Prop =
     Prop.forAll(nets(30)) { spec =>
       Prop.forAllNoShrink(Gen.choose(2, 8), Gen.choose(0L, 1000L)) { (w, seed) =>
-        val r = ScheduleExplorer.run(RNet(spec), fast, policy, w, seed)
+        val r = ScheduleExplorer.run(net(spec), fast, policy, w, seed)
         val bad = againstReference(r, spec)
         bad.isEmpty :| s"$policy, $w workers, seed $seed\n$spec\n${bad.mkString("\n")}"
       }
@@ -207,8 +177,8 @@ trait DeterminismSteps extends World:
       Prop.forAll(nets(30)) { spec =>
         Prop.forAllNoShrink(Gen.choose(0L, 1000L)) { seed =>
           val r =
-            ScheduleExplorer.run(RNet(spec), fast, SchedulePolicy.AnyTopologicalOrder, 1, seed)
-          val rt = family.runSync(RNet(spec), fast)
+            ScheduleExplorer.run(net(spec), fast, SchedulePolicy.AnyTopologicalOrder, 1, seed)
+          val rt = family.runSync(net(spec), fast)
           val bad = againstReference(r, spec)
           (bad.isEmpty :| s"seed $seed\n$spec\n${bad.mkString("\n")}") &&
           ((Observer.canonical(r) == Observer.canonical(rt)) :|
@@ -226,8 +196,8 @@ trait DeterminismSteps extends World:
       "RepeatedRunsAgree",
       Prop.forAll(nets(30)) { spec =>
         val par =
-          (1 to 3).map(_ => family.runSync(RNet(spec, delay = realDelay), fast.copy(workers = 4)))
-        val seq = (1 to 3).map(_ => family.runSync(RNet(spec), fast))
+          (1 to 3).map(_ => family.runSync(net(spec, delay = realDelay), fast.copy(workers = 4)))
+        val seq = (1 to 3).map(_ => family.runSync(net(spec), fast))
         (par.map(Observer.canonical).distinct.size == 1) :| s"4 workers\n$spec" &&
         (seq.map(Observer.raw).distinct.size == 1) :| s"1 worker\n$spec"
       },
@@ -242,8 +212,8 @@ trait DeterminismSteps extends World:
       "WorkerCountIrrelevant",
       Prop.forAll(nets(30)) { spec =>
         Prop.forAllNoShrink(Gen.choose(1, 8)) { w =>
-          val one = family.runSync(RNet(spec), fast)
-          val par = family.runSync(RNet(spec, delay = realDelay), fast.copy(workers = w))
+          val one = family.runSync(net(spec), fast)
+          val par = family.runSync(net(spec, delay = realDelay), fast.copy(workers = w))
           val (a, b) = (Observer.canonical(par), Observer.canonical(one))
           (a == b) :| s"$w workers: ${Observer.diff(a, b)}\n$spec"
         }
@@ -260,8 +230,8 @@ trait DeterminismSteps extends World:
       Prop.forAll(nets(30)) { spec =>
         Prop.forAllNoShrink(Gen.choose(1, 8), Gen.choose(0L, 100000L)) { (w, seed) =>
           val r =
-            ScheduleExplorer.run(RNet(spec), fast, SchedulePolicy.LevelBarrier, w, seed, 5000L)
-          val rt = family.runSync(RNet(spec), fast)
+            ScheduleExplorer.run(net(spec), fast, SchedulePolicy.LevelBarrier, w, seed, 5000L)
+          val rt = family.runSync(net(spec), fast)
           val (a, b) = (Observer.canonical(r), Observer.canonical(rt))
           (a == b) :| s"$w workers, seed $seed: ${Observer.diff(a, b)}\n$spec"
         }
@@ -276,7 +246,7 @@ trait DeterminismSteps extends World:
     check(
       "TraceEqualsReferenceSemantics",
       Prop.forAll(nets(30)) { spec =>
-        val bad = againstReference(family.runSync(RNet(spec), fast.copy(workers = 4)), spec)
+        val bad = againstReference(family.runSync(net(spec), fast.copy(workers = 4)), spec)
         bad.isEmpty :| s"$spec\n${bad.mkString("\n")}"
       },
       150

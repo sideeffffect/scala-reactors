@@ -111,6 +111,11 @@ abstract class Reactor(mkCore: () -> ShellOps = Reactor.plain) extends caps.Muta
     c.tparams = typeParams
     c
 
+  /** Sets the LF class name of this reactor (default: the Scala class name), for programs built
+    * from data that share one Scala class.
+    */
+  protected update def lfClassName(n: String): Unit = core.clsName = n
+
   /** LF type parameters, for export (generated code overrides it with constants). */
   def typeParams: Vector[String] = Vector.empty
 
@@ -121,6 +126,11 @@ abstract class Reactor(mkCore: () -> ShellOps = Reactor.plain) extends caps.Muta
   val reset: Builtin^ = Builtin(core.reset)
 
   def name: String = core.fqn
+
+  /** The index of this reactor in its bank (LF `bank_index`), for tools and tests. A body takes
+    * the index as a constructor parameter instead (`bank(n)(i => R(i))`), as generated code does.
+    */
+  def bankIndex: Option[Int] = core.bankIndex
 
   // Elements
 
@@ -459,3 +469,8 @@ object Program:
     * effect.
     */
   def actionOf[T](a: PhysicalAction[T]): reactors.Action[T] = a.core
+
+  /** The engine action of a logical action: for tests that check that the engine refuses a
+    * schedule from outside the program.
+    */
+  def logicalActionOf[T](a: LogicalAction[T]): reactors.Action[T] = a.core

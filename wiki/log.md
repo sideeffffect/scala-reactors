@@ -1237,3 +1237,12 @@
 
 ## [2026-12-19] lint | phase 3 step 3a
 - Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: level-parallel article links the phase 3 raw file; no contradiction with the capability-DSL article.
+
+## [2026-12-19] learn | phase 3 step 3b/4 part 1: fixtures, random networks, 13 features on the capability DSL
+- Programs of features 002-008, 010, 011, 029, 033-035, `Fixtures` and `RandomNetworks` are cap code. Step traits stay non-CC; programs go to CC `<X>Programs.scala` files; data-built programs use `dynamicReaction`.
+- Four scenarios now prove the static form with a compile error (`Steps.rejected`) and run the dynamic form at run time; see the [phase 3 raw file](../raw/scala/2026-12-19-phase3-port.md).
+- Finding: cap reactions without state declarations share a level (relaxed edges); new `Assembly.priorityOrder` keeps the full LF order for 004. Phase 4 specs it.
+- Checks: `./mill clean`, `./mill __.reformat`, `./mill __.checkFormat`, `./mill -k __.test`: munit 277 tests, 0 failed, 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 3b/4 part 1
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: level-parallel article now names `Assembly.priorityOrder`; no other article describes the feature-step layout.

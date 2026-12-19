@@ -131,7 +131,7 @@ object EnclaveUpstream:
   /** Keepalive is explicit, as in lfc (an enclave connection does not set it). The C test of
     * `EnclaveBlockingReaction` sets it itself. Names with `+` are variants of an LF test.
     */
-  val programs: Map[String, (() => Reactor, RunConfig)] = Map(
+  val programs: Map[String, (() => Any, RunConfig)] = Map(
     "PhysicalEnclavedConnection" -> (
       () => PhysicalEnclavedConnection(),
       RunConfig(timeout = Some(1.sec))

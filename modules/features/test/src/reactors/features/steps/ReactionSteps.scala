@@ -3,170 +3,9 @@ package reactors.features.steps
 import reactors.*
 import reactors.features.{Steps, World}
 
-/** Reactors of `features/002-reactions`. */
-object ReactionSteps:
-
-  /** Three reactions; the second has the label `second`. */
-  final class Labelled(second: String) extends Reactor:
-    reaction(startup)(())
-    reaction(startup).named(second)(())
-    reaction(startup)(())
-
-  /** Triggered by `a`; `b` is only a source. */
-  final class Watcher extends Reactor:
-    val a = input[Int]
-    val b = input[Int]
-    val seen = output[String]
-    reaction(a)
-      .uses(b)
-      .effects(seen)
-      .named("watch")(
-        seen.set(s"a=${a.get}, b=${b.getOption.fold("absent")(_.toString)}")
-      )
-
-  /** Feeds `b` alone at startup, then `a` and `b` at 1 ms. */
-  final class WatcherTop extends Reactor:
-    val w = child(Watcher())
-    val t = timer(1.ms)
-    reaction(startup).effects(w.b)(w.b.set(1))
-    reaction(t).effects(w.a, w.b) {
-      w.a.set(2)
-      w.b.set(3)
-    }
-
-  /** Writes 5 to `out`, then logs what it reads from its trigger, its source and its effect. */
-  final class Reads extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    val log = output[String]
-    reaction(startup).uses(in).effects(out, log) {
-      out.set(5)
-      val s = if startup.isPresent then "startup" else "no startup"
-      log.set(s"$s, ${in.getOption.fold("absent")(_.toString)}, ${out.get}")
-    }
-
-  /** Reads `in` without declaring it. In the body it is a compile error, so a helper reads it:
-    * `BodyCheck` sees only the body, and the engine's run-time check catches it.
-    */
-  final class BadRead extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    private def peek(using Ctx[Nothing]): Int = in.getOption.getOrElse(0)
-    reaction(startup).effects(out)(out.set(peek))
-
-  /** Writes `out` without declaring it: a compile error with `effects`, so the effect list is
-    * dynamic and the engine's run-time check catches it.
-    */
-  final class BadWrite extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    reaction(startup).dynamicEffects()(out.set(1))
-
-  final class Writes7 extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(7))
-
-  final class CounterTop extends Reactor:
-    val c = child(Counter())
-
-  final class StateThief extends Reactor:
-    val c = child(Counter())
-    // In the body this is a compile error; through a helper only the engine catches it.
-    private def steal(using Ctx[Nothing]): Unit = c.count.set(5)
-    reaction(startup)(steal)
-
-  final class Boom(msg: String) extends Reactor:
-    reaction(startup)(throw IllegalStateException(msg))
-
-  final class SupervisedBoom(msg: String) extends Reactor:
-    val b = child(Boom(msg))
-    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), b)
-
-  /** Three reactions on one timer; each appends its number to `log`; the third outputs it. */
-  final class Three extends Reactor:
-    val t = timer(Duration.Zero, 10.ms)
-    val log = state(Vector.empty[Int])
-    val out = output[Vector[Int]]
-    reaction(t)(log.update(_ :+ 1))
-    reaction(t)(log.update(_ :+ 2))
-    reaction(t).effects(out) {
-      log.update(_ :+ 3)
-      out.set(log.get.takeRight(3))
-    }
-
-  /** `n` reactions on one timer write 1, 2, ..., n to `out`. */
-  final class Writers(n: Int) extends Reactor:
-    val out = output[Int]
-    val t = timer()
-    (1 to n).foreach(i => reaction(t).effects(out)(out.set(i)))
-
-  final class WritersTop(n: Int) extends Reactor:
-    val two = child(Writers(n))
-    val s = child(Sink())
-    connect(two.out, s.in)
-    val seen = output[Int]
-    reaction(two.out).effects(seen)(seen.set(two.out.get))
-
-  /** LF `DoubleTrigger.lf`: two timers at 0 trigger one reaction, which counts its runs. */
-  final class DoubleTrigger extends Reactor:
-    val t1 = timer()
-    val t2 = timer()
-    val runs = state(0)
-    val out = output[Int]
-    reaction(t1, t2).effects(out).named("both") {
-      runs.update(_ + 1)
-      out.set(runs.get)
-    }
-
-  /** Sums its present inputs; one run per tag. */
-  final class SumBoth extends Reactor:
-    val x = input[Int]
-    val w = input[Int]
-    val out = output[Int]
-    reaction(x, w)
-      .effects(out)
-      .named("sum")(out.set(x.getOption.getOrElse(0) + w.getOption.getOrElse(0)))
-
-  /** LF `DoubleReaction.lf`: two clocks feed both inputs of one reaction at each tag. */
-  final class DoubleReaction extends Reactor:
-    val c1 = child(Counter())
-    val c2 = child(Counter())
-    val d = child(SumBoth())
-    connect(c1.out, d.x)
-    connect(c2.out, d.w)
-
-  /** LF `Microsteps.lf`: `d.x` at (0, 0) and `d.y` at (0, 1), through a zero-delay action. */
-  final class Microsteps extends Reactor:
-    val d = child(SumBoth())
-    val repeat = logicalAction[Unit]()
-    reaction(startup).effects(d.x, repeat) {
-      d.x.set(1)
-      repeat.schedule(())
-    }
-    reaction(repeat).effects(d.w)(d.w.set(10))
-
-  final class PureTop extends Reactor:
-    val c = child(Counter())
-    val d = child(PureDoubler())
-    connect(c.out, d.in)
-
-  final class ImperativeTop extends Reactor:
-    val c = child(Counter())
-    val d = child(Doubler())
-    connect(c.out, d.in)
-
-  def reactionOf(r: Reactor): Reaction = r.decls.collectFirst { case Decl.ReactionDecl(x) => x }.get
-
-  /** `"(10 ms, 0), (1 s, 2)"` as relative tags. */
-  def tags(s: String): Vector[Tag] =
-    """\((\d+ \w+), (\d+)\)""".r
-      .findAllMatchIn(s)
-      .map(m => Tag(Steps.duration(m.group(1)).toNanos, m.group(2).toLong))
-      .toVector
-
 /** Steps of `features/002-reactions`. */
 trait ReactionSteps extends World:
-  import ReactionSteps.*
+  import ReactionStepsPrograms.*
 
   ParameterType("valueList", """-?\d+(?:, -?\d+)*""") { (s: String) =>
     s.split(", ").toVector.map(_.toInt)
@@ -192,7 +31,7 @@ trait ReactionSteps extends World:
   }
 
   Then("""the reactions of the program are named {string}""") { (names: String) =>
-    val got = Assembly.of(program.get()).reactions.map(_.reaction.fqn)
+    val got = Assembly.of(mainReactor()).reactions.map(_.reaction.fqn)
     Steps.equal(got, names.split(", ").toVector, "reaction names")
   }
 
@@ -216,14 +55,15 @@ trait ReactionSteps extends World:
 
   Then("""the input of the doubler is named {string} with type {string}""") {
     (n: String, t: String) =>
-      val d = Doubler()
-      Steps.equal((d.in.name, d.in.typeName), (n, t), "input metadata")
+      val in =
+        cap.Program.coreOf(Doubler()).decls.collectFirst { case Decl.PortDecl(p: Port[?]) => p }.get
+      Steps.equal((in.name, in.typeName), (n, t), "input metadata")
   }
 
   Then(
     """the state of the counter is named {string} with type {string} and initial value {string}"""
   ) { (n: String, t: String, init: String) =>
-    val st = Counter().decls.collectFirst { case Decl.StateDecl(s) => s }.get
+    val st = cap.Program.coreOf(Counter()).decls.collectFirst { case Decl.StateDecl(s) => s }.get
     Steps.equal((st.name, st.typeName, st.initSource), (n, t, init), "state metadata")
   }
 
@@ -256,11 +96,15 @@ trait ReactionSteps extends World:
     Steps.equal(run.valuesOf("main.log").map(_._2), Vector(s), "what the reaction read")
   }
 
+  // A static reaction of the capability DSL that breaks a rule does not compile: the step proves
+  // it with the compiler, then runs the dynamic form, which the engine checks at run time.
   Given("""a reaction that reads a port it does not declare""") { () =>
+    Steps.rejected(badReadStatic, "is not included in the allowed capture set")
     program = Some(() => BadRead())
   }
 
   Given("""a reaction that writes a port that is not among its effects""") { () =>
+    Steps.rejected(badWriteStatic, "is not included in the allowed capture set")
     program = Some(() => BadWrite())
   }
 
@@ -273,6 +117,7 @@ trait ReactionSteps extends World:
   }
 
   Given("""a reaction that writes the state of its child counter""") { () =>
+    Steps.rejected(stateThiefStatic, "StateThief.this")
     program = Some(() => StateThief())
   }
 

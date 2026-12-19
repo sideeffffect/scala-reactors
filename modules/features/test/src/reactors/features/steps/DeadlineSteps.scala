@@ -417,7 +417,7 @@ trait DeadlineSteps extends VirtualClockSteps:
   }
 
   private def inferred(name: String): Option[Duration] =
-    val asm = Assembly.of(program.getOrElse(sys.error("no program"))())
+    val asm = Assembly.of(mainReactor())
     asm.reactions
       .find(_.reaction.label.contains(name))
       .getOrElse(sys.error(s"no reaction $name"))
@@ -436,9 +436,9 @@ trait DeadlineSteps extends VirtualClockSteps:
   ) { () =>
     val timeout = 40.ms
     val prop = Prop.forAll(genNet(maxNodes = 5), Gen.choose(1L, 5L), Gen.long) { (spec, d, seed) =>
-      val plain = family.runSync(RNet(spec), RunConfig(fast = true, timeout = Some(timeout)))
+      val plain = family.runSync(net(spec), RunConfig(fast = true, timeout = Some(timeout)))
       val rt = family
-        .runVirtual(RNet(spec, deadline = Some(d.ms)), RunConfig(timeout = Some(timeout)), seed)
+        .runVirtual(net(spec, deadline = Some(d.ms)), RunConfig(timeout = Some(timeout)), seed)
         .result
       Prop(!rt.trace.exists(_.writes.exists(_._2 == RNode.Late))) :| s"a handler ran: $spec" &&
       Prop(rt.trace == plain.trace) :| s"trace with deadline $d ms, seed $seed: $spec"
@@ -459,9 +459,9 @@ trait DeadlineSteps extends VirtualClockSteps:
       yield (j, r) -> (1 + rnd.nextInt(5)).ms).toMap
       def byTag(r: RunResult) =
         r.trace.groupBy(_.tag).view.mapValues(_.map(e => e.reaction -> e.writes).toSet).toMap
-      val plain = family.runSync(RNet(spec), cfg)
-      val prio = family.runSync(RNet(spec, hints = hints), cfg)
-      val asm = Assembly.of(RNet(spec, hints = hints))
+      val plain = family.runSync(net(spec), cfg)
+      val prio = family.runSync(net(spec, hints = hints), cfg)
+      val asm = Assembly.of(net(spec, hints = hints))
       val rid = asm.reactions.map(ri => (ri.reaction: AnyRef) -> ri.rid).toMap
       def key(i: Int) =
         val ri = asm.reactions(i)

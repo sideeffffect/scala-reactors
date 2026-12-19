@@ -74,3 +74,53 @@ trait Family:
 
   /** Runs `main` in memory and merges the federates' results, as a generated `main` does. */
   def runFederationSync(main: Federation, cfg: RunConfig): RunResult
+
+  // The same for programs of the capability DSL (`reactors.cap`).
+  private def core(r: cap.Reactor): Reactor = cap.Program.coreOf(r)
+  private def coreFed(f: cap.Federation): Federation = core(f).asInstanceOf[Federation]
+
+  def runSync(main: cap.Reactor, cfg: RunConfig): RunResult = runSync(core(main), cfg)
+  def startSync(main: cap.Reactor, cfg: RunConfig)(
+      drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
+  ): RunResult = startSync(core(main), cfg)(drive)
+  def runVirtual(
+      main: cap.Reactor,
+      cfg: RunConfig,
+      seed: Long,
+      outside: Vector[Outside]
+  ): VirtualRun =
+    runVirtual(core(main), cfg, seed, outside)
+  def runVirtual(main: cap.Reactor, cfg: RunConfig): VirtualRun = runVirtual(core(main), cfg)
+  def runVirtual(main: cap.Reactor, cfg: RunConfig, seed: Long): VirtualRun =
+    runVirtual(core(main), cfg, seed)
+  def runFederation(main: cap.Federation, cfg: RunConfig, transport: Transport): Vector[RunResult] =
+    runFederation(coreFed(main), cfg, transport)
+  def runFederation(
+      main: cap.Federation,
+      cfg: RunConfig,
+      transport: Transport,
+      startDelay: Duration
+  ): Vector[RunResult] = runFederation(coreFed(main), cfg, transport, startDelay)
+  def runFederationTcp(
+      main: cap.Federation,
+      cfg: RunConfig,
+      addresses: Map[Int, Host]
+  ): Vector[RunResult] =
+    runFederationTcp(coreFed(main), cfg, addresses)
+  def runFederationTcp(
+      main: cap.Federation,
+      cfg: RunConfig,
+      addresses: Map[Int, Host],
+      wrap: Transport => Transport
+  ): Vector[RunResult] = runFederationTcp(coreFed(main), cfg, addresses, wrap)
+  def runFederationRtiEnds(
+      main: cap.Federation,
+      cfg: RunConfig,
+      transport: Transport,
+      addresses: Option[Map[Int, Host]],
+      after: Duration,
+      abort: Boolean
+  ): Vector[RunResult] =
+    runFederationRtiEnds(coreFed(main), cfg, transport, addresses, after, abort)
+  def runFederationSync(main: cap.Federation, cfg: RunConfig): RunResult =
+    runFederationSync(coreFed(main), cfg)

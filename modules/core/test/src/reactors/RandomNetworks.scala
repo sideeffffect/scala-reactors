@@ -268,7 +268,8 @@ object RandomNetworks:
 
   /** `deadline`: every reaction gets this deadline; its handler writes [[RNode.Late]]. `hints`:
     * deadline hints by (node, reaction), for deadline priority. `delay` runs first in every body
-    * (feature 029: random body durations).
+    * (feature 029: random body durations). Built from data: the reactions are dynamic (checked at
+    * run time) and each writes `count`, so the reactions of a node keep their LF order.
     */
   final class RNode(
       idx: Int,
@@ -277,32 +278,33 @@ object RandomNetworks:
       deadline: Option[Duration] = None,
       hints: Map[(Int, Int), Duration] = Map.empty,
       delay: () => Unit = () => ()
-  ) extends Reactor:
-    override def className: String = s"N$idx"
-    val ins: Vector[Input[Int]] = Vector.tabulate(width)(c => inputNamed[Int](s"in$c", "Int"))
-    val out: Out[Int] = outputNamed[Int]("out", "Int")
-    val t: Option[Timer] =
+  ) extends cap.Reactor:
+    lfClassName(s"N$idx")
+    val ins: Vector[cap.Input[Int]] = Vector.tabulate(width)(c => inputNamed[Int](s"in$c", "Int"))
+    val out: cap.Output[Int] = outputNamed[Int]("out", "Int")
+    val t: Option[cap.Timer] =
       spec.timer.map((o, p) => timerNamed("t", Duration.nanos(o), Option.when(p > 0)(p.ns)))
-    val a: Option[Action[Int]] = spec.action.map(d =>
-      actionNamed[Int]("a", physical = false, Duration.nanos(d), None, Policy.Defer, "Int")
+    val a: Option[cap.LogicalAction[Int]] = spec.action.map(d =>
+      logicalActionNamed[Int]("a", Duration.nanos(d), None, Policy.Defer, "Int")
     )
-    val count: State[Int] = stateNamed[Int]("count", () => 0, reset = false, "Int", "0")
+    val count = stateNamed[Int]("count", () => 0, reset = false, "Int", "0")
     spec.reactions.zipWithIndex.foreach { (rs, r) =>
-      val trig: Seq[TriggerRef] =
-        rs.inputs.map(ins) ++ t.filter(_ => rs.timer) ++ a.filter(_ => rs.action)
-      val uses = ins.indices.filterNot(rs.inputs.contains).map(ins)
-      val effs: Seq[EffectRef] = out +: a.filter(_ => rs.schedules).toSeq
-      val b = reaction(trig*).uses(uses*).dynamicEffects(effs*)
+      val trig: Vector[cap.Trigger] =
+        rs.inputs.map(ins).toVector ++ t.filter(_ => rs.timer) ++ a.filter(_ => rs.action)
+      val uses: Vector[cap.Source] = ins.indices.filterNot(rs.inputs.contains).map(ins).toVector
       val sched = a.filter(_ => rs.schedules)
+      val effs: Vector[cap.Effect] = out +: sched.toVector
+      val b = dynamicReaction(trig).sources(uses).effects(effs).write(count)
       def due(c: Int) = c % NetSpec.ScheduleEvery == 0
-      val rx: Reaction.Of[EffectRef] = if rs.pure then
-        b.pure { v =>
+      val rx = if rs.pure then
+        b.pure {
           delay()
-          val c = v(count) + 1
-          val act = a.filter(_ => rs.action).flatMap(v(_))
-          val x = NetSpec.combine(idx, r, c, rs.timer && t.exists(v.present), act, ins.map(v(_)))
+          val c = count.get + 1
+          val act = a.filter(_ => rs.action).flatMap(_.getOption)
+          val x =
+            NetSpec.combine(idx, r, c, rs.timer && t.exists(_.isPresent), act, ins.map(_.getOption))
           (out := x) ++ (count := c) ++
-            Effects.all(sched.filter(_ => due(c)).map(_.scheduled(x)))
+            cap.Effects.all(sched.filter(_ => due(c)).map(_.scheduled(x)))
         }
       else
         b {
@@ -332,16 +334,16 @@ object RandomNetworks:
       deadline: Option[Duration],
       hints: Map[(Int, Int), Duration],
       delay: () => Unit
-  ) extends Reactor:
+  ) extends cap.Reactor:
     private val routes = spec.edges.indices.map(spec.route).toVector
     private val order = spec.edgeOrder
 
     /** Pass-through ports of this composite, by edge. */
-    val xin: Map[Int, Input[Int]] = order
+    val xin: Map[Int, cap.Input[Int]] = order
       .filter(k => routes(k)._3.contains(scope))
       .map(k => k -> inputNamed[Int](s"x$k", "Int"))
       .toMap
-    val xout: Map[Int, Output[Int]] = order
+    val xout: Map[Int, cap.Output[Int]] = order
       .filter(k => routes(k)._1.contains(scope))
       .map(k => k -> outputNamed[Int](s"x$k", "Int"))
       .toMap
@@ -360,14 +362,14 @@ object RandomNetworks:
       .map(g => g -> childNamed(s"g$g", RGroup(spec, g, deadline, hints, delay)))
       .toMap
 
-    private def source(k: Int) = nodes(spec.edges(k).from).out
-    private def sink(k: Int) =
+    private def source(k: Int): cap.Ports[?] = nodes(spec.edges(k).from).out
+    private def sink(k: Int): cap.Ports[?] =
       val e = spec.edges(k)
       nodes(e.to).ins(spec.inEdges(e.to).indexOf(e))
 
     // The graph comes from data: connections are dynamic (the assembly checks them).
-    private def link(a: PortSet[?], b: PortSet[?], d: Option[Duration]): Unit =
-      val _ = connectDynamic(Vector(a), Vector(b), iterated = false, d, physical = false)
+    private def link(a: cap.Ports[?], b: cap.Ports[?], d: Option[Duration]): Unit =
+      val _ = connectAll(Vector(a), Vector(b), iterated = false, d, physical = false)
 
     order.foreach { k =>
       val (up, lca, down) = routes(k)
@@ -392,7 +394,7 @@ object RandomNetworks:
       hints: Map[(Int, Int), Duration],
       delay: () => Unit
   ) extends RScope(spec, id, deadline, hints, delay):
-    override def className: String = s"G$id"
+    lfClassName(s"G$id")
 
   final class RNet(
       spec: NetSpec,
@@ -400,6 +402,14 @@ object RandomNetworks:
       hints: Map[(Int, Int), Duration] = Map.empty,
       delay: () => Unit = () => ()
   ) extends RScope(spec, -1, deadline, hints, delay)
+
+  /** [[RNet]] as an engine reactor, for the assembly, the runtimes and the tools. */
+  def net(
+      spec: NetSpec,
+      deadline: Option[Duration] = None,
+      hints: Map[(Int, Int), Duration] = Map.empty,
+      delay: () => Unit = () => ()
+  ): Reactor = cap.Program.coreOf(RNet(spec, deadline, hints, delay))
 
   // ------------------------------------------------------------------ graph oracle
 

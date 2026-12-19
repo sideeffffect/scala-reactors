@@ -115,6 +115,16 @@ final class Assembly private (
       .flatMap((a, bs) => bs.toVector.map(b => ids(a) -> ids(b)))
       .sorted
 
+  /** [[precedence]] plus the relaxed priority edges (two separate static reactions of one reactor
+    * that may reorder, see [[Footprint]]): the full order of LF. Levels ignore the relaxed edges;
+    * the causality-loop check does not.
+    */
+  lazy val priorityOrder: Vector[(Int, Int)] =
+    val ids = reactions.map(ri => (ri.reaction: AnyRef) -> ri.rid).toMap
+    val relaxed =
+      contrib.valuesIterator.flatMap(_.relaxed).flatMap((a, b) => ids.get(a).zip(ids.get(b)))
+    (precedence ++ relaxed).distinct.sorted
+
   /** What makes [[Assembly.of]] fail: warnings that are not allowed, and unused allows. */
   def problems: Vector[String] =
     warnings.filterNot(_.allowed).map(_.toString) ++ unusedAllows.map(_.toString)

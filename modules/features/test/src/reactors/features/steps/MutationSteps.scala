@@ -281,7 +281,7 @@ trait MutationSteps extends World:
   Then(
     """every mutation has a lower level than each reaction of its reactor and of the reactors inside it"""
   ) { () =>
-    val asm = Assembly.of(program.get())
+    val asm = Assembly.of(mainReactor())
     val muts = asm.reactions.filter(_.reaction.body.isInstanceOf[Body.Mutate])
     Steps.check(muts.nonEmpty, "no mutation")
     for
@@ -294,7 +294,7 @@ trait MutationSteps extends World:
   Then("""a fast run with timeout {duration} and {int} workers gives the same trace""") {
     (d: Duration, w: Int) =>
       val par =
-        family.runSync(program.get(), RunConfig(fast = true, timeout = Some(d), workers = w))
+        family.runSync(mainReactor(), RunConfig(fast = true, timeout = Some(d), workers = w))
       Steps.equal(par.trace, run.trace, s"trace with $w workers")
   }
 

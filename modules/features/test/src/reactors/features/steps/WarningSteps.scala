@@ -6,43 +6,16 @@ import reactors.features.Steps
 import reactors.tools.*
 
 import scala.jdk.CollectionConverters.*
-
-object WarningSteps:
-
-  final class Narrow extends Reactor:
-    val out = multiOutput[Int](2)
-
-  final class Wide extends Reactor:
-    val in = multiInput[Int](3)
-
-  final class Sized(width: Int) extends Reactor:
-    val in = multiInput[Int](width)
-
-  /** Widths 2 and 3: a width mismatch. */
-  final class Mismatch extends Reactor:
-    val n = child(Narrow())
-    val w = child(Wide())
-    connect(n.out, w.in)
-
-  /** Widths 2 and `width`, the connection allowing `allow`. */
-  final class Pair(width: Int, allow: Set[Warning]) extends Reactor:
-    val n = child(Narrow())
-    val w = child(Sized(width))
-    connect(n.out, w.in, allow = allow)
-
-  /** Two instances of [[Pair]]: widths 2 and 2 (no warning), 2 and 3 (a width mismatch). */
-  final class Pairs extends Reactor:
-    val fits = child(Pair(2, Set(Warning.WidthMismatch)))
-    val wide = child(Pair(3, Set(Warning.WidthMismatch)))
+import reactors.features.steps.WarningStepsPrograms.*
 
 /** Steps of `features/033-warnings`. */
 trait WarningSteps extends LfToolsWorld:
-  import WarningSteps.*
 
-  private var warnProgram = Option.empty[() => Reactor]
+  private var warnProgram = Option.empty[() => Any]
   private var warnFound = Vector.empty[Diagnostic]
 
-  private def warnMain: Reactor = warnProgram.getOrElse(sys.error("no DSL program"))()
+  private def warnMain: Reactor =
+    cap.Program.coreOf(warnProgram.getOrElse(sys.error("no DSL program"))())
 
   private def warnAssembly: Vector[String] = Assembly.lenient(warnMain).warnings.map(_.toString)
 

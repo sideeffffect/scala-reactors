@@ -194,7 +194,7 @@ trait LfExporterSteps extends LfToolsWorld:
     """for any random network, the LF exported from the Scala network validates and has the levels of the Scala network"""
   ) { () =>
     val prop = Prop.forAll(genNet()) { spec =>
-      val text = exportLf(RNet(spec))
+      val text = exportLf(net(spec))
       val prog = lfProgram(text)
       val errs = Validator.validate(prog).filter(_.isError)
       Elaborator.assemble(prog) match
@@ -202,7 +202,7 @@ trait LfExporterSteps extends LfToolsWorld:
         case Right(l) =>
           Prop(
             errs.isEmpty &&
-              LfValidatorSteps.levels(l) == LfValidatorSteps.levels(Assembly.of(RNet(spec)))
+              LfValidatorSteps.levels(l) == LfValidatorSteps.levels(Assembly.of(net(spec)))
           ) :| s"$errs\n$text"
     }
     PropertyCheck.run("ExportKeepsLevels", prop, minSuccessfulTests = 300).orThrow

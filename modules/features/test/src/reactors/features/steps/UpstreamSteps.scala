@@ -10,7 +10,7 @@ import scala.jdk.CollectionConverters.*
   * with the run configuration of their LF target.
   */
 object UpstreamPrograms:
-  val all: Map[String, (() => Reactor, RunConfig)] =
+  val all: Map[String, (() => Any, RunConfig)] =
     ModeUpstream.programs ++ BankUpstream.programs ++ EnclaveUpstream.programs
 
   /** Parses `"0 @ 0 ms; 2 @ 500 ms; 0 @ 500 ms/1"` (value @ time/microstep); `"none"` is empty. */

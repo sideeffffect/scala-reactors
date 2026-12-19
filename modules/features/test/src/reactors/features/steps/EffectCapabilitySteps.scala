@@ -1,72 +1,18 @@
 package reactors.features.steps
 
-import java.util.concurrent.atomic.AtomicInteger
-
 import reactors.*
 import reactors.features.*
-
-/** Programs of `features/035-effect-capabilities`. */
-object EffectCapabilitySteps:
-
-  /** Draws one random number at each of the tags 0, 1 and 2 ms. */
-  final class Dice extends Reactor:
-    val t = timer(Duration.Zero, 1.ms)
-    val out = output[Int]
-    reaction(t).uses[Rng].effects(out)(out.set(Rng.nextInt(1000000)))
-
-  /** Hidden mutable state that the compiler does not see (this file is not in safe mode). */
-  object Hidden:
-    private val n = AtomicInteger()
-    def next(): Int = n.incrementAndGet()
-
-  /** Declared pure, but writes a number from hidden state: each run writes another one. */
-  final class Sneaky(io: Boolean) extends Reactor:
-    val out = output[Int]
-    if io then reaction(startup).uses[Io].effects(out)(out.set(Hidden.next()))
-    else reaction(startup).effects(out)(out.set(Hidden.next()))
-
-  /** Counts the runs of its startup reaction; with `io`, it also prints and declares `uses[Io]`;
-    * with `rng`, it writes a random number and declares `uses[Rng]`.
-    */
-  final class Counted(io: Boolean, rng: Boolean) extends Reactor:
-    val runs = AtomicInteger()
-    def own: Vector[Reaction] = decls.collect { case Decl.ReactionDecl(r) => r }
-    val out = output[Int]
-    if io then
-      reaction(startup).uses[Io].effects(out) {
-        val _ = runs.incrementAndGet()
-        Io.println("hello")
-        out.set(1)
-      }
-    else if rng then
-      reaction(startup).uses[Rng].effects(out) {
-        val _ = runs.incrementAndGet()
-        out.set(Rng.nextInt(100))
-      }
-    else
-      reaction(startup).effects(out) {
-        val _ = runs.incrementAndGet()
-        out.set(1)
-      }
-
-  /** A cast that `BodyCheck` does not see (it checks the body, not the methods it calls). */
-  def smuggle[C](using c: Ctx[Nothing]): Ctx[C] = c.asInstanceOf[Ctx[C]]
-
-  /** Reaches `Rng` or `Io` through a cast, without the declaration (no safe mode here). */
-  final class Smuggler(kind: String) extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out) {
-      if kind == "Rng" then out.set(Rng.nextInt(10)(using smuggle[Rng]))
-      else Io.println("sneaked")(using smuggle[Io])
-    }
+import reactors.features.steps.EffectCapabilityStepsPrograms.*
 
 /** Steps of `features/035-effect-capabilities`. */
 trait EffectCapabilitySteps extends World:
-  import EffectCapabilitySteps.*
 
   private var counted: Option[Counted] = None
   private val recording = IoDriver.Recording()
   private var draws = Vector.empty[Vector[Any]]
+
+  private def own(c: Counted): Vector[Reaction] =
+    cap.Program.coreOf(c).decls.collect { case Decl.ReactionDecl(r) => r }
 
   private def drawsOf(r: RunResult): Vector[Any] = r.trace.flatMap(_.writes.map(_._2))
 
@@ -103,7 +49,9 @@ trait EffectCapabilitySteps extends World:
   }
 
   Given("""a reaction that reaches {word} through a cast, without uses[{word}]""") {
-    (k: String, _: String) => program = Some(() => Smuggler(k))
+    (k: String, _: String) =>
+      Steps.rejected(smugglerStatic, "Cannot use asInstanceOf in safe mode", feature = "safe")
+      program = Some(() => Smuggler(k))
   }
 
   When("""the program runs in fast mode with timeout {duration} and seed {int}""") {
@@ -143,11 +91,11 @@ trait EffectCapabilitySteps extends World:
   }
 
   Then("""the reaction is pure""") { () =>
-    Steps.check(counted.exists(_.own.forall(_.isPure)), "the reaction is not pure")
+    Steps.check(counted.exists(own(_).forall(_.isPure)), "the reaction is not pure")
   }
 
   Then("""the reaction is not pure""") { () =>
-    Steps.check(counted.exists(_.own.forall(!_.isPure)), "the reaction is pure")
+    Steps.check(counted.exists(own(_).forall(!_.isPure)), "the reaction is pure")
   }
 
   Then("""the program printed {string}""") { (s: String) =>

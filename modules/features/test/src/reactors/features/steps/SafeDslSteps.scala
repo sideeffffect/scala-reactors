@@ -5,56 +5,29 @@ import reactors.*
 import reactors.features.*
 import reactors.lf.LfParser
 import reactors.tools.{LfProgram, ScalaGenerator}
+import reactors.features.steps.SafeDslStepsPrograms.*
 
-/** Programs of `features/034-safe-dsl`. */
+/** Programs of `features/034-safe-dsl` without capture checking: a cap reactor in such a file
+  * declares dynamic reactions only (static ones need capture checking).
+  */
 object SafeDslSteps:
 
   /** Keeps a closure over the context of its startup reaction and calls it at 1 ms (`keep = true`),
-    * or writes through the context of the 1 ms reaction (`keep = false`). A test without capture
-    * checking: with it, keeping the closure does not compile. The context itself cannot be kept as
-    * a value (`BodyCheck`), a closure can.
+    * or writes through the context of the 1 ms reaction (`keep = false`). Without capture checking;
+    * with it, keeping the closure does not compile ([[SafeDslStepsPrograms.keeperStatic]]).
     */
-  final class Keeper(keep: Boolean) extends Reactor:
+  final class Keeper(keep: Boolean) extends cap.Reactor:
     private var later: Option[() => Unit] = None
-    val t = timer(1.ms)
-    val out = output[Int]
-    reaction(startup).effects(out) { later = Some(() => out.set(1)) }
-    reaction(t).effects(out) { if keep then later.foreach(_()) else out.set(1) }
+    val t: cap.Timer = timer(1.ms)
+    val out: cap.Output[Int] = output[Int]
+    dynamicReaction().trigger(startup).effect(out) { later = Some(() => out.set(1)) }
+    dynamicReaction().trigger(t).effect(out) { if keep then later.foreach(_()) else out.set(1) }
 
   /** A startup reaction with a dynamic effect list (`out` or nothing) that writes `out`. */
-  final class DynamicWriter(declare: Boolean) extends Reactor:
-    val out = output[Int]
-    private val effs: Vector[EffectRef] = if declare then Vector(out) else Vector.empty
-    reaction(startup).dynamicEffects(effs*)(out.set(1))
-
-  /** Sends a mutable array without a copy (`give`). */
-  final class ArraySender extends Reactor:
-    val out = output[Array[Int]]
-    reaction(startup).effects(out)(out.give(Array(1, 2)))
-
-  /** Changes its own copy (`take`) and writes the changed element. */
-  final class ArrayChanger extends Reactor:
-    val in = input[Array[Int]]
-    val got = output[Int]
-    reaction(in).effects(got) {
-      val a = in.take
-      a(0) = 9
-      got.set(a(0))
-    }
-
-  /** Writes the first element of the message it receives. */
-  final class ArrayObserver extends Reactor:
-    val in = input[Array[Int]]
-    val got = output[Int]
-    reaction(in).effects(got)(got.set(in.get(0)))
-
-  /** One array message to two readers; the changer runs first. */
-  final class SharedArray extends Reactor:
-    val s = child(ArraySender())
-    val c = child(ArrayChanger())
-    val o = child(ArrayObserver())
-    connect(s.out, c.in)
-    connect(s.out, o.in)
+  final class DynamicWriter(declare: Boolean) extends cap.Reactor:
+    val out: cap.Output[Int] = output[Int]
+    private val effs: Vector[cap.Effect] = if declare then Vector(out) else Vector.empty
+    dynamicReaction().trigger(startup).effects(effs)(out.set(1))
 
 /** Steps of `features/034-safe-dsl`. */
 trait SafeDslSteps extends World:
@@ -73,6 +46,7 @@ trait SafeDslSteps extends World:
   Given(
     """a reactor that keeps a closure over the context of its startup reaction and calls it at 1 ms"""
   ) { () =>
+    Steps.rejected(keeperStatic, "cannot flow into capture set")
     program = Some(() => Keeper(keep = true))
   }
 

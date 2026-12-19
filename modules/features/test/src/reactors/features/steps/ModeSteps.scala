@@ -8,6 +8,7 @@ import org.scalacheck.Prop.propBoolean
 import reactors.*
 import reactors.RandomNetworks.*
 import reactors.features.{Steps, World}
+import reactors.features.steps.ModeStepsPrograms.*
 
 import scala.jdk.CollectionConverters.*
 
@@ -75,133 +76,95 @@ object ModeSteps:
       }
       .headOption
 
-/** A modal reactor built from [[ModeSteps.ModeDef]]s. Each mode has a counter state; its timer
-  * reaction increments it and writes it to `out`; the timer may schedule a mode-local action. Each
-  * switch is a reaction of its source mode, triggered by `next` (the indices of the switches due).
-  */
 final class ModeProbe(modes: Vector[ModeSteps.ModeDef], switches: Vector[ModeSteps.Switch])
-    extends Reactor:
-  val next: Input[Vector[Int]] = inputNamed("next", "Vector[Int]")
-  val out: Out[String] = outputNamed("out", "String")
-  private val ms = modes.map(d => d.name -> modeNamed(d.name, d.initial)).toMap
+    extends cap.Reactor:
+  val next: cap.Input[Vector[Int]] = inputNamed("next", "Vector[Int]")
+  val out: cap.Output[String] = outputNamed("out", "String")
 
+  /** The modes by name (a parent may name one: the assembly rejects it as a target). */
+  val ms: Map[String, cap.Mode] = modes.map(d => d.name -> modeNamed(d.name, d.initial)).toMap
+
+  // Built from data: dynamic reactions (checked at run time), each in its mode.
   modes.foreach { d =>
-    inMode(ms(d.name)) {
-      val count = stateNamed[Int](s"${d.name}_count", () => 0, d.resetCounter, "Int", "0")
-      val act =
-        d.action.map(delay =>
-          actionNamed[Unit](s"${d.name}_act", false, delay, None, Policy.Defer, "Unit")
-        )
-      d.timer.foreach { (o, p) =>
-        val t = timerNamed(s"${d.name}_t", o, p)
-        reaction(t).named(s"${d.name}_timer").dynamicEffects((Vector[EffectRef](out) ++ act)*) {
+    inMode(ms(d.name))
+    val count = stateNamed[Int](s"${d.name}_count", () => 0, d.resetCounter, "Int", "0")
+    val act =
+      d.action.map(delay =>
+        logicalActionNamed[Unit](s"${d.name}_act", delay, None, Policy.Defer, "Unit")
+      )
+    d.timer.foreach { (o, p) =>
+      val t = timerNamed(s"${d.name}_t", o, p)
+      dynamicReaction(Vector(t))
+        .named(s"${d.name}_timer")
+        .effects(Vector[cap.Effect](out) ++ act)
+        .write(count) {
           count.update(_ + 1)
           out.set(count.get.toString)
           act.foreach(_.schedule(()))
         }
-      }
-      act.foreach(a => reaction(a).named(s"${d.name}_action")(()))
-      if d.builtins then
-        reaction(startup).named(s"${d.name}_startup")(())
-        reaction(reset).named(s"${d.name}_reset")(())
-        reaction(shutdown).named(s"${d.name}_shutdown")(())
-      switches.zipWithIndex.filter(_._1.from == d.name).foreach { (s, i) =>
-        val target = ms(s.to)
-        val effects =
-          if !s.declared then Vector.empty
-          else Vector(if s.history then target.history else target.reset)
-        reaction(next).named(s"switch_$i").dynamicEffects(effects*) {
-          if next.get.contains(i) then setMode(target)
-        }
+    }
+    act.foreach(a => dynamicReaction(Vector(a)).named(s"${d.name}_action")(()))
+    if d.builtins then
+      dynamicReaction(Vector(startup)).named(s"${d.name}_startup")(())
+      dynamicReaction(Vector(reset)).named(s"${d.name}_reset")(())
+      dynamicReaction(Vector(shutdown)).named(s"${d.name}_shutdown")(())
+    switches.zipWithIndex.filter(_._1.from == d.name).foreach { (s, i) =>
+      val target = ms(s.to)
+      val tr = if s.history then target.history else target.reset
+      val effects: Vector[cap.Effect] = if !s.declared then Vector.empty else Vector(tr)
+      dynamicReaction(Vector(next)).named(s"switch_$i").effects(effects) {
+        if next.get.contains(i) then tr.set()
       }
     }
   }
+  noMode()
 
 /** Drives a [[ModeProbe]] `m`: at each switch time, writes the indices of the switches due. */
 final class ModeProbeTop(modes: Vector[ModeSteps.ModeDef], switches: Vector[ModeSteps.Switch])
-    extends Reactor:
-  val m = childNamed("m", ModeProbe(modes, switches))
+    extends cap.Reactor:
+  val m: ModeProbe = childNamed("m", ModeProbe(modes, switches))
   switches.map(_.at).distinct.foreach { at =>
     val due = switches.indices.filter(switches(_).at == at).toVector
     val t = timerNamed(s"at_${at.toNanos}", at, None)
-    reaction(t).effects(m.next)(m.next.set(due))
+    dynamicReaction(Vector(t)).effect(m.next)(m.next.set(due))
   }
 
 /** A modal reactor whose reaction declares a mode of its child as a target. */
-final class ModeForeignTarget extends Reactor:
-  val c =
+final class ModeForeignTarget extends cap.Reactor:
+  val c: ModeProbe =
     childNamed("c", ModeProbe(Vector(ModeSteps.ModeDef("x", initial = true)), Vector.empty))
-  val a: Mode = modeNamed("a", initial = true)
-  private val cx = c.decls.collectFirst { case Decl.ModeDecl(m) => m }.get
-  inMode(a)(reaction(startup).effects(cx.reset)(setMode(cx)))
-
-/** Inner modal reactor: mode `x` (initial) and `y`, each with a 10 ms timer; `next` goes x -> y. */
-final class ModeInner extends Reactor:
-  val next: In[Unit] = inputNamed("next", "Unit")
-  val x: Mode = modeNamed("x", initial = true)
-  val y: Mode = modeNamed("y", initial = false)
-  inMode(x) {
-    val tx = timerNamed("tx", Duration.Zero, Some(10.ms))
-    reaction(tx).named("x_timer")(())
-    reaction(next).named("switch_xy").effects(y.reset)(setMode(y))
-  }
-  inMode(y) {
-    val ty = timerNamed("ty", Duration.Zero, Some(10.ms))
-    reaction(ty).named("y_timer")(())
-  }
-
-/** Outer modal reactor with [[ModeInner]] in mode `b`. Commands: 1 = a -> b (reset), 2 = inner x ->
-  * y, 3 = b -> a (history), 4 = a -> b with `reentry`.
-  */
-final class ModeOuter(historyReentry: Boolean) extends Reactor:
-  val cmd: In[Int] = inputNamed("cmd", "Int")
-  val a: Mode = modeNamed("a", initial = true)
-  val b: Mode = modeNamed("b", initial = false)
-  inMode(a) {
-    reaction(cmd).effects(b.reset)(if cmd.get == 1 then setMode(b))
-    reaction(cmd).dynamicEffects(if historyReentry then b.history else b.reset)(
-      if cmd.get == 4 then setMode(b)
-    )
-  }
-  inMode(b) {
-    val inner = childNamed("inner", ModeInner())
-    reaction(cmd).effects(inner.next)(if cmd.get == 2 then inner.next.set(()))
-    reaction(cmd).effects(a.history)(if cmd.get == 3 then setMode(a))
-  }
-
-final class ModeNestedTop(historyReentry: Boolean) extends Reactor:
-  val outer = childNamed("outer", ModeOuter(historyReentry))
-  Vector(5 -> 1, 12 -> 2, 20 -> 3, 30 -> 4).foreach { (at, c) =>
-    val t = timerNamed(s"cmd$c", at.ms, None)
-    reaction(t).effects(outer.cmd)(outer.cmd.set(c))
-  }
+  val a: cap.Mode = modeNamed("a", initial = true)
+  private val cx = c.ms("x")
+  inMode(a)
+  dynamicReaction(Vector(startup)).effect(cx.reset)(cx.reset.set())
+  noMode()
 
 /** Two copies of a network in modes `a` (initial) and `b`; a reset transition at `switch`. */
-final class ModeSwitched(spec: NetSpec, switch: Duration) extends Reactor:
-  val a: Mode = modeNamed("a", initial = true)
-  val b: Mode = modeNamed("b", initial = false)
-  inMode(a) {
-    childNamed("x", RNet(spec))
-    val t = timerNamed("go", switch, None)
-    reaction(t).effects(b.reset)(setMode(b))
-  }
-  inMode(b)(childNamed("y", RNet(spec)))
+final class ModeSwitched(spec: NetSpec, switch: Duration) extends cap.Reactor:
+  val a: cap.Mode = modeNamed("a", initial = true)
+  val b: cap.Mode = modeNamed("b", initial = false)
+  inMode(a)
+  childNamed("x", RNet(spec))
+  private val t = timerNamed("go", switch, None)
+  dynamicReaction(Vector(t)).effect(b.reset)(b.reset.set())
+  inMode(b)
+  childNamed("y", RNet(spec))
+  noMode()
 
 /** Copies of a network in modes `a` (initial) and `b`: reset to `b` at `s1`, history back at `s2`.
   */
-final class ModeToggled(spec: NetSpec, s1: Duration, s2: Duration) extends Reactor:
-  val a: Mode = modeNamed("a", initial = true)
-  val b: Mode = modeNamed("b", initial = false)
-  inMode(a) {
-    childNamed("x", RNet(spec))
-    val go = timerNamed("go", s1, None)
-    reaction(go).effects(b.reset)(setMode(b))
-  }
-  inMode(b) {
-    childNamed("y", RNet(spec))
-    val back = timerNamed("back", s2 - s1, None)
-    reaction(back).effects(a.history)(setMode(a))
-  }
+final class ModeToggled(spec: NetSpec, s1: Duration, s2: Duration) extends cap.Reactor:
+  val a: cap.Mode = modeNamed("a", initial = true)
+  val b: cap.Mode = modeNamed("b", initial = false)
+  inMode(a)
+  childNamed("x", RNet(spec))
+  private val go = timerNamed("go", s1, None)
+  dynamicReaction(Vector(go)).effect(b.reset)(b.reset.set())
+  inMode(b)
+  childNamed("y", RNet(spec))
+  private val back = timerNamed("back", s2 - s1, None)
+  dynamicReaction(Vector(back)).effect(a.history)(a.history.set())
+  noMode()
 
 /** Steps of `features/010-modes`. */
 trait ModeSteps extends World:
@@ -328,7 +291,7 @@ trait ModeSteps extends World:
       val switch = s.ms
       val entry = Tag(switch.toNanos, 1)
       val before = Ordering[Tag].lt(_, entry)
-      val alone = family.runSync(RNet(spec), fast)
+      val alone = family.runSync(net(spec), fast)
       val modal = family.runSync(ModeSwitched(spec, switch), fast)
       val prefix = alone.trace.filter(e => before(e.tag))
       val rest = simulate(spec, timeout.toNanos - switch.toNanos).map((j, fs) =>
@@ -351,7 +314,7 @@ trait ModeSteps extends World:
           val away = s2.toNanos - s1.toNanos
           val lt = Ordering[Tag].lt
           val limit = Tag(timeout.toNanos, 0)
-          val alone = family.runSync(RNet(spec), fast)
+          val alone = family.runSync(net(spec), fast)
           val modal = family.runSync(ModeToggled(spec, s1, s2), fast)
           val x = modal.trace.filter(_.reaction.startsWith("main.x."))
           val before = (e: TraceEntry) => lt(e.tag, Tag(s1.toNanos, 1))
@@ -373,11 +336,11 @@ trait ModeSteps extends World:
 
   Given("""the MultipleOutputFeeder program with a second {word} source of "count" {string}""") {
     (second: String, where: String) =>
-      program = Some(() => ModeUpstream.FeederClashMain(where, second))
+      program = Some(() => ModeUpstreamPrograms.FeederClashMain(where, second))
   }
 
   Then("""no modal reactor runs reactions of two of its modes at one tag""") { () =>
-    twoModesAtOneTag(program.get(), run).foreach(m => throw AssertionError(m))
+    twoModesAtOneTag(mainReactor(), run).foreach(m => throw AssertionError(m))
   }
 
   Then(
@@ -388,9 +351,9 @@ trait ModeSteps extends World:
         (spec, s1ms, gap) =>
           val (s1, s2) = (s1ms.ms, (s1ms + gap).ms)
           val progs = Vector[() => Reactor](
-            () => ModeSwitched(spec, s1),
-            () => ModeToggled(spec, s1, s2),
-            () => ModeNestedTop(gap % 2 == 0)
+            () => cap.Program.coreOf(ModeSwitched(spec, s1)),
+            () => cap.Program.coreOf(ModeToggled(spec, s1, s2)),
+            () => cap.Program.coreOf(ModeNestedTop(gap % 2 == 0))
           )
           Prop.all(progs.map { p =>
             val clash = twoModesAtOneTag(p(), family.runSync(p(), fast))

@@ -255,7 +255,7 @@ trait LfValidatorSteps extends LfToolsWorld:
   ) { () =>
     val prop = Prop.forAll(genNet(loops = true)) { spec =>
       val scalaLoop =
-        Try(Assembly.of(RNet(spec))).failed.toOption.exists(_.getMessage.contains("causality loop"))
+        Try(Assembly.of(net(spec))).failed.toOption.exists(_.getMessage.contains("causality loop"))
       // Independent of Assembly: a cycle of the precedence graph built from the spec.
       val graphLoop = expectedLevels(spec).isEmpty
       val errs = lfErrors(toLf(spec))
@@ -298,7 +298,7 @@ trait LfValidatorSteps extends LfToolsWorld:
     """for any random network, the elaborated LF and the Scala DSL have the same levels, precedence and connections"""
   ) { () =>
     val prop = Prop.forAll(genNet()) { spec =>
-      val s = Assembly.of(RNet(spec))
+      val s = Assembly.of(net(spec))
       Elaborator.assemble(lfProgram(toLf(spec))) match
         case Left(ds) => Prop.falsified :| ds.mkString("\n")
         case Right(l) =>

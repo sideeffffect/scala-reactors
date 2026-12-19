@@ -137,13 +137,13 @@ flowchart LR
 
 ## Pure and imperative reactions
 
-An imperative body reads and writes through the reaction context. A pure body is a function from
-a read-only snapshot (`View`) to a list of effects.
+An imperative body reads and writes through the reaction context. A pure body reads (with the
+context) and returns a list of effects; the engine applies them.
 
 ```scala
-reaction(in).effects(out)(out.set(in.get * 2))           // imperative
-reaction(in).effects(out).pure { v =>                     // pure
-  v(in).fold(Effects.none)(x => (out := x * 2) ++ (n := v(n) + 1))
+reaction(in).effects(out)(out.set(in.get * 2))            // imperative
+reaction(in).effects(out).writes(n).pure {                 // pure
+  if in.isPresent then (out := in.get * 2) ++ (n := n.get + 1) else Effects.none
 }
 ```
 
@@ -152,13 +152,14 @@ reaction(in).effects(out).pure { v =>                     // pure
 
 ## Deviations from upstream
 
-- **Undeclared access: compile time first, run time as backstop.** In LF the code generator
-  scopes the body: an undeclared port is not in scope, so the program does not compile. An
-  embedded Scala DSL cannot scope a closure this way. Instead the types (`Ctx[E]`) and the
-  `BodyCheck` macro reject an undeclared write, read or foreign state use in a body at compile
-  time (feature 033). The engine still checks every read and write and fails the run: these rules
-  are that backstop, for code the compiler cannot see (`dynamicEffects`, helper methods). The
-  scenarios of these rules use that path. The assembly still uses the declarations for the
+- **Undeclared access: compile time for static reactions, run time for dynamic ones.** In LF the
+  code generator scopes the body: an undeclared port is not in scope, so the program does not
+  compile. In the capability DSL (`reactors.cap`) a static reaction's body may use only the
+  capabilities of its declaration (capture checking): an undeclared read, write or foreign state
+  use does not compile. A `dynamicReaction` (programs built from data) declares its elements at
+  run time; the engine checks each of its accesses and fails the run. The scenarios of these rules
+  prove both: the step compiles the static form and expects the compile error, then runs the
+  dynamic form and expects the run-time error. The assembly uses the declarations for the
   precedence graph, as in LF.
 - **A failing reaction fails the run.** C has no exceptions (a crash ends the process); this
   project turns an exception into a `ReactorError` of the run, or into a fault for a supervisor

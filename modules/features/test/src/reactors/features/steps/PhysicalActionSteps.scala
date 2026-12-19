@@ -8,55 +8,6 @@ import reactors.features.{Outside, Steps}
 
 import scala.collection.mutable
 
-/** A main reactor with a physical action `a` (payload `Int`) and a logical action `l`. The reaction
-  * to `a` writes the payload to `out`. With `atStartup = Some(v)`, a startup reaction sleeps
-  * `sleeps._1`, schedules `a` with payload v (at the physical time of the call), then sleeps
-  * `sleeps._2` (LF `lf_sleep`). Each run of the reaction to `a` releases `handled` (for a driver
-  * thread that must not outrun the loop).
-  */
-final class PhysicalProbe(
-    minDelay: Duration,
-    spacing: Option[Duration],
-    policy: Policy,
-    atStartup: Option[Int],
-    sleeps: (Duration, Duration) = (Duration.Zero, Duration.Zero)
-) extends Reactor:
-  val a: Action[Int] = actionNamed[Int]("a", true, minDelay, spacing, policy, "Int")
-  val l: Action[Int] = actionNamed[Int]("l", false, Duration.Zero, None, Policy.Defer, "Int")
-  val out: Out[Int] = outputNamed[Int]("out", "Int")
-  val handled: java.util.concurrent.Semaphore = java.util.concurrent.Semaphore(0)
-  atStartup.foreach { v =>
-    reaction(startup).effects(a).withPhysicalTime {
-      sleep(sleeps._1)
-      a.schedule(v)
-      sleep(sleeps._2)
-    }
-  }
-  reaction(a).effects(out) {
-    out.set(a.get)
-    handled.release()
-  }
-  reaction(l)(())
-
-/** A main reactor whose physical source reads the start time from its handle, waits until `atMs`
-  * after it, then schedules `a` with payload 1. The reaction to `a` writes it to `out` and stops.
-  */
-final class StartTimeSource(atMs: Long) extends Reactor:
-  val a: Action[Int] = physicalAction[Int]()
-  val out: Out[Int] = output[Int]
-  val seen: java.util.concurrent.atomic.AtomicLong = java.util.concurrent.atomic.AtomicLong(-1L)
-  physicalSource(a) { h =>
-    seen.set(h.startTime)
-    // The handle's start time is wall-clock ns since the epoch.
-    val wait = (h.startTime + atMs * 1000000L - System.currentTimeMillis * 1000000L) / 1000000L
-    if wait > 0 then Thread.sleep(wait)
-    h.schedule(1)
-  }
-  reaction(a).effects(out) {
-    out.set(a.get)
-    requestStop()
-  }
-
 object PhysicalActionSteps:
 
   /** Inputs without `Shrink`: shrinking leaves the generators' ranges. */
@@ -81,7 +32,9 @@ object PhysicalActionSteps:
 
   /** The outside world of a feed: wait each gap, then schedule `a` with the call index. */
   def script(p: PhysicalProbe, gapsMs: Vector[Long]): Vector[Outside] =
-    gapsMs.zipWithIndex.flatMap((g, i) => Vector(Outside.Sleep(g.ms), Outside.Schedule(p.a, i)))
+    gapsMs.zipWithIndex.flatMap((g, i) =>
+      Vector(Outside.Sleep(g.ms), Outside.Schedule(cap.Program.actionOf(p.a), i))
+    )
 
   /** Expected events of a feed without min_spacing: call i at the sum of the gaps up to i, plus min
     * delay; the k-th call at one instant gets microstep k. The start tag (0, 0) has already run, so
@@ -155,7 +108,7 @@ trait PhysicalActionSteps extends VirtualClockSteps:
     val p = (physMinDelay, physSpacing, physPolicy, physAtStartup, physSleeps)
     program = Some(() => PhysicalProbe(p._1, p._2, p._3, p._4, p._5))
 
-  private def probe(r: Reactor): PhysicalProbe = r.asInstanceOf[PhysicalProbe]
+  private def probe(r: Any): PhysicalProbe = r.asInstanceOf[PhysicalProbe]
 
   Given("""a physical action with min delay {duration}""") { (d: Duration) =>
     physMinDelay = d
@@ -189,11 +142,11 @@ trait PhysicalActionSteps extends VirtualClockSteps:
   }
 
   Given("""the outside world schedules the physical action with payload {int}""") { (v: Int) =>
-    outside :+= (r => Outside.Schedule(probe(r).a, v))
+    outside :+= (r => Outside.Schedule(cap.Program.actionOf(probe(r).a), v))
   }
 
   Given("""the outside world schedules the logical action with payload {int}""") { (v: Int) =>
-    outside :+= (r => Outside.Schedule(probe(r).l, v))
+    outside :+= (r => Outside.Schedule(cap.Program.logicalActionOf(probe(r).l), v))
   }
 
   Given("""the outside world requests stop""") { () =>
@@ -213,7 +166,7 @@ trait PhysicalActionSteps extends VirtualClockSteps:
             // handled each payload, else a loop lagging more than the gaps drops them.
             payloads.split(", ").foreach { v =>
               Thread.sleep(gap.toNanos / 1000000L)
-              schedule(main.a.asInstanceOf[Action[Any]], v.toInt)
+              schedule(cap.Program.actionOf(main.a).asInstanceOf[Action[Any]], v.toInt)
               val _ = main.handled.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)
             }
             stop()
