@@ -1197,3 +1197,11 @@
 
 ## [2026-12-19] lint | merge
 - Script: `python3 scripts/wiki-lint.py`: 71 articles, 0 errors. Heuristic: feature numbers in [Safe Scala](project/safe-scala-for-reactors.md), [Capability Redesign](project/capability-redesign.md), [Allium Features](project/allium-features.md) updated; old log entries keep their numbers (history).
+
+## [2026-12-19] learn | phase 2b: split views, banks, par, level-parallel assembly, mutations, freeze
+- Raw: `raw/scala/2026-12-19-phase2b-cap-dsl.md`: probes b2–b12, compiler findings F1–F7 with minimal repros and upstream search (F2 → scala/scala3#26586 open, F3 related #26665 open, F6 → #22613 open item, F7 → #27533 open; F1, F4, F5 no issue found), engine results, perf smoke (3.9x on 4 workers).
+- New [Level-Parallel Assembly](scheduling/level-parallel-footprints.md). Updated [The Capability DSL](scala/capability-dsl.md) (2b API, misuse rows, tests, limits), [Capability Redesign](project/capability-redesign.md) (2b done, limits), [Separation Checking in the Engine](scala/engine-separation-checking.md) (pointer).
+- Checks: `./mill clean`, `./mill __.reformat`, `./mill __.checkFormat && ./mill __.test`: 1894/1894 tasks, 0 failed. `LevelPoolSuite` timing test failed once under load in an earlier `core.test` run, passed 3/3 alone.
+
+## [2026-12-19] lint | phase 2b
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [The Capability DSL](scala/capability-dsl.md) overview no longer names `Reactor.toCore` (now `private[cap]`; `Program.of(main).root`); its "Limits (phase 2a)" list no longer lists 2b as open; [Capability Redesign](project/capability-redesign.md) 2b status matches the code; new article linked from index, DSL, redesign and engine articles.

@@ -1,7 +1,7 @@
 # Separation Checking in the Engine (status 2026-12)
 
 > Sources: first-hand compile experiments (3.10.1), 2026-12-19; port to the nightly (3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY), 2026-12-19
-> Raw: [Engine separation checking experiments](../../raw/scala/2026-12-19-engine-separation-checking.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md)
+> Raw: [Engine separation checking experiments](../../raw/scala/2026-12-19-engine-separation-checking.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2b probes](../../raw/scala/2026-12-19-phase2b-cap-dsl.md)
 
 ## Overview
 
@@ -139,8 +139,17 @@ other `asInstanceOf`s read `Any`-typed engine slots (state, port and action valu
 entries); the `@caps.assumeSafe`s mark the run-result case classes so safe code may call
 their `apply`. Neither is a separation-checking matter.
 
+## Phase 2b: separation checking for users
+
+The engine's own separation checking is unchanged. Phase 2b uses it on the user side: `par`
+demands separate reactions, split views and `Mut.delete` use `consume`, and the engine skips the
+per-access checks for cap reactions. See
+[Level-Parallel Assembly](../scheduling/level-parallel-footprints.md) and the compiler findings
+F1–F7 in the [phase 2b raw file](../../raw/scala/2026-12-19-phase2b-cap-dsl.md).
+
 ## See Also
 
 - [Safe Mode, Capture Checking and Related Safety Features](safe-mode-and-capture-checking.md)
 - [Scala Implementation Gotchas](implementation-gotchas.md)
 - [Ports as Capabilities](ports-as-capabilities.md): other `Mutable` class gotchas (E80–E95)
+- [Level-Parallel Assembly](../scheduling/level-parallel-footprints.md)

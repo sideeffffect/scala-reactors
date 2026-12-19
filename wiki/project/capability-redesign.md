@@ -51,6 +51,12 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 
 - A body cannot call a method of its own reactor → helpers in objects / function `val`s.
 - `ws(i).out` is not a capability path → split views or `val w0 = ws(0)`.
+- Phase 2b (F1–F7, [raw](../../raw/scala/2026-12-19-phase2b-cap-dsl.md)): separation errors
+  only on a clean capture check; explicit capture-set arguments fail
+  ([#26586](https://github.com/scala/scala3/issues/26586)); fields cannot be consumed in a class
+  body; `def` results lose interference; one field of two instances overlaps; a `Mutable` type
+  argument becomes `.rd` ([#22613](https://github.com/scala/scala3/issues/22613)); a second
+  `consume def` passing `this` fails ([#27533](https://github.com/scala/scala3/issues/27533)).
 - Inferred capture-set parameters widen silently → always explicit.
 - Mutable message ports need explicit field types; `out.set(a)` of a local mutable array is not
   checked.
@@ -80,8 +86,14 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
      runtimes. Contexts are separate parameters with marker type arguments: an intersection
      `Ctx & Io` lets the context escape, a type parameter for the context type breaks every body
      ([probes Q6–Q8](../../raw/scala/2026-12-19-phase2a-cap-dsl.md)).
-   - **2b open**: split views for banks and multiports, typed `par`, mutations, the assembly that
-     consumes the builder, removal of run-time checks.
+   - **2b done 2026-12-19** ([Capability DSL, phase 2b](../scala/capability-dsl.md),
+     [Level-Parallel Assembly](../scheduling/level-parallel-footprints.md)): multiports with
+     `consume` split views (`split2..4`), non-generic banks with a macro selector and one view per
+     port, `par` checked by separation checking (assembly backstop), level-parallel assembly from
+     declared footprints (3.9x on 4 workers, same results on both runtimes), mutations with a `Mut`
+     context and `Mut.delete(consume r)`, `Program.of(consume main)` freeze, per-access run-time
+     checks skipped for static reactions. Compiler findings F1–F7 with upstream links in the
+     [raw file](../../raw/scala/2026-12-19-phase2b-cap-dsl.md).
 3. Port: LF generator (state inference, helpers to objects), examples, `literature-zio`, features
    steps, runtimes, crosscheck, bench.
 4. Features 1:1:1: rewrite 034, update 035 and others, new obligations for state declarations,
@@ -93,4 +105,5 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 - [Capability DSL](../scala/capability-dsl.md)
 - [Ports as Capabilities](../scala/ports-as-capabilities.md)
 - [Engine Separation Checking](../scala/engine-separation-checking.md)
+- [Level-Parallel Assembly](../scheduling/level-parallel-footprints.md)
 - [Safe Scala for scala-reactors](safe-scala-for-reactors.md)

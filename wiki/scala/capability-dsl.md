@@ -1,7 +1,7 @@
 # The Capability DSL (`reactors.cap`)
 
-> Sources: first-hand implementation and compile probes on the Scala nightly 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY (phase 2a of the capability redesign), 2026-12-19
-> Raw: [Phase 2a probes and experiments](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md)
+> Sources: first-hand implementation and compile probes on the Scala nightly 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY (phases 2a and 2b of the capability redesign), 2026-12-19
+> Raw: [Phase 2a probes and experiments](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Phase 2b probes and compiler findings](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md)
 
 ## Overview
 
@@ -10,8 +10,9 @@ Phase 2a puts it beside the old `Ctx[E]` DSL; phase 3 ports all users and delete
 It is not a user-facing feature yet, so it has no Allium spec (1:1:1 comes in phase 4).
 It runs on the unchanged engine: each `cap.Reactor` owns an adapter
 `Shell extends reactors.Reactor` (`modules/core/src/reactors/cap/Reactor.scala`, `Shell`) that
-forwards to the protected core declarations. `Reactor.toCore(r)` gives the core reactor for the
-runtimes (`reactors.typelevel.Runtime.run`, `reactors.zio.Runtime.run`).
+forwards to the protected core declarations. `Program.of(main).root` freezes the top reactor
+(phase 2b) and gives the core reactor for the runtimes (`reactors.typelevel.Runtime.run`,
+`reactors.zio.Runtime.run`).
 
 ## API in one example
 
@@ -98,6 +99,77 @@ final class Main extends Reactor:
 | `uses[String]` | "String is not an effect capability" |
 | Mutate a received message (`sep`) | "is not included in the allowed capture set {A.this.in.rd}" |
 | Use after `give` (`sep`) | "Separation failure: Illegal access to (c : Array[Int]^), which was passed as a consume parameter to method give" |
+| `par` of two writers of one port (`sep`) | "The two sets overlap at               : {R.this.x}" |
+| `par` of a write and a read of one state (`sep`) | "Footprint set of second argument      : {R.this.t.rd, R.this.n.rd}" |
+| `par` of a split channel and `all` (`sep`) | "The two sets overlap at               : {R.this.s.c0}" |
+| Whole multiport after `split2` (`sep`) | "which was passed as a consume parameter to method split2" |
+| `split2` twice (`sep`) | "Illegal access to (R.this.m : ...MultiOutput[Int]^), which was passed as a consume parameter to method split2" |
+| Use after `Mut.delete` (`sep`) | "Illegal access to w.in.rd, which was passed as a consume parameter to method delete" |
+| `Mut.create` in a reaction | "this needs a mutation context: call it inside a \`mutation\` body" |
+| Undeclared change in a mutation | "Reference \`R.this.w0.out.rd\` is not included in the allowed capture set {R.this.startup.rd}" |
+| `Program.of(main)` twice / use after (`sep`) | "Illegal access to (main : R^), which was passed as a consume parameter to method of" |
+| Bank selector of a non-port field | "i is not an input port" |
+| Two views of one bank port (build time) | "already has a view; keep it in a val" |
+| `par` overlap without separation checking (assembly) | "par: ... are not separate" |
+
+## Phase 2b: split views, banks, `par`, mutations, freeze
+
+```scala
+import language.experimental.separationChecking
+
+final class Fan extends Reactor:
+  val t = timer(Duration.Zero, 1.ms)
+  val out = multiOutput[Int](3).split3()           // consumes the multiport: c0, c1, c2, all
+  val n0 = state(0); val n1 = state(0); val n2 = state(0)
+  par(                                             // compile-time: arguments must be separate
+    reaction(t).effects(out.c0).writes(n0) { n0.modify(_ + 1); out.c0.set(n0.get) },
+    reaction(t).effects(out.c1).writes(n1) { n1.modify(_ + 10); out.c1.set(n1.get) },
+    reaction(t).effects(out.c2).writes(n2) { n2.modify(_ + 100); out.c2.set(n2.get) })
+
+final class Farm extends Reactor:
+  val ws = bank(2)(i => Worker(i))
+  val ins = ws.inputs[Worker](_.in).split2()       // macro selector; one view per port
+  val outs = ws.outputs[Worker](_.out)             // whole multiport, one capability
+  ...
+
+final class Spawner extends Reactor:
+  val src: Ticks^ = child(Ticks())
+  val relay: Worker^ = child(Worker(1))
+  mutation(startup).changes(src.out, relay.in) {   // Mut context, declared changes
+    val w = Mut.create("w", Worker(0))             // fresh child, R^{r}
+    Mut.connect(src.out, w.in); Mut.connect(w.out, relay.in)
+    Mut.delete(w)                                  // consume: w is gone; w.in later is an error
+  }
+
+val p = Program.of(Spawner())                      // consume: the builder is frozen
+```
+
+- **Split views.** `Multiport[T]` (`MultiInput`, `MultiOutput`) is one capability. The
+  extensions `split2()`/`split3()`/`split4()` take it `consume` and give `Split2..4` with one
+  fresh `Port` per channel (`c0`...) and `all: Multiport[T]^{c0, c1, ...}` for a reaction that
+  needs the whole width. Splitting is an extension, not a `consume def` (F7), and must happen at
+  creation (F3).
+- **Banks.** `bank(n)(i => R(i))` gives a non-generic `Bank` (F6). `ws.inputs[R](_.field)` is a
+  `transparent inline` macro (`reactors.BankSelect` in `Meta.scala`) that emits
+  `ws.inputsNamed[T]("R", "field")`: a fresh `MultiInput[T]` over the field of every member. A
+  second view of one port throws when the program is built ("already has a view; keep it in a
+  val"); a non-port field is a compile error.
+- **`par(r1, ..., r4)`.** Arguments are `Reaction[?, ?]^`; the result of a builder is
+  `Reaction[C, U]^{C}`. Separation checking rejects two arguments that write one element or a
+  write plus a `.rd`. `par` also marks a group: the assembly drops the order edges inside it and
+  rejects an overlap when separation checking is off ("par: ... are not separate").
+- **Level-parallel.** Without `par`, two "plain" reactions of one reactor (declared state, no
+  mutation, throws, deadline, physical) with disjoint footprints also lose their order edge.
+  See [Level-Parallel Assembly](../scheduling/level-parallel-footprints.md).
+- **Mutations.** `mutation(triggers).effects(...).reads/writes(...).changes(x1, ...)` gives a body
+  `(Context, Mut) ?->{C} Unit`. `Mut.create`, `Mut.connect`, `Mut.disconnect`,
+  `Mut.delete(consume r)` (locals) and `Mut.deleteChild(r)` (fields, F3) need `Mut`.
+- **Freeze.** `Program.of(consume main)`. `Shell.frozenStatically` turns off the run-time
+  "sealed" check: the compiler proves it.
+- **Run-time checks removed for static reactions.** `Reaction.isStatic` (every cap reaction):
+  the engine skips the per-access checks (read, write, schedule, state owner, Rng, Io, mode,
+  watchdog) and the `LiveContext` wrapper. Old-DSL reactions, `dynamicEffects` and
+  `connectDynamic` keep them.
 
 ## Tests
 
@@ -106,8 +178,13 @@ final class Main extends Reactor:
   modes, checked exceptions under supervision, `give`/`take`, physical time, deadline, watchdog.
 - `modules/core/test/src/reactors/cap/CapDslCompileSuite.scala`: 32 compile-fail/accept tests
   that compile snippets with the nightly and assert the error text.
+- `modules/core/test/src/reactors/cap/CapDsl2bSuite.scala` (8 tests, programs in
+  `CapPrograms2b.scala`): split multiport, bank, level-parallel, `par` overlap in the assembly,
+  mutations, bank view and width errors.
+- `modules/core/test/src/reactors/cap/CapDsl2bCompileSuite.scala`: 12 tests, the 2b rows above.
 - `modules/crosscheck/test/src/crosscheck/CapDslRuntimeSuite.scala`: the same programs on
-  Typelevel, zio-blocks and `CapRun`; port values and I/O output agree.
+  Typelevel, zio-blocks and `CapRun`; port values and I/O output agree; the 2b programs with 1 and
+  4 workers.
 
 ## Limits (phase 2a)
 
@@ -116,8 +193,25 @@ final class Main extends Reactor:
   written from a body; safe mode rejects it.
 - Use after `give` needs `separationChecking`.
 - Typer errors hide capture errors: fix those first.
-- Phase 2b: banks and multiports (split views), typed `par`, mutations (`fresh`/`consume`), the
-  assembly that consumes the builder, removal of run-time checks the compiler proves.
+
+## Limits (phase 2b, compiler findings F1–F7 in the [raw file](../../raw/scala/2026-12-19-phase2b-cap-dsl.md))
+
+- F1: separation errors come only when capture checking is clean: one misuse per snippet.
+- F2 ([scala/scala3#26586](https://github.com/scala/scala3/issues/26586), open): an explicit
+  capture-set argument `make[{a.rd, x}]` fails → builders accumulate the set.
+- F3 (related [#26665](https://github.com/scala/scala3/issues/26665), open): a field cannot be
+  consumed in a class body → split at creation; `Mut.deleteChild` for child fields.
+- F4: a non-path argument (`effects(v.all)` with a `def all`) loses interference → `all` is a val.
+- F5: `w0.in` and `w1.in` of two instances overlap at the class field root → `par` over children's
+  ports is rejected; use bank/split views, or no `par` (the assembly relaxes by footprint).
+- F6 ([#22613](https://github.com/scala/scala3/issues/22613) item "type variables", open): a
+  `Mutable` type argument becomes `R^{any.rd}` → non-generic `Bank`, macro selector.
+- F7 ([#27533](https://github.com/scala/scala3/issues/27533), open): a second `consume def` that
+  passes `this` fails → split as extensions with a `consume` parameter.
+- `ws(i).out` is still not a path: index views come only through `split2..4` (width ≤ 4) or the
+  whole multiport.
+- A mutation that connects into an own output of its reactor fails in the core (two sources:
+  the declared effect and the connection). Connect into a child instead.
 
 ## See Also
 
@@ -125,3 +219,4 @@ final class Main extends Reactor:
 - [Ports as Capabilities](ports-as-capabilities.md)
 - [Safe Mode, Capture Checking and Related Safety Features](safe-mode-and-capture-checking.md)
 - [Separation Checking in the Engine](engine-separation-checking.md)
+- [Level-Parallel Assembly](../scheduling/level-parallel-footprints.md)
