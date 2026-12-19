@@ -1062,3 +1062,61 @@
 
 ## [2026-12-19] lint | Engine cast removed, Replay doc fixed: 0 errors, 0 auto-fixed
 - Script clean. engine-separation-checking.md counts updated (`asInstanceOf` 11 → 10 in Engine.scala).
+
+## [2026-12-10] learn | zio-blocks snapshot with #2065
+- zio/zio-blocks#2065 merged 2026-12-09, after release 0.0.58. Build moved to `0.0.58+6-82201d4f-SNAPSHOT` (`Common.repositories` adds the snapshots repository) and dropped `-Wconf:msg=Catching Throwable:s` from `runtime-zio`. Checks: `__.compile`, `__.checkFormat`, `__.test` green. #2057 still open. dotty-cps-async still 1.4.0, so the unused-parameter `-Wconf` stays.
+- Gotcha: the snapshots `maven-metadata.xml` can lag; the CI job log is the source of truth.
+- Updated: ZIO Blocks, Scala Project Setup, index.
+
+## [2026-12-10] lint | zio-blocks snapshot
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: no page still says the `Catching Throwable` `-Wconf` is needed or that #2065 is a draft; Federation Implementation mentions 0.0.57 only as the version checked for the missing socket API (still true).
+
+## [2026-12-15] learn | dotty-cps-async 1.4.1 crash
+- Tried overriding dotty-cps-async to drop the last `-Wconf`: 1.4.2 is not on Maven Central; 1.4.1 crashes the compiler on `runtime-zio` (`InferAsyncArg_this`, pickler). Reverted. zio-blocks #2092 (1.4.1) is red. #2057 still unreviewed; zio-blocks 0.0.59 not released.
+- Updated: ZIO Blocks, index.
+
+## [2026-12-15] lint | dotty-cps-async status
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the ZIO Blocks Build section still says the unused-parameter `-Wconf` is needed (true); no page claims 1.4.1 is usable.
+
+## [2026-12-15] learn | dotty-cps-async 1.4.2 on GitHub Pages
+- 1.4.2 is not missing from Maven Central by mistake: the release notes say the Central monthly limit delays it; it is in https://dotty-cps-async.github.io/maven-repo/ now. Pinned 1.4.2 from there: compile clean without the unused-parameter `-Wconf`, zio tests green; pin reverted. Comment posted on DCA PR #250.
+- Updated: ZIO Blocks.
+
+## [2026-12-15] lint | dotty-cps-async 1.4.2
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the earlier "not on Maven Central yet" now states the reason; no contradiction with the log.
+
+## [2026-12-15] lint | dotty-cps-async index summary
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the ZIO Blocks index summary said "wait for 1.4.2", but 1.4.2 is out and verified; it now says to wait for zio-blocks to use it. No other page mentions dotty-cps-async; the `-Wconf` notes in Scala Implementation Gotchas are about other warnings.
+
+## [2026-12-15] learn | dotty-cps-async 1.4.2 on Maven Central
+- DCA #250: the maintainer got approval from Maven Central support and published 1.4.2. `runtime-zio` pins `dotty-cps-async` 1.4.2 (`Versions.dottyCpsAsync`) and drops the unused-parameter `-Wconf`. Checks pass. Updated [ZIO Blocks](scala/zio-blocks.md).
+
+## [2026-12-15] lint | dotty-cps-async pin
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the "not on Maven Central yet" text is kept as history, with the later status after it; the index summary no longer says to wait.
+
+## [2026-12-19] learn | zio-blocks snapshot 0.0.58+20-8bbf3635
+- zio-blocks #2057 (approved, merged 2026-12-16) and #2095 (dotty-cps-async 1.4.2, merged 2026-12-15) are in snapshot `0.0.58+20-8bbf3635`. `build.mill` uses it and drops the own dotty-cps-async pin. The snapshot list again lacked the version; the CI log showed it published and Mill resolved it. Checks pass. Updated [ZIO Blocks](scala/zio-blocks.md), [Scala Project Setup](scala/project-setup.md).
+
+## [2026-12-19] lint | zio-blocks snapshot
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: no page still names `82201d4f` as current or `dottyCpsAsync`; #2057 is no longer "open" in the index.
+
+## [2026-12-19] ingest | LF playground and lfc examples
+- Fetched 10 LF playground programs (ReflexGame, CarBrake, TrainDoor, Deadlines, Watchdog, Simultaneity, zero-delay cycles, CAL, HeartbeatBully, Furuta pendulum) and lfc test ModalActions into `raw/lingua-franca/2026-12-19-*.md`. Compiled into [Literature Examples](project/literature-examples.md).
+
+## [2026-12-19] learn | literature-zio examples
+- New module `literature-zio`: 13 hand-written DSL examples with READMEs (Mermaid) and munit suites. Decisions: not a feature (1:1:1 rule is for runtime behaviour), ZIO family only, `log` ports, `<name>Main`. Findings: the watchdog follows Asch et al. Fig. 3 (the playground order breaks with expiry at `(expiration, 0)`); bully is a plain bank (`link` lacks banks); Microsteps ends at (0, 5); cold JVM lags the first tag 31 ms (3 ms warm), so timing suites warm up and scale times; a stdin reader must stop at -1. Updated [Literature Examples](project/literature-examples.md), [Scala Implementation Gotchas](scala/implementation-gotchas.md), [Scala Project Setup](scala/project-setup.md).
+
+## [2026-12-19] lint | literature examples
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the new article links the raw sources, the gotchas page and the project setup; `DeadlinesSuite` cites the "JVM warm-up" section, which now exists; the Deflake skill and the gotcha agree (keep the cold first run in race loops, warm up only to measure a deadline).
+
+## [2026-12-19] learn | assembly warnings in examples
+- Width mismatch is a warning in `Assembly` and lfc: deterministic, extra channels unconnected, a silent logic bug. Added `AssemblySuite` to `literature-zio`: every example assembles with no warnings; a check that a mismatch does warn. The LF `Validator` adds only LF-text checks over the same assembly, so it is not run on DSL examples. Updated [Literature Examples](project/literature-examples.md).
+
+## [2026-12-19] lint | assembly warnings
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: consistent with the width notes in [LF Tools](project/lf-tools.md) (validator warns on width mismatch, as upstream).
+
+## [2026-12-19] learn | literature-zio ported to the safe DSL
+- Merge of `main` into the safe-DSL branch: the 13 literature examples needed `withPhysicalTime` for `sleep`, `physicalElapsed`, typed helper contexts (`Ctx[log.type]`, `Ctx[out.Key]`), `derives CanEqual` on enums, `uses[Rng]` (reflex seed moved to `RunConfig.seed`), `uses[Io]` + `Io.println`, and `physicalSource` instead of threads in startup reactions. Test expectations unchanged. CarBrake presses came about 60 ms late when timed from the source thread's start (federated startup lags the start time); added `PhysicalHandle.startTime` (LF `lf_time_start()`). Incremental core compile gave stale capture-checking errors; `./mill clean core` fixed them. Updated [Literature Examples](project/literature-examples.md).
+
+## [2026-12-19] lint | literature-zio port
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the article's old claim "a write to an undeclared effect fails only when it runs" is now marked as before the port; the 007 document names `h.startTime`; the index row mentions the port.

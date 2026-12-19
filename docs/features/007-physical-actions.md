@@ -150,7 +150,8 @@ spacing, policy and scheduler seed (200 cases each per family).
 - **Physical time is opt-in** (033). A reaction triggered by a physical action
   (`physicalReaction`) may read physical time; a logical reaction needs `withPhysicalTime` (LF
   `@physical`). A physical source starts with `physicalSource(a)(start)`: the library runs `start`
-  on its own thread, so no reaction body starts a thread.
+  on its own thread, so no reaction body starts a thread. The thread reads the start time from
+  its handle (`h.startTime`, LF `lf_time_start()`, which any thread may call in reactor-c).
 - **Pile-up with min_spacing**: as for [logical actions](006-logical-actions.md) (thesis
   Algorithm 2, not reactor-c's merge).
 - **Keepalive in the Scala DSL is explicit.** The handbook says that a program with physical

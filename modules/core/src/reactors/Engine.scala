@@ -1700,6 +1700,8 @@ object Engine:
       val h: PhysicalHandle[T]^{this.rd, caps.any.only[caps.SharedCapability]} =
         new PhysicalHandle[T]:
           def schedule(v: T, extra: Duration): Unit = schedulePhysical(a, v, extra)
+          // Set in `start`, before startup, so before any source thread starts.
+          def startTime: Long = Scheduler.this.startTime
       // `physicalHandle` (Context.scala) returns a pure handle; this one reads the scheduler and
       // wakes its driver, both thread-safe.
       h.unsafeAssumePure

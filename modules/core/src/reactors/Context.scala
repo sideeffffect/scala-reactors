@@ -140,6 +140,11 @@ trait PhysicalHandle[T]:
   /** Schedules at current physical time + min_delay + extra. Does not block. */
   def schedule(v: T, extra: Duration = Duration.Zero): Unit
 
+  /** The program's start time (ns since the epoch), LF `lf_time_start()`, which reactor-c lets any
+    * thread call: a source thread times its events from it.
+    */
+  def startTime: Long
+
 /** The context a body gets: it forwards to `c` (and `v`) only until [[close]], which the engine
   * calls when the body returns. A context kept after its reaction fails with a [[ReactorError]]
   * instead of writing into a finished reaction.
