@@ -1,7 +1,7 @@
 # Safe Scala for scala-reactors: Research and Roadmap
 
-> Sources: first-hand compile experiments against `modules/core` (8407a5f) and a model DSL, Scala 3.10.1 and 3.11.0-RC1 nightly, 2026-12-07; Scala 3 Reference (safe mode, capture checking), 2026; Odersky et al. (arXiv:2603.00991), 2026-03-01
-> Raw: [Core safe DSL experiments](../../raw/scala/2026-12-08-core-safe-dsl-experiments.md); [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Project-wide flags and core cc](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
+> Sources: first-hand compile experiments (3.10.1, context escape, watchdog `ClockCtx`), 2026-12-19; lf-lang CWatchdogGenerator (master), 2026-12-19; first-hand compile experiments against `modules/core` (8407a5f) and a model DSL, Scala 3.10.1 and 3.11.0-RC1 nightly, 2026-12-07; Scala 3 Reference (safe mode, capture checking), 2026; Odersky et al. (arXiv:2603.00991), 2026-03-01
+> Raw: [Context escape and watchdog context](../../raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md); [Core safe DSL experiments](../../raw/scala/2026-12-08-core-safe-dsl-experiments.md); [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Project-wide flags and core cc](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
 
 ## Overview
 
@@ -174,7 +174,7 @@ core, then delete it ([experiments E25–E33](../../raw/scala/2026-12-08-core-sa
 | groups | `Port.Group`: multiport `Key`, child `Member`; `Bank.apply(i)`/`members` refine `Member = bank.type`; aliases `In`/`Out`/`Multi` keep the refinement | `Model.scala` `Channels`, `Bank`, `Reactor.In` |
 | dynamic effects | `dynamicEffects(es*)` gives `Ctx[EffectRef]`: compiles, the engine checks | `ReactionBuilder.dynamicEffects` |
 | reads, foreign state, determinism | `BodyCheck` on every builder (reaction, pure, mutation, watchdog, deadline, tardy) | `BodyCheck.scala` |
-| physical time | opt-in: `physicalReaction`, `withPhysicalTime` (LF `@physical`), handlers get `PhysicalCtx`; `physicalSource` starts a feeder thread outside reactions | `CtxOf[K, E]`, `Reaction.Of[E]` |
+| physical time | opt-in: `physicalReaction`, `withPhysicalTime` (LF `@physical`), deadline and tardy handlers get `PhysicalCtx`, watchdog handlers `ClockCtx` (no deadline ops; since 2026-12-19); `physicalSource` starts a feeder thread outside reactions | `CtxOf[K, E]`, `Reaction.Of[E]` |
 | safe mode | DSL classes and objects (and companions) `@caps.assumeSafe`; top-level functions in `Dsl.scala` compiled in safe mode; `LfMain` `@assumeSafe` | `Dsl.scala`; runtimes' `LfMain` |
 | generated LF code | `import language.experimental.safe`; explicit field types (E30); `args.toList` (E29); LF examples throw `ReactorError` | `ScalaGenerator.scala` |
 | run time | close after the body; engine access checks stay (backstop, 002 scenarios use `dynamicEffects` and helpers) | `LiveContext`, `Engine.runBody` |
@@ -249,6 +249,20 @@ assembly (013 `ThrowingReactionNeedsSupervisor`); (3) generated LF code imports 
 and `BodyCheck` rejects `scala.unsafeExceptions`; (4) no LF syntax for `throws` (Scala DSL only).
 The body type is `Ctx ?-> CanThrow[X] ?-> Unit`; the library runs it through `Throwing.run`, which
 imports `canThrowAny`. 033 rules `UndeclaredThrowRejected`, `ExceptionCheckBypassRejected`.
+
+Context escape and watchdog handlers ([E53-E59](../../raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md),
+2026-12-19): capture checking already rejected every escape of `Ctx` into a field, a state, a
+global `var`, a `caps.Mutable` object or an action payload; the 033 run-time scenario compiled only
+because the feature steps have no cc. Real holes: library signatures that are not capture-checked
+(`Executor.execute`, `Future`), also in safe mode for a method of an `Executor` value. A different
+classifier (`ExclusiveCapability`) does not help (dead end, E54). Fix in `BodyCheck`: rules
+`ContextAsValueRejected` (the context is only a `using` argument or a receiver, in every source,
+also without cc) and `ThreadHandOffRejected` (executors, futures, timers, with overrides). The
+run-time close stays for closures without cc, helpers and unchecked callbacks. Watchdog handlers
+get `ClockCtx[E]` (between `Ctx` and `PhysicalCtx`: physical time, no `checkDeadline` /
+`updateDeadline`) and effects typed `Action[?]`; rules `WatchdogHandlerEffectNotActionRejected`,
+`WatchdogHandlerDeadlineRejected`. Upstream (`CWatchdogGenerator`) also allows mode effects in a
+handler: listed as a deviation. `HandlerCtx.no(...)` stays for the untyped paths.
 
 Gotchas: unstable prefixes (`b(i).in`) keep a dealiasable member (`Up`) but not a bound on
 `Owner`; refinements must be spelled inline in `Channels.apply`; aliases named `Source`/`Parent`

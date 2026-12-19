@@ -68,9 +68,20 @@ Feature: Watchdogs
 
   @obligation:invariant.HandlerEffectsAreOwnActions
   Scenario: invariant HandlerEffectsAreOwnActions — handler effects must be actions of the same reactor
-    Given a watchdog whose handler declares an output port as its effect
+    Given a watchdog whose handler declares an action of a child as its effect
     When the watchdog program runs in fast mode until it stops
     Then assembly fails because the watchdog handler effect "is not an action of"
+
+  @obligation:invariant.HandlerEffectsAreOwnActions
+  Scenario: invariant HandlerEffectsAreOwnActions — a port as a handler effect does not compile
+    Given the safe source:
+      """
+      class Dog extends Reactor:
+        val out = output[Int]
+        val w = watchdog(3.ms, out)(())
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Required: reactors.Action"
 
   @obligation:rule-failure.WatchdogExpires.1
   Scenario: rule WatchdogExpires — in real time a watchdog restarted in time never expires

@@ -1017,3 +1017,9 @@
 
 ## [2026-12-08] lint | checked exceptions: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: 013, 023 and 033 docs name the new rules; the safe-mode article now records that safe mode does not close `unsafeExceptions`; the Mill stale-macro gotcha is in project-setup.
+
+## [2026-12-19] learn | context escape closed at compile time; watchdog handlers get `ClockCtx` (E53-E59)
+- Raw: raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, project/allium-features.md, index.md.
+
+## [2026-12-19] lint | context escape and ClockCtx: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: no article still says watchdog handlers get `PhysicalCtx`; 014 and 033 docs name the new rules; the mode-effect deviation of watchdog handlers is now listed in 014 and 033; the old layer-0 note (run-time close) stays as history.

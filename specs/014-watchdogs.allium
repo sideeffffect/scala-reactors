@@ -7,6 +7,7 @@
 -- (raw/runtimes/2026-12-03-reactor-c-watchdog-starvation.md); Asch et al. 2025, software-defined
 -- watchdog timers (raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md).
 -- Implementation: modules/core/src/reactors/Model.scala `Watchdog`, `Reactor.watchdog`;
+-- Context.scala `ClockCtx` (the handler's context);
 -- Engine.scala `watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `HandlerCtx`,
 -- `armedOnly`; Assembly.scala (handler effects).
 
@@ -122,7 +123,10 @@ invariant ExpiryAtLogicalExpiration {
         e.time = e.expiration
 }
 
--- A handler may only schedule actions of its own reactor (no ports, no modes).
+-- A handler may only schedule actions of its own reactor (no ports, no modes). The kind is a
+-- compile-time check (handler effects are typed `Action[?]`, 033
+-- WatchdogHandlerEffectNotActionRejected); the owner is checked at assembly. reactor-c also accepts
+-- modes as handler effects (deviation, see docs/features/014-watchdogs.md).
 invariant HandlerEffectsAreOwnActions {
     for w in Watchdogs:
         w.handler_effects.all(e => e.is_action and e.owner = w.owner)

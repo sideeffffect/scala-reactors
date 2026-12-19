@@ -1,14 +1,15 @@
 Feature: Safe DSL
   The core reactor DSL rejects misuse at compile time: an undeclared effect, an undeclared read,
-  the state of another reactor, a context kept after the reaction, nondeterminism, and physical
-  time in a logical reaction. In safe mode (every generated LF file) it also rejects hidden state
+  the state of another reactor, a context kept after the reaction or handed to another thread,
+  nondeterminism, physical time in a logical reaction, and a watchdog handler that names a
+  non-action effect or uses a deadline. In safe mode (every generated LF file) it also rejects hidden state
   and I/O. Connections have typed ends (value type, direction, level). At run time every context
   closes when its reaction ends, and effects that the compiler cannot see are checked by the engine.
   Spec: specs/033-safe-dsl.allium. Document: docs/features/033-safe-dsl.md.
 
   @obligation:rule-success.ContextClosedAfterReaction @obligation:rule-entity-creation.ContextClosedAfterReaction.1
-  Scenario: rule ContextClosedAfterReaction — a context kept after its reaction fails when it is used
-    Given a reactor that keeps the context of its startup reaction and writes through it at 1 ms
+  Scenario: rule ContextClosedAfterReaction — a closure over a context, kept after its reaction (no capture checking), fails when it is called
+    Given a reactor that keeps a closure over the context of its startup reaction and calls it at 1 ms
     When the program runs in fast mode with timeout 5 ms
     Then the run fails with an error that mentions "reaction context used after its reaction"
 
@@ -184,7 +185,8 @@ Feature: Safe DSL
       class LeakCtx extends Reactor:
         val in = input[Int]
         val box = state[Option[Ctx[Nothing]]](None)
-        reaction(in) { box.set(Some(summon[Ctx[Nothing]])) }
+        def grab(using c: Ctx[Nothing]): Ctx[Nothing]^{c} = c
+        reaction(in) { box.set(Some(grab)) }
       """
     When the source is compiled
     Then compilation fails with an error that mentions "cannot flow"
@@ -209,10 +211,148 @@ Feature: Safe DSL
       class Keep extends Reactor:
         val in = input[Int]
         var kept: Option[Ctx[Nothing]^] = None
-        reaction(in) { kept = Some(summon[Ctx[Nothing]]) }
+        def grab(using c: Ctx[Nothing]): Ctx[Nothing]^{c} = c
+        reaction(in) { kept = Some(grab) }
       """
     When the source is compiled
     Then compilation fails with an error that mentions "cannot flow"
+
+  @obligation:rule-success.ContextAsValueRejected @obligation:rule-entity-creation.ContextAsValueRejected.1
+  Scenario: rule ContextAsValueRejected — without capture checking, the context cannot be kept in a field
+    Given the plain source:
+      """
+      class Keep extends Reactor:
+        val in = input[Int]
+        var kept: Option[Ctx[Nothing]] = None
+        reaction(in) { kept = Some(summon[Ctx[Nothing]]) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "reaction context used as a value"
+
+  @obligation:rule-success.ContextAsValueRejected
+  Scenario: rule ContextAsValueRejected — the context cannot be passed as an explicit argument
+    Given the safe source:
+      """
+      class Pass extends Reactor:
+        val in = input[Int]
+        def show(c: Ctx[Nothing]): String = c.tag.toString
+        reaction(in) { val _ = show(summon[Ctx[Nothing]]) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "reaction context used as a value"
+
+  @obligation:rule-failure.ContextAsValueRejected.1
+  Scenario: rule ContextAsValueRejected — the context as a using argument and as a receiver compiles
+    Given the plain source:
+      """
+      class Use extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        def twice(x: Int)(using Ctx[out.type]): Unit = out.set(2 * x)
+        reaction(in).effects(out) {
+          List(1, 2).foreach(x => out.set(x))
+          twice(summon[Ctx[Nothing]].tag.microstep.toInt)
+        }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.ThreadHandOffRejected @obligation:rule-entity-creation.ThreadHandOffRejected.1
+  Scenario: rule ThreadHandOffRejected — in safe mode a body cannot give a closure over the context to an executor
+    Given the safe source:
+      """
+      class Spawn(ex: java.util.concurrent.Executor) extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        reaction(in).effects(out) { ex.execute(() => out.set(1)) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "runs code on another thread"
+
+  @obligation:rule-success.ThreadHandOffRejected
+  Scenario: rule ThreadHandOffRejected — with capture checking a body cannot start a Future
+    Given the capture-checked source:
+      """
+      import scala.concurrent.*
+
+      class Later(ec: ExecutionContext) extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        reaction(in).effects(out) { val _ = Future(out.set(1))(using ec) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "runs code on another thread"
+
+  @obligation:rule-failure.ThreadHandOffRejected.1
+  Scenario: rule ThreadHandOffRejected — a reactor that holds an executor but does not use it in a body compiles
+    Given the capture-checked source:
+      """
+      class Holder(ex: java.util.concurrent.Executor) extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        reaction(in).effects(out) { out.set(in.get) }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.WatchdogHandlerEffectNotActionRejected @obligation:rule-entity-creation.WatchdogHandlerEffectNotActionRejected.1
+  Scenario: rule WatchdogHandlerEffectNotActionRejected — a watchdog handler cannot name a port as its effect
+    Given the safe source:
+      """
+      class Dog extends Reactor:
+        val out = output[Int]
+        val w = watchdog(1.ms, out)(out.set(1))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Required: reactors.Action"
+
+  @obligation:rule-success.WatchdogHandlerEffectNotActionRejected
+  Scenario: rule WatchdogHandlerEffectNotActionRejected — a watchdog handler cannot name a mode transition as its effect
+    Given the safe source:
+      """
+      class Dog extends Reactor:
+        val m = mode
+        val w = watchdog(1.ms, m.reset)(setMode(m))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Required: reactors.Action"
+
+  @obligation:rule-failure.WatchdogHandlerEffectNotActionRejected.1
+  Scenario: rule WatchdogHandlerEffectNotActionRejected — a watchdog handler that schedules its action, updates state and stops compiles
+    Given the safe source:
+      """
+      class Dog extends Reactor:
+        val a = logicalAction[Int]()
+        val n = state(0)
+        val w = watchdog(1.ms, a) {
+          n.update(_ + 1)
+          a.schedule(n.get)
+          if (physicalNow - physicalTime).isPositive then requestStop()
+        }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.WatchdogHandlerDeadlineRejected @obligation:rule-entity-creation.WatchdogHandlerDeadlineRejected.1
+  Scenario: rule WatchdogHandlerDeadlineRejected — a watchdog handler cannot update a deadline
+    Given the safe source:
+      """
+      class Dog extends Reactor:
+        val w = watchdog(1.ms)(updateDeadline(1.ms))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "No given instance of type reactors.PhysicalCtx"
+
+  @obligation:rule-failure.WatchdogHandlerDeadlineRejected.1
+  Scenario: rule WatchdogHandlerDeadlineRejected — a deadline handler may update its deadline
+    Given the safe source:
+      """
+      class Late extends Reactor:
+        val in = input[Int]
+        reaction(in)(()).deadline(1.ms)(updateDeadline(2.ms))
+      """
+    When the source is compiled
+    Then it compiles without errors
 
   @obligation:rule-success.HiddenStateRejected @obligation:rule-entity-creation.HiddenStateRejected.1
   Scenario: rule HiddenStateRejected — a var in a reactor does not compile in safe mode
@@ -309,7 +449,7 @@ Feature: Safe DSL
         reaction(t).effects(out) { out.set(physicalNow) }
       """
     When the source is compiled
-    Then compilation fails with an error that mentions "PhysicalCtx"
+    Then compilation fails with an error that mentions "ClockCtx"
 
   @obligation:rule-success.PhysicalTimeOnlyInPhysicalReactions
   Scenario: rule PhysicalTimeOnlyInPhysicalReactions — withPhysicalTime and handlers may sleep and read physical time
