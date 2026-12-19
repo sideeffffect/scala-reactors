@@ -26,7 +26,7 @@ private[cap] final class Shell(cls: String) extends reactors.Reactor:
   def mkState[T](n: String, init: () -> T, reset: Boolean, t: String): reactors.State[T] =
     stateNamed[T](n, init, reset, t, "")
   def mkMode(n: String, initial: Boolean): reactors.Mode = modeNamed(n, initial)
-  def mkSetMode(m: Option[reactors.Mode]): Unit = setMode(m)
+  def mkSetMode(m: Option[reactors.Mode]): Unit = declareInMode(m)
   def mkChild(n: String, r: Shell): Unit =
     val _ = childNamed(n, r)
   def mkEnclave(n: String, r: Shell, maxwait: Option[Duration]): Unit =
