@@ -36,7 +36,9 @@ sealed trait Physical extends Clock
 
 /** The context of a reaction body that may read the clocks `K`: logical time always. */
 @caps.assumeSafe
-@implicitNotFound("this needs a reaction context: call it inside a reaction body")
+@implicitNotFound(
+  "this needs a reaction context: call it inside a reaction body that gives Context[${K}] (Physical: withPhysicalTime, a physical trigger or a deadline handler; Clock: also a watchdog handler)"
+)
 sealed trait Context[+K] extends Base:
   def tag: Tag = rc.tag
 

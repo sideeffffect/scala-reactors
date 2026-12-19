@@ -27,7 +27,7 @@ import reactors.cap.*
 class Doubler extends Reactor:
   val in: Input[Int]^ = input[Int]
   val out: Output[Int]^ = output[Int]
-  val count: State[Int]^ = state(0)
+  val count: State.Of[Int, this.type]^ = state(0)
   reaction(in).effects(out).writes(count) {
     count.update(_ + 1)
     out.set(in.get * 2)
@@ -158,6 +158,24 @@ A watchdog handler gets a `ClockCtx` (`Context[Clock]`): `physicalTime`, `physic
 `sleep`, but no deadline operations (a handler has no deadline). Its effects are typed `Action[?]`.
 The clock markers are ordered `Physical <: Clock <: Logical`, and `Context` is covariant, so a
 physical context is also a clock context and a logical one.
+
+A helper states the kind it needs in its `using` clause. A body of a weaker kind cannot call it
+(`ContextKindRejected`); the missing given names the kind:
+
+```scala
+def lag(using c: ClockCtx): Long = c.physicalTime.toNanos   // watchdog handlers and stronger
+def late(using c: PhysicalCtx): Long = c.physicalTime.toNanos // physical bodies only
+
+class K extends Reactor:
+  val t: Timer^ = timer()
+  val out: Output[Long]^ = output[Long]
+  val n: State.Of[Long, this.type]^ = state(0L)
+  reaction(t).effects(out).withPhysicalTime(out.set(lag + late)) // Physical: both compile
+  val w: Watchdog^ = watchdog(3.ms).writes(n)(n.set(lag))         // Clock: `late` would not
+```
+
+`reaction(t).effects(out)(out.set(late))` fails with "this needs a reaction context: call it inside
+a reaction body that gives Context[reactors.cap.Physical] (...)".
 
 ```mermaid
 classDiagram
@@ -319,11 +337,16 @@ With `import language.experimental.saferExceptions` (every generated LF file has
 throw a checked exception only if its builder declares it:
 
 ```scala
+import language.experimental.saferExceptions
+import java.io.IOException
+
+def read()(using CanThrow[IOException]): Int = 42 // may throw IOException
+
 class Fetcher extends Reactor:
   val t: Timer^ = timer(Duration.Zero, 10.ms)
   val out: Output[Int]^ = output[Int]
-  reaction(t).effects(out).throws[IOException] {  // the body gets CanThrow[IOException]
-    out.set(read())                              // read() may throw IOException
+  reaction(t).effects(out).throws[IOException] { // the body gets CanThrow[IOException]
+    out.set(read())
   }
 ```
 
@@ -372,9 +395,28 @@ flowchart LR
 ```
 
 - `T` comes from the destination; the source may carry a subtype.
-- A reversed connection, one that skips a level, and a `connect` between federates fail at
-  assembly (`ConnectionLevelRejected`). The program does not run.
-- Federates connect only by `link(a.out(_.f), b.in(_.g))`.
+- A reversed connection and one that skips a level fail at assembly (`ConnectionLevelRejected`).
+  The program does not run.
+- Federates connect only by `link(a.out(_.f), b.in(_.g))`; a plain `connect` between them fails at
+  assembly (`FederateConnectionRejected`: "use `link`").
+
+## A program is frozen
+
+`Program.of(main)` takes the main reactor as a `consume` parameter. With separation checking
+(`import language.experimental.separationChecking`), no code can use the reactor afterwards
+(`ProgramFrozenByOf`):
+
+```scala
+def build(): Program =
+  val main = Doubler()
+  val p = Program.of(main)
+  // Program.of(main) or main.out here: "Illegal access to (main : Doubler^), which was passed
+  // as a consume parameter to method of"
+  p
+```
+
+So a second program cannot share the reactor, and no code can add a connection after the
+assembly. Structural change after the start goes only through mutations (012).
 
 The old DSL checked the level by types (`Source[R, T]`, `Target[R, T]` with `Owner`, `Up` and
 `Enclosing` type members). It needed an inferred child type (an explicit type dropped

@@ -73,3 +73,27 @@ object SafeDslStepsPrograms:
     val a: Federate[Node] = federate[Node](ra)
     val b: Federate[Node] = federate[Node](rb)
     connect(ra.out, rb.in)
+
+  /** A container whose connections each span one level: own input to a child, own input to own
+    * output.
+    */
+  final class LevelMid extends Reactor:
+    val in: Input[Int]^ = input[Int]
+    val out: Output[Int]^ = output[Int]
+    val d: Node^ = child(Node())
+    connect(in, d.in)
+    connect(in, out)
+
+  /** Child to child connections, each of one level. */
+  final class LevelCorrect extends Reactor:
+    val a: Node^ = child(Node())
+    val m: LevelMid^ = child(LevelMid())
+    val b: Node^ = child(Node())
+    connect(a.out, m.in)
+    connect(m.out, b.in)
+
+  /** Two federates connected by `link`. */
+  final class LinkedFederation extends Federation():
+    val a: Federate[Node] = federate[Node](Node())
+    val b: Federate[Node] = federate[Node](Node())
+    link(a.out(_.out), b.in(_.in))

@@ -133,6 +133,20 @@ trait SafeDslSteps extends World:
     program = Some(() => PlainFederation())
   }
 
+  Given("""a top whose connections each span one level of hierarchy""") { () =>
+    program = Some(() => LevelCorrect())
+  }
+
+  Given("""a federation whose federates connect by link""") { () =>
+    program = Some(() => LinkedFederation())
+  }
+
+  Then("""the assembly succeeds""") { () =>
+    assembled match
+      case Some(Right(_)) => ()
+      case other          => throw AssertionError(s"expected an assembly, got $other")
+  }
+
   When("""the program is assembled""") { () =>
     val make = program.getOrElse(sys.error("no program"))
     assembled = Some(

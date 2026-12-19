@@ -538,8 +538,8 @@ Feature: Safe DSL
     When the source is compiled
     Then compilation fails with an error that mentions "Required: reactors.cap.Ports[Int]"
 
-  @obligation:rule-failure.ConnectionTypeMismatchRejected.1 @obligation:rule-failure.ConnectionLevelRejected.1
-  Scenario: rule ConnectionTypeMismatchRejected and rule ConnectionLevelRejected — connections of matching types and levels compile
+  @obligation:rule-failure.ConnectionTypeMismatchRejected.1
+  Scenario: rule ConnectionTypeMismatchRejected — connections of matching types compile
     Given the safe source:
       """
       class Src extends Reactor:
@@ -583,11 +583,126 @@ Feature: Safe DSL
     When the program is assembled
     Then the assembly fails with an error that mentions "cannot be a source here"
 
-  @obligation:rule-success.ConnectionLevelRejected
-  Scenario: rule ConnectionLevelRejected — a plain connection between two federates fails at assembly
+  @obligation:rule-failure.ConnectionLevelRejected.1
+  Scenario: rule ConnectionLevelRejected — connections that each span one level assemble
+    Given a top whose connections each span one level of hierarchy
+    When the program is assembled
+    Then the assembly succeeds
+
+  @obligation:rule-success.FederateConnectionRejected @obligation:rule-entity-creation.FederateConnectionRejected.1
+  Scenario: rule FederateConnectionRejected — a plain connection between two federates fails at assembly
     Given a federation with a plain connection between the reactors of two federates
     When the program is assembled
     Then the assembly fails with an error that mentions "use `link`"
+
+  @obligation:rule-failure.FederateConnectionRejected.1
+  Scenario: rule FederateConnectionRejected — federates connected by link assemble
+    Given a federation whose federates connect by link
+    When the program is assembled
+    Then the assembly succeeds
+
+  @obligation:rule-success.ProgramFrozenByOf @obligation:rule-entity-creation.ProgramFrozenByOf.1
+  Scenario: rule ProgramFrozenByOf — a second Program.of of one reactor does not compile
+    Given the separation-checked source:
+      """
+      class R extends Reactor:
+        val x: Output[Int]^ = output[Int]
+
+      def build(): Unit =
+        val main = R()
+        val p = Program.of(main)
+        val q = Program.of(main)
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Illegal access to (main : R^), which was passed as a consume parameter to method of"
+
+  @obligation:rule-success.ProgramFrozenByOf
+  Scenario: rule ProgramFrozenByOf — a reactor cannot be used after Program.of
+    Given the separation-checked source:
+      """
+      class R extends Reactor:
+        val x: Output[Int]^ = output[Int]
+
+      def build(): Unit =
+        val main = R()
+        val p = Program.of(main)
+        main.x
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Illegal access to (main.x : reactors.cap.Output[Int]^), which was passed as a consume parameter to method of"
+
+  @obligation:rule-failure.ProgramFrozenByOf.1
+  Scenario: rule ProgramFrozenByOf — without separation checking, a second Program.of compiles
+    Given the capture-checked source:
+      """
+      class R extends Reactor:
+        val x: Output[Int]^ = output[Int]
+
+      def build(): Unit =
+        val main = R()
+        val p = Program.of(main)
+        val q = Program.of(main)
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-failure.ProgramFrozenByOf.2
+  Scenario: rule ProgramFrozenByOf — one Program.of per reactor compiles
+    Given the separation-checked source:
+      """
+      class R extends Reactor:
+        val x: Output[Int]^ = output[Int]
+
+      def build(): (Program, Program) =
+        (Program.of(R()), Program.of(R()))
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.ContextKindRejected @obligation:rule-entity-creation.ContextKindRejected.1
+  Scenario: rule ContextKindRejected — a logical reaction cannot call a helper that needs a physical context
+    Given the safe source:
+      """
+      def lag(using c: PhysicalCtx): Long = c.physicalTime.toNanos
+
+      class K extends Reactor:
+        val t: Timer^ = timer()
+        val out: Output[Long]^ = output[Long]
+        reaction(t).effects(out)(out.set(lag))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "that gives Context[reactors.cap.Physical]"
+
+  @obligation:rule-success.ContextKindRejected
+  Scenario: rule ContextKindRejected — a watchdog handler (clock context) cannot call a helper that needs a physical context
+    Given the safe source:
+      """
+      def late(using c: PhysicalCtx): Long = c.physicalTime.toNanos
+
+      class K extends Reactor:
+        val n: State.Of[Long, this.type]^ = state(0L)
+        val w: Watchdog^ = watchdog(3.ms).writes(n)(n.set(late))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "that gives Context[reactors.cap.Physical]"
+
+  @obligation:rule-failure.ContextKindRejected.1
+  Scenario: rule ContextKindRejected — helpers get a context of their kind or a stronger one
+    Given the safe source:
+      """
+      def lag(using c: ClockCtx): Long = c.physicalTime.toNanos
+      def late(using c: PhysicalCtx): Long = c.physicalTime.toNanos
+      def now(using c: Ctx): Long = c.elapsed.toNanos
+
+      class K extends Reactor:
+        val t: Timer^ = timer()
+        val out: Output[Long]^ = output[Long]
+        val n: State.Of[Long, this.type]^ = state(0L)
+        reaction(t).effects(out).withPhysicalTime(out.set(lag + late + now))
+        val w: Watchdog^ = watchdog(3.ms).writes(n)(n.set(lag + now))
+      """
+    When the source is compiled
+    Then it compiles without errors
 
   @obligation:rule-success.PhysicalTimeIsNotLogicalTime @obligation:rule-entity-creation.PhysicalTimeIsNotLogicalTime.1
   Scenario: rule PhysicalTimeIsNotLogicalTime — physical time minus a raw logical time does not compile

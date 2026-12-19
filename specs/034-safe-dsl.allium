@@ -98,7 +98,9 @@ entity AssemblyFailure {
 
 -- A context kept after its reaction (in a field, a closure, another thread) fails when it is used.
 -- Before, its writes went into the buffer of a finished reaction and were lost without an error.
--- Defence in depth: since ContextAsValueRejected, LeakRejected and ThreadHandOffRejected, only code
+-- This is the dynamic form of the rule; its static forms are compile-time rules: LeakRejected
+-- (capture checking: a context or an element cannot flow into a field, a state or a kept closure),
+-- ContextAsValueRejected (BodyCheck) and ThreadHandOffRejected. Defence in depth: since ContextAsValueRejected, LeakRejected and ThreadHandOffRejected, only code
 -- that the compile-time checks cannot see keeps a context: a closure over it in a dynamic reaction
 -- of a source without capture checking, a helper method that stores its `using` context, a
 -- callback of a library that is not capture-checked.
@@ -353,14 +355,45 @@ rule ConnectionTypeMismatchRejected {
 
 -- A connection spans one level of hierarchy (003 rule ConnectionAccepted): a source is an input of
 -- this reactor or an output of a child; a destination is an output of this reactor or an input of
--- a child. Federates connect only by `link`. The capability DSL types only the value of the ends,
--- so the assembly checks the level: a reversed connection, one that skips a level, and a
--- `connect` between federates fail when the program is assembled. (The old DSL checked the level
--- by types; phase 3 moved the check to the assembly, as LF's validator does.)
+-- a child. The capability DSL types only the value of the ends, so the assembly checks the level:
+-- a reversed connection and one that skips a level fail when the program is assembled. (The old
+-- DSL checked the level by types; phase 3 moved the check to the assembly, as LF's validator
+-- does.)
 rule ConnectionLevelRejected {
     when: Assembled(program)
     requires: connects_across_levels(program)
     ensures: AssemblyFailure.created(program: program, message: "cannot be a source here")
+}
+
+-- Federates connect only by `link` (or `linkPhysical`), which carries a codec and the timing
+-- contract (017). A plain `connect` between the reactors of two federates fails at assembly.
+rule FederateConnectionRejected {
+    when: Assembled(program)
+    requires: connects_federates_without_link(program)
+    ensures: AssemblyFailure.created(program: program, message: "use `link`")
+}
+
+-- `Program.of(main)` takes the main reactor as a `consume` parameter. With separation checking,
+-- no code can use the reactor after it: no second `Program.of`, no new connection, no element
+-- access. The program is frozen at compile time. Without separation checking the source
+-- compiles; the engine never changes a program after assembly except by mutations (012).
+rule ProgramFrozenByOf {
+    when: Compiled(source)
+    requires: source.separation_checked
+    requires: uses_main_after_program_of(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "which was passed as a consume parameter to method of")
+}
+
+-- A body's context has a kind: `Context[Logical]` (`Ctx`, every reaction), `Context[Clock]`
+-- (`ClockCtx`, watchdog handlers: physical time) or `Context[Physical]` (`PhysicalCtx`:
+-- `withPhysicalTime`, a physical trigger, deadline and tardy handlers: physical time and
+-- deadlines). `Physical <: Clock <: Logical` and `Context` is covariant, so a helper that takes
+-- `using Context[K]` is callable only from a body whose kind is `K` or stronger. A call from a
+-- weaker body is a missing given whose message names the kind it needs.
+rule ContextKindRejected {
+    when: Compiled(source)
+    requires: calls_helper_with_stronger_context_kind(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "that gives Context[reactors.cap.Physical]")
 }
 
 ------------------------------------------------------------
