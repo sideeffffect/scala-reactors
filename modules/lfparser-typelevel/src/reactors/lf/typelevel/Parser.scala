@@ -438,8 +438,12 @@ private object Grammar:
     (lbrace *> sepBy0(pair, comma) <* comma.? <* rbrace).map(KeyValues(_))
   }
 
+  // Attributes on `target` and `import` (own extension): if the keyword does not follow, the
+  // attributes belong to what comes next (a reactor), so the prefix backtracks.
   val target: P[(List[Comment], Pos) => TargetDecl] =
-    ((kw("target") *> ident) ~ keyValues.?).map((n, c) => (cs, p) => TargetDecl(n, c, cs)(p))
+    ((attributes.soft.with1 ~ kw("target")).map(_._1) ~ ident ~ keyValues.?).map {
+      case ((as, n), c) => (cs, p) => TargetDecl(n, c, cs, as)(p)
+    }
 
   val importDecl: P[(List[Comment], Pos) => Import] =
     val imported = (ident ~ (kw("as") *> ident).?).map(ImportedReactor(_, _))
@@ -447,9 +451,10 @@ private object Grammar:
       tok(stringRaw).map(s => ImportSource.File(s.substring(1, s.length - 1))) |
         (sym("<") *> tok(P.charsWhile(c => c != '>' && !c.isWhitespace)) <* sym(">"))
           .map(ImportSource.Package(_))
-    ((kw("import") *> sepBy1(imported, comma)) ~ (kw("from") *> source)).map((rs, s) =>
-      (cs, p) => Import(rs, s, cs)(p)
-    )
+    ((attributes.soft.with1 ~ kw("import")).map(_._1) ~ sepBy1(imported, comma) ~
+      (kw("from") *> source)).map { case ((as, rs), s) =>
+      (cs, p) => Import(rs, s, cs, as)(p)
+    }
 
   val model: P0[Model] =
     // Upstream Model: `reactors+=Reactor)+`, so a file has at least one reactor.

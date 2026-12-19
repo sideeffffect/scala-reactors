@@ -15,6 +15,10 @@
 --   at `max_nesting_depth` and rejects numbers beyond 64 bits (times) or 32 bits (widths) with a
 --   parse error. The cats-parse parser throws in these cases (a recorded, intended difference,
 --   wiki/project/lf-tools.md "Intended differences").
+-- * Attributes on the `target` declaration and on `import` statements (`@allow("id")`, owner
+--   decision 2026-12-19, 033-warnings): upstream has attributes only on reactors, parameters and
+--   members. If no `target` or `import` keyword follows the attributes, they belong to the next
+--   element (a reactor), so files without the extension parse as upstream.
 
 ------------------------------------------------------------
 -- External Entities
@@ -51,6 +55,8 @@ entity LfModel {
     parser: Parser
     target: String?
     imports: List<String>
+    -- Attributes of the target declaration and of each import (own extension).
+    top_level_attributes: List<String>
     preambles: List<String>
     reactors: List<String>
     comments: List<String>
@@ -95,6 +101,7 @@ rule ParseAccepts {
         parser: parser,
         target: target_of(source.text),
         imports: imports_of(source.text),
+        top_level_attributes: top_level_attributes_of(source.text),
         preambles: preambles_of(source.text),
         reactors: reactors_of(source.text),
         comments: comments_of(source.text),
@@ -150,6 +157,13 @@ rule TargetIsParsed {
 rule ImportsAreParsed {
     when: model: LfModel.created
     ensures: model.imports = imports_of(model.source.text)
+}
+
+-- Attributes before `target` and before each `import`, as on reactors (own extension, see the
+-- header). The position of such an element is that of its first attribute.
+rule TopLevelAttributesAreParsed {
+    when: model: LfModel.created
+    ensures: model.top_level_attributes = top_level_attributes_of(model.source.text)
 }
 
 -- Top-level and member `preamble {= =}`, with optional `private` or `public`.

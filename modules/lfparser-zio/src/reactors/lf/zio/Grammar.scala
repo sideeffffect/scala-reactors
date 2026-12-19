@@ -547,11 +547,12 @@ private[zio] final class Grammar(text: String) extends Cursor(text):
       .getOrElse(Element.Path(path()))
   }
 
+  // Attributes on `target` and `import` (own extension): soft, as in the cats-parse parser.
   def target()(using Fail): K[TargetDecl] =
-    kw("target")
+    val (as, _) = soft(attributes())(kw("target"))
     val name = ident()
     val config = opt(keyValues())
-    (cs, p) => TargetDecl(name, config, cs)(p)
+    (cs, p) => TargetDecl(name, config, cs, as)(p)
 
   def importDecl()(using Fail): K[Import] =
     def imported()(using Fail): ImportedReactor =
@@ -565,11 +566,11 @@ private[zio] final class Grammar(text: String) extends Cursor(text):
         sym(">")
         ImportSource.Package(path)
       }
-    kw("import")
+    val (as, _) = soft(attributes())(kw("import"))
     val rs = sepBy1(imported(), comma())
     kw("from")
     val s = source()
-    (cs, p) => Import(rs, s, cs)(p)
+    (cs, p) => Import(rs, s, cs, as)(p)
 
   def model()(using Fail): Model =
     val t = opt(element(target()))

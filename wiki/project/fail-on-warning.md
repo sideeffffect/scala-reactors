@@ -63,7 +63,10 @@ warned, and its extra channels stayed silently unconnected
   `Severity.Info`; both render `warning[id]: ...`. Keepalive notice is info; unevaluated time is
   an error. Feature 033-warnings (rendering, ids); 022 `UnevaluatedTimeIsError`,
   `WidthWarningReportedOnce`; 023 keepalive info.
-- Stage B: attributes on `import` and `target`. Stage C: fail by default, `@allow`, `allow`.
+- **Stage B (done 2026-12-19): attributes on `import` and `target`**, both parsers, formatter
+  (each attribute on its own line), `AstGen`; 020 `TopLevelAttributesAreParsed`, 021
+  `AttributesOnOwnLines`. See [LF Tools](lf-tools.md).
+- Stage C: fail by default, `@allow`, `allow`.
 
 Refinements of the design (stage A):
 

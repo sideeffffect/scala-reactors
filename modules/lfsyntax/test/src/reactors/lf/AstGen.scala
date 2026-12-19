@@ -442,7 +442,8 @@ object AstGen:
     n <- Gen.oneOf("C", "Cpp", "Python", "Rust", "TypeScript", "Scala")
     c <- Gen.option(keyValues(2))
     cs <- comments
-  yield TargetDecl(n, c, cs)()
+    as <- attributes
+  yield TargetDecl(n, c, cs, as)()
 
   val importDecl: Gen[Import] = for
     rs <- nonEmpty(Gen.zip(ident, Gen.option(ident)).map(ImportedReactor(_, _)), 2)
@@ -451,7 +452,8 @@ object AstGen:
       path.map(ImportSource.Package(_))
     )
     cs <- comments
-  yield Import(rs, src, cs)()
+    as <- attributes
+  yield Import(rs, src, cs, as)()
 
   val model: Gen[Model] = for
     t <- Gen.frequency(5 -> target.map(Some(_)), 1 -> Gen.const(None))

@@ -58,6 +58,14 @@ files in the LF test corpus (all targets), with round trip and idempotence.
     `reactor R() {}` (a parameter list needs a parameter), `a = Foo()` (`=` commits to `new`),
     `at host` without `;`, a config key `a-:`, `1.5e` (and `5e3` is time `5` with unit `e3`).
     `#` starts a line comment inside `{= =}`, so `{= #x =} =}` has no end.
+- Own grammar extension (2026-12-19, for `@allow`, [Fail on Warning](fail-on-warning.md)):
+  attributes before `target` and before each `import` (`TargetDecl.attributes`,
+  `Import.attributes`, last fields with default `Nil`). The attributes are a soft prefix: if no
+  `target`/`import` keyword follows, they belong to the next reactor (cats-parse
+  `(attributes.soft.with1 ~ kw("import")).map(_._1)`, hand-written
+  `soft(attributes())(kw("import"))`). Adding a field changes `toString`, so the AST hashes of
+  `reference-results.tsv` (020) and `golden/parsers.tsv` (028) were regenerated
+  (`LF_REFERENCE_UPDATE=1` on both families, `CONFORMANCE_REFERENCE_UPDATE=1` on Typelevel).
 - AST (`Ast.scala`): positions are in a **second parameter list** (`Foo(...)(pos)`), so equality
   ignores positions. Target code `{= ... =}` is `Code`, compared by normalized text. Comments are
   kept (`Comment(text, trailing)`) so the formatter does not lose them.

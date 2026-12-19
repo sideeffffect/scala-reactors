@@ -1003,3 +1003,9 @@
 
 ## [2026-12-19] lint | warning kinds
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) no longer calls the keepalive notice a warning; the fail-on-warning inventory matches the 16 ids; warnings still do not fail (stage C).
+
+## [2026-12-19] learn | attributes on target and import (fail on warning, stage B)
+- Grammar extension: `@attr` before `target` and `import`, as a soft prefix in both parsers (back off to the reactor when no keyword follows). New AST fields change `toString`, so the 020 and 028 reference hashes were regenerated (both families agree). Full runs failed twice in literature-zio real-time suites (`CarBrakeSuite` consistent wiring, `DeadlinesSuite` PeriodicDeadline) under machine load (load average 6–8 from other JVMs); each passed alone and the third full run passed. Updated [LF Tools](project/lf-tools.md), [Fail on Warning](project/fail-on-warning.md).
+
+## [2026-12-19] lint | grammar extension
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) "Upstream strictness" still true (the extension accepts more, rejects nothing upstream accepts).

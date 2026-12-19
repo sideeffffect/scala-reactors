@@ -578,6 +578,28 @@ object LfParserSteps:
         )
       )
     },
+    "top-level attributes" -> { m =>
+      def allow(ids: String*) =
+        Attribute("allow", ids.toList.map(i => AttrParam(None, Some(Literal.Str(s"\"$i\"")))))
+      eq(m.target.map(_.attributes), Some(List(allow("target-property-ignored"))), "target")
+      eq(m.target.map(_.pos), Some(Pos(1, 1)), "target position")
+      eq(
+        m.imports.map(_.attributes),
+        List(List(allow("unused-import", "unused-imported-class")), Nil),
+        "imports"
+      )
+      eq(m.imports.map(_.pos), List(Pos(3, 1), Pos(4, 1)), "import positions")
+      eq(
+        m.reactors.map(_.attributes),
+        List(List(Attribute("label", List(AttrParam(None, Some(Literal.Str("\"r\""))))))),
+        "reactor"
+      )
+    },
+    "attributes of a first reactor" -> { m =>
+      eq(m.target, None, "target")
+      eq(m.imports, Nil, "imports")
+      eq(m.reactors.map(_.attributes.map(_.name)), List(List("label")), "reactor")
+    },
     "preambles" -> { m =>
       eq(
         m.preambles,
