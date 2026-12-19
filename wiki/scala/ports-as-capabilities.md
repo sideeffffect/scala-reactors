@@ -1,7 +1,7 @@
 # Ports as Capabilities (research prototype `capports`)
 
 > Sources: first-hand compile experiments (3.10.1), 2026-12-19; Scala 3 Reference capture checking (basics, classes, polymorphism, advanced, checked exceptions), 2026-12; Boruch-Gruszecki et al., "Capturing Types", TOPLAS 2023; Xu, Boruch-Gruszecki, Odersky, "Degrees of Separation", OOPSLA 2024; "What's in the Box" (System Capless), 2025; "System Capybara", 2026-07; scala3 compiler tests on path capabilities, 2026-12
-> Raw: [Experiments E80–E95](../../raw/scala/2026-12-19-ports-as-capabilities-experiments.md); [cc basics](../../raw/scala/2026-12-19-scala3-ref-cc-basics.md); [cc classes](../../raw/scala/2026-12-19-scala3-ref-cc-classes.md); [cc polymorphism, members](../../raw/scala/2026-12-19-scala3-ref-cc-polymorphism-members.md); [cc advanced](../../raw/scala/2026-12-19-scala3-ref-cc-advanced.md); [cc checked exceptions](../../raw/scala/2026-12-19-scala3-ref-cc-checked-exceptions.md); [mutability delta](../../raw/scala/2026-12-19-scala3-ref-cc-mutability-delta.md); [path capability tests](../../raw/scala/2026-12-19-scala3-tests-path-capabilities.md); [Capturing Types](../../raw/scala/2023-11-01-toplas-capturing-types.md); [Degrees of Separation](../../raw/scala/2024-04-29-oopsla-degrees-of-separation.md); [What's in the Box](../../raw/scala/2025-09-09-arxiv-whats-in-the-box-capless.md); [System Capybara](../../raw/scala/2026-07-10-arxiv-system-capybara-separation.md)
+> Raw: [Experiments E80–E95](../../raw/scala/2026-12-19-ports-as-capabilities-experiments.md); [Nightly compiler probes N1–N9](../../raw/scala/2026-12-19-nightly-compiler-probes.md); [cc basics](../../raw/scala/2026-12-19-scala3-ref-cc-basics.md); [cc classes](../../raw/scala/2026-12-19-scala3-ref-cc-classes.md); [cc polymorphism, members](../../raw/scala/2026-12-19-scala3-ref-cc-polymorphism-members.md); [cc advanced](../../raw/scala/2026-12-19-scala3-ref-cc-advanced.md); [cc checked exceptions](../../raw/scala/2026-12-19-scala3-ref-cc-checked-exceptions.md); [mutability delta](../../raw/scala/2026-12-19-scala3-ref-cc-mutability-delta.md); [path capability tests](../../raw/scala/2026-12-19-scala3-tests-path-capabilities.md); [Capturing Types](../../raw/scala/2023-11-01-toplas-capturing-types.md); [Degrees of Separation](../../raw/scala/2024-04-29-oopsla-degrees-of-separation.md); [What's in the Box](../../raw/scala/2025-09-09-arxiv-whats-in-the-box-capless.md); [System Capybara](../../raw/scala/2026-07-10-arxiv-system-capybara-separation.md)
 
 ## Overview
 
@@ -125,8 +125,22 @@ change goes into feature 033 (safe DSL): its spec, document and scenarios.
    always on.
 6. Update feature 033 (spec, doc, scenarios) in the same commit.
 
-Open: whether 3.10.2+ "update classes" or a self type `this: R^{...} =>` (classes.md) can let
-bodies call pure methods of the reactor; whether `Ctx` can be printed without its refinement.
+Open: whether `Ctx` can be printed without its refinement.
+
+## Status on the nightly compiler (3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY)
+
+From [N4–N9](../../raw/scala/2026-12-19-nightly-compiler-probes.md), probes in
+`modules/capports/probes/` (`run.sh <version> <probe>`):
+
+- Own methods in bodies: still "Reference `R.this.rd` is not included", also for a method that
+  uses only declared ports; a self type `this: R^{local} =>` fails (port fields capture `any`).
+  `inline def` worked on 3.10.1 and **fails** on the nightly. What works on both: a pure function
+  `val` (`val twice: Int -> Int`), a field of a helper class, or an `object` outside the reactor.
+- Bank member ports `ws(i).out`: still the vague "Reference `any`"; a `val w0: Worker^ = ws(0)`
+  alias works on both.
+- Inferred capture-set parameters still widen to the body (unsound): keep explicit arguments.
+- Lambdas over read-only `Mutable` values: fixed (see
+  [Separation Checking in the Engine](engine-separation-checking.md)).
 
 ## Gotchas (3.10.1)
 

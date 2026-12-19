@@ -1141,3 +1141,9 @@
 
 ## [2026-12-19] lint | feature 007 startTime
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: no other article claims that `startTime` lacks a spec.
+
+## [2026-12-19] ingest | nightly compiler probes
+- Raw: `raw/scala/2026-12-19-nightly-compiler-probes.md` (N1–N9). Scala 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY vs 3.10.1 on branch `cc/nightly-probes`; probes in `modules/capports/probes/`. Updated [Ports as Capabilities](scala/ports-as-capabilities.md), [Separation Checking in the Engine](scala/engine-separation-checking.md), [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md).
+
+## [2026-12-19] lint | nightly compiler probes
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the old "Open: update classes or self type" question in Ports as Capabilities is now answered (no); no other article claims the 3.10.1 limits are fixed.
