@@ -274,3 +274,36 @@ Feature: Effect capabilities
     When the Scala generator generates the program
     Then the generated Scala contains "reaction(t).effects(out).writes(n) {"
     And the generated Scala does not contain "uses["
+
+  @obligation:rule-success.CapabilityCastRejected @obligation:rule-entity-creation.CapabilityCastRejected.1
+  Scenario: rule CapabilityCastRejected — in safe mode, a cast to an undeclared capability does not compile
+    Given the safe source:
+      """
+      class Smuggler extends Reactor:
+        val out: Output[Int]^ = output[Int]
+        reaction(startup).effects(out) { out.set(Rng.nextInt(10)(using summon[Uses[Any]].asInstanceOf[Uses[Rng]])) }
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Cannot use asInstanceOf in safe mode"
+
+  @obligation:rule-failure.CapabilityCastRejected.1
+  Scenario: rule CapabilityCastRejected — without safe mode, the cast compiles (the engine checks it at run time)
+    Given the capture-checked source:
+      """
+      class Smuggler extends Reactor:
+        val out: Output[Int]^ = output[Int]
+        reaction(startup).effects(out) { out.set(Rng.nextInt(10)(using summon[Uses[Any]].asInstanceOf[Uses[Rng]])) }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-failure.CapabilityCastRejected.2
+  Scenario: rule CapabilityCastRejected — in safe mode, a declared capability needs no cast
+    Given the safe source:
+      """
+      class Dice extends Reactor:
+        val out: Output[Int]^ = output[Int]
+        reaction(startup).uses[Rng].effects(out)(out.set(Rng.nextInt(10)))
+      """
+    When the source is compiled
+    Then it compiles without errors

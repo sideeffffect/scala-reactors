@@ -50,7 +50,6 @@ trait EffectCapabilitySteps extends World:
 
   Given("""a reaction that reaches {word} through a cast, without uses[{word}]""") {
     (k: String, _: String) =>
-      Steps.rejected(smugglerStatic, "Cannot use asInstanceOf in safe mode", feature = "safe")
       program = Some(() => Smuggler(k))
   }
 

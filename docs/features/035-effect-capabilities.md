@@ -51,6 +51,7 @@ family.runSync(Top(), RunConfig(fast = true, seed = 7, verifyDeterminism = true)
 | `Io.println` without `uses[Io]` | missing `Uses[Io]` (`@implicitNotFound`) | compile | `I/O needs `uses[Io]` on the reaction builder (then call Io.println, Io.readFile, ...)` |
 | `Rng.nextInt` without `uses[Rng]` | missing `Uses[Rng]` | compile | `random numbers need `uses[Rng]` on the reaction builder (then call Rng.nextInt, ...)` |
 | `println`, `Console`, `java.io`, `java.nio`, `java.net`, `scala.io`, processes in a body | `BodyCheck` (every source, not only safe mode) | compile | `external I/O in a reaction body: scala.Predef.println does I/O; declare uses[Io] on the builder and call Io (Io.println, Io.readFile, ...)` |
+| `Io`/`Rng` reached through a cast, in safe mode | safe mode (`CapabilityCastRejected`) | compile | `Cannot use asInstanceOf in safe mode` |
 | `Io`/`Rng` reached through a cast (no safe mode) | engine | run | `reaction main.reaction_1 uses Rng, which it does not declare (uses[Rng])`, `... does I/O, which it does not declare (uses[Io])` |
 | a "pure" reaction that reads hidden state | engine with `verifyDeterminism` | run | `reaction main.reaction_1 is not deterministic at (0, 0): a second run on the same inputs differs: writes: first ..., then ...` |
 
@@ -174,3 +175,8 @@ generates `reaction(t).effects(out).uses[Io].uses[Rng] { ... }` and `RunConfig(s
    global state, so the numbers depend on the execution order of reactions (nondeterministic with
    several workers). A per-run generator gives the same numbers with any order and lets a replay
    draw the same numbers.
+4. **The declaration is checked at compile time.** A safe-mode source cannot reach `Io` or `Rng`
+   without the declaration: the only way is a cast, and safe mode rejects every cast
+   (`CapabilityCastRejected`). The run-time check stays for sources without safe mode. Argument:
+   every generated LF file is compiled in safe mode, so for LF programs the declaration is a proof,
+   not a test.

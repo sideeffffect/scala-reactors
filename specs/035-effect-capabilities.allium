@@ -29,6 +29,7 @@
 -- A Scala source that defines reactors (also one generated from LF).
 external entity Source {
     name: String
+    safe_mode: Boolean
 }
 
 -- A program run: its seed and whether it verifies determinism.
@@ -110,6 +111,15 @@ rule DirectIoRejected {
     ensures: Compilation.created(source: source, accepted: false, error: "external I/O in a reaction body")
 }
 
+-- The static form of UndeclaredCapabilityFailsAtRunTime: a body can get a `Uses[Io]` or
+-- `Uses[Rng]` that its builder does not give only by a cast, and safe mode rejects every cast.
+rule CapabilityCastRejected {
+    when: Compiled(source)
+    requires: source.safe_mode
+    requires: casts_to_undeclared_capability(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "Cannot use asInstanceOf in safe mode")
+}
+
 ------------------------------------------------------------
 -- Rules: run time
 ------------------------------------------------------------
@@ -124,7 +134,8 @@ rule RandomNumbersFromSeed {
 }
 
 -- Code that the compiler cannot check (a cast in a source without safe mode) may reach `Io` or
--- `Rng` without the declaration; the engine rejects it at run time.
+-- `Rng` without the declaration; the engine rejects it at run time. This is the dynamic form;
+-- in safe mode the cast itself does not compile (CapabilityCastRejected).
 rule UndeclaredCapabilityFailsAtRunTime {
     when: ReactionStarted(run)
     requires: reaches_undeclared_capability(run)

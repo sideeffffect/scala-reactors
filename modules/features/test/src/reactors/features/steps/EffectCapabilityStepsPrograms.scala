@@ -48,15 +48,6 @@ object EffectCapabilityStepsPrograms:
         out.set(1)
       }
 
-  /** Static form of [[Smuggler]]: a cast to a capability it does not declare. Safe mode rejects
-    * the cast, so it does not compile (phase 3: was a run-time error).
-    */
-  val smugglerStatic: String =
-    """class Smuggler extends Reactor:
-      |  val out: Output[Int]^ = output[Int]
-      |  reaction(startup).effects(out) { out.set(Rng.nextInt(10)(using summon[Uses[Any]].asInstanceOf[Uses[Rng]])) }
-      |""".stripMargin
-
   /** Reaches `Rng` or `Io` without the declaration: a dynamic reaction, which may call both and
     * which the engine checks at run time.
     */
