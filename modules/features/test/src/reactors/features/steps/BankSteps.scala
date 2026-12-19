@@ -100,6 +100,20 @@ trait BankSteps extends World:
 
   private def gotOf(port: String): Vector[String] = run.valuesOf(port).map(_._2.toString)
 
+  Given(
+    """a bank of 2 doubling workers whose inputs are split into one view per member, each fed by its own reaction"""
+  ) { () =>
+    program = Some(() => SplitFarm())
+  }
+
+  Given("""a reactor that takes two views of one port of its bank""") { () =>
+    program = Some(() => TwoViews())
+  }
+
+  Given("""a reactor that splits a multiport of width 3 into 2 views""") { () =>
+    program = Some(() => BadSplit())
+  }
+
   Then("""the multiport receives {string}""") { (exp: String) =>
     Steps.equal(gotOf("main.g.got"), Vector(exp), "values on the multiport")
   }

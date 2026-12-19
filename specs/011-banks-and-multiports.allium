@@ -4,7 +4,9 @@
 -- of channels and pairs them in order.
 -- Sources: LF handbook "Multiports and Banks" (raw/lingua-franca/lf-handbook-multiports-and-banks.md);
 -- Lohstroh 2020 thesis (banks and multiports); reactor-c `lf_multiport_iterator`.
--- Implementation: modules/core/src/reactors/cap/Banks.scala `Bank`; cap/Elements.scala `Multiport`;
+-- Implementation: modules/core/src/reactors/cap/Banks.scala `Bank`, `inputsNamed`/`outputsNamed`;
+-- cap/Elements.scala `Multiport`, `Split2`..`Split4`; cap/Dsl.scala `split2`..`split4`;
+-- Meta.scala `BankSelect` (the `inputs`/`outputs` selector macro);
 -- cap/Reactor.scala `Reactor.bank`, `Reactor.broadcast`; Model.scala `BankPorts`, `MultiPort`,
 -- `Interleaved`; Assembly.scala `pairs` (connection pairing).
 --
@@ -16,9 +18,31 @@
 -- MultiportToMultiport2, BankIndexInitializer, ReactionToContainedBank, ReactionToContainedBank2,
 -- ReactionToContainedBankMultiport, Sparse.
 --
--- Deviation from upstream: a width warning fails assembly unless the connection allows it
--- (2026-12-19, 033-warnings; upstream only prints it). Until 2026-12-06 a broadcast whose right
--- width is not a multiple of the left width was an assembly error; it is now a warning, as in LF.
+-- Deviations from upstream (argued in docs/features/011-banks-and-multiports.md):
+--   1. A width warning fails assembly unless the connection allows it (2026-12-19, 033-warnings;
+--      upstream only prints it). Until 2026-12-06 a broadcast whose right width is not a multiple
+--      of the left width was an assembly error; it is now a warning, as in LF.
+--   2. Split views instead of indexing. LF writes a channel as `out[i]` and a member port as
+--      `b[i].p`. In the capability DSL every element is a capability and a reaction declares what
+--      it writes; `out(i)` and `ws(i).out` are not capability paths (compiler limit), so a reaction
+--      declares the whole multiport (`effects(m)`, then `m.set(i, v)`) or a split view
+--      (`m.split2()`: one capability per channel, SplitGivesChannelViews). `m(i)` is a read-only
+--      view (ChannelViewIsReadOnly). A bank port is reached through one view per port
+--      (`ws.inputs[R](_.in)`, OneViewPerBankPort, BankViewSelectsPort). The pairing of channels is
+--      the same as in LF.
+-- Sources (views): System Capybara, disjoint splitting (raw/scala/2026-12-19-arxiv-2607-09383-
+-- system-capybara.md); raw/scala/2026-12-19-phase2b-cap-dsl.md (F3, F5, F6).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A Scala source with reactors (see 034-safe-dsl). `separation_checked`: it has
+-- `import language.experimental.separationChecking`.
+external entity Source {
+    name: String
+    separation_checked: Boolean
+}
 
 ------------------------------------------------------------
 -- Entities
@@ -28,6 +52,7 @@ entity Bank {
     width: Integer
     members: BankMember with bank = this
     input_writes: MemberInputWrite with bank = this
+    views: BankView with bank = this
 }
 
 -- One instance of a bank. `bank_index` in LF, `bankIndex` in Scala.
@@ -126,6 +151,32 @@ entity ChannelPath {
     received: String
 }
 
+-- `m.split2()` .. `m.split4()`: one port capability per channel (`c0`, `c1`, ...) and `all`, the
+-- whole multiport for a reaction that needs every channel.
+entity SplitView {
+    port: Multiport
+    channels: Integer
+}
+
+-- A view of one port of every member of a bank: `ws.inputs[R](_.in)` or `ws.outputs[R](_.out)`,
+-- a multiport with one channel per member (bank-major).
+entity BankView {
+    bank: Bank
+    port: String
+}
+
+-- The result of compiling a source: accepted, or rejected with an error.
+entity Compilation {
+    source: Source
+    accepted: Boolean
+    error: String
+}
+
+-- A program that fails while it is built (`Program.of(main).root`), before assembly.
+entity BuildFailure {
+    message: String
+}
+
 -- A reaction that writes an input of a member of a bank (`lf_set(test[i].in, v)`).
 entity MemberInputWrite {
     bank: Bank
@@ -188,7 +239,9 @@ rule BroadcastWidthWarns {
 }
 
 -- A reaction may write the inputs of the members of a bank that is its child, one by one, when it
--- declares the bank port as an effect (DualBanks.lf, ReactionToContainedBank.lf).
+-- declares the bank port as an effect (DualBanks.lf, ReactionToContainedBank.lf). Static form: the
+-- bank view is the effect (`effects(ins)`), an undeclared view is a compile error (002
+-- StaticAccessCheckedAtCompileTime); a dynamic reaction is checked at run time.
 rule ReactionWritesBankInputs {
     when: ReactionWritesMemberInput(write)
     requires: write.bank_is_child
@@ -202,6 +255,49 @@ rule MultiportTriggersReaction {
     when: TagProcessed(port)
     requires: port.is_present
     ensures: MultiportReactionRuns(port, port.present_channels)
+}
+
+-- Deviation 2. A split view gives each channel its own capability, so two reactions can write two
+-- channels of one multiport and still be separate (004 PriorityEdgeRelaxed, `par`). The arity must
+-- equal the width; else the program fails when it is built.
+rule SplitGivesChannelViews {
+    when: MultiportSplit(port, arity)
+    requires: port.width = arity
+    ensures: SplitView.created(port: port, channels: arity)
+}
+
+-- `split2`..`split4` take the multiport as a `consume` parameter: with separation checking, a use
+-- of the multiport after the split (or a second split) does not compile. Only the views remain, so
+-- no reaction can write a channel through the whole multiport behind a view's back.
+rule SplitConsumesMultiport {
+    when: Compiled(source)
+    requires: source.separation_checked
+    requires: uses_multiport_after_split(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "which was passed as a consume parameter to method split")
+}
+
+-- `m(i)` is a read-only view of channel i (also for an effect): writes go through `m.set(i, v)`
+-- (an update method of the declared multiport) or a split view.
+rule ChannelViewIsReadOnly {
+    when: Compiled(source)
+    requires: writes_through_channel_view(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "Cannot call update method set")
+}
+
+-- The selector of a bank view names a port field of the member class (a macro checks it): a field
+-- that is not a port of the right direction does not compile.
+rule BankViewSelectsPort {
+    when: Compiled(source)
+    requires: bank_view_selects_non_port(source)
+    ensures: Compilation.created(source: source, accepted: false, error: "is not an input port")
+}
+
+-- One view per bank port: a view is a capability over the port of every member, and two views of
+-- one port would alias. A second view fails when the program is built; keep the first in a `val`.
+rule OneViewPerBankPort {
+    when: BankViewRequested(bank, port)
+    requires: bank.views.any(v => v.port = port)
+    ensures: BuildFailure.created(message: "already has a view; keep it in a val")
 }
 
 ------------------------------------------------------------

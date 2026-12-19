@@ -246,3 +246,145 @@ Feature: Banks and multiports
     Then the ports carry these values at these tags:
       | port       | values |
       | main.d.got | 0=0 1=1 @ 0 ms; 1=1 2=2 @ 1 ms; 2=2 3=3 @ 2 ms; 3=3 4=4 @ 3 ms; 4=4 5=5 @ 4 ms; 5=5 6=6 @ 5 ms; 6=6 7=7 @ 6 ms; 7=7 8=8 @ 7 ms; 8=8 9=9 @ 8 ms; 9=9 10=10 @ 9 ms; 10=10 11=11 @ 10 ms; 11=11 12=12 @ 11 ms; 12=12 13=13 @ 12 ms; 13=13 14=14 @ 13 ms; 14=14 15=15 @ 14 ms; 15=15 16=16 @ 15 ms; 16=16 17=17 @ 16 ms; 17=17 18=18 @ 17 ms; 18=18 19=19 @ 18 ms; 0=0 19=19 @ 19 ms; 0=0 1=1 @ 20 ms |
+
+  @obligation:rule-success.SplitGivesChannelViews @obligation:rule-entity-creation.SplitGivesChannelViews.1
+  Scenario: rule SplitGivesChannelViews — each member of a bank gets its input from its own reaction through a split view
+    # Deviation from LF: `test[i].in` is not a capability path; the split view gives one per member.
+    Given a bank of 2 doubling workers whose inputs are split into one view per member, each fed by its own reaction
+    Then the relaxed priority edges are "main.reaction_1 -> main.reaction_2, main.reaction_1 -> main.reaction_3, main.reaction_2 -> main.reaction_3"
+    And the levels are "main.reaction_1: 0, main.reaction_2: 0, main.ws[0].reaction_1: 1, main.ws[1].reaction_1: 1, main.reaction_3: 2"
+    When the program runs in fast mode with timeout 1 ms
+    Then the run writes 2, 4 to port "main.g0" at the tags (0 ms, 0), (1 ms, 0)
+    And the run writes 4, 8 to port "main.g1" at the tags (0 ms, 0), (1 ms, 0)
+    And runs with 1 and with 4 workers and timeout 1 ms give the same trace
+
+  @obligation:rule-failure.SplitGivesChannelViews.1
+  Scenario: rule SplitGivesChannelViews — split2 of a multiport of width 3 fails when the program is built
+    Given a reactor that splits a multiport of width 3 into 2 views
+    Then building the program fails with an error that mentions "split2 needs width 2"
+
+  @obligation:rule-success.SplitConsumesMultiport @obligation:rule-entity-creation.SplitConsumesMultiport.1
+  Scenario: rule SplitConsumesMultiport — the multiport cannot be written after it was split
+    Given the separation-checked source:
+      """
+      final class R extends Reactor:
+        val t = timer(Duration.Zero, 1.ms)
+        val m = multiOutput[Int](2)
+        val s = m.split2()
+        reaction(t).effects(m)(m.set(0, 1))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "which was passed as a consume parameter to method split2"
+
+  @obligation:rule-success.SplitConsumesMultiport
+  Scenario: rule SplitConsumesMultiport — a multiport is split once
+    Given the separation-checked source:
+      """
+      final class R extends Reactor:
+        val m = multiOutput[Int](2)
+        val s = m.split2()
+        val u = m.split2()
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Illegal access to (R.this.m : reactors.cap.MultiOutput[Int]^), which was passed as a consume parameter to method split2"
+
+  @obligation:rule-failure.SplitConsumesMultiport.1
+  Scenario: rule SplitConsumesMultiport — without separation checking, a use after the split compiles
+    Given the capture-checked source:
+      """
+      final class R extends Reactor:
+        val t = timer(Duration.Zero, 1.ms)
+        val m = multiOutput[Int](2)
+        val s = m.split2()
+        reaction(t).effects(m)(m.set(0, 1))
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-failure.SplitConsumesMultiport.2
+  Scenario: rule SplitConsumesMultiport — the views of a split and its whole multiport `all` are used, each in its own reaction
+    Given the separation-checked source:
+      """
+      final class R extends Reactor:
+        val t = timer(Duration.Zero, 1.ms)
+        val n = state(0)
+        val k = state(0)
+        val s = multiOutput[Int](2).split2()
+        reaction(t).effects(s.c0).writes(n) { n.modify(_ + 1); s.c0.set(n.get) }
+        reaction(t).effects(s.c1).writes(k) { k.modify(_ + 1); s.c1.set(k.get) }
+        reaction(startup).effects(s.all)(s.all.set(0, 0))
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.ChannelViewIsReadOnly @obligation:rule-entity-creation.ChannelViewIsReadOnly.1
+  Scenario: rule ChannelViewIsReadOnly — a channel view m(i) cannot be written, also of an effect
+    Given the separation-checked source:
+      """
+      final class R extends Reactor:
+        val t = timer(Duration.Zero, 1.ms)
+        val m = multiOutput[Int](2)
+        reaction(t).effects(m)(m(0).set(1))
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "Cannot call update method set of reactors.cap.Port[Int]^{R.this.m.rd}"
+
+  @obligation:rule-failure.ChannelViewIsReadOnly.1
+  Scenario: rule ChannelViewIsReadOnly — channels are written with m.set(i, v) and read with m(i)
+    Given the separation-checked source:
+      """
+      final class R extends Reactor:
+        val t = timer(Duration.Zero, 1.ms)
+        val x = output[Int]
+        val m = multiOutput[Int](2)
+        val mi = multiInput[Int](2)
+        reaction(t).effects(m) { m.set(0, 1); m.set(1, m(0).getOption.getOrElse(2)) }
+        reaction(mi).effects(x) { if mi(0).isPresent then x.set(mi(0).get) }
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.BankViewSelectsPort @obligation:rule-entity-creation.BankViewSelectsPort.1
+  Scenario: rule BankViewSelectsPort — a bank view of a field that is not an input port does not compile
+    Given the separation-checked source:
+      """
+      final class W(val i: Int) extends Reactor:
+        val in = input[Int]
+
+      final class R extends Reactor:
+        val ws = bank(2)(i => W(i))
+        val v = ws.inputs[W](_.i)
+      """
+    When the source is compiled
+    Then compilation fails with an error that mentions "i is not an input port"
+
+  @obligation:rule-failure.BankViewSelectsPort.1
+  Scenario: rule BankViewSelectsPort — bank views of an input and an output port compile and are written and read
+    Given the separation-checked source:
+      """
+      final class W(val i: Int) extends Reactor:
+        val in = input[Int]
+        val out = output[Int]
+        reaction(in).effects(out)(out.set(in.get))
+
+      final class R extends Reactor:
+        val t = timer(Duration.Zero, 1.ms)
+        val x = output[Int]
+        val ws = bank(2)(i => W(i))
+        val ins = ws.inputs[W](_.in)
+        val outs = ws.outputs[W](_.out)
+        reaction(t).effects(ins)(ins.set(1, 3))
+        reaction(outs).effects(x)(x.set(outs(0).getOption.getOrElse(0) + outs.member(1)(0).get))
+      """
+    When the source is compiled
+    Then it compiles without errors
+
+  @obligation:rule-success.OneViewPerBankPort @obligation:rule-entity-creation.OneViewPerBankPort.1
+  Scenario: rule OneViewPerBankPort — a second view of one bank port fails when the program is built
+    Given a reactor that takes two views of one port of its bank
+    Then building the program fails with an error that mentions "already has a view; keep it in a val"
+
+  @obligation:rule-failure.OneViewPerBankPort.1
+  Scenario: rule OneViewPerBankPort — one view per port: the split farm is built
+    Given a bank of 2 doubling workers whose inputs are split into one view per member, each fed by its own reaction
+    Then the reactions are on 3 levels

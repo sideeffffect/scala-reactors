@@ -55,6 +55,16 @@ trait World extends ScalaDsl with EN:
     failure.foreach(e => throw AssertionError(s"the run failed: $e", e))
   }
 
+  Then("""building the program fails with an error that mentions {string}""") { (s: String) =>
+    val err =
+      try
+        val _ = mainReactor()
+        None
+      catch case e: Exception => Some(e)
+    val msg = err.map(_.getMessage).getOrElse(throw AssertionError("the program was built"))
+    Steps.check(msg.contains(s), s"error '$msg' does not mention '$s'")
+  }
+
 /** Helpers for step definitions. */
 object Steps:
   val DurationRegex: String =

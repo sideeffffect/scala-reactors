@@ -26,28 +26,91 @@ main reactor {
 ```
 
 ```scala
-final class Node(idx: Int, n: Int) extends Reactor:
-  val in = multiInput[Int](n)
-  val out = multiOutput[Int](n)
+import language.experimental.captureChecking
+import reactors.cap.*
+
+final class Node(val idx: Int, n: Int) extends Reactor:
+  val in: MultiInput[Int]^ = multiInput[Int](n)
+  val out: MultiOutput[Int]^ = multiOutput[Int](n)
 
 final class Top extends Reactor:
-  val nodes = bank(2)(Node(_, 2))          // members nodes[0], nodes[1]
-  connect(nodes.ports(_.out), interleaved(nodes.ports(_.in)))
+  val nodes: Bank^ = bank(2)(Node(_, 2))                       // members nodes[0], nodes[1]
+  val outs: MultiOutput[Int]^ = nodes.outputs[Node](_.out)     // LF nodes.out
+  val ins: MultiInput[Int]^ = nodes.inputs[Node](_.in)         // LF nodes.in
+  connect(outs, interleaved(ins))
 ```
 
-- `bank(n)(make)` creates `n` members `b[0] .. b[n-1]`; `make` gets the bank index. A member reads
-  it as `bankIndex`.
-- `b.ports(_.p)` is LF `b.p`: the port `p` of every member.
-- A multiport has `width` channels; `in(i)` is channel `i`. A reaction triggered by a multiport
+- `bank(n)(make)` creates `n` members `b[0] .. b[n-1]`; `make` gets the bank index (a
+  constructor parameter, as generated code does).
+- `b.inputs[R](_.p)` / `b.outputs[R](_.p)` is LF `b.p`: a view of the port `p` of every member, a
+  multiport with one group of channels per member. The selector is a macro: a field that is not a
+  port of that direction does not compile (**BankViewSelectsPort**). Each port has one view
+  (**OneViewPerBankPort**): keep it in a `val`; a second view fails when the program is built.
+- A multiport has `width` channels; `in(i)` is a read-only view of channel `i`
+  (**ChannelViewIsReadOnly**); a reaction writes channel `i` of an effect with `out.set(i, v)`. A reaction triggered by a multiport
   runs when any channel is present; `in.values` gives `Some` for present and `None` for absent
   channels, `in.presentChannels` the present indexes in increasing order, whatever order they
   were written in (as `lf_multiport_iterator`, `Sparse.lf`).
 - `make` may compute a parameter from the bank index: LF `new[4] Source(value = {= table[bank_index] =})`
   is `bank(4)(i => Source(table(i)))` (`BankIndexInitializer.lf`).
 - A reaction may write the inputs of the members of a child bank one by one when it declares the
-  bank port as an effect: `reaction(t).effects(test.ports(_.in))(test.members.foreach(_.in.set(v)))`
-  (LF `-> test.in`, `lf_set(test[i].in, v)`; `DualBanks.lf`, `ReactionToContainedBank.lf`). A bank
-  two levels down is not writable; an undeclared write fails the run.
+  bank view as an effect: `reaction(t).effects(ins) { ins.set(i, v) }` (LF `-> test.in`,
+  `lf_set(test[i].in, v)`; `DualBanks.lf`, `ReactionToContainedBank.lf`). A bank two levels down
+  is not writable; an undeclared write does not compile (static reaction) or fails the run
+  (dynamic reaction).
+
+## Split views
+
+A multiport (or a bank view) is one capability: a reaction that declares it may write every
+channel. To let two reactions write two channels independently, split it at creation:
+
+```scala
+import language.experimental.captureChecking
+import reactors.cap.*
+
+final class Worker(val index: Int) extends Reactor:
+  val in: Input[Int]^ = input[Int]
+  val out: Output[Int]^ = output[Int]
+  reaction(in).effects(out)(out.set(in.get * 2))
+
+final class Farm extends Reactor:
+  val t: Timer^ = timer(Duration.Zero, 1.ms)
+  val ws: Bank^ = bank(2)(i => Worker(i))
+  val ins: Split2[Int]^ = ws.inputs[Worker](_.in).split2()     // ins.c0, ins.c1, ins.all
+  val outs: MultiOutput[Int]^ = ws.outputs[Worker](_.out)
+  val g0: Output[Int]^ = output[Int]
+  val g1: Output[Int]^ = output[Int]
+  val k0: State.Of[Int, this.type]^ = state(0)
+  val k1: State.Of[Int, this.type]^ = state(0)
+  par(                                                          // separate: one level
+    reaction(t).effects(ins.c0).writes(k0) { k0.update(_ + 1); ins.c0.set(k0.get) },
+    reaction(t).effects(ins.c1).writes(k1) { k1.update(_ + 2); ins.c1.set(k1.get) }
+  )
+  reaction(outs).effects(g0, g1) { g0.set(outs(0).get); g1.set(outs(1).get) }
+```
+
+```mermaid
+flowchart LR
+  m["ws.inputs(_.in)<br/>MultiInput, width 2"] -- "split2() consumes it" --> s
+  subgraph s["Split2"]
+    c0["c0: Port"]
+    c1["c1: Port"]
+    all["all: Multiport^{c0, c1}"]
+  end
+  r1["reaction 1<br/>effects(c0)"] --> c0
+  r2["reaction 2<br/>effects(c1)"] --> c1
+  c0 --> w0["ws[0].in"]
+  c1 --> w1["ws[1].in"]
+```
+
+- **SplitGivesChannelViews**: `split2()` .. `split4()` give one port capability per channel and
+  `all` for a reaction that needs every channel. The arity must equal the width: `split2` of a
+  width-3 multiport fails when the program is built ("split2 needs width 2").
+- **SplitConsumesMultiport**: the split takes the multiport `consume`. With separation checking,
+  a use of the multiport after the split, or a second split, does not compile ("which was passed
+  as a consume parameter to method split2").
+- Two reactions on separate views are separate footprints: they share a level
+  ([004](004-precedence-and-levels.md#relaxed-priority-edges-and-par)), and `par` checks it.
 
 ## How a connection pairs channels
 
@@ -130,7 +193,9 @@ flowchart TD
   the last repetition is partial. It fails assembly unless the connection allows
   `Warning.WidthNotMultiple`.
 - **ReactionWritesBankInputs**: a reaction writes the inputs of a child bank's members when it
-  declares the bank port.
+  declares the bank view.
+- **SplitGivesChannelViews**, **SplitConsumesMultiport**, **ChannelViewIsReadOnly**,
+  **BankViewSelectsPort**, **OneViewPerBankPort**: the views above.
 - **MultiportTriggersReaction**: a reaction on a multiport runs when any channel is present.
 
 Invariants:
@@ -157,9 +222,21 @@ reactors became values on a `got` port.
 ## Deviations from upstream
 
 The rules follow the LF handbook (multiports and banks, `interleaved`, broadcast, width
-warnings) and lfc, except one: a width warning fails assembly unless allowed at its connection
-(upstream only prints it; owner decision 2026-12-19, [Warnings](033-warnings.md)). `interleaved` is not supported in the TypeScript and Rust targets of LF; this
-runtime supports it.
+warnings) and lfc, except two:
+
+- A width warning fails assembly unless allowed at its connection (upstream only prints it;
+  owner decision 2026-12-19, [Warnings](033-warnings.md)).
+- **Split views instead of indexing.** LF writes `out[i]` and `b[i].p` in a body. In the
+  capability DSL every element is a capability and the body may use only what the reaction
+  declares. `out(i)` and `ws(i).out` are not capability paths (a compiler limit, finding F5 in
+  [Capture-Checking Compiler Issues](../../wiki/scala/capture-checking-compiler-issues.md)), so a
+  reaction declares the whole multiport and writes `out.set(i, v)`, or declares a split view
+  (Capybara disjoint splitting). Argument: the pairing of channels and the values are the same
+  as in LF; what changes is the declaration, which is finer (one channel) or the same (the whole
+  port, as LF `-> out`). A bank port has one view (a second view would alias the same ports).
+  The LF generator rewrites `out[i]` / `b[i].p` to these forms (feature 023).
+
+`interleaved` is not supported in the TypeScript and Rust targets of LF; this runtime supports it.
 
 ## Changes
 

@@ -201,7 +201,11 @@ object features extends Common:
       mvn"com.chilipiper::allium-scalacheck:${Versions.allium}"
     )
     def forkEnv = Task {
-      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
+      super.forkEnv() ++ Map(
+        "REPO_ROOT" -> BuildCtx.workspaceRoot.toString,
+        // `DocExamplesSuite` compiles the examples of the feature documents.
+        "COMPILE_CLASSPATH" -> Common.classpath(runClasspath())
+      )
     }
 
 /** Runs the scenarios of `features` on the runtime and parser of one library family. */

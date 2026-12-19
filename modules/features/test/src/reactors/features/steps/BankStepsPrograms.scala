@@ -78,3 +78,37 @@ object BankStepsPrograms:
       ins.set(0, 1)
       ins.set(1, 1)
     }
+
+  /** A bank member: doubles its input. */
+  final class SplitWorker(val index: Int) extends Reactor:
+    val in: Input[Int]^ = input[Int]
+    val out: Output[Int]^ = output[Int]
+    reaction(in).effects(out)(out.set(in.get * 2))
+
+  /** A bank of two workers fed through a split view of the bank's inputs: each member by its own
+    * reaction, in one `par` group; all outputs read through one bank view.
+    */
+  final class SplitFarm extends Reactor:
+    val t: Timer^ = timer(Duration.Zero, 1.ms)
+    val ws: Bank^ = bank(2)(i => SplitWorker(i))
+    val ins: Split2[Int]^ = ws.inputs[SplitWorker](_.in).split2()
+    val outs: MultiOutput[Int]^ = ws.outputs[SplitWorker](_.out)
+    val g0: Output[Int]^ = output[Int]
+    val g1: Output[Int]^ = output[Int]
+    val k0: State.Of[Int, this.type]^ = state(0)
+    val k1: State.Of[Int, this.type]^ = state(0)
+    par(
+      reaction(t).effects(ins.c0).writes(k0) { k0.update(_ + 1); ins.c0.set(k0.get) },
+      reaction(t).effects(ins.c1).writes(k1) { k1.update(_ + 2); ins.c1.set(k1.get) }
+    )
+    reaction(outs).effects(g0, g1) { g0.set(outs(0).get); g1.set(outs(1).get) }
+
+  /** Two views of one bank port: the program fails when it is built. */
+  final class TwoViews extends Reactor:
+    val ws: Bank^ = bank(2)(i => SplitWorker(i))
+    val a: MultiInput[Int]^ = ws.inputs[SplitWorker](_.in)
+    val b: MultiInput[Int]^ = ws.inputs[SplitWorker](_.in)
+
+  /** `split2` of a multiport of width 3: the program fails when it is built. */
+  final class BadSplit extends Reactor:
+    val out: Split2[Int]^ = multiOutput[Int](3).split2()
