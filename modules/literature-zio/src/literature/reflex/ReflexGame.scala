@@ -40,9 +40,11 @@ final class User(stdin: Boolean) extends Reactor:
     if stdin then
       val h = key.handle
       val t = Thread(() =>
-        Iterator.continually(System.in.read()).foreach { c =>
-          if c < 0 then h.schedule(Eof) else if c == '\n' then h.schedule('\n')
+        // Reads until end of input, then reports it once.
+        Iterator.continually(System.in.read()).takeWhile(_ >= 0).filter(_ == '\n').foreach { _ =>
+          h.schedule('\n')
         }
+        h.schedule(Eof)
       )
       t.setDaemon(true)
       t.start()

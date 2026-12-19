@@ -43,7 +43,7 @@ class CarBrakeSuite extends munit.FunSuite:
     val l = log(Wiring.Physical)
     assertEquals(l.filter(_._2.startsWith("manual")).map(_._2), Vector.fill(3)("manual"))
     val auto = l.filter(_._2.startsWith("automatic"))
-    assertEquals(auto.size, 1)
+    assertEquals(auto.map(_._2), Vector("automatic"), "the automatic deadline is met")
     // Frame 0 is at 200 ms and its analysis takes 100 ms of physical time.
     assert(auto.head._1.time >= (frame(0) + 100).ms.toNanos, auto.toString)
   }

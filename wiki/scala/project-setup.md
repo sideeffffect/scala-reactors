@@ -31,6 +31,7 @@ generators, loaders) for the step definitions; the other modules have no test mo
 | `examples-common` | none; `lfSources` = `lf/` (test helpers: `Examples`, `Canon`, `ResilientDsl`; test dep: lf) | LF example and conformance programs |
 | `examples-typelevel` | runtime-typelevel; generated sources from `lfs-typelevel` | the examples on cats-effect |
 | `examples-zio` | runtime-zio; generated sources from `lfs-zio`; `-experimental` | the examples on zio-blocks |
+| `literature-zio` | runtime-zio; `-experimental` | 13 hand-written examples from the literature, with READMEs and tests ([Literature Examples](../project/literature-examples.md)) |
 | `features` | test only: core.test, lfsyntax.test, lf, lfs-common, examples-common.test; cucumber-scala, allium-gate/-gherkin/-scalacheck | family-free step traits, `FeatureRunner`, `CoverageGateSuite` |
 | `features-typelevel` | test only: features.test, examples-typelevel, lfs-typelevel; cats-effect-testkit | `Family` object, `Glue extends AllSteps`, runs every scenario on cats-effect |
 | `features-zio` | test only: features.test, examples-zio, lfs-zio; `-experimental` | the same on zio-blocks |

@@ -1,6 +1,6 @@
 # Scala Implementation Gotchas
 
-> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03; features 031–032, 2026-12-06
+> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03; features 031–032, 2026-12-06; literature-zio timing tests, 2026-12-19
 > Raw: none (first-hand experience)
 
 ## Overview
@@ -146,6 +146,19 @@ has the symptom and the fix.
   not, and catches the same. Inside an `inline def` the warning lands in the caller's code (see
   [ZIO Blocks](zio-blocks.md)).
 
+## JVM warm-up
+
+- On a cold JVM, the first real-time tag of a run starts late: about 31 ms measured, against
+  3 ms on a warm JVM (`literature-zio` `CalSuite`, 2026-12-19). The lag does not depend on the
+  work of the reactions: it is class loading and JIT. With 12 test JVMs starting at once on 16
+  cores, tag (0, 0) was more than 100 ms late.
+- So a deadline of 30 ms at tag 0 fails on the first run only. Fix: one warm-up run of the same
+  program in `beforeAll`, plus times scaled up from the source (×4 or ×10) so the margin is at
+  least 100 ms. Federations: `Run.federation` uses `startDelay = 1.sec`, as reactor-c's
+  `DELAY_START`.
+- Do not drop the cold first run in loops that look for races: it is often the only run that
+  shows them ([Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md)).
+
 ## See Also
 
 - [Scala 3 Features for a Reactor DSL](scala3-features-for-reactor-dsl.md)
@@ -154,3 +167,4 @@ has the symptom and the fix.
 - [ZIO Blocks](zio-blocks.md)
 - [Deterministic Supervision](../project/deterministic-supervision.md)
 - [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md): physical races in tests, cold-JVM first runs
+- [Literature Examples](../project/literature-examples.md): where the warm-up numbers come from

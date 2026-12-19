@@ -3,9 +3,9 @@ package literature.deadlines
 import literature.Run
 import reactors.*
 
-/* A deadline is a property of physical time, so these tests keep a margin. The times are 10 times
- * those of the sources, so the margin is 100 ms: on a cold or loaded JVM, the first tag of a run
- * can be tens of milliseconds late (wiki/scala/implementation-gotchas.md, "JVM warm-up"). */
+/* A deadline is a property of physical time, so these tests keep a margin of at least 100 ms (times
+ * are scaled up from the sources; each test says how): on a cold or loaded JVM, the first tag of a
+ * run can be tens of milliseconds late (wiki/scala/implementation-gotchas.md, "JVM warm-up"). */
 class DeadlinesSuite extends munit.FunSuite:
 
   // Tag (0, 0) of the first run races with JVM startup: when all suites start at once, it was

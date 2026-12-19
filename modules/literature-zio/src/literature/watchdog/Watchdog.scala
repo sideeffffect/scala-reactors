@@ -17,8 +17,8 @@ final class SometimesSlowSource extends Reactor:
     count.update(_ + 1)
   }
 
-/** Fig. 3: forwards inputs that are on time (deadline 250 ms). Each start arms the watchdog for
-  * 500 + 250 ms: if no good input comes by then, the reaction to `dog` sends a backup value at the
+/** Fig. 3: forwards inputs that are on time (deadline 250 ms). Each start arms the watchdog for 500
+  * + 250 ms: if no good input comes by then, the reaction to `dog` sends a backup value at the
   * expiration, a predictable logical time.
   */
 final class Watcher extends Reactor:

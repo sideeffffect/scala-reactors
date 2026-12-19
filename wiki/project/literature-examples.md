@@ -1,0 +1,80 @@
+# Literature Examples (`literature-zio`)
+
+> Sources: LF playground (lf-lang/playground-lingua-franca) and lfc tests, collected 2026-12-19; LF handbook pages "Superdense Time", "Causality Loops", "Deadlines"; papers cited per example; first-hand implementation and tests, 2026-12-19
+> Raw: [ReflexGame](../../raw/lingua-franca/2026-12-19-playground-reflex-game.md); [CarBrake](../../raw/lingua-franca/2026-12-19-playground-car-brake.md); [TrainDoor](../../raw/lingua-franca/2026-12-19-playground-train-door.md); [Deadlines](../../raw/lingua-franca/2026-12-19-playground-deadlines.md); [Watchdog](../../raw/lingua-franca/2026-12-19-playground-watchdog.md); [Simultaneity](../../raw/lingua-franca/2026-12-19-playground-simultaneity.md); [Zero-delay cycles](../../raw/lingua-franca/2026-12-19-playground-zero-delay-cycles.md); [CAL](../../raw/lingua-franca/2026-12-19-playground-cal.md); [HeartbeatBully](../../raw/lingua-franca/2026-12-19-playground-heartbeat-bully.md); [Furuta pendulum](../../raw/lingua-franca/2026-12-19-playground-furuta-pendulum.md); [lfc ModalActions](../../raw/lingua-franca/2026-12-19-lfc-test-modal-actions.md)
+
+## Overview
+
+The module `literature-zio` holds 13 usage examples from the reactor literature, written by hand
+with the Scala DSL and run on the zio-blocks runtime. Each example is one package
+`literature.<name>` with a `README.md` (source, concept, Mermaid diagrams, expected trace,
+reasons, deviations), a munit suite and an `@main`. The index is
+`modules/literature-zio/README.md`. The 131 LF programs of `examples-common` are generated code;
+this module shows the DSL as a person writes it.
+
+## Examples and code
+
+| Package | Source | Main symbols (`modules/literature-zio/src/literature/...`) |
+|---------|--------|-------------------------------------------------------------|
+| `relay` | TECS 2021, Fig. 2, 7, 8 | `relay/Relay.scala`: `X`, `SwappedX`, `Relay`, `Y`, `Composite` |
+| `bank` | Menard et al., deterministic actors | `bank/Bank.scala`: `Account`, `User`, `ProxyDelay`, `Simple`, `WithProxy` |
+| `simultaneity` | LF handbook "Superdense Time" | `simultaneity/Simultaneity.scala`: `Simultaneity`, `Microsteps`, `NotSimultaneous` |
+| `causality` | LF handbook "Causality Loops" | `causality/Causality.scala`: `loop`, `delayed`, `reordered` |
+| `modal` | lfc test `ModalActions` | `modal/Modal.scala`: `Modal`, `ModalActions` |
+| `bully` | playground `HeartbeatBully` | `bully/HeartbeatBully.scala`: `Node`, `HeartbeatBully` |
+| `reflex` | playground `ReflexGame` | `reflex/ReflexGame.scala`: `RandomSource`, `User`, `GetUserInput`, `ReflexGame` |
+| `deadlines` | handbook, playground | `deadlines/Deadlines.scala`: `WithDeadline`, `DeadlineTest`, `PeriodicDeadline` |
+| `traindoor` | playground `TrainDoor` | `traindoor/TrainDoor.scala`: `TrainDoorSimplest`, `TrainDoorWithDeadlines` |
+| `watchdog` | Asch et al., Fig. 3 | `watchdog/Watchdog.scala`: `SometimesSlowSource`, `Watcher`, `WatchdogDemo` |
+| `cal` | CAL theorem, playground | `cal/Cal.scala`: `Sense`, `Process`, `Actuate`, `Cal` |
+| `aircraftdoor` | decentralized coordination papers | `aircraftdoor/AircraftDoor.scala`: `Door`, `Camera`, `AircraftDoor` |
+| `carbrake` | playground `CarBrake` 1–3 | `carbrake/CarBrake.scala`: `Timing`, `Wiring`, `Braking`, `CarBrake` |
+
+Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federation`, `print`).
+
+## Decisions
+
+- **Not a feature.** The 1:1:1 rule ([Allium Features](allium-features.md)) is for runtime
+  behaviour. This module adds none; it is documentation that uses existing features. So it has no
+  Allium spec and no Gherkin scenarios.
+- **ZIO family only.** A module depends on one family; the user asked for the ZIO DSL. The code
+  uses only the shared DSL, so a `literature-typelevel` twin would need only a new `Run`.
+- **`log` output ports, not `println`.** Tests read `RunResult.valuesOf("main.x.log")`. Federated
+  ports also start with `main.`.
+- **Fast mode** where physical time does not matter; real time, `interactive` or `federation`
+  only where the example is about physical time.
+- **Mains are `<name>Main`.** `@main def relay()` next to `class Relay` warns (names differ only
+  in case) and `-Werror` fails the build.
+- `Deadline` is renamed `WithDeadline`: `reactors.Deadline` exists.
+
+## Findings
+
+- **Watchdog: follow the paper, not the playground.** The playground version schedules a logical
+  action from the watchdog handler. Our watchdog expires at `(expiration, 0)`
+  ([Watchdogs](../../docs/features/014-watchdogs.md), as reactor-c's generated code), so the
+  checker saw value 5 before the backup 4. Asch et al. Fig. 3 sends the backup in the watchdog
+  reaction itself, at the expiration tag; then the order is right.
+- **Bully is not federated.** The playground `HeartbeatBully` is a federation of a bank; our
+  `link` does not take banks. Here it is a plain `bank` with
+  `connect(nodes.ports(_.out), interleaved(nodes.ports(_.in)), after = period)`. Open: `link` for
+  banks.
+- **Starvation adds a microstep.** `Microsteps` ends at `Tag(0, 5)`: shutdown runs one microstep
+  after the last event, as in reactor-c.
+- **Causality errors are `AssemblyError`**, with the reaction cycle in the message.
+- **Cold JVM.** The first real-time tag was 31 ms late cold, 3 ms warm, and over 100 ms with 12
+  JVMs starting at once. Timing suites do a warm-up run and scale times (×4 CAL, ×10 deadlines,
+  car brake). See [Scala Implementation Gotchas](../scala/implementation-gotchas.md), "JVM
+  warm-up".
+- **Reading stdin.** A thread that loops on `System.in.read()` must stop at -1, or it schedules
+  EOF in a tight loop (`ReflexGame` `User`).
+- **Conjecture, not verified:** the ZIO runtime runs blocking reaction bodies (`sleep`) on the
+  common pool, so parallel suites with blocking bodies may contend.
+- Upstream mismatch: the playground CarBrake README says the `after` delay is 10 ms; `CarBrake3.lf`
+  uses 20 ms. The code follows the `.lf` file.
+
+## See Also
+
+- [Runtime Implementation](runtime-implementation.md)
+- [Federation Implementation](federation-implementation.md)
+- [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md)
+- [Scala Project Setup](../scala/project-setup.md)

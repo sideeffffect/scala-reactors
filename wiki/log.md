@@ -970,3 +970,12 @@
 
 ## [2026-12-19] lint | zio-blocks snapshot
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: no page still names `82201d4f` as current or `dottyCpsAsync`; #2057 is no longer "open" in the index.
+
+## [2026-12-19] ingest | LF playground and lfc examples
+- Fetched 10 LF playground programs (ReflexGame, CarBrake, TrainDoor, Deadlines, Watchdog, Simultaneity, zero-delay cycles, CAL, HeartbeatBully, Furuta pendulum) and lfc test ModalActions into `raw/lingua-franca/2026-12-19-*.md`. Compiled into [Literature Examples](project/literature-examples.md).
+
+## [2026-12-19] learn | literature-zio examples
+- New module `literature-zio`: 13 hand-written DSL examples with READMEs (Mermaid) and munit suites. Decisions: not a feature (1:1:1 rule is for runtime behaviour), ZIO family only, `log` ports, `<name>Main`. Findings: the watchdog follows Asch et al. Fig. 3 (the playground order breaks with expiry at `(expiration, 0)`); bully is a plain bank (`link` lacks banks); Microsteps ends at (0, 5); cold JVM lags the first tag 31 ms (3 ms warm), so timing suites warm up and scale times; a stdin reader must stop at -1. Updated [Literature Examples](project/literature-examples.md), [Scala Implementation Gotchas](scala/implementation-gotchas.md), [Scala Project Setup](scala/project-setup.md).
+
+## [2026-12-19] lint | literature examples
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the new article links the raw sources, the gotchas page and the project setup; `DeadlinesSuite` cites the "JVM warm-up" section, which now exists; the Deflake skill and the gotcha agree (keep the cold first run in race loops, warm up only to measure a deadline).
