@@ -11,8 +11,9 @@ becomes the core DSL. The `Ctx[E]` phantom-type DSL of the
 [safe DSL](safe-scala-for-reactors.md) is replaced, not kept beside it. All work lands in draft
 PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 
-Status (2026-12-19): phases 1, 2 and 3 are done. `reactors.cap` is the only DSL; the old DSL and
-`modules/capports` are deleted. Next: phase 4 (features 1:1:1) and phase 5 (bench).
+Status (2026-12-20): phases 1 to 4 are done. `reactors.cap` is the only DSL; the old DSL and
+`modules/capports` are deleted; every feature is 1:1:1 again with the capability DSL (phase 4).
+Next: phase 5 (JMH before/after report).
 
 ## Owner decisions (interview 2026-12-19)
 
@@ -113,9 +114,16 @@ Upstream status of every limit (issue and PR links, bugs vs intended changes): [
    - Compiler findings P3-F8..P3-F16 in
      [Capture-Checking Compiler Issues](../scala/capture-checking-compiler-issues.md).
    - Relaxed priority edges: two static reactions of one reactor without shared declarations get
-     one level; the edges still count for causality loops. Spec it in phase 4 (004, 028).
-4. Features 1:1:1: rewrite 034, update 035 and others, new obligations for state declarations,
-   `par`, split views, consume on delete.
+     one level; the edges still count for causality loops. Specified in phase 4 (004, 028).
+4. Features 1:1:1. **Done 2026-12-20**
+   ([raw](../../raw/scala/2026-12-19-phase4-features.md)): no new feature number; new rules in
+   002 (state per reaction), 004 (relaxed edges, `par`, `LevelsAreSeparate`), 011 (split and bank
+   views), 012 (static mutations, consume on delete), 014 (static watchdog use), 028 (traces
+   under relaxed edges), 034 (federate connections, `Program.of` freeze, context kinds), 035
+   (cast in safe mode). A rule that moved to compile time keeps its run-time form for dynamic
+   code. Every Scala example of `docs/features` compiles (`DocExamplesSuite`); generated-code
+   examples equal the generator's output (`DocGeneratedExamplesSuite`). Status of the counts:
+   [Allium Features](allium-features.md).
 5. Bench report and wiki.
 
 ## See Also

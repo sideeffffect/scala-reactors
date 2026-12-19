@@ -94,6 +94,7 @@ final class Main extends Reactor:
 | Another reactor's state | "Required: reactors.cap.State[?]{type Owner = (Top.this : Top)}" |
 | Call own method from a body | "Reference \`R.this.rd\` is not included ..." |
 | Element op outside a body | "this needs a reaction context" |
+| Helper that needs a stronger context kind (`using PhysicalCtx` from a logical body) | "this needs a reaction context: call it inside a reaction body that gives Context[reactors.cap.Physical] (...)" (034 `ContextKindRejected`) |
 | Context escape (all five context kinds) | "Found: () ->{c} reactors.Tag" and similar |
 | `physicalNow` without `withPhysicalTime` | "physical time needs \`withPhysicalTime\` (or \`physicalReaction\`) on the reaction builder" |
 | `checkDeadline` in a watchdog | "deadline operations need \`withPhysicalTime\` ...; a watchdog handler has none" |

@@ -1273,3 +1273,12 @@
 - Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: searched `Ctx[E]`, `CtxOf`, `MutCtx`, `capports`, `dynamicEffects`; each remaining mention is marked historical. Index dates updated for mutations and scala3-features.
 ## [2026-12-19] lint | warnings stages, literature-zio, dotty-cps-async pin
 - Script: `python3 scripts/wiki-lint.py`. Heuristic on the 11 commits after bb6e98b: ZIO Blocks Gotchas still said `runtime-zio` pins dotty-cps-async 1.4.2; fixed (pin removed 2026-12-19, snapshot `0.0.58+20-8bbf3635` brings it via #2095). Literature Examples table: all 13 packages and main symbols exist. Fail on Warning: all rule names are in `specs/`. New raw files are all cited; Fail on Warning and Literature Examples have inbound links.
+
+## [2026-12-20] learn | phase 4: features 1:1:1 for the capability DSL
+- Raw: `raw/scala/2026-12-19-phase4-features.md` (where each concept went, static and dynamic rule forms, Driver vs `typeCheckErrors`, DocExamplesSuite and DocGeneratedExamplesSuite, compiler notes N1 and N2).
+- New compiler findings: P4-F1 (named argument lifted to a `val` loses the lower bound; same as scala/scala3#27565, open) and P4-F2 (class-body `match` statement takes the first arm's capture-set type argument; none found upstream). Rows in capture-checking-compiler-issues.
+- Updated: capability-redesign (phase 4 done), allium-features (phase 4 status and counts), capability-dsl (context-kind message), capture-checking-compiler-issues, index.
+- Checks: `./mill clean`, reformat, checkFormat, `./mill -k __.test`: munit 244 tests, 2 failed (CarBrakeSuite, DeadlinesSuite; known flaky, both pass alone 2/2); 2399 scenario runs, 0 failed.
+
+## [2026-12-20] lint | phase 4
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: searched `setMode`, `watchdog(d, a)`, `State[Int]^ = state`, "pure `Mutation` value" in wiki and docs; phase-4 rules named in wiki exist in `specs/`; the new raw file is cited by three articles.

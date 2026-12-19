@@ -141,6 +141,18 @@ merge; `ObligationTagLint.allowList` is empty.
 2026-12-19: feature 034 (effect capabilities) adds 38 obligations (9 shape, out of scope) and
 28 scenarios per family.
 
+2026-12-20 (phase 4 of the [capability redesign](capability-redesign.md)): the specs follow the
+capability DSL. Obligations 1444 (1090 in scope) → 1519 (1151 in scope); scenario runs of
+`__.test` 2283 → 2399 (both families); scenario headers 988 → 1040. New rules: 002 (3), 004 (3
+and invariant `LevelsAreSeparate`), 011 (5), 012 (2), 014 (1), 034 (3), 035 (1). Each rule
+whose proof moved to compile time keeps its run-time form for dynamic code, beside a static rule
+`when: Compiled(source)`. Compile-time scenarios compile a source in the step with
+`reactors.Compile.errors` (the dotty Driver; `typeCheckErrors` stops after the typer and misses
+capture errors). Every Scala example of `docs/features` compiles (`features.test`
+`DocExamplesSuite`); generated-code examples equal the generator's output
+(`DocGeneratedExamplesSuite`, one subclass per family). Details:
+[raw](../../raw/scala/2026-12-19-phase4-features.md).
+
 Found while specifying (each with a scenario):
 
 - Federations (029): with `after d > 0` two sender tags can map to one receiver tag; the second

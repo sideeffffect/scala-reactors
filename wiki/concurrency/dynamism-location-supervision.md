@@ -98,7 +98,8 @@ timing fault that is detected at a known logical time.
 
 ## Meaning for this Scala runtime
 
-- Since 2026-12-06 the runtime has mutations: pure `Mutation` values applied at the tag, levels
+- Since 2026-12-06 the runtime has mutations (since 2026-12-19 direct style: `Mut` records the
+  changes, the engine applies them after the level), levels
   recomputed only downstream of the change ([Mutations in the Scala Runtime](../reactors/mutations.md)).
   Federation with explicit locations (`at`, `after`, `maxwait`, RTI; in-memory and TCP transports)
   exists too ([Federation Implementation](../project/federation-implementation.md)).

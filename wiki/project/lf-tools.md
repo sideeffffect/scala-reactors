@@ -117,7 +117,7 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - Types and target code are Scala. Parameters become `val` constructor parameters.
   `time` maps to `Duration`; time literals map to `100.ms`, `1.sec`.
 - Reaction bodies are imperative Scala with helpers `tag`, `startTime`, `elapsed`,
-  `requestStop()`, `setMode(m)`; ports use `x.get`, `y.set(v)`; state uses `n.get`, `n.set(v)`.
+  `requestStop()`, `setMode(m)` (the generator rewrites it to `m.reset.set()`); ports use `x.get`, `y.set(v)`; state uses `n.get`, `n.set(v)`.
 - `@pure` on a reaction makes the body a pure function `View => Effects`.
 - Declarations use named builders (`outputNamed[Int]("y", "Int")`) that keep the LF name and
   type text, and `lfSource(...)` records LF expressions (parameter references, widths, delays),
