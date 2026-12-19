@@ -1378,6 +1378,13 @@ abstract class Reactor extends caps.Pure:
     try body
     finally currentMode = None
 
+  /** Declarations from now on belong to `m` (none: to no mode). The statement form of [[inMode]],
+    * for the capability DSL (`reactors.cap`), whose declarations cannot be in a closure.
+    */
+  private[reactors] def setMode(m: Option[Mode]): Unit =
+    m.foreach(x => if x.owner ne this then throw ReactorError(s"mode $x does not belong to $fqn"))
+    currentMode = m
+
   // Reactions
 
   /** A reaction. Its body sees logical time only (see [[ReactionBuilder.withPhysicalTime]]). */

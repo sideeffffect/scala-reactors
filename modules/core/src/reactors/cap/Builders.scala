@@ -1,0 +1,189 @@
+package reactors.cap
+
+import language.experimental.captureChecking
+
+import caps.unsafe.unsafeAssumePure
+import scala.unsafeExceptions.canThrowAny
+
+import reactors.{Body, BodyCheck, Duration, ReactionContext}
+
+// The capture set `C` of a builder is what its body may use. It is an explicit argument, built
+// from the dependent parameters of `reaction`, `sources`, `effects`, `reads` and `writes`: an
+// inferred capture-set parameter would widen to whatever the body uses and reject nothing.
+// Triggers, sources and `reads` state go in read-only (`.rd`), effects and `writes` state in
+// full. The same arguments give the engine its trigger, source and effect lists, so the declared
+// lists and the checked set cannot differ.
+
+/** The declared lists of a reaction, for the engine. */
+private[cap] final case class Decl(
+    owner: Shell,
+    triggers: Vector[reactors.TriggerRef],
+    sources: Vector[reactors.SourceRef],
+    effects: Vector[reactors.EffectRef],
+    label: Option[String],
+    physical: Boolean,
+    throwing: Boolean,
+    uses: Set[reactors.Capability.Kind]
+):
+  def register(body: Body): reactors.Reaction =
+    val r0 = owner.mkReaction(label, triggers, sources, effects, body)
+    val r1 = if throwing then r0.markThrows() else r0
+    val r2 = r1.markUses(uses)
+    if physical then r2.markPhysical() else r2
+
+private[cap] object Decl:
+
+  /** The one run-time context, seen as `P`. */
+  def live[P](rc: ReactionContext): P = Live(rc).asInstanceOf[P]
+
+  /** An engine body. The capture set of a body is checked against its declaration; the elements
+    * it captures do nothing without a context, which only the engine makes, so the closure is pure
+    * for the engine.
+    */
+  def body(run: ReactionContext => Unit, code: String): Body = Body.Imperative(run.unsafeAssumePure, code)
+
+/** Builder returned by `reaction(triggers...)`. `C`: what the body may use; `K`: the clocks it
+  * may read ([[Logical]] or [[Physical]]); `U`: the effect capabilities it declares ([[Io]],
+  * [[Rng]]); `X`: the checked exceptions it may throw; `O`: the reactor (only its state may be
+  * declared).
+  */
+@caps.assumeSafe
+final class ReactionBuilder[C^, K, U, X <: Exception, O] private[cap] (d: Decl):
+  private def add(
+      s: Vector[reactors.SourceRef] = Vector.empty,
+      e: Vector[reactors.EffectRef] = Vector.empty
+  ): Decl = d.copy(sources = d.sources ++ s, effects = d.effects ++ e)
+
+  /** Sources: read, but do not trigger. Read-only in the body. */
+  def sources(s1: Source^): ReactionBuilder[{C, s1.rd}, K, U, X, O] =
+    ReactionBuilder(add(s = Vector(s1.sourceRef)))
+  def sources(s1: Source^, s2: Source^): ReactionBuilder[{C, s1.rd, s2.rd}, K, U, X, O] =
+    ReactionBuilder(add(s = Vector(s1.sourceRef, s2.sourceRef)))
+  def sources(s1: Source^, s2: Source^, s3: Source^): ReactionBuilder[{C, s1.rd, s2.rd, s3.rd}, K, U, X, O] =
+    ReactionBuilder(add(s = Vector(s1.sourceRef, s2.sourceRef, s3.sourceRef)))
+  def sources(s1: Source^, s2: Source^, s3: Source^, s4: Source^): ReactionBuilder[{C, s1.rd, s2.rd, s3.rd, s4.rd}, K, U, X, O] =
+    ReactionBuilder(add(s = Vector(s1.sourceRef, s2.sourceRef, s3.sourceRef, s4.sourceRef)))
+
+  /** Effects: ports, actions, watchdogs, mode transitions the body may write. */
+  def effects(e1: Effect^): ReactionBuilder[{C, e1}, K, U, X, O] =
+    ReactionBuilder(add(e = Vector(e1.effectRef)))
+  def effects(e1: Effect^, e2: Effect^): ReactionBuilder[{C, e1, e2}, K, U, X, O] =
+    ReactionBuilder(add(e = Vector(e1.effectRef, e2.effectRef)))
+  def effects(e1: Effect^, e2: Effect^, e3: Effect^): ReactionBuilder[{C, e1, e2, e3}, K, U, X, O] =
+    ReactionBuilder(add(e = Vector(e1.effectRef, e2.effectRef, e3.effectRef)))
+  def effects(e1: Effect^, e2: Effect^, e3: Effect^, e4: Effect^): ReactionBuilder[{C, e1, e2, e3, e4}, K, U, X, O] =
+    ReactionBuilder(add(e = Vector(e1.effectRef, e2.effectRef, e3.effectRef, e4.effectRef)))
+
+  // State is declared per reaction (deviation from LF, where every reaction of a reactor may use
+  // all its state): the compiler then knows which reactions only read a state variable.
+
+  /** State the body reads. */
+  def reads(s1: State[?] { type Owner = O }^): ReactionBuilder[{C, s1.rd}, K, U, X, O] = ReactionBuilder(d)
+  def reads(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^): ReactionBuilder[{C, s1.rd, s2.rd}, K, U, X, O] = ReactionBuilder(d)
+  def reads(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^, s3: State[?] { type Owner = O }^): ReactionBuilder[{C, s1.rd, s2.rd, s3.rd}, K, U, X, O] =
+    ReactionBuilder(d)
+  def reads(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^, s3: State[?] { type Owner = O }^, s4: State[?] { type Owner = O }^): ReactionBuilder[{C, s1.rd, s2.rd, s3.rd, s4.rd}, K, U, X, O] =
+    ReactionBuilder(d)
+
+  /** State the body reads and writes. */
+  def writes(s1: State[?] { type Owner = O }^): ReactionBuilder[{C, s1}, K, U, X, O] = ReactionBuilder(d)
+  def writes(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^): ReactionBuilder[{C, s1, s2}, K, U, X, O] = ReactionBuilder(d)
+  def writes(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^, s3: State[?] { type Owner = O }^): ReactionBuilder[{C, s1, s2, s3}, K, U, X, O] =
+    ReactionBuilder(d)
+  def writes(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^, s3: State[?] { type Owner = O }^, s4: State[?] { type Owner = O }^): ReactionBuilder[{C, s1, s2, s3, s4}, K, U, X, O] =
+    ReactionBuilder(d)
+
+  def named(n: String): ReactionBuilder[C, K, U, X, O] = ReactionBuilder(d.copy(label = Some(n)))
+
+  /** The body may throw the checked exception `X2` (it gets `CanThrow[X2]`). A throw is a fault:
+    * the reactor needs a supervisor (checked at assembly).
+    */
+  def throws[X2 <: Exception]: ReactionBuilder[C, K, U, X | X2, O] =
+    ReactionBuilder(d.copy(throwing = true))
+
+  /** The body may use effect capability `V` ([[Io]] or [[Rng]]): it gets `Uses[U & V]`. */
+  def uses[V](using k: Uses.Kind[V]): ReactionBuilder[C, K, U & V, X, O] =
+    ReactionBuilder(d.copy(uses = d.uses + k.kind))
+
+  /** The body may also read physical time and check its deadline. */
+  def withPhysicalTime: ReactionBuilder[C, Physical, U, X, O] = ReactionBuilder(d.copy(physical = true))
+
+  /** The body. The capture checker checks it against `C`; [[reactors.BodyCheck]] checks what
+    * safe mode allows but is not deterministic (`scala.util.Random`, `java.time.*.now`). By value
+    * on purpose (see [[reactors.BodyCheck.inspect]]).
+    */
+  inline def apply(body: (Context[K], Uses[U], CanThrow[X]) ?->{C} Unit): Reaction[C, U] =
+    make(body, BodyCheck.inspect[(Context[K], Uses[U], CanThrow[X]) ?->{C} Unit](body, ()))
+
+  private[cap] def make(body: (Context[K], Uses[U], CanThrow[X]) ?->{C} Unit, code: String): Reaction[C, U] =
+    // A throw is a fault for the engine; the compiler checked `X` in the body.
+    Reaction[C, U](d.register(Decl.body(rc => body(using Decl.live[Context[K]](rc), Decl.live[Uses[U]](rc)), code)))
+
+  /** A reaction declaration without a body (LF). */
+  def declared: Reaction[C, U] = Reaction[C, U](d.register(Body.Empty))
+
+/** A declared reaction. Its deadline and tardy handlers may use what the body may (`C`, `U`) and
+  * read physical time.
+  */
+@caps.assumeSafe
+final class Reaction[C^, U] private[cap] (private[cap] val core: reactors.Reaction):
+
+  /** LF `deadline(d) {= handler =}`: the handler runs instead of the body when it is late. */
+  inline def deadline(d: Duration)(handler: (PhysicalCtx, Uses[U]) ?->{C} Unit): Reaction[C, U] =
+    setDeadline(d, handler, BodyCheck.inspect[(PhysicalCtx, Uses[U]) ?->{C} Unit](handler, ()))
+
+  private[cap] def setDeadline(
+      d: Duration,
+      handler: (PhysicalCtx, Uses[U]) ?->{C} Unit,
+      code: String
+  ): Reaction[C, U] =
+    val b = Decl.body(rc => handler(using Decl.live[PhysicalCtx](rc), Decl.live[Uses[U]](rc)), code)
+    val _ = core.setDeadline(reactors.Deadline(d, Some(b)))
+    this
+
+  /** LF `tardy {= handler =}`: runs instead of the body when an input carries a tardy message. */
+  inline def tardy(handler: (PhysicalCtx, Uses[U]) ?->{C} Unit): Reaction[C, U] =
+    setTardy(handler, BodyCheck.inspect[(PhysicalCtx, Uses[U]) ?->{C} Unit](handler, ()))
+
+  private[cap] def setTardy(handler: (PhysicalCtx, Uses[U]) ?->{C} Unit, code: String): Reaction[C, U] =
+    val _ = core.setTardy(Decl.body(rc => handler(using Decl.live[PhysicalCtx](rc), Decl.live[Uses[U]](rc)), code))
+    this
+
+  /** LF `deadline(d)` whose violation is a fault for the supervisor (the body does not run). */
+  def deadlineFault(d: Duration): Reaction[C, U] =
+    val _ = core.deadlineFault(d)
+    this
+
+  /** LF `deadline(d)` without a handler: a scheduling hint only. */
+  def deadlineHint(d: Duration): Reaction[C, U] =
+    val _ = core.deadlineHint(d)
+    this
+
+  def name: String = core.fqn
+
+/** Builder returned by `watchdog(timeout)`. The handler may schedule the declared actions and use
+  * the declared state, and read the physical clock ([[ClockCtx]]); it cannot write ports, switch
+  * modes or start watchdogs (those are not actions).
+  */
+@caps.assumeSafe
+final class WatchdogBuilder[C^, O] private[cap] (
+    owner: Shell,
+    name: String,
+    timeout: Duration,
+    effects: Vector[reactors.EffectRef]
+):
+  def effects(a1: Action[?]^): WatchdogBuilder[{C, a1}, O] =
+    WatchdogBuilder(owner, name, timeout, effects :+ a1.effectRef)
+  def effects(a1: Action[?]^, a2: Action[?]^): WatchdogBuilder[{C, a1, a2}, O] =
+    WatchdogBuilder(owner, name, timeout, effects ++ Vector(a1.effectRef, a2.effectRef))
+  def reads(s1: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1.rd}, O] = WatchdogBuilder(owner, name, timeout, effects)
+  def writes(s1: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1}, O] = WatchdogBuilder(owner, name, timeout, effects)
+  def writes(s1: State[?] { type Owner = O }^, s2: State[?] { type Owner = O }^): WatchdogBuilder[{C, s1, s2}, O] =
+    WatchdogBuilder(owner, name, timeout, effects)
+
+  /** The expiry handler. */
+  inline def apply(handler: ClockCtx ?->{C} Unit): Watchdog^ =
+    make(handler, BodyCheck.inspect[ClockCtx ?->{C} Unit](handler, ()))
+
+  private[cap] def make(handler: ClockCtx ?->{C} Unit, code: String): Watchdog^ =
+    Watchdog(owner.mkWatchdog(name, timeout, effects, Decl.body(rc => handler(using Decl.live(rc)), code)))
