@@ -75,6 +75,12 @@ trait ReactionContext extends PhysicalCtx[Any]:
   /** Records a structural change of a mutation. */
   def change(c: Change): Unit
 
+  /** The random numbers of this reaction run (`uses[Rng]`, feature 034). */
+  def random: SplitMix = throw ReactorError("random numbers are not available in this context")
+
+  /** Where external I/O goes (`uses[Io]`, feature 034). */
+  def io: IoDriver = throw ReactorError("I/O is not available in this context")
+
   /** LF `in->intended_tag`: the tag a message on `p` was sent for. It differs from [[tag]] only for
     * a tardy message. None if `p` is absent.
     */
@@ -167,6 +173,8 @@ private[reactors] final class LiveContext(c: ReactionContext, v: Option[View])
   def watchdogStop(w: Watchdog): Unit = ctx.watchdogStop(w)
   def watchdogPresent(w: Watchdog): Boolean = ctx.watchdogPresent(w)
   def change(c: Change): Unit = ctx.change(c)
+  override def random: SplitMix = ctx.random
+  override def io: IoDriver = ctx.io
   override def intendedTag[T](p: Port[T]): Option[Tag] = ctx.intendedTag(p)
 
   def apply[T](p: Port[T]): Option[T] = view(p)

@@ -16,7 +16,7 @@ on the program, never on the physical clock.
 ```scala
 final class Blink extends Reactor:
   val t = timer(30.ms, 100.ms) // offset 30 ms, period 100 ms
-  reaction(t)(println(elapsedTag))
+  reaction(t).uses[Io](Io.println(elapsedTag)) // I/O needs uses[Io] (034)
 ```
 
 ```lf

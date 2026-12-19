@@ -1,7 +1,7 @@
 # Safe Mode, Capture Checking and Related Safety Features (status 2026-12)
 
 > Sources: Scala 3 Reference (main 6c04606), 2026-12-07; first-hand compile experiments (3.10.1), 2026-12-08; scala/scala3 PRs #25307, #24923, #26246, #26154, 2026; Scala 3.8 / 3.8.3 / 3.9 release posts, 2026; Odersky, Zhao, Xu, Bračevac, Pham (arXiv:2603.00991), 2026-03-01; VirtusLab blog, 2026-04-14; lampepfl/tacit README, 2026; first-hand compile experiments (3.10.1 and 3.11.0-RC1 nightly), 2026-12-07
-> Raw: [Separation checking for messages](../../raw/scala/2026-12-08-separation-checking-messages-experiments.md); [Project-wide flags](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [Safe mode PRs](../../raw/scala/2026-02-25-scala3-prs-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [3.8.3 release](../../raw/scala/2026-03-31-scala-3.8.3-release-safe-mode.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md); [TACIT README](../../raw/scala/2026-01-29-lampepfl-tacit-readme.md); [Talks](../../raw/scala/2026-06-29-talks-safe-scala-agents.md); [VirtusLab intro](../../raw/scala/2026-04-14-virtuslab-safe-scala-introduction.md); [caps package source](../../raw/scala/2026-12-07-scala3-caps-package-source.md); [cc syntax PRs](../../raw/scala/2026-12-07-scala3-prs-capture-checking-syntax.md); [cc how-to, polymorphism, scoped](../../raw/scala/2026-12-07-scala3-ref-cc-howto-polymorphism-scoped.md); [3.8 release](../../raw/scala/2026-01-22-scala-3.8-release-experimental-stdlib.md); [Release notes](../../raw/scala/2026-12-07-scala3-release-notes-excerpts.md); [Nulls, pure functions, erased, settings](../../raw/scala/2026-12-07-scala3-ref-nulls-purefuns-erased-settings.md); [3.9 LTS release](../../raw/scala/2026-09-03-scala-3.9-lts-release.md); [Nightly versions](../../raw/scala/2026-12-07-scala3-nightly-versions.md); [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Core safe DSL experiments](../../raw/scala/2026-12-08-core-safe-dsl-experiments.md)
+> Raw: [Io and Rng capabilities](../../raw/scala/2026-12-19-io-and-rng-capabilities.md); [Separation checking for messages](../../raw/scala/2026-12-08-separation-checking-messages-experiments.md); [Project-wide flags](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [Safe mode PRs](../../raw/scala/2026-02-25-scala3-prs-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [3.8.3 release](../../raw/scala/2026-03-31-scala-3.8.3-release-safe-mode.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md); [TACIT README](../../raw/scala/2026-01-29-lampepfl-tacit-readme.md); [Talks](../../raw/scala/2026-06-29-talks-safe-scala-agents.md); [VirtusLab intro](../../raw/scala/2026-04-14-virtuslab-safe-scala-introduction.md); [caps package source](../../raw/scala/2026-12-07-scala3-caps-package-source.md); [cc syntax PRs](../../raw/scala/2026-12-07-scala3-prs-capture-checking-syntax.md); [cc how-to, polymorphism, scoped](../../raw/scala/2026-12-07-scala3-ref-cc-howto-polymorphism-scoped.md); [3.8 release](../../raw/scala/2026-01-22-scala-3.8-release-experimental-stdlib.md); [Release notes](../../raw/scala/2026-12-07-scala3-release-notes-excerpts.md); [Nulls, pure functions, erased, settings](../../raw/scala/2026-12-07-scala3-ref-nulls-purefuns-erased-settings.md); [3.9 LTS release](../../raw/scala/2026-09-03-scala-3.9-lts-release.md); [Nightly versions](../../raw/scala/2026-12-07-scala3-nightly-versions.md); [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Core safe DSL experiments](../../raw/scala/2026-12-08-core-safe-dsl-experiments.md)
 
 ## Overview
 
@@ -121,6 +121,17 @@ Making an existing library usable from safe code (3.10.1; [E26–E31](../../raw/
   (contravariant: `CanThrow[Exception]` serves every `X`). Passing `compiletime.erasedValue` fails
   ("implicit argument to an erased parameter fails to be a pure expression"); a `ClassTag`
   extractor in `catch` does not synthesize `CanThrow`.
+
+## Capability declarations and I/O checks (E60–E62)
+
+- `@implicitNotFound("...")` on a `using` parameter works in Scala 3 (error E172 with the custom
+  text). It gives one operation its own message without changing the type's message.
+- A phantom capability key in a contravariant effect set (`Ctx[E | Io]` is a `Ctx[Io]`) avoids a
+  second context parameter, so no curried context function with capabilities is needed.
+- Safe mode rejects even a reference to a `java.io` exception: "Cannot refer to class IOException
+  in package java.io from safe code ...". Safe bodies declare their own checked exceptions.
+- In a macro, `Symbol.fullName` of a module member has a `$` (`scala.Predef$.println`,
+  `java.nio.file.Files$.readString`); packages and objects come as separate `Ref`s.
 
 ## Related Features (stable or experimental)
 

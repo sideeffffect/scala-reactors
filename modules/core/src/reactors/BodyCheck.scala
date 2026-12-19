@@ -8,6 +8,8 @@ import scala.quoted.*
   *   - **determinism**: no source of nondeterminism that safe mode allows (`scala.util.Random`,
   *     `java.time.*.now`, ...); outputs must depend only on inputs and state;
   *   - **checked exceptions**: no `scala.unsafeExceptions` (it would switch off `CanThrow`);
+  *   - **external I/O**: only through [[Io]] (`uses[Io]`), not `println`, `Console`, `java.io`,
+  *     `java.nio`, `java.net`, ... (feature 034);
   *   - **declared reads**: a port is read only if it is a trigger, a source or an effect of the
   *     reaction, an action only if it is a trigger; a state only if it belongs to this reactor.
   *
@@ -59,6 +61,33 @@ object BodyCheck:
     if (fullName + ".").startsWith("scala.unsafeExceptions.") ||
       ownerName.startsWith("scala.unsafeExceptions")
     then Some(s"$fullName switches off the check of declared exceptions (use `throws`)")
+    else None
+
+  /** Packages and classes that do external I/O. */
+  private val ioPrefixes = Vector(
+    "java.io.",
+    "java.nio.",
+    "java.net.",
+    "javax.net.",
+    "java.sql.",
+    "scala.io.",
+    "scala.sys.process.",
+    "java.lang.Process",
+    "java.lang.ProcessBuilder",
+    "scala.Console"
+  )
+  private val printMethods = Set("print", "println", "printf")
+
+  /** A reason if `fullName` does external I/O (outside [[Io]]). Pure helpers of these packages are
+    * allowed: exceptions (checked by the caller) and character sets.
+    */
+  def externalIo(fullName: String, ownerName: String, name: String): Option[String] =
+    def io(n: String) = ioPrefixes.exists(p => n == p.stripSuffix(".") || n.startsWith(p))
+    val shown = fullName.replace("$.", ".")
+    if (ownerName == "scala.Predef$" || ownerName == "scala.Predef") && printMethods(name) then
+      Some(s"$shown does I/O")
+    else if !ownerName.startsWith("java.nio.charset") && (io(ownerName) || io(fullName)) then
+      Some(s"$shown does I/O")
     else None
 
   /** Builder methods whose arguments declare triggers; `uses` and `effects` declare more. */
@@ -185,6 +214,7 @@ object BodyCheck:
 
     val tree = unwrap(body.asTerm)
     val seen = scala.collection.mutable.Set.empty[Symbol]
+    val reported = scala.collection.mutable.Set.empty[(Int, String)]
     val traverser = new TreeTraverser:
       override def traverseTree(t: Tree)(owner: Symbol): Unit =
         t match
@@ -221,6 +251,17 @@ object BodyCheck:
             uncheckedThrows(s.fullName, on).foreach(m =>
               report.error(s"unchecked exceptions in a reaction body: $m", r.pos)
             )
+            // Packages and objects are only prefixes; the member that does I/O is reported.
+            val prefix = s.isPackageDef || s.flags.is(Flags.Module)
+            val throwable = o.isClassDef && o.typeRef <:< TypeRepr.of[Throwable]
+            if !prefix && !throwable then
+              externalIo(s.fullName, on, s.name).filter(m => reported.add(r.pos.start -> m)).foreach(m =>
+                report.error(
+                  s"external I/O in a reaction body: $m; declare uses[Io] on the builder and " +
+                    "call Io (Io.println, Io.readFile, ...)",
+                  r.pos
+                )
+              )
           case _ => ()
         super.traverseTree(t)(owner)
     traverser.traverseTree(tree)(Symbol.spliceOwner)

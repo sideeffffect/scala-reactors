@@ -12,6 +12,14 @@ import reactors.lf as ast
 object ScalaGenerator:
 
   private val word = raw"[A-Za-z_][A-Za-z0-9_]*".r
+
+  /** Effect capabilities (feature 034) that a reaction body names, as `Io.println(...)` or
+    * `Rng.nextInt(...)`: the generator declares them with `uses[C]`. A body that reaches them only
+    * through a helper does not compile (the error asks for `uses[C]`).
+    */
+  def capabilitiesOf(code: String): List[String] =
+    List("Io", "Rng").filter(k => raw"(?<![\w.$$])$k\s*\.".r.findFirstIn(code).isDefined)
+
   private val definition =
     raw"^(\s*)(?:(?:final|sealed|abstract|case|implicit|lazy|private\[\w+\]|opaque)\s+)*(?:class|object|trait|enum|type|def|val|var)\s+([A-Za-z_][A-Za-z0-9_]*)".r
 
@@ -985,6 +993,8 @@ object ScalaGenerator:
       // `@physical`: the body may read physical time (opt-in; a deviation from upstream LF).
       if r.attributes.exists(_.name == "physical") && !r.mutation then head ++= ".withPhysicalTime"
       val pure = r.attributes.exists(_.name == "pure")
+      // Feature 034: LF has no effect annotations; a body that names `Io` or `Rng` declares it.
+      if !pure then r.code.foreach(c => capabilitiesOf(c.raw).foreach(k => head ++= s".uses[$k]"))
       val dl = r.deadline.map(d => (expr(d.delay, asTime = true), d.code))
       val dlSrc = r.deadline
         .map(_.delay)
@@ -1035,7 +1045,9 @@ object ScalaGenerator:
             Some(s"fast = ${b.raw.toLowerCase}")
           case ("keepalive", ast.Element.Lit(b: ast.Literal.Bool)) =>
             Some(s"keepalive = ${b.raw.toLowerCase}")
-          case ("workers", ast.Element.Lit(ast.Literal.Int(n)))           => Some(s"workers = $n")
+          case ("workers", ast.Element.Lit(ast.Literal.Int(n))) => Some(s"workers = $n")
+          case ("seed", ast.Element.Lit(ast.Literal.Int(n))) if n.isValidLong =>
+            Some(s"seed = ${n}L")
           case ("coordination", _) if r.kind == ast.ReactorKind.Federated => None
           case (k, _)                                                     =>
             warn(s"target property $k is ignored", m.target.get.pos)

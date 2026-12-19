@@ -1017,3 +1017,9 @@
 
 ## [2026-12-08] lint | checked exceptions: 0 errors, 0 auto-fixed
 - Script clean. Heuristic: 013, 023 and 033 docs name the new rules; the safe-mode article now records that safe mode does not close `unsafeExceptions`; the Mill stale-macro gotcha is in project-setup.
+
+## [2026-12-19] learn | effect capabilities: `uses[Io]`, `uses[Rng]`, replay of pure reactions (E60-E66)
+- Raw: raw/scala/2026-12-19-io-and-rng-capabilities.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, scala/implementation-gotchas.md, project/allium-features.md, index.md. Feature 034 (spec, doc, scenarios).
+
+## [2026-12-19] lint | effect capabilities: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 033 still says safe mode rejects I/O (true; 034 adds the check for every source); Layer 5 now points to the replay complement; no article claims bodies may print. allium-features status counts (2026-12-06) are old; 034 added as a dated note.

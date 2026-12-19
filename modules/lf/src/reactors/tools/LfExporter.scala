@@ -135,6 +135,9 @@ object LfExporter:
           ) ++
           Option.when(c.workers != 1)(
             ast.KeyValue("workers", ast.Element.Lit(ast.Literal.Int(c.workers)))
+          ) ++
+          Option.when(c.seed != 0L)(
+            ast.KeyValue("seed", ast.Element.Lit(ast.Literal.Int(c.seed)))
           )
       }
       ast.TargetDecl("Scala", Option.when(pairs.nonEmpty)(ast.KeyValues(pairs)))()
