@@ -194,7 +194,6 @@ private[reactors] object LevelPool:
 
     /** Runs claimed reaction `i`; returns the time it ended. */
     // A fatal error on a helper must still reach the calling thread, which would otherwise wait.
-    @annotation.nowarn("msg=Catching Throwable")
     def runClaimed(i: Int): Long =
       val t0 = System.nanoTime()
       try if failure.get == null then out.setPlain(i, f(batch(i)))

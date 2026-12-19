@@ -11,7 +11,7 @@ import mill.scalalib.scalafmt.ScalafmtModule
 import mill.contrib.jmh.JmhModule
 
 object Versions:
-  // Nightly probe (cc/nightly-probes): see raw/scala/2026-12-19-nightly-compiler-probes.md.
+  // Pinned Scala nightly: bump on purpose, see wiki/scala/project-setup.md ("Scala nightly").
   val scala = "3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY"
   val catsEffect = "3.7.1"
   val fs2 = "3.16.0"

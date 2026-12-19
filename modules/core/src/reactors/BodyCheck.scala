@@ -328,7 +328,7 @@ object BodyCheck:
 
     // Context-function literals are synthetic closures: use the body of the closure.
     // A closure that only applies a proxy is the eta-expansion of a by-value body: follow it.
-    // A curried context function (`Ctx ?-> CanThrow[X] ?-> Unit`) applies it twice.
+    // A curried context function (`A ?-> B ?-> Unit`) applies it twice.
     def applied(t: Term): Option[Term] = unwrap(t) match
       case Apply(Select(q, _), _) if unwrap(q) ne q => Some(unwrap(q))
       case Apply(Select(q @ Apply(Select(_, "apply"), _), "apply"), _) => applied(q)

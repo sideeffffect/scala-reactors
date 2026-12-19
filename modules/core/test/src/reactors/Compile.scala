@@ -22,8 +22,7 @@ object Compile:
       Seq("-classpath", classpath, "-d", dir.toString, "-experimental", "-color:never") ++
         options :+ file.toString
     val _ = Driver().process(args.toArray, reporter)
-    reporter
-      .removeBufferedMessages(using dotty.tools.dotc.core.Contexts.NoContext)
+    reporter.removeBufferedMessages
       .filter(_.level >= dotty.tools.dotc.interfaces.Diagnostic.ERROR)
       .map(_.message)
       .toVector

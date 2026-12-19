@@ -543,9 +543,9 @@ object Reaction:
   */
 @caps.assumeSafe
 object Throwing:
-  def run[C, X <: Exception](body: C ?-> CanThrow[X] ?-> Unit, c: C): Unit =
+  def run[C, X <: Exception](body: (C, CanThrow[X]) ?-> Unit, c: C): Unit =
     import scala.unsafeExceptions.canThrowAny
-    body(using c)
+    body(using c, canThrowAny)
 
 /** Builder returned by `reaction(triggers*)`. `E`: the declared effects (the body gets
   * `Ctx[E]`); `K`: the clock the body may read ([[CtxOf]]).
@@ -609,13 +609,18 @@ final class ReactionBuilder[E, K <: Clock, X <: Exception] private[reactors] (
 
   /** Imperative body. Checked at compile time: effects by type, reads and determinism by
     * [[BodyCheck]]. By value on purpose (see [[BodyCheck.inspect]]).
+    *
+    * Capture checking (Scala nightly) needs two workarounds here: one context function of two
+    * parameters, since a curried one (`Ctx ?-> CanThrow[X] ?-> Unit`) is rejected (its inner
+    * closure captures the context); and `& Ctx[E]`, since a closure for the bare match type
+    * `CtxOf[K, E]` is rejected (it gets the reduced parameter type with a fresh capability).
     */
-  inline def apply(body: CtxOf[K, E] ?-> CanThrow[X] ?-> Unit): Reaction.Of[E] =
+  inline def apply(body: (CtxOf[K, E] & Ctx[E], CanThrow[X]) ?-> Unit): Reaction.Of[E] =
     Reaction.Of(
       register(
         Body.Imperative(
-          c => Throwing.run(body, c.asInstanceOf[CtxOf[K, E]]),
-          BodyCheck.inspect[CtxOf[K, E] ?-> CanThrow[X] ?-> Unit](body, this)
+          c => Throwing.run(body, c.asInstanceOf[CtxOf[K, E] & Ctx[E]]),
+          BodyCheck.inspect[(CtxOf[K, E] & Ctx[E], CanThrow[X]) ?-> Unit](body, this)
         )
       )
     )
@@ -685,11 +690,11 @@ final class MutationBuilder[E, X <: Exception] private[reactors] (
   /** Direct-style body, checked as [[ReactionBuilder.apply]]. By value on purpose (see
     * [[BodyCheck.inspect]]).
     */
-  inline def apply(body: MutCtx[E] ?-> CanThrow[X] ?-> Unit): Reaction =
+  inline def apply(body: (MutCtx[E], CanThrow[X]) ?-> Unit): Reaction =
     register(
       Body.Mutate(
         c => Throwing.run(body, c.asInstanceOf[MutCtx[E]]),
-        BodyCheck.inspect[MutCtx[E] ?-> CanThrow[X] ?-> Unit](body, this)
+        BodyCheck.inspect[(MutCtx[E], CanThrow[X]) ?-> Unit](body, this)
       )
     )
 
