@@ -179,6 +179,13 @@ Fix (`R7.scala`): `CtxOf[K, E] & Ctx[E]`. The logical clock still rejects a phys
   annotation does not suppress any warnings" (the nightly does not warn there); removed.
 - Every other module compiled unchanged once `core` did (`./mill clean && ./mill -k __.compile`:
   SUCCESS, 1609 tasks, 80 s).
+- Full check: `./mill clean && ./mill __.checkFormat` SUCCESS (93 tasks); `./mill -k __.test`
+  (429 s, load average 21–28 on a shared 16-core machine): features 1105 scenarios per family
+  passed, crosscheck 5 passed, munit 200 tests in 23 suites, 1 failed:
+  `literature.carbrake.CarBrakeSuite` (a 30 ms pedal deadline reported "DEADLINE MISSED").
+  `./mill literature-zio.test` alone: nightly 1 of 4 runs green, then 2 of 2 green; the base
+  (74e2bcf, Scala 3.10.1, separate worktree, same load) 1 of 4 runs green, failing CarBrakeSuite,
+  DeadlinesSuite and TrainDoorSuite. Real-time flakiness under load, not a regression.
 
 ## P10. `FederateLink.scala` under separation checking (tried, reverted)
 

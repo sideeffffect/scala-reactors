@@ -64,7 +64,8 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 
 ## Plan (phases, each green before the next)
 
-1. Compiler bump: pinned nightly, fix `core` (88 errors), all tests green.
+1. Compiler bump: pinned nightly, fix `core` (88 errors), all tests green. **Done 2026-12-19**
+   ([port](../../raw/scala/2026-12-19-nightly-port-of-core.md)); `FederateLink.scala` stays unchecked.
 2. New DSL core from `capports`: elements, builders, contexts, state declarations, split views,
    `par`, classifiers; drop run-time checks the compiler proves.
 3. Port: LF generator (state inference, helpers to objects), examples, `literature-zio`, features
