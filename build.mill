@@ -139,6 +139,15 @@ object `examples-zio` extends ExamplesModule:
   // Code that calls `reactors.zio` (experimental zio-blocks-next) must be `-experimental` too.
   def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
 
+/** Usage examples from the reactor literature (papers, talks, LF handbook and playground), written
+  * by hand with the Scala DSL and run on the zio-blocks runtime. One package, one `README.md` and
+  * one test suite per example; index in `modules/literature-zio/README.md`.
+  */
+object `literature-zio` extends Common:
+  def moduleDeps = Seq(`runtime-zio`)
+  def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
+  object test extends CommonTests
+
 /** Feature tests: Gherkin scenarios under `features/`, one directory per Allium spec in `specs/`.
   * Test-only. The step definitions are traits over `Family`; each `features-*` module mixes them into
   * one glue class with its family and runs every scenario. The Allium coverage gate is here.
