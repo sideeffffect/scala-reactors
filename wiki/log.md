@@ -1213,3 +1213,11 @@
 
 ## [2026-12-19] lint | compiler issues register
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: new article linked from index, [Capability Redesign](project/capability-redesign.md) (known limits), [The Capability DSL](scala/capability-dsl.md), [Separation Checking in the Engine](scala/engine-separation-checking.md), [Scala Implementation Gotchas](scala/implementation-gotchas.md), [Safe Mode](scala/safe-mode-and-capture-checking.md); no contradictions with the limits lists (they keep the repros, the register keeps upstream state).
+
+## [2026-12-19] learn | phase 3 step 1: the LF generator emits the capability DSL
+- Raw: `raw/scala/2026-12-19-phase3-port.md`: what changed in the generator and the LF examples, golden changes and why (028 parsers.tsv; WatchdogAction trace: level-parallel assembly reorders two independent reactions), probe P1 (read-only channel views), compiler findings P3-F8 (lambda over a reactor type argument, related scala/scala3#27566), P3-F9 (Vector of fields to a capset-variable parameter, related #26586), P3-F10 (public val of `Federate[R]`, related #27566), separation notes.
+- Updated [Capture-Checking Compiler Issues](scala/capture-checking-compiler-issues.md) (rows P3-F8–P3-F10), index.
+- Checks: `./mill clean`, `./mill __.reformat`, `./mill __.checkFormat && ./mill __.test`: 1894/1894 tasks, munit 276 tests 0 failed, 2283 scenario lines (as the baseline), 0 failed.
+
+## [2026-12-19] lint | phase 3 step 1
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: new raw file linked from the compiler-issues article; capability-DSL and redesign articles get the phase 3 status at the end of the phase (step 6).
