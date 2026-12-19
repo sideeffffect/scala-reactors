@@ -1,7 +1,7 @@
 # Ports as Capabilities (research prototype `capports`)
 
 > Sources: first-hand compile experiments (3.10.1), 2026-12-19; Scala 3 Reference capture checking (basics, classes, polymorphism, advanced, checked exceptions), 2026-12; Boruch-Gruszecki et al., "Capturing Types", TOPLAS 2023; Xu, Boruch-Gruszecki, Odersky, "Degrees of Separation", OOPSLA 2024; "What's in the Box" (System Capless), 2025; "System Capybara", 2026-07; scala3 compiler tests on path capabilities, 2026-12
-> Raw: [Experiments E80–E95](../../raw/scala/2026-12-19-ports-as-capabilities-experiments.md); [Nightly compiler probes N1–N9](../../raw/scala/2026-12-19-nightly-compiler-probes.md); [cc basics](../../raw/scala/2026-12-19-scala3-ref-cc-basics.md); [cc classes](../../raw/scala/2026-12-19-scala3-ref-cc-classes.md); [cc polymorphism, members](../../raw/scala/2026-12-19-scala3-ref-cc-polymorphism-members.md); [cc advanced](../../raw/scala/2026-12-19-scala3-ref-cc-advanced.md); [cc checked exceptions](../../raw/scala/2026-12-19-scala3-ref-cc-checked-exceptions.md); [mutability delta](../../raw/scala/2026-12-19-scala3-ref-cc-mutability-delta.md); [path capability tests](../../raw/scala/2026-12-19-scala3-tests-path-capabilities.md); [Capturing Types](../../raw/scala/2023-11-01-toplas-capturing-types.md); [Degrees of Separation](../../raw/scala/2024-04-29-oopsla-degrees-of-separation.md); [What's in the Box](../../raw/scala/2025-09-09-arxiv-whats-in-the-box-capless.md); [System Capybara](../../raw/scala/2026-07-10-arxiv-system-capybara-separation.md)
+> Raw: [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Experiments E80–E95](../../raw/scala/2026-12-19-ports-as-capabilities-experiments.md); [Nightly compiler probes N1–N9](../../raw/scala/2026-12-19-nightly-compiler-probes.md); [cc basics](../../raw/scala/2026-12-19-scala3-ref-cc-basics.md); [cc classes](../../raw/scala/2026-12-19-scala3-ref-cc-classes.md); [cc polymorphism, members](../../raw/scala/2026-12-19-scala3-ref-cc-polymorphism-members.md); [cc advanced](../../raw/scala/2026-12-19-scala3-ref-cc-advanced.md); [cc checked exceptions](../../raw/scala/2026-12-19-scala3-ref-cc-checked-exceptions.md); [mutability delta](../../raw/scala/2026-12-19-scala3-ref-cc-mutability-delta.md); [path capability tests](../../raw/scala/2026-12-19-scala3-tests-path-capabilities.md); [Capturing Types](../../raw/scala/2023-11-01-toplas-capturing-types.md); [Degrees of Separation](../../raw/scala/2024-04-29-oopsla-degrees-of-separation.md); [What's in the Box](../../raw/scala/2025-09-09-arxiv-whats-in-the-box-capless.md); [System Capybara](../../raw/scala/2026-07-10-arxiv-system-capybara-separation.md)
 
 ## Overview
 
@@ -141,6 +141,8 @@ From [N4–N9](../../raw/scala/2026-12-19-nightly-compiler-probes.md), probes in
 - Inferred capture-set parameters still widen to the body (unsound): keep explicit arguments.
 - Lambdas over read-only `Mutable` values: fixed (see
   [Separation Checking in the Engine](engine-separation-checking.md)).
+- The `capports` module itself compiles unchanged on the nightly and its suites
+  (`CapCompileSuite`, 11 tests) pass (phase 1, [port](../../raw/scala/2026-12-19-nightly-port-of-core.md)).
 
 ## Gotchas (3.10.1)
 

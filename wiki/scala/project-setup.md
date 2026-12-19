@@ -1,13 +1,14 @@
 # Scala Project Setup
 
-> Sources: First-hand setup of this repository, 2026-12-03
-> Raw: none (first-hand experience)
+> Sources: First-hand setup of this repository, 2026-12-03; switch to the Scala nightly, 2026-12-19
+> Raw: [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md)
 
 ## Overview
 
 The build uses **Mill 1.4.0** (see [build tool decision](../project/build-tool-decision.md)).
 All config is in `build.mill`; the launcher script `./mill` is committed. Versions: Scala
-`3.10.1`, JVM `21`, zio-blocks `0.0.58+20-8bbf3635-SNAPSHOT` (snapshots repository, see [ZIO Blocks](zio-blocks.md)), cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`, cucumber-scala `9.3.0`, scala-allium `0.1.0`,
+`3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY` (pinned nightly since 2026-12-19, see below; `3.10.1`
+before), JVM `21`, zio-blocks `0.0.58+20-8bbf3635-SNAPSHOT` (snapshots repository, see [ZIO Blocks](zio-blocks.md)), cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`, cucumber-scala `9.3.0`, scala-allium `0.1.0`,
 munit-scalacheck `1.3.1`, scalafmt `3.11.5`.
 
 ## Modules
@@ -47,6 +48,25 @@ are one `trait LfsModule` in `build.mill`, `examples-typelevel` and `examples-zi
 
 Shared settings are in traits: `Common` (Scala version, flags, `ScalafmtModule`, `moduleDir`),
 `CommonTests` (munit, munit-scalacheck), `FeaturesModule` (a family's feature runner). Flags: `-deprecation -feature -unchecked -Wunused:all -Werror -language:strictEquality -experimental` (since 2026-12-07). `strictEquality` is filtered out in `CommonTests` and `ExamplesModule` (dynamically typed traces; generated LF code compares generic `T`). `-experimental` is everywhere because `core` uses capture checking in its DSL files (`Context.scala`, `Model.scala`) and the flag spreads to users ([Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md)).
+
+## Scala nightly
+
+Owner decision (2026-12-19, [Capability Redesign](../project/capability-redesign.md)): the
+build uses one pinned nightly compiler, never a dynamic "latest".
+
+- `build.mill`: `Versions.scala = "3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY"`;
+  `Common.repositories` adds `https://repo.scala-lang.org/artifactory/maven-nightlies/`. The
+  `core.test` compiler (`scala3-compiler`) uses the same version.
+- Find the newest: `curl -s https://repo.scala-lang.org/artifactory/maven-nightlies/org/scala-lang/scala3-compiler_3/maven-metadata.xml`
+  (`<latest>`).
+- Bump on purpose: change `Versions.scala`, then `./mill clean && ./mill -k __.compile` (Zinc
+  does not recompile inline-macro call sites), fix, `./mill __.test`. Write one raw file per bump
+  with the new errors and fixes (as [the first port](../../raw/scala/2026-12-19-nightly-port-of-core.md)),
+  and update [Scala Implementation Gotchas](implementation-gotchas.md) and
+  [Separation Checking in the Engine](engine-separation-checking.md).
+- Mill shows 10 errors per module. To see all of `core`, run the compiler with coursier
+  ([P1](../../raw/scala/2026-12-19-nightly-port-of-core.md)); about 14 s.
+- The nightly reference: https://nightly.scala-lang.org/docs/reference/experimental/capture-checking/
 
 ## Commands
 

@@ -1,7 +1,7 @@
 # Capability Redesign: Ports as Capabilities in Core
 
-> Sources: owner interview, 2026-12-19; System Capybara (Xu, Bračevac, Pham, Zhao, Odersky; arXiv 2607.09383), 2026-07-10; Scala 3 nightly reference, capture checking, 2026-12-18; first-hand nightly compiler probes (`cc/nightly-probes`, 0ee81ab), 2026-12-19
-> Raw: [System Capybara (full)](../../raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md); [Nightly cc index](../../raw/scala/2026-12-19-nightly-cc-index.md); [Changes since 3.10.1](../../raw/scala/2026-12-19-nightly-cc-changes-since-3.10.1.md); [Nightly version](../../raw/scala/2026-12-19-nightly-cc-compiler-version.md); [Capybara PR 22218](../../raw/scala/2026-12-19-project-capybara-scala3-pr-22218.md); [Scoped capabilities](../../raw/scala/2026-12-19-nightly-cc-scoped-capabilities.md)
+> Sources: owner interview, 2026-12-19; System Capybara (Xu, Bračevac, Pham, Zhao, Odersky; arXiv 2607.09383), 2026-07-10; Scala 3 nightly reference, capture checking, 2026-12-18; first-hand nightly compiler probes (`cc/nightly-probes`, 0ee81ab), 2026-12-19; port of the project to the nightly (phase 1), 2026-12-19
+> Raw: [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [System Capybara (full)](../../raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md); [Nightly cc index](../../raw/scala/2026-12-19-nightly-cc-index.md); [Changes since 3.10.1](../../raw/scala/2026-12-19-nightly-cc-changes-since-3.10.1.md); [Nightly version](../../raw/scala/2026-12-19-nightly-cc-compiler-version.md); [Capybara PR 22218](../../raw/scala/2026-12-19-project-capybara-scala3-pr-22218.md); [Scoped capabilities](../../raw/scala/2026-12-19-nightly-cc-scoped-capabilities.md)
 
 ## Overview
 
@@ -54,7 +54,13 @@ PR #8 (https://github.com/sideeffffect/scala-reactors/pull/8).
 - Inferred capture-set parameters widen silently → always explicit.
 - Mutable message ports need explicit field types; `out.set(a)` of a local mutable array is not
   checked.
-- `inline def` helpers that compiled on 3.10.1 fail on the nightly.
+- `inline def` helpers that compiled on 3.10.1 fail on the nightly: inline arguments are now
+  checked against the signature (give closure parameters explicit capture sets).
+- A curried context-function body (`Ctx ?-> CanThrow[X] ?-> Unit`) and a closure for a match-type
+  context parameter fail; phase 1 uses `(CtxOf[K, E] & Ctx[E], CanThrow[X]) ?-> Unit`
+  ([P7–P8](../../raw/scala/2026-12-19-nightly-port-of-core.md)).
+- A `SharedCapability` class (a context) cannot capture a `Mutable` object, not even `.rd`; the
+  engine passes it a `Scheduler^{}` view ([P2](../../raw/scala/2026-12-19-nightly-port-of-core.md)).
 
 ## Plan (phases, each green before the next)
 

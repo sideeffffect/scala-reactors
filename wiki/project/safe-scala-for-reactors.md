@@ -1,7 +1,7 @@
 # Safe Scala for scala-reactors: Research and Roadmap
 
-> Sources: first-hand compile and test runs (3.10.1, `uses[Io]`/`uses[Rng]`, replay), 2026-12-19; first-hand compile experiments (3.10.1, context escape, watchdog `ClockCtx`), 2026-12-19; lf-lang CWatchdogGenerator (master), 2026-12-19; first-hand compile experiments against `modules/core` (8407a5f) and a model DSL, Scala 3.10.1 and 3.11.0-RC1 nightly, 2026-12-07; Scala 3 Reference (safe mode, capture checking), 2026; Odersky et al. (arXiv:2603.00991), 2026-03-01
-> Raw: [Io and Rng capabilities, replay](../../raw/scala/2026-12-19-io-and-rng-capabilities.md); [Context escape and watchdog context](../../raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md); [Core safe DSL experiments](../../raw/scala/2026-12-08-core-safe-dsl-experiments.md); [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Project-wide flags and core cc](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
+> Sources: port to the Scala nightly, 2026-12-19; first-hand compile and test runs (3.10.1, `uses[Io]`/`uses[Rng]`, replay), 2026-12-19; first-hand compile experiments (3.10.1, context escape, watchdog `ClockCtx`), 2026-12-19; lf-lang CWatchdogGenerator (master), 2026-12-19; first-hand compile experiments against `modules/core` (8407a5f) and a model DSL, Scala 3.10.1 and 3.11.0-RC1 nightly, 2026-12-07; Scala 3 Reference (safe mode, capture checking), 2026; Odersky et al. (arXiv:2603.00991), 2026-03-01
+> Raw: [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Io and Rng capabilities, replay](../../raw/scala/2026-12-19-io-and-rng-capabilities.md); [Context escape and watchdog context](../../raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md); [Core safe DSL experiments](../../raw/scala/2026-12-08-core-safe-dsl-experiments.md); [Experiments](../../raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md); [Implementation experiments](../../raw/scala/2026-12-07-safe-dsl-implementation-experiments.md); [Project-wide flags and core cc](../../raw/scala/2026-12-07-project-wide-safety-flags-experiments.md); [Safe mode reference](../../raw/scala/2026-02-24-scala3-ref-safe-mode.md); [SafeRefs source](../../raw/scala/2026-12-07-scala3-compiler-saferefs-source.md); [Safer agents paper](../../raw/scala/2026-03-01-arxiv-tracking-capabilities-for-safer-agents.md)
 
 ## Overview
 
@@ -272,8 +272,10 @@ Checked exceptions ([E48](../../raw/scala/2026-12-08-mutctx-and-canthrow-experim
 reaction with `throws` needs a supervisor or a federate, else the engine rejects the program at
 assembly (013 `ThrowingReactionNeedsSupervisor`); (3) generated LF code imports `saferExceptions`
 and `BodyCheck` rejects `scala.unsafeExceptions`; (4) no LF syntax for `throws` (Scala DSL only).
-The body type is `Ctx ?-> CanThrow[X] ?-> Unit`; the library runs it through `Throwing.run`, which
-imports `canThrowAny`. 033 rules `UndeclaredThrowRejected`, `ExceptionCheckBypassRejected`.
+The body type was `Ctx ?-> CanThrow[X] ?-> Unit`; on the Scala nightly it is
+`(CtxOf[K, E] & Ctx[E], CanThrow[X]) ?-> Unit` (a curried literal is rejected there,
+[P7–P8](../../raw/scala/2026-12-19-nightly-port-of-core.md)); the library runs it through
+`Throwing.run`, which imports `canThrowAny`. 033 rules `UndeclaredThrowRejected`, `ExceptionCheckBypassRejected`.
 
 Context escape and watchdog handlers ([E53-E59](../../raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md),
 2026-12-19): capture checking already rejected every escape of `Ctx` into a field, a state, a

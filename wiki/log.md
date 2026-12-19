@@ -1159,3 +1159,6 @@
 
 ## [2026-12-19] lint | nightly compiler probes
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: the old "Open: update classes or self type" question in Ports as Capabilities is now answered (no); no other article claims the 3.10.1 limits are fixed.
+
+## [2026-12-19] learn | phase 1: the project on the Scala nightly
+- Raw: `raw/scala/2026-12-19-nightly-port-of-core.md` (P1–P10): the 88 `core` errors by class and fix; curried context-function literal regression (minimal repro R2), match-type context closure (R5, also on 3.10.1), checked `inline` arguments, `StoreReporter` API change; FederateLink tried and reverted. Updated [Separation Checking in the Engine](scala/engine-separation-checking.md), [Scala Implementation Gotchas](scala/implementation-gotchas.md), [Scala Project Setup](scala/project-setup.md) (pinned nightly, how to bump), [Capability Redesign](project/capability-redesign.md), [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md) (body type).

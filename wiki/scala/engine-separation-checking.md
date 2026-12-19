@@ -1,7 +1,7 @@
 # Separation Checking in the Engine (status 2026-12)
 
-> Sources: first-hand compile experiments (3.10.1), 2026-12-19
-> Raw: [Engine separation checking experiments](../../raw/scala/2026-12-19-engine-separation-checking.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
+> Sources: first-hand compile experiments (3.10.1), 2026-12-19; port to the nightly (3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY), 2026-12-19
+> Raw: [Engine separation checking experiments](../../raw/scala/2026-12-19-engine-separation-checking.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md)
 
 ## Overview
 
@@ -50,13 +50,19 @@ What it does **not** check in 3.10.1:
 - **Effects as data, not closures**: a closure that calls a scheduler method hides the
   scheduler. `Engine.After` (reaction side effects) and `Engine.HandlerOp` (watchdog handler
   effects) are enums run by `Scheduler.runAfter` / `Scheduler.runOp` ([E77](../../raw/scala/2026-12-19-engine-separation-checking.md)).
-- **Loops and `match` over read-only `Mutable` elements**: lambdas over them fail ([E78](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+- **Loops and `match` over read-only `Mutable` elements**: lambdas over them fail on 3.10.1
+  ([E78](../../raw/scala/2026-12-19-engine-separation-checking.md)); they compile on the nightly.
 - **Store a read-only parameter in a field**: abstract it in a capture-set variable bounded to
   unscoped capabilities, `def attach[C^ <: {caps.any.only[caps.Unscoped]}](rs:
   Vector[Scheduler^{C}])` (`Coordinator.attach`, [E78](../../raw/scala/2026-12-19-engine-separation-checking.md)).
-- **Lock helper with a closure over `this`**: `inline def locked(inline body: ...)`; a plain
-  method fails ("argument hides capabilities ... overlap with the function prefix",
-  [E79](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+- **Lock helper with a closure over `this`**: `inline def locked(inline body: BitSet ->{this}
+  A)`. An untyped `BitSet => A` fails ("argument hides capabilities ... overlap with the function
+  prefix", [E79](../../raw/scala/2026-12-19-engine-separation-checking.md)); on 3.10.1 the
+  `inline` alone hid it, on the nightly the explicit capture set is needed
+  ([P6](../../raw/scala/2026-12-19-nightly-port-of-core.md)).
+- **A shared capability that reads a `Mutable` object** (reaction context reads the scheduler):
+  a class outside the `Mutable` class with a `Scheduler^{}` view parameter, made once in the
+  constructor ([P2](../../raw/scala/2026-12-19-nightly-port-of-core.md)).
 
 ## Compiler gotchas (3.10.1)
 
@@ -75,16 +81,28 @@ From [E75](../../raw/scala/2026-12-19-engine-separation-checking.md):
 
 ## Nightly compiler (3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY)
 
-From [N2, N6, N7](../../raw/scala/2026-12-19-nightly-compiler-probes.md):
+The project builds on the pinned nightly since 2026-12-19 (phase 1 of the
+[Capability Redesign](../project/capability-redesign.md)). `core` had 88 errors
+([N2](../../raw/scala/2026-12-19-nightly-compiler-probes.md)). New rules and their fixes
+([P2–P6](../../raw/scala/2026-12-19-nightly-port-of-core.md)):
 
-- `core` does **not** compile: 88 errors (86 in `Engine.scala`, 2 in `Model.scala`). Main
-  cause: "update classes": an inner class or lambda of a `Mutable` class is read-only toward its
-  owner unless it is an `update class` (57 errors in `Scheduler.Ctx`/`HandlerCtx`); a plain
-  `private def` that writes an `Array` field is now rejected (16); arrays with a `.rd` capture
-  do not pass to pure `Array` parameters (`toVector`, `forall(done)`; 10).
-- Fixed: lambdas over read-only `Mutable` elements (`runs.map(_.peek)`, `opt.map(...)`)
-  compile. So the E78 reason to keep `FederateLink.scala` unchecked may be gone (not retried:
-  `core` must compile first).
+| Rule (nightly) | Errors | Fix |
+|---|---|---|
+| An inner class charges its reads of the outer `Mutable` object to its own capture set; a `SharedCapability` class cannot capture a `Mutable` one, not even `.rd` | 57 | `Ctx`, `HandlerCtx` moved to the companion `object Scheduler`, with a read-only view parameter `s: Scheduler^{}` and `import s.*`. `update class` does not help (same errors, and creating one needs an update method) |
+| A plain method cannot write an `Array` field (3.10.1 allowed it) | 16 | 9 more `private[Scheduler] update def`s (62 in all) |
+| `ArrayOps` and `wrap*Array` take a pure `Array`; a field (`^{f.rd}`) or a local array written in a lambda does not conform | 10 | index lambdas: `filterNot(done(_))`, `Vector.tabulate(n)(m(_))`, `(0 until n).foreach` |
+| `sortBy` takes a pure function | 3 | `map(order).sorted.map(_._2)`; key the pairs first |
+| `inline` arguments are separation-checked against the signature | 10 | `locked(inline body: BitSet ->{this} A)`, `extra: ReactionInfo ->{this.rd} Boolean` |
+
+- `Scheduler^{}` is a read-only view: no update method, no array write
+  ("Cannot call update method ... since its capture set {} is read-only"). It is made once, in
+  the constructor, where `this` is exclusive: `private val view: Scheduler^{} =
+  this.unsafeAssumePure`. In a plain method `this.unsafeAssumePure` fails (it wants an exclusive
+  argument).
+- Lambdas over read-only `Mutable` elements compile now (probe C2). `FederateLink.scala` was
+  tried again and reverted ([P10](../../raw/scala/2026-12-19-nightly-port-of-core.md)): it is a
+  lock-guarded object of several threads, and checking it needs at least three new hatches for no
+  rule the compiler could enforce.
 - Unchanged: storing a read-only parameter in a field still needs the capset variable; `set` of a
   local mutable array is still not checked.
 
@@ -95,15 +113,17 @@ From [N2, N6, N7](../../raw/scala/2026-12-19-nightly-compiler-probes.md):
 | `modules/core/src/reactors/Dag.scala` (`Dag`, `DagDelta`) | separation checking | immutable: no `var` field compiles ([E72](../../raw/scala/2026-12-19-engine-separation-checking.md)) |
 | `modules/core/src/reactors/LevelPool.scala` (`LevelPool`, `LevelPool.Job`) | `LevelPool extends caps.Mutable` | helper threads hold `Runnable^{this.rd}`: they cannot change `est`, `woken`, `current`, nor wake helpers; `planned` and `linger` are read-only. Hatch: `Job.f` untracked ([E74](../../raw/scala/2026-12-19-engine-separation-checking.md)) |
 
-| `modules/core/src/reactors/Engine.scala` (`Program`, `Coordinator`, `Scheduler`, `Scheduler.Priority`) | all four `extends caps.Mutable`, 53 `update def`s | the coordinator holds read-only scheduler views (`runs`): it can only call their thread-safe methods; cross-thread methods (`wakeUnsafe`, `onWake`, `enqueuePhysical`, `settle`, ...) are read-only; a reaction context and a watchdog handler context cannot change the scheduler: their effects are data (`After`, `HandlerOp`) that the driver runs ([E79](../../raw/scala/2026-12-19-engine-separation-checking.md)) |
+| `modules/core/src/reactors/Engine.scala` (`Program`, `Coordinator`, `Scheduler`, `Scheduler.Priority`) | all four `extends caps.Mutable`, 62 `update def`s (53 on 3.10.1) | the coordinator holds read-only scheduler views (`runs`): it can only call their thread-safe methods; cross-thread methods (`wakeUnsafe`, `onWake`, `enqueuePhysical`, `settle`, ...) are read-only; a reaction context and a watchdog handler context cannot change the scheduler: their effects are data (`After`, `HandlerOp`) that the driver runs ([E79](../../raw/scala/2026-12-19-engine-separation-checking.md)) |
 
 The first pass over `Engine.scala` gave 98 errors ([E73](../../raw/scala/2026-12-19-engine-separation-checking.md)).
 
 Escape hatches left in `Engine.scala`, each with a comment: `Scheduler.coord` and the `Buffer`
 and `HandlerCtx` `var`s are `@caps.unsafe.untrackedCaptures` (a shared reaction context cannot
 reach a tracked exclusive field); `unsafeAssumePure` at the DSL boundary (`FederateLink.attach`,
-the physical handle, the `Body.Pure` view), whose signatures belong to other files.
-`FederateLink.scala` stays unchecked ([E78](../../raw/scala/2026-12-19-engine-separation-checking.md)).
+the physical handle, the `Body.Pure` view), whose signatures belong to other files; since the
+nightly also `Scheduler.view` (the contexts' read-only view, above).
+`FederateLink.scala` stays unchecked ([E78](../../raw/scala/2026-12-19-engine-separation-checking.md),
+[P10](../../raw/scala/2026-12-19-nightly-port-of-core.md)).
 
 ## Counts (comment-free code, base 3c0d2df vs this branch)
 
