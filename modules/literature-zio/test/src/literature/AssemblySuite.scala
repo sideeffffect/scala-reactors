@@ -1,6 +1,7 @@
 package literature
 
 import reactors.*
+import reactors.cap.Program
 
 /** Every example program assembles with no errors and no warnings. A width mismatch is a warning
   * (as in lfc): its extra channels stay unconnected. `Assembly.of` fails on any warning not
@@ -8,7 +9,7 @@ import reactors.*
   */
 class AssemblySuite extends munit.FunSuite:
 
-  private val programs: Vector[(String, () => Reactor)] = Vector(
+  private val programs: Vector[(String, () => Any)] = Vector(
     "relay.Composite" -> (() => relay.Composite()),
     "relay.SwappedComposite" -> (() => relay.SwappedComposite()),
     "bank.Simple" -> (() => bank.Simple()),
@@ -34,23 +35,15 @@ class AssemblySuite extends munit.FunSuite:
 
   programs.foreach { (name, make) =>
     test(s"$name assembles without warnings") {
-      assertEquals(Assembly.of(make()).warnings, Vector.empty[AssemblyWarning])
+      assertEquals(Assembly.of(Program.coreOf(make())).warnings, Vector.empty[AssemblyWarning])
     }
   }
 
   test("a width mismatch fails assembly") {
-    final class Pair extends Reactor:
-      val out = multiOutput[Int](2)
-    final class Triple extends Reactor:
-      val in = multiInput[Int](3)
-    final class Main extends Reactor:
-      val p = child(Pair())
-      val t = child(Triple())
-      connect(p.out, t.in)
-    assertEquals(Assembly.lenient(Main()).warnings.size, 1)
-    intercept[AssemblyError](Assembly.of(Main()))
+    assertEquals(Assembly.lenient(Program.coreOf(WidthMismatch.Main())).warnings.size, 1)
+    intercept[AssemblyError](Assembly.of(Program.coreOf(WidthMismatch.Main())))
   }
 
   test("the causality loop does not assemble") {
-    intercept[AssemblyError](Assembly.of(causality.loop))
+    intercept[AssemblyError](Assembly.of(Program.coreOf(causality.loop)))
   }

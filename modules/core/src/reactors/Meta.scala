@@ -175,8 +175,11 @@ private object PortSelect:
           case s @ Select(id: Ident, name) if id.name == p.name => (name, s.tpe.widen)
           case _                                                => fail
       case _ => fail
-    val kind = if input then "reactors.cap.Input" else "reactors.cap.Output"
-    val elem = tpe.baseClasses.find(_.fullName == kind) match
+    // A port or a multiport (a bank of multiports, LF `b.in` of `input[n] in`).
+    val kinds =
+      if input then Set("reactors.cap.Input", "reactors.cap.MultiInput")
+      else Set("reactors.cap.Output", "reactors.cap.MultiOutput")
+    val elem = tpe.baseClasses.find(c => kinds(c.fullName)) match
       case Some(c) =>
         tpe.baseType(c) match
           case AppliedType(_, List(t)) => t

@@ -280,8 +280,15 @@ object Assembly:
 
   def elementChain(e: Element): List[Mode] = e.mode.toList ++ reactorChain(e.owner)
 
-  /** Nodes (reactions weigh 1, ports 0) and edges that one reactor adds to the precedence DAG. */
-  final case class Contribution(nodes: Map[AnyRef, Int], edges: Set[(AnyRef, AnyRef)])
+  /** Nodes (reactions weigh 1, ports 0) and edges that one reactor adds to the precedence DAG.
+    * `relaxed`: priority edges left out because the two reactions may reorder (see [[Footprint]]);
+    * they still count for causality loops, as in lfc.
+    */
+  final case class Contribution(
+      nodes: Map[AnyRef, Int],
+      edges: Set[(AnyRef, AnyRef)],
+      relaxed: Set[(AnyRef, AnyRef)] = Set.empty
+  )
 
   /** Last mutation (by priority) of the nearest ancestor of `r` that has mutations. */
   private def nearestMutation(r: Reactor): Option[Reaction] =
@@ -335,14 +342,18 @@ object Assembly:
       case (Some(x), Some(y)) => x ne y
       case _                  => false
     // Reactions of one reactor run in declaration order, unless their footprints are separate
-    // (then the order is not observable and they may share a level).
+    // (then the order is not observable and they may share a level). A left-out edge still
+    // counts for causality loops.
+    val relaxed = Set.newBuilder[(AnyRef, AnyRef)]
     for
       i <- g.indices
       j <- (i + 1) until g.size
-      if !differentModes(g(i), g(j)) && !Footprint.mayReorder(g(i), g(j))
-    do e += (g(i) -> g(j))
+      if !differentModes(g(i), g(j))
+    do
+      if Footprint.mayReorder(g(i), g(j)) then relaxed += (g(i) -> g(j))
+      else e += (g(i) -> g(j))
     nearestMutation(r).foreach(m => reactions.foreach(x => e += (m -> x)))
-    Contribution(nodes, e.result())
+    Contribution(nodes, e.result(), relaxed.result())
 
   /** The engine runs a level in parallel: no two reactions of one level may interfere (see
     * [[Footprint]]), except reactions of different modes of one reactor (never active together). A
@@ -872,19 +883,26 @@ object Assembly:
           }.toSet
         )
         old.dag.update(delta)
+    def loop(left: Set[AnyRef], es: Vector[(AnyRef, AnyRef)]): Nothing =
+      val leftR = pres.filter(p => left.contains(p.reaction))
+      val order = leftR.map(p => (p.reaction: AnyRef) -> p.order).toMap
+      val succR = contract(left.contains, es)
+      val cyc = findCycle(
+        leftR.map(_.order).toSet,
+        i => succR.getOrElse(pres(i).reaction, Set.empty).flatMap(order.get)
+      )
+      throw AssemblyError(Vector(s"causality loop: ${cyc.map(pres(_).reaction).mkString(" -> ")}"))
     val dag = dagResult match
       case Right(d)   => d
-      case Left(left) =>
-        val leftR = pres.filter(p => left.contains(p.reaction))
-        val order = leftR.map(p => (p.reaction: AnyRef) -> p.order).toMap
-        val succR = contract(left.contains, allEdges)
-        val cyc = findCycle(
-          leftR.map(_.order).toSet,
-          i => succR.getOrElse(pres(i).reaction, Set.empty).flatMap(order.get)
-        )
-        throw AssemblyError(
-          Vector(s"causality loop: ${cyc.map(pres(_).reaction).mkString(" -> ")}")
-        )
+      case Left(left) => loop(left.toSet, allEdges)
+    // The full priority order of LF (lfc rejects a loop through it), with the relaxed edges.
+    val relaxedEdges = contrib.valuesIterator.flatMap(_.relaxed).toVector
+    if relaxedEdges.nonEmpty then
+      val full = allEdges ++ relaxedEdges
+      Dag
+        .build(contrib.valuesIterator.flatMap(_.nodes).toMap, full)
+        .left
+        .foreach(l => loop(l.toSet, full))
 
     // Deadline inference: minimum over downstream reactions.
     val inferredBy = inferDeadlines(dag)

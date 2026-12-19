@@ -1,7 +1,7 @@
 # Level-Parallel Assembly from Declared Footprints
 
 > Sources: first-hand implementation in scala-reactors (phase 2b of the capability redesign), Scala nightly 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY, 2026-12-19; System Capybara (arXiv 2607.09383), theorem 5.7
-> Raw: [Phase 2b probes and compiler findings](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [System Capybara](../../raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md)
+> Raw: [Phase 2b probes and compiler findings](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port](../../raw/scala/2026-12-19-phase3-port.md); [System Capybara](../../raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md)
 
 ## Overview
 
@@ -36,7 +36,11 @@ their footprints are separate (no write of one in the reads or writes of the oth
 `modules/core/src/reactors/Assembly.scala`:
 
 1. `contribution`: the order edge between two reactions of one reactor is added only if they are
-   in the same mode and `!Footprint.mayReorder(a, b)`.
+   in the same mode and `!Footprint.mayReorder(a, b)`. A left-out edge goes into
+   `Contribution.relaxed`: causality loops are checked on the graph with these edges (the full LF
+   priority order, as lfc), levels on the graph without them (phase 3: the handbook's causality
+   loop was accepted before this fix; see the
+   [phase 3 raw file](../../raw/scala/2026-12-19-phase3-port.md)).
 2. `par` groups: each overlapping pair inside one `(owner, parGroup)` is an error "par: a and b
    are not separate (both use ...); compile with separationChecking". This is the backstop when
    the user file has no separation checking.

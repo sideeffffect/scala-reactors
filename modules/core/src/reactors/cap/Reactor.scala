@@ -379,7 +379,7 @@ abstract class Reactor(mkCore: () -> ShellOps = Reactor.plain) extends caps.Muta
   /** An outside source of events for physical action `a`: at startup, `start` runs once on its
     * own daemon thread, outside every reaction, and schedules `a` through the handle.
     */
-  protected def physicalSource[T](a: PhysicalAction[T]^{})(start: PhysicalHandle[T] -> Unit): Unit =
+  protected def physicalSource[T](a: PhysicalAction[T])(start: PhysicalHandle[T] -> Unit): Unit =
     val ac = a.core
     val run: ReactionContext -> Unit = c =>
       val h = c.physicalHandle(ac)
@@ -453,3 +453,9 @@ object Program:
   def coreOf(x: Any): reactors.Reactor = x match
     case r: reactors.Reactor => r
     case r                   => r.asInstanceOf[Reactor^{}].core
+
+  /** The engine action of a physical action, for a driver outside the program (`Running.schedule`
+    * of a runtime). Read-only: the driver schedules it from outside; reactions still need it as an
+    * effect.
+    */
+  def actionOf[T](a: PhysicalAction[T]): reactors.Action[T] = a.core

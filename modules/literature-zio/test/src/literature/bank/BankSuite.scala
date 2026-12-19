@@ -1,7 +1,9 @@
 package literature.bank
 
+import language.experimental.captureChecking
+
 import literature.Run
-import reactors.*
+import reactors.cap.*
 
 class BankSuite extends munit.FunSuite:
 
@@ -30,10 +32,10 @@ class BankSuite extends munit.FunSuite:
   test("the outcome does not depend on physical time: real time gives the same trace") {
     // Scaled down: the same program with milliseconds instead of seconds.
     final class Small extends Reactor:
-      val userA = child(User(10.ms, 20.0))
-      val userB = child(User(20.ms, -10.0))
-      val proxy = child(ProxyDelay(20.ms))
-      val account = child(Account())
+      val userA: User^ = child(User(10.ms, 20.0))
+      val userB: User^ = child(User(20.ms, -10.0))
+      val proxy: ProxyDelay^ = child(ProxyDelay(20.ms))
+      val account: Account^ = child(Account())
       connect(userA.out, proxy.in)
       connect(proxy.out, account.fromA)
       connect(userB.out, account.fromB)

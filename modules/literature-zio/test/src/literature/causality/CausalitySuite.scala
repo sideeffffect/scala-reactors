@@ -2,11 +2,12 @@ package literature.causality
 
 import literature.Run
 import reactors.*
+import reactors.cap.Program
 
 class CausalitySuite extends munit.FunSuite:
 
   test("the cycle is a causality loop: assembly rejects it before it runs") {
-    val e = intercept[AssemblyError](Assembly.of(loop))
+    val e = intercept[AssemblyError](Assembly.of(Program.coreOf(loop)))
     val path = "main.a.reaction_1 -> main.b.reaction_1 -> main.b.reaction_2 -> main.a.reaction_1"
     assert(e.getMessage.contains(s"causality loop: $path"), e.getMessage)
   }

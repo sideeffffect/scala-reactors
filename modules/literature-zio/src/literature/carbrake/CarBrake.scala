@@ -1,7 +1,9 @@
 package literature.carbrake
 
+import language.experimental.captureChecking
+
 import literature.Run
-import reactors.*
+import reactors.cap.*
 
 /* LF playground `car-brake/` (CarBrake.lf, CarBrake2.lf, CarBrake3.lf; Christian Menard, Edward A.
  * Lee); Lee et al., "Consistency vs. Availability in Distributed Cyber-Physical Systems", TECS
@@ -26,27 +28,27 @@ object Timing:
 
 /** A frame every `framePeriod` from `firstFrame` (source: 33 ms from 20 ms). */
 final class Camera(tm: Timing) extends Reactor:
-  val frame = output[Boolean]
-  val t = timer(tm.firstFrame, tm.framePeriod)
+  val frame: Output[Boolean]^ = output[Boolean]
+  val t: Timer^ = timer(tm.firstFrame, tm.framePeriod)
   reaction(t).effects(frame)(frame.set(true))
 
 /** Analyses each frame for `analysis` of physical time (source: 10 ms); asks to brake on every
   * tenth frame.
   */
 final class BrakingAssistant(tm: Timing) extends Reactor:
-  val frame = input[Boolean]
-  val triggerBrake = output[Boolean]
-  val counter = state(0)
-  reaction(frame).effects(triggerBrake).withPhysicalTime {
+  val frame: Input[Boolean]^ = input[Boolean]
+  val triggerBrake: Output[Boolean]^ = output[Boolean]
+  val counter: State.Of[Int, this.type]^ = state(0)
+  reaction(frame).effects(triggerBrake).writes(counter).withPhysicalTime {
     sleep(tm.analysis)
     if counter.get % 10 == 0 then triggerBrake.set(true)
     counter.update(_ + 1)
   }
 
 final class Vision(tm: Timing) extends Reactor:
-  val triggerBrake = output[Boolean]
-  val camera = child(Camera(tm))
-  val assistant = child(BrakingAssistant(tm))
+  val triggerBrake: Output[Boolean]^ = output[Boolean]
+  val camera: Camera^ = child(Camera(tm))
+  val assistant: BrakingAssistant^ = child(BrakingAssistant(tm))
   connect(camera.frame, assistant.frame)
   connect(assistant.triggerBrake, triggerBrake)
 
@@ -54,9 +56,9 @@ final class Vision(tm: Timing) extends Reactor:
   * pedal at the physical times `presses` after the start: the physical action gets those tags.
   */
 final class Braking(presses: Vector[Duration], tm: Timing) extends Reactor:
-  val brakeAssistant = input[Boolean]
-  val log = output[String]
-  val pedal = physicalAction[Unit]()
+  val brakeAssistant: Input[Boolean]^ = input[Boolean]
+  val log: Output[String]^ = output[String]
+  val pedal: PhysicalAction[Unit]^ = physicalAction[Unit]()
   // The library runs this on a daemon thread at startup.
   physicalSource(pedal) { h =>
     presses.foreach { p =>
@@ -89,8 +91,8 @@ enum Wiring:
 
 final class CarBrake(wiring: Wiring, presses: Vector[Duration], tm: Timing = Timing.source)
     extends Federation:
-  val braking = federate(Braking(presses, tm))
-  val vision = federate(Vision(tm))
+  val braking: Federate[Braking] = federate[Braking](Braking(presses, tm))
+  val vision: Federate[Vision] = federate[Vision](Vision(tm))
   wiring match
     case Wiring.Logical  => link(vision.out(_.triggerBrake), braking.in(_.brakeAssistant))
     case Wiring.Physical => linkPhysical(vision.out(_.triggerBrake), braking.in(_.brakeAssistant))

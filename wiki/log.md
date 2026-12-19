@@ -1229,3 +1229,11 @@
 
 ## [2026-12-19] lint | phase 3 step 2
 - Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: new rows link the raw file; `library` module goes into `wiki/scala/project-setup.md` in step 6 with the other module changes.
+
+## [2026-12-19] learn | phase 3 step 3a: literature-zio on the capability DSL
+- All literature programs and tests are cap code. New `Program.actionOf` (driver access to a physical action); `physicalSource` takes a read-only action; bank selectors accept multiports.
+- Semantic fix: relaxed priority edges (level-parallel assembly) still count for causality loops (`Contribution.relaxed`); the handbook's causality loop is rejected again, as by lfc. `wiki/scheduling/level-parallel-footprints.md` updated.
+- Checks: `./mill clean`, `./mill __.reformat`, `./mill __.checkFormat`, `./mill -k __.test`: munit 277 tests, 1 failed (CarBrakeSuite, known flaky; 2 of 2 passes alone), 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 3a
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: level-parallel article links the phase 3 raw file; no contradiction with the capability-DSL article.
