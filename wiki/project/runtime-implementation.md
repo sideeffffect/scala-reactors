@@ -311,6 +311,9 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
 
 ## Benchmarks (2026-12-06)
 
+Before/after of the capability redesign (2026-12-20, new `QuadBench`):
+[Capability Redesign Benchmarks](../scheduling/capability-redesign-benchmarks.md).
+
 JMH via Mill's contrib plugin (`mill-contrib-jmh`, JMH 1.37): module `bench`
 (`modules/bench/src/reactors/bench/`). Run `./mill bench.runJmh` (all) or
 `./mill bench.runJmh -f 1 'ReactionBench.typelevel'` (JMH options and a regex go straight after

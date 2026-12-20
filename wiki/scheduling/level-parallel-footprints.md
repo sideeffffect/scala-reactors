@@ -69,6 +69,9 @@ their footprints are separate (no write of one in the reads or writes of the oth
   on Typelevel, zio-blocks and `CapRun`, with 1 and 4 workers.
 - Perf smoke, 16 cores, `Quad(2_000_000)`, 201 tags: workers=1 ≈ 2550 ms, workers=4 ≈ 655 ms on
   both runtimes (3.9x). Command in the [raw file](../../raw/scala/2026-12-19-phase2b-cap-dsl.md).
+- JMH `QuadBench` (2026-12-20, 4 reactions of ~20 µs in one reactor, 100 tags): 4 workers 3.0×
+  (Typelevel) and 2.9× (zio) faster than 1; origin/main gave no speed-up (4 levels). Details:
+  [Capability Redesign Benchmarks](capability-redesign-benchmarks.md).
 
 ## Limits
 
@@ -79,6 +82,7 @@ their footprints are separate (no write of one in the reads or writes of the oth
 
 ## See Also
 
+- [Capability Redesign Benchmarks](capability-redesign-benchmarks.md)
 - [LF Schedulers](lf-schedulers.md)
 - [The Capability DSL](../scala/capability-dsl.md)
 - [Separation Checking in the Engine](../scala/engine-separation-checking.md)

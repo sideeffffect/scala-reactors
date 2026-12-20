@@ -1282,3 +1282,13 @@
 
 ## [2026-12-20] lint | phase 4
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: searched `setMode`, `watchdog(d, a)`, `State[Int]^ = state`, "pure `Mutation` value" in wiki and docs; phase-4 rules named in wiki exist in `specs/`; the new raw file is cited by three articles.
+
+## [2026-12-20] learn | phase 5: JMH before/after of the capability redesign
+- Raw: `raw/scala/2026-12-20-phase5-jmh-before-after.md` (trees, machine, load log, commands, full JMH tables of 24 runs).
+- New: scheduling/capability-redesign-benchmarks (before/after/delta table, `QuadBench`, attribution with midpoints 74e2bcf and 1447c2a, causes, typelevelVirtual verdict, caveats).
+- Code: `modules/bench/src/reactors/bench/QuadBench.scala`, `QuadReactor.scala` (level parallelism inside one reactor).
+- Updated: capability-redesign (phase 5 done, all phases done), level-parallel-footprints (JMH evidence), runtime-implementation (link), index.
+- Checks: `./mill clean`, reformat, checkFormat, `./mill __.test`: 244 munit tests, 0 failed.
+
+## [2026-12-20] lint | phase 5
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the 2026-12-19 "typelevelVirtual 0–15 % slower" note (engine-separation raw) is answered by the new article (refuted); no wiki page repeated it as a fact. "LiveContext wrapper removed" is true only against M1/M2, not against origin/main (which never had it); the article says so. New article has inbound links from three articles and the index.
