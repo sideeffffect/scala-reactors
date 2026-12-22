@@ -1018,3 +1018,12 @@
 
 ## [2026-12-19] lint | warnings stages, literature-zio, dotty-cps-async pin
 - Script: `python3 scripts/wiki-lint.py`. Heuristic on the 11 commits after bb6e98b: ZIO Blocks Gotchas still said `runtime-zio` pins dotty-cps-async 1.4.2; fixed (pin removed 2026-12-19, snapshot `0.0.58+20-8bbf3635` brings it via #2095). Literature Examples table: all 13 packages and main symbols exist. Fail on Warning: all rule names are in `specs/`. New raw files are all cited; Fail on Warning and Literature Examples have inbound links.
+
+## [2026-12-22] learn | Functional DSL and Model: Review and Proposal
+- Owner rule "functional core, no magic" added to `AGENTS.md`/`CLAUDE.md` (Scala rules).
+- Review of `Model.scala` (registration side effects, mutable builders, `inMode`, 12 `var`s in `Reactor`, undo machinery), `Engine.scala` (mutable kernel, 67 `var`s), usage counts (531 `reaction(`, 6 `.pure`).
+- Proposal: immutable definitions with abstract members, pure bodies, elaboration to an immutable instance tree, mutations return new structure, mutable kernel only; migration stack; open decisions D1–D5.
+- Updated: [Runtime Implementation](project/runtime-implementation.md) links the proposal.
+
+## [2026-12-22] lint | functional DSL proposal
+- Script: `python3 scripts/wiki-lint.py`: 0 errors. Heuristic: new article has inbound links (index, Runtime Implementation, Literature Examples); claims checked against code at 3199e11 (`Reactor.addReaction`, 12 `var`s, `Effects.stop`, 132 `.lf` files, Scala 3.10.1 has `-Wsafe-init`); no contradiction with [Design Options](project/scala-design-options.md) (it already named the pure form primary).
