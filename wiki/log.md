@@ -1027,3 +1027,13 @@
 
 ## [2026-12-22] lint | functional DSL proposal
 - Script: `python3 scripts/wiki-lint.py`: 0 errors. Heuristic: new article has inbound links (index, Runtime Implementation, Literature Examples); claims checked against code at 3199e11 (`Reactor.addReaction`, 12 `var`s, `Effects.stop`, 132 `.lf` files, Scala 3.10.1 has `-Wsafe-init`); no contradiction with [Design Options](project/scala-design-options.md) (it already named the pure form primary).
+
+## [2026-12-22] ingest | Scala 3 Reference: Programmatic Structural Types
+- Raw: `raw/scala/scala3-ref-structural-types.md`. Compiled into [Scala 3 Features for a Reactor DSL](scala/scala3-features-for-reactor-dsl.md) (type member gotchas, `Selectable` vs `reflectiveSelectable`).
+
+## [2026-12-22] learn | Functional DSL: owner interview
+- Owner decisions D1–D9 in [Functional DSL and Model](project/functional-dsl-proposal.md): explicit element lists; `Child` wrapper, `x(_.dbl)`; pure bodies everywhere incl. LF (explicit lambda), no escape hatch, physical sources as data, `sleep` dropped; one state `S` per reactor as an abstract bounded type member over a `Selectable` record; `Rec.of` macro; mode `onReset: S => S`; run-time effect check; big-bang migration; kernel: header comments, no mutable public types.
+- Experiments: overriding a concrete type member fails; diamond with structural bounds works; JMH (`scala-cli --power run --jmh Bench.scala`, JMH 1.37, JDK 17): nominal 7.0, `Selectable` 31.4, `reflectiveSelectable` 1277.6 ns/op.
+
+## [2026-12-22] lint | functional DSL decisions
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: proposal status and index row match the decisions; open-decision list replaced by a decision table; Literature Examples and Runtime Implementation still describe today's DSL, which is correct until the migration lands; new raw file is cited.
