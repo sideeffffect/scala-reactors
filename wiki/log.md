@@ -1043,3 +1043,9 @@
 
 ## [2026-12-22] lint | type parameter vs type member
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: P2 and the decision table agree (D4 still says type member; the new subsection says a parameter means switching to nominal state).
+
+## [2026-12-22] learn | D4c: keep the type member
+- Owner keeps `type S` (abstract member) with the `Selectable` record; type parameter rejected. Recorded in [Functional DSL and Model](project/functional-dsl-proposal.md).
+
+## [2026-12-22] lint | D4c
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: decision table, P2 subsection and index row agree.
