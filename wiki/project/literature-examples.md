@@ -85,7 +85,6 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
 ## See Also
 
 - [Runtime Implementation](runtime-implementation.md)
-- [Functional DSL and Model: Review and Proposal](functional-dsl-proposal.md): the relay example shows the registration style the review criticizes
 - [Federation Implementation](federation-implementation.md)
 - [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md)
 - [Scala Project Setup](../scala/project-setup.md)
