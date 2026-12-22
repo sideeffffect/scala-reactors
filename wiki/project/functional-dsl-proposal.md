@@ -249,7 +249,8 @@ parameter must be a **concrete** type there, and a member may stay abstract.
   bound, the final class must name a concrete type, which rules out the `Selectable` record.
 
 So the type parameter goes with the nominal state (7 ns per update), and the type member goes
-with the `Selectable` record (31 ns). They are one decision, not two.
+with the `Selectable` record (31 ns). They are one decision, not two. Owner decision
+(2026-12-22): keep the type member and the record (D4c).
 
 ### P3. Reaction bodies are pure; no escape hatch
 
@@ -328,6 +329,7 @@ leaves the examples that use it. Step definitions in
 | D4 | State shape | One `S` per reactor: abstract type member, structural bound, `Selectable` record (benchmark above); mode reset is `onReset: S => S` |
 | D4a | `initial` safety | Inline macro `Rec.of[S](...)` checks the fields at compile time |
 | D4b | Inheritance of state | Bounds intersect; no projection code |
+| D4c | Type parameter `Reactor[S]` instead of the member | Rejected 2026-12-22: it needs a concrete `S` in the final class, so only a nominal state; owner keeps the member and the `Selectable` record |
 | D5 | Typed effects | Run-time check now; a typed layer later |
 | D6 | Escape hatch | None: everything pure; physical sources are data; `sleep` dropped |
 | D7 | Body result | `(S, Effects)` pair |
