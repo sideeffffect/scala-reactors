@@ -93,6 +93,8 @@ are ported and deleted.
 - Each reaction body keeps its **source text** (macro `SourceText.of`) for Scala→LF export.
 - `Duration` is an opaque `Long` (ns) with `10.ms`, `1.sec`, ...; `Tag(time, microstep)`.
 - After construction the reactor is **sealed**; builders then throw `ReactorError`.
+- Review 2026-12-22: the registration style breaks the rule "functional core, no magic"; see
+  [Functional DSL and Model: Review and Proposal](functional-dsl-proposal.md).
 
 ## Assembly (`modules/core/src/reactors/Assembly.scala`)
 
