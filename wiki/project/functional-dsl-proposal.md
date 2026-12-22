@@ -231,6 +231,26 @@ Choice: **`Selectable`**, about 40 times faster than `reflectiveSelectable` (Jav
 call). It costs about 24 ns per update more than the nominal form. If that shows up in `bench`,
 `Rec` can use an array with field indexes fixed by `Rec.of`; the API stays the same.
 
+#### Type parameter instead of type member? (checked 2026-12-22)
+
+`trait Reactor[S]` with bounded parameters (`trait B.Body[S <: A.Shape[S] & B.Shape[S]] extends
+A.Body[S]`) handles the diamond the same way. The difference is at the final class: a type
+parameter must be a **concrete** type there, and a member may stay abstract.
+
+- With the `Selectable` record there is no legal concrete `S`. `type DS = Rec { ...: DS }` is an
+  illegal cyclic reference. `Rec { def withCount(c: Int): this.type }` gives "self reference in
+  refinement is deprecated" (an error under `-Werror`), and `this.type` would be a lie: `withX`
+  returns a new object.
+- With a nominal state (`trait St[Self]` per base, a generated `case class DState`), the type
+  parameter works (`final class D extends B.Body[DState], C.Body[DState]`; prototype prints
+  `DState(1,1,1)`).
+- Pros of the parameter: `S` is visible in the type (`Reactor[DState]`, `Child[Reactor[?]]`),
+  no path-dependent types (`r.S`), simpler error messages. Cons: every `Body` trait repeats the
+  bound, the final class must name a concrete type, which rules out the `Selectable` record.
+
+So the type parameter goes with the nominal state (7 ns per update), and the type member goes
+with the `Selectable` record (31 ns). They are one decision, not two.
+
 ### P3. Reaction bodies are pure; no escape hatch
 
 The only body form is `(S, View) => (S, Effects)` (owner decision: everything pure). It reads a

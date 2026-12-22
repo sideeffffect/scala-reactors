@@ -1037,3 +1037,9 @@
 
 ## [2026-12-22] lint | functional DSL decisions
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: proposal status and index row match the decisions; open-decision list replaced by a decision table; Literature Examples and Runtime Implementation still describe today's DSL, which is correct until the migration lands; new raw file is cited.
+
+## [2026-12-22] learn | Reactor state: type parameter vs type member
+- Prototypes (Scala 3.10.1, `-Werror -Wsafe-init`): `Reactor[S]` with bounded parameters works for the diamond with a nominal case-class state; with the `Selectable` record the final class has no legal concrete `S` (cyclic alias; self reference in refinement deprecated). Recorded in [Functional DSL and Model](project/functional-dsl-proposal.md) P2 and [Scala 3 Features for a Reactor DSL](scala/scala3-features-for-reactor-dsl.md).
+
+## [2026-12-22] lint | type parameter vs type member
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: P2 and the decision table agree (D4 still says type member; the new subsection says a parameter means switching to nominal state).

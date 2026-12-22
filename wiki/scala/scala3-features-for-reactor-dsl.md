@@ -94,6 +94,9 @@ this.reactionN((in = in), (out = out, log = log)) { (t, e) =>
 - An F-bounded abstract member works (`type S <: Rec { def withCount(c: Int): S }`), but the
   same refinement as a concrete alias (`type S = Rec { ...: S }`) is an "illegal cyclic type
   reference". A final class may leave `S` abstract.
+- A refinement cannot name itself: `Rec { self => ... }` does not parse, and `this.type` in a
+  refinement is "self reference in refinement is deprecated" (an error under `-Werror`). So an
+  F-bounded structural type has no concrete name; only an abstract type member can stand for it.
 - Named tuples cannot meet a refinement with methods (`withX`), so they cannot serve as an
   updatable structural state.
 
