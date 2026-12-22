@@ -1,11 +1,11 @@
 # Functional DSL and Model: Review and Proposal
 
-> Sources: Project owner, 2026-12-22 (review request and the rule "functional core, no magic"); first-hand review of `modules/core/src/reactors/Model.scala`, `Context.scala`, `Engine.scala`, `Assembly.scala` and `modules/literature-zio/src/literature/relay/Relay.scala` at commit 3199e11, 2026-12-22
+> Sources: Project owner, 2026-12-22 (review request, the rule "functional core, no magic", interview answers); first-hand review of `modules/core/src/reactors/Model.scala`, `Context.scala`, `Engine.scala`, `Assembly.scala` and `modules/literature-zio/src/literature/relay/Relay.scala` at commit 3199e11, 2026-12-22; prototypes and JMH benchmark run with scala-cli, 2026-12-22
 > Raw: none (code review and owner request)
 
 ## Overview
 
-Status: **draft proposal, not decided, not implemented** (2026-12-22).
+Status: **owner decisions taken (2026-12-22, see "Owner decisions"); not implemented.**
 
 The owner asked for a critical review of the DSL and the model. The trigger was the statement
 `reaction(dbl)(count.update(_ * 2))` in a class body: a `Unit`-looking expression whose only
@@ -94,61 +94,65 @@ buffers are not hot and can become folds.
 
 Elements are plain values. A `val` creates a value and registers nothing. The reactor exposes
 its content by **overriding members** of the base trait. Order inside a `Vector` is explicit
-and is the semantics (reaction priority, connection order).
+and is the semantics (reaction priority, connection order). Every element kind has an explicit
+list (owner decision D1): elaboration fails if a reaction or connection uses an element that is
+not listed.
 
 ```scala
 trait Reactor:
+  type S <: Rec                      // state, see P2; stateless default: Rec.of[Rec]()
+  def initial: S
   def inputs: Vector[InputSet[?]] = Vector.empty
   def outputs: Vector[OutputSet[?]] = Vector.empty
-  def states: Vector[State[?]] = Vector.empty
   def timers: Vector[Timer] = Vector.empty
   def actions: Vector[Action[?]] = Vector.empty
   def watchdogs: Vector[Watchdog] = Vector.empty
-  def modes: Vector[Mode] = Vector.empty
-  def children: Vector[Child] = Vector.empty
+  def modes: Vector[Mode[S]] = Vector.empty
+  def children: Vector[Child[?]] = Vector.empty
   def connections: Vector[Connection] = Vector.empty
-  def reactions: Vector[Reaction] = Vector.empty
+  def reactions: Vector[Reaction[S]] = Vector.empty
   def supervisors: Vector[Supervisor] = Vector.empty
 ```
 
 The relay example becomes:
 
 ```scala
+object X:
+  type Shape[S] = Rec { val count: Int; def withCount(c: Int): S }
+
 class X extends Reactor:
+  type S <: X.Shape[S]
+  def initial: S = Rec.of[S](count = 1)
   val dbl = Input[Unit]
   val inc = Input[Int]
   val log = Output[Int]
-  val count = State(1)
 
   override def inputs = Vector(dbl, inc)
   override def outputs = Vector(log)
-  override def states = Vector(count)
   override def reactions = Vector(
-    Reaction(on = Vector(dbl)) { v => count := v(count) * 2 },
-    Reaction(on = Vector(inc), effects = Vector(log)) { v =>
-      val c = v(count) + v.get(inc)
-      (count := c) ++ (log := c)
+    Reaction(on = Vector(dbl)) { (s, v) => (s.withCount(s.count * 2), Effects.none) },
+    Reaction(on = Vector(inc), effects = Vector(log)) { (s, v) =>
+      val c = s.count + v.get(inc)
+      (s.withCount(c), log := c)
     }
   )
 
-/** Inheritance (LF `extends`): the order of the Vector is the priority, so this is visible. */
-final class Reversed extends X:
-  override def reactions = super.reactions.reverse
-
 final class Composite extends Reactor:
-  val x = X()
-  val r = Relay()
-  val y = Y()
-  override def children = Children(x, r, y)
-  override def connections = Vector(y.dbl ~> r.in, r.out ~> x.dbl, y.inc ~> x.inc)
+  type S = Rec
+  def initial = Rec.of[Rec]()
+  val x = Child(X())
+  val r = Child(Relay())
+  val y = Child(Y())
+  override def children = Vector(x, r, y)
+  override def connections = Vector(y(_.dbl) ~> r(_.in), r(_.out) ~> x(_.dbl), y(_.inc) ~> x(_.inc))
 ```
 
 Rules:
 
-- Names come from compile time, as today: `ValName` for `val dbl = Input[Unit]`, and an inline
-  `Children(x, r, y)` that reads the argument identifiers (decision D2). Both are compile-time
-  facts, not run-time effects.
-- Elements carry no owner, parent or path. Identity is the object; elaboration (P3) maps each
+- Names come from compile time, as today: `ValName` for `val dbl = Input[Unit]` and for
+  `val x = Child(X())` (owner decision D2). `x(_.dbl)` selects a typed port of the child and
+  builds the path `x.dbl`. Nothing registers at run time.
+- Elements carry no owner, parent or path. Identity is the object; elaboration (P4) maps each
   object to its path.
 - Members are `def`s, so `super.reactions` works for LF `extends` (Scala forbids `super` on a
   `val`). Elaboration reads each member **once** and keeps the result, so identity is stable.
@@ -158,25 +162,95 @@ Rules:
   returns a mutated `this`.
 - Modes are values and an element names its mode: `Reaction(..., mode = Some(off))`. No
   `inMode` scope. One flat `reactions` vector keeps the priority between modal and non-modal
-  reactions, as LF's lexical order does.
-- LF parameters: a `case class` reactor gets them from its constructor (`productElementNames`);
+  reactions, as LF's lexical order does. A mode carries `onReset: S => S` (default identity),
+  built from LF `reset state` (owner decision).
+- LF parameters: constructor parameters of a `case class` reactor (`productElementNames`);
   defaults' source text via an inline helper. `method` and `preamble` (export only) become a
   member `lfExtras: Vector[LfExtra]`.
 - Enable `-Wsafe-init`. Under `-Werror` it rejects a member that reads a `val` before it is
   initialized, the classic risk of this style.
 
-### P2. Reaction bodies are pure functions
+### P2. State: one immutable structural record per reactor
 
-The default body is `View => Effects`: it reads a snapshot and returns data (`port := v`,
-`state := v`, `action.scheduled(v)`, `mode.reset`, `Effects.stop`). This form exists already
-(`Body.Pure`); P2 makes it the only form in examples, docs and generated code. The engine
-interprets `Effects`; the runtime check "only declared effects" stays.
+Owner decision D4: one state value `S` per reactor, not per-variable handles. A reaction body is
+`(S, View) => (S, Effects)`.
 
-`ReactionContext ?=> Unit` stays only as an argued escape hatch for real side effects that
-cannot be data: `sleep`, handing a `PhysicalHandle` to another thread, physical-time loops.
-Its name says so (for example `Reaction.withContext`). Reading `physicalTime` moves into `View`.
+Two facts shaped the design (both checked with Scala 3.10.1):
 
-### P3. Elaboration: definition tree to immutable instance tree
+- Scala forbids overriding a concrete type member: `class X { type S = (count: Int) }` then
+  `class Y extends X { override type S = (count: Int, extra: Int) }` fails with "type S ...
+  has incompatible type". So no class may fix `S` if a subclass adds state.
+- The LF generator maps LF inheritance (multiple, with diamonds) to `X.Body` traits
+  ([LF Tools](lf-tools.md), "Classes as traits"). A prefix projection of one tuple cannot
+  serve a diamond `D extends B, C`: C's fields are not a prefix.
+
+Design: each `Body` trait keeps `type S` **abstract with an upper bound**: a structural shape
+of the fields it needs, each with a pure `withX` updater. Bounds of several bases intersect.
+Only the final class fixes or further bounds `S`. Parent reactions run unchanged on the larger
+state: there is no projection code (owner chose "automatic projection"; the bound gives it).
+
+```scala
+final class Rec(private val fields: Map[String, Any]) extends Selectable:
+  def selectDynamic(name: String): Any = fields(name)
+  def applyDynamic(name: String)(args: Any*): Any =        // withCount(v) updates "count"
+    val f = name.substring(4)
+    new Rec(fields.updated(Character.toLowerCase(f.charAt(0)).toString + f.substring(1), args.head))
+
+object A:
+  type Shape[S] = Rec { val count: Int; def withCount(c: Int): S }
+  trait Body extends Reactor:
+    type S <: Shape[S]
+object B:
+  type Shape[S] = Rec { val b: Long; def withB(b: Long): S }
+  trait Body extends A.Body:
+    type S <: A.Shape[S] & Shape[S]
+final class D extends B.Body, C.Body:                       // diamond
+  type S <: A.Shape[S] & B.Shape[S] & C.Shape[S]
+  def initial: S = Rec.of[S](count = 0, b = 0L, c = "")
+```
+
+- `Rec.of[S](...)`: an inline macro checks the named arguments against the refinement of `S`
+  (names, types, none missing) at compile time and hides the one cast (owner decision).
+- Named tuples were the first choice; they cannot carry `withX` members, so they cannot meet
+  the bounds.
+- The prototype (`-Werror -Wsafe-init`) ran the diamond: A's reaction once, then B's and C's;
+  final state `count = 1, b = 1, c = "1"`.
+
+Benchmark (owner asked to compare `Selectable` and `reflectiveSelectable` and take the faster).
+Setup: `scala-cli --power run --jmh Bench.scala`, JMH 1.37, Scala 3.10.1, JDK 17, 1 fork,
+warmup 3 × 1 s, measurement 5 × 1 s, average time. One op: read `count`, return
+`withCount(count + 1)` through the abstract bound, 3-field state.
+
+| Variant | ns/op |
+|---|---|
+| Nominal: `trait St[Self]` per base, generated `case class` (baseline) | 7.0 ± 0.3 |
+| `Selectable` record (immutable `Map`, above) | 31.4 ± 2.9 |
+| `reflectiveSelectable` (case class that conforms structurally) | 1277.6 ± 106.9 |
+
+Choice: **`Selectable`**, about 40 times faster than `reflectiveSelectable` (Java reflection per
+call). It costs about 24 ns per update more than the nominal form. If that shows up in `bench`,
+`Rec` can use an array with field indexes fixed by `Rec.of`; the API stays the same.
+
+### P3. Reaction bodies are pure; no escape hatch
+
+The only body form is `(S, View) => (S, Effects)` (owner decision: everything pure). It reads a
+snapshot and returns data (`port := v`, `action.scheduled(v)`, `mode.reset`, `Effects.stop`).
+The engine interprets `Effects`; the run-time check "only declared effects" stays (owner
+decision D5: types later, as a separate layer). `ReactionContext ?=> Unit` and `PhysicalHandle`
+in bodies go away. `physicalTime` moves into `View`.
+
+- **Physical input is data.** A physical action declares its source as a value:
+  `PhysicalAction[Char](source = Source.callback(emit => Terminal.onKey(emit)))` or
+  `Source.stream(...)`. The driver (Typelevel or ZIO) starts it at startup, stops it at shutdown
+  and owns its threads.
+- **`sleep(d)` is dropped.** Examples that need execution time (deadlines, lag) get it from the
+  test platform: a virtual clock advance per reaction.
+- Watchdog handlers are pure bodies too.
+- LF code (owner decision D3): `{= ... =}` bodies in the Scala target are explicit lambdas
+  `(s, v) => ...`; the generator passes them through. The 132 `.lf` files in
+  `modules/examples-common/lf` change.
+
+### P4. Elaboration: definition tree to immutable instance tree
 
 A pure function `Elaborate(main: Reactor): Either[AssemblyError, Instance]` walks the
 definitions once and builds an immutable tree:
@@ -195,7 +269,7 @@ It replaces `adopt`, `instName`, `parentRef`, `bankIdx`, `markFederate`, `seal`.
 reactor object at two places is an elaboration error (a value, not an exception from
 `adopt`). `Assembly` consumes `Instance`, not `Reactor`.
 
-### P4. Mutations and supervision return new structure
+### P5. Mutations and supervision return new structure
 
 A mutation already returns a pure `Mutation` value. Applying it becomes
 `Instance => Either[Rejected, Instance]`. A rejected mutation keeps the old `Instance`. A
@@ -204,53 +278,52 @@ supervisor restart elaborates the child definition again. `restoreDeclared`, `sn
 `Supervisor.added` disappear. The incremental level update
 ([Mutations](../reactors/mutations.md)) keeps working on the `Instance` diff.
 
-### P5. The kernel is the one mutable place, and it says why
+### P6. The kernel is the one mutable place
 
 `Engine` (`Scheduler`, `Buffer`, `Coordinator`), `LevelPool` and the transports keep their
-mutable state. Each mutable class gets a header comment with the argument and the benchmark
-(`bench`, JMH) that backs it. No mutable object crosses the kernel API: drivers see `Instance`,
-`Assembly`, `Effects`, traces. `Assembly` and `Dag` (one-time work) move to folds and immutable
-maps unless a benchmark says otherwise.
+mutable state. Owner requirements: each mutable class has a **header comment** with the reason
+and the invariant that protects it, and **no mutable type is in the public API**: drivers and
+tests see only immutable values (`Instance`, `Assembly`, `Effects`, traces).
 
-## Migration (stack of PRs)
+## Migration
 
-Each step keeps `./mill __.test` green on both families and the features suites.
+Owner decision: **one big change**, not a stack with an adapter. Replace the model,
+elaboration, mutations, supervision, the generator, the exporter, and all hand-written code
+(about 465 `extends Reactor` and 531 `reaction(` sites: tests, feature steps, literature,
+bench) on one branch. Then update [Runtime Implementation](runtime-implementation.md),
+[LF Tools](lf-tools.md) and [Literature Examples](literature-examples.md). Keep the branch
+merged with `main` often; a rewrite script for the mechanical part is worth it.
 
-1. New immutable element and `Reaction` case classes, `Instance` and `Elaborate`, next to the
-   current model. Adapter: the old `Reactor.decls` converts to the new definition, so the engine
-   moves to `Instance` first.
-2. Mutations and supervision on `Instance` (P4). Remove the undo machinery.
-3. `ScalaGenerator` emits the new DSL (generated examples move without hand edits).
-4. Hand-written code: about 465 `extends Reactor` and 531 `reaction(` sites (tests, feature
-   steps, literature, bench). Mechanical, module by module; a rewrite script is worth it.
-5. Remove the registration API, `ReactionBuilder`, `MutationBuilder`, `inMode`, the `var`s of
-   `Reactor`, `Reaction`, `Supervisor`. Update [Runtime Implementation](runtime-implementation.md),
-   [LF Tools](lf-tools.md) and [Literature Examples](literature-examples.md).
+The DSL is not a feature (no Allium spec); feature semantics do not change, except that `sleep`
+leaves the examples that use it. Step definitions in
+`modules/features/test/src/reactors/features/steps/` change with the rest.
 
-The DSL is not a feature (no Allium spec); feature semantics do not change. Step definitions in
-`modules/features/test/src/reactors/features/steps/` change with step 4.
+## Owner decisions (2026-12-22)
 
-## Open decisions for the owner
+| # | Question | Decision |
+|---|----------|----------|
+| D1 | How a reactor lists its elements | Explicit lists per kind, checked by elaboration |
+| D2 | Child names and port access | `val x = Child(X())` (name from `ValName`), ports by `x(_.dbl)` |
+| D3 | Body style in LF code | Pure in LF too; the body is an explicit lambda `(s, v) => ...` |
+| D4 | State shape | One `S` per reactor: abstract type member, structural bound, `Selectable` record (benchmark above); mode reset is `onReset: S => S` |
+| D4a | `initial` safety | Inline macro `Rec.of[S](...)` checks the fields at compile time |
+| D4b | Inheritance of state | Bounds intersect; no projection code |
+| D5 | Typed effects | Run-time check now; a typed layer later |
+| D6 | Escape hatch | None: everything pure; physical sources are data; `sleep` dropped |
+| D7 | Body result | `(S, Effects)` pair |
+| D8 | Migration | One big change |
+| D9 | Kernel | Header comment per mutable class; no mutable type in the public API |
 
-- **D1. Element lists.** (a) Explicit `override def inputs = Vector(...)` per kind; elaboration
-  fails if a reaction or connection uses an element that is not listed. (b) A compile-time
-  macro that collects the `val`s of element types. Recommendation: (a), explicit and checked.
-- **D2. Child names.** (a) `Children(x, r, y)`, an inline helper that reads the identifiers.
-  (b) `val x = Child(X())` with access `x.reactor.dbl`. Recommendation: (a), keeps `x.dbl` typed.
-- **D3. LF target code.** If pure bodies are the default, LF `{= ... =}` bodies in the Scala
-  target are pure too, and the 132 `.lf` files in `modules/examples-common/lf` change.
-  Alternative: keep imperative bodies for LF code only, behind the escape hatch.
-- **D4. State shape.** Per-variable `State[T]` handles (maps 1:1 to LF state variables and
-  `reset`) or one immutable `S` per reactor (Elm style, harder LF export). Recommendation:
-  per-variable handles.
-- **D5. Typed effects.** Make "write only declared effects" a compile-time check (the capture
-  checking research on branch `cc/ports-as-capabilities`) or keep the run-time check.
-  Recommendation: run-time check now, types later as a separate layer.
+Rejected: per-variable `State[T]` handles (D4); named tuples for `S` (no `withX`, so no bounds);
+`reflectiveSelectable` (40 times slower); a `Children(x, r, y)` macro (D2); a stack of PRs with an
+adapter (D8).
 
 ## See Also
 
 - [Runtime Implementation](runtime-implementation.md): the DSL as built today
 - [Scala 3 Reactor Runtime: Design Options](scala-design-options.md): option C (pure reactions)
-- [Scala 3 Features for a Reactor DSL](../scala/scala3-features-for-reactor-dsl.md)
+- [Scala 3 Features for a Reactor DSL](../scala/scala3-features-for-reactor-dsl.md): the type
+  member and `Selectable` gotchas found here
 - [Mutations in the Scala Runtime](../reactors/mutations.md)
+- [LF Tools](lf-tools.md): classes as traits, which the state bounds follow
 - [Literature Examples](literature-examples.md): the relay example that triggered the review
