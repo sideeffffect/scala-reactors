@@ -9,6 +9,8 @@ Decision (project owner, 2026-12-29): the libraries are published to **Maven Cen
 `com.github.sideeffffect::reactors-<module>`, Apache-2.0, configured like the owner's `dapr4s`
 (Mill). Only libraries are published. Release 0.1.0 **waits** until zio-blocks releases a version
 with the fixes that the snapshot dependency carries (`Versions.zioBlocks` in `build.mill`).
+Later the same day the owner chose to release 0.1.0 **now**, on the snapshot and without CI:
+published from a local machine (see "Publish from a local machine").
 
 ## Setup
 
@@ -24,7 +26,9 @@ with the fixes that the snapshot dependency carries (`Versions.zioBlocks` in `bu
   `X.Y.Z+<distance>-<sha>[+<stamp>]-SNAPSHOT`.
 - **Snapshot guard**: `ReactorsPublish.publishArtifacts` fails a non-snapshot version that has a
   `-SNAPSHOT` dependency (`Task.fail`). `publishLocal` does not go through `publishArtifacts`, so the
-  guard only covers `SonatypeCentralPublishModule/publishAll`.
+  guard only covers `SonatypeCentralPublishModule/publishAll`. `REACTORS_ALLOW_SNAPSHOT_DEPS=true`
+  overrides it (`Task.env`). The owner used it for 0.1.0 (2026-12-29), which depends on the
+  zio-blocks snapshot.
 - A module whose `moduleDeps` mixes modules needs `Seq[PublishModule](...)` once it is a
   `PublishModule` (`LfsModule`); `Seq[JavaModule]` does not type-check.
 - CI (`.github/workflows/ci.yml`, job `publish`): runs after `build-and-test` on push to `main`
@@ -37,6 +41,24 @@ with the fixes that the snapshot dependency carries (`Versions.zioBlocks` in `bu
 
 1. zio-blocks release out; set `Versions.zioBlocks` to it; checks green.
 2. Create a GitHub release with a new tag `vX.Y.Z` on `main`. CI publishes `X.Y.Z`.
+
+## Publish from a local machine
+
+Credentials: the owner's personal ones, never Chili Piper's. They are GitHub Actions *variables*
+(not secrets, so readable with `gh variable get`) of `sideeffffect/liquibase-doobie`: `USERNAME`,
+`PASSWORD` (Central Portal token), `PGP_SECRET` (base64 of the armored key of the
+"sbt-ci-release bot" key), `PGP_PASSPHRASE`. Never print them.
+
+```sh
+R=sideeffffect/liquibase-doobie
+MILL_SONATYPE_USERNAME=$(gh variable get USERNAME -R $R) \
+MILL_SONATYPE_PASSWORD=$(gh variable get PASSWORD -R $R) \
+MILL_PGP_SECRET_BASE64=$(gh variable get PGP_SECRET -R $R) \
+MILL_PGP_PASSPHRASE=$(gh variable get PGP_PASSPHRASE -R $R) \
+./mill mill.javalib.SonatypeCentralPublishModule/publishAll
+```
+
+Run it on a clean checkout of the tag (else the version is a snapshot).
 
 ## Open blockers (2026-12-29)
 

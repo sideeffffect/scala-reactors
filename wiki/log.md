@@ -1179,3 +1179,9 @@
 - `python3 scripts/wiki-lint.py` (69 articles, 0 errors); every article has a `> Raw:` line; path and `./mill <module>` checks: only the known relative `lf/...` and C-source false positives (line numbers moved).
 - Heuristic: the 4 new articles each have inbound links and an index row; the new raw file has its metadata header and is cited. Old side-effect DSL sketches remain only in design-record articles, which now say "superseded 2026-12-29"; other `reaction(...)` hits are LF syntax. No contradictions found.
 - Open: [Tpolecat Scalac Options](scala/tpolecat-scalac-options.md) has `Raw: none` although its sources are public code (sbt-tpolecat `TpolecatPlugin`, scalac-options v0.1.11); AGENTS rule 4 wants them in `raw/` first.
+
+## [2026-12-29] learn | Release 0.1.0 now
+- Owner overrode the wait: 0.1.0 on the zio-blocks snapshot, published locally. Added the `REACTORS_ALLOW_SNAPSHOT_DEPS` override and the local publish procedure (personal credentials from `liquibase-doobie` Actions variables) to [Publishing to Maven Central](project/publishing.md).
+
+## [2026-12-29] lint | release 0.1.0
+- `python3 scripts/wiki-lint.py`. Heuristic: the article's "waits" decision is now marked as overridden; no other article claims a release date.
