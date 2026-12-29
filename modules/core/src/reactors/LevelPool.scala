@@ -55,7 +55,7 @@ private[reactors] final class LevelPool(workers: Int, spinNs: Long = LevelPool.S
   /** Runs `f` for each reaction of `batch` and returns the results in batch order. Rethrows the
     * first failure; after it, unclaimed reactions do not run.
     */
-  def run(batch: Vector[Int], f: Int => (Int, Buffer)): Vector[(Int, Buffer)] =
+  def run(batch: Vector[Int], f: Int -> (Int, Buffer)): Vector[(Int, Buffer)] =
     if helpers <= 0 || batch.size <= 1 then batch.map(f)
     else
       val job = Job(batch, f)
@@ -85,7 +85,7 @@ private[reactors] final class LevelPool(workers: Int, spinNs: Long = LevelPool.S
       i += 1
 
   /** One level: reactions are claimed through `next`; `left` counts the ones not yet finished. */
-  private final class Job(batch: Vector[Int], f: Int => (Int, Buffer))
+  private final class Job(batch: Vector[Int], f: Int -> (Int, Buffer))
       extends Runnable,
         ForkJoinPool.ManagedBlocker:
     private val n = batch.size
@@ -114,7 +114,6 @@ private[reactors] final class LevelPool(workers: Int, spinNs: Long = LevelPool.S
       woken += math.max(m, 0)
 
     // A fatal error on a helper must still reach the calling thread, which would otherwise wait.
-    @annotation.nowarn("msg=Catching Throwable")
     def work(lead: Boolean): Unit =
       var i = next.getAndIncrement()
       while i < n do

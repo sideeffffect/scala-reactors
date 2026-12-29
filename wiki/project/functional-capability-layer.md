@@ -125,6 +125,21 @@ All on the pinned nightly, scratchpad probes, 2026-12-29:
 8. JMH: before/after against main; QuadBench back.
 9. Wiki, PR body.
 
+## Implementation status
+
+Step 2 (core), 2026-12-30:
+
+- **Capture checking on for all of `core`** (`build.mill`: `-language:experimental.captureChecking`
+  for `core` only). It does **not** need `-experimental` on this nightly, and so does not spread to
+  the users of `core`; `@caps.assumeSafe` also compiles without it (probe 2026-12-30). The 31
+  errors were all "an impure function value stored in a field": fixed with pure arrows in the
+  signatures (`Body.Pure`/`Mutate`, `Mode.onReset`, `Reactor.onReset`, `Source.start`,
+  `Codec.instance`/`via`, `Transport` latency and `join`, `FederateLink.onStart`, `Rti` finish
+  callback, the scheduler's deferred thunks, `LevelPool.run`, `DynamicBank` factory). Non-cc
+  callers see no change (`->` and `=>` are the same type without capture checking).
+- Under capture checking the warning "Catching Throwable" is not reported, so the `@nowarn` in
+  `LevelPool.Job.work` became an unused-`@nowarn` error; removed.
+
 ## See Also
 
 - [Functional DSL and Model](functional-dsl-proposal.md): the base design (D1–D9)

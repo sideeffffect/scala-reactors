@@ -1478,3 +1478,9 @@
 
 ## [2026-12-29] lint | merge of main
 - `scripts/wiki-lint.py`: 0 errors. Fixed links to the removed 034/035 docs (literature-examples, safe-scala-for-reactors); auto-merged text in literature-examples that claimed safe-DSL checks rewritten to the current state.
+
+## [2026-12-30] learn | capture checking on in core (step 2a)
+- `core` compiles with `-language:experimental.captureChecking`, without `-experimental` (it would spread). The 31 errors were impure function values in fields; fixed with pure arrows in signatures. Recorded in [Functional DSL with a Capability Layer](project/functional-capability-layer.md) ("Implementation status"). `./mill __.test` green (1780 tasks).
+
+## [2026-12-30] lint | capture checking in core
+- `python3 scripts/wiki-lint.py`. Heuristic: the design article's Plan step 2 is now partly done; the status section says what. No contradiction with [Safe Mode and Capture Checking](scala/safe-mode-and-capture-checking.md) except its "`-experimental` spreads" note, which holds for `@assumeSafe` only on older compilers; noted in the status section.

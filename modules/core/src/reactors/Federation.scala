@@ -30,12 +30,12 @@ trait Codec[T]:
 object Codec:
   def apply[T](using c: Codec[T]): Codec[T] = c
 
-  def instance[T](enc: T => Array[Byte], dec: Array[Byte] => T): Codec[T] = new Codec[T]:
+  def instance[T](enc: T -> Array[Byte], dec: Array[Byte] -> T): Codec[T] = new Codec[T]:
     def encode(v: T): Array[Byte] = enc(v)
     def decode(bytes: Array[Byte]): T = dec(bytes)
 
   /** A codec through another type, for example a case class through a String. */
-  def via[A, T](to: T => A, from: A => T)(using c: Codec[A]): Codec[T] =
+  def via[A, T](to: T -> A, from: A -> T)(using c: Codec[A]): Codec[T] =
     instance(v => c.encode(to(v)), b => from(c.decode(b)))
 
   given Codec[Int] =

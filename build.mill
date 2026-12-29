@@ -54,6 +54,8 @@ trait Common extends TpolecatModule with ScalafmtModule:
   * the test programs and generators that the feature steps use.
   */
 object core extends Common with ReactorsPublish:
+  // Capture checking without `-experimental`, which would spread to every user of `core`.
+  def scalacOptions = super.scalacOptions() ++ Seq("-language:experimental.captureChecking")
   object test extends CommonTests
 
 /** Reactor runtime on cats-effect and fs2: drives the engine with one fiber per enclave. */

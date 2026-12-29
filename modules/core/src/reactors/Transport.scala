@@ -156,12 +156,12 @@ trait Endpoint:
   * [[Frame.Lost]] after its last frame.
   */
 trait Transport:
-  def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint
+  def join(me: Int, deliver: (Int, Frame) -> Unit): Endpoint
 
 object Transport:
   /** A transport between the nodes of one JVM; see [[InMemoryTransport]]. */
   def inMemory(
-      latency: (Int, Int, Frame) => Duration = (_, _, _) => Duration.Zero,
+      latency: (Int, Int, Frame) -> Duration = (_, _, _) => Duration.Zero,
       serialize: Boolean = true
   ): Transport = InMemoryTransport(latency, serialize)
 
@@ -199,10 +199,10 @@ object Transport:
   * [[Transport.inMemory]], typed as a [[Transport]].
   */
 private[reactors] final class InMemoryTransport(
-    latency: (Int, Int, Frame) => Duration = (_, _, _) => Duration.Zero,
+    latency: (Int, Int, Frame) -> Duration = (_, _, _) => Duration.Zero,
     serialize: Boolean = true
 ) extends Transport:
-  private val nodes = mutable.Map.empty[Int, (Int, Frame) => Unit]
+  private val nodes = mutable.Map.empty[Int, (Int, Frame) -> Unit]
   private val pending = mutable.Map.empty[Int, mutable.ArrayBuffer[(Int, Frame)]]
   private val due = mutable.Map.empty[(Int, Int), Long]
   private val queues = mutable.Map.empty[(Int, Int), mutable.Queue[Frame]]
@@ -213,7 +213,7 @@ private[reactors] final class InMemoryTransport(
     t
   }
 
-  def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint =
+  def join(me: Int, deliver: (Int, Frame) -> Unit): Endpoint =
     // Registers on the delivery thread: frames that came before keep their order.
     timer.execute { () =>
       val early = synchronized {

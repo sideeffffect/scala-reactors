@@ -49,6 +49,9 @@ Experiment results that the docs do not state (see [Experiments](../../raw/scala
   the user's arguments are still checked (PR #26154 moved the check to PostTyper).
 - `-experimental` spreads: a library that uses `@assumeSafe` must compile with `-experimental`, which
   marks all its definitions `@experimental`, so all its users need `-experimental` too.
+  Not on the pinned nightly 20261218: capture checking (`-language:experimental.captureChecking`)
+  and `@assumeSafe` compile without `-experimental` (probe 2026-12-30), so `core` has no
+  `-experimental` ([status](../project/functional-capability-layer.md#implementation-status)).
 - Capture checking can catch a leaked capability only if the **library signatures are compiled with
   capture checking**. A plain library whose `trait Ctx extends caps.SharedCapability` gives no
   leak error in safe user code.

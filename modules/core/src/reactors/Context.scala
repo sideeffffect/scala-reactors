@@ -115,8 +115,8 @@ trait PhysicalHandle[T]:
   * mutation); `start` returns the function that stops the source, which the engine calls at the end
   * of the run or when the reactor is deleted. The source owns its threads.
   */
-final case class Source[T](start: PhysicalHandle[T] => (() => Unit))
+final case class Source[T](start: PhysicalHandle[T] -> (() -> Unit))
 
 object Source:
   /** A callback source: `Source.callback(emit => { register(emit); () => unregister() })`. */
-  def callback[T](start: PhysicalHandle[T] => (() => Unit)): Source[T] = Source(start)
+  def callback[T](start: PhysicalHandle[T] -> (() -> Unit)): Source[T] = Source(start)

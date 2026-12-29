@@ -240,7 +240,7 @@ final class Watchdog private[reactors] (
   def stopped: Effects = Effects(Vector(Effect.WatchdogStop(this)))
 
   /** A copy with this expiry handler. */
-  inline def onExpiry[S](inline h: (S, View) => (S, Effects)): Watchdog =
+  inline def onExpiry[S](inline h: (S, View) -> (S, Effects)): Watchdog =
     withHandler(Body.Pure[S](h, SourceText.of(h)))
 
   def withHandler[S](b: Body[S]): Watchdog =
@@ -314,7 +314,7 @@ object Supervisor:
 final class Mode[S] private[reactors] (
     val name: String,
     val initial: Boolean,
-    val onReset: S => S
+    val onReset: S -> S
 ) extends Element:
 
   /** Effect reference and transition: reset entry (LF `reset(M)`, the default). */
@@ -327,11 +327,11 @@ final class Mode[S] private[reactors] (
 
 object Mode:
   /** `val on = Mode[S](initial = true, onReset = _.withCount(0))`. */
-  def apply[S](initial: Boolean = false, onReset: S => S = (s: S) => s)(using
+  def apply[S](initial: Boolean = false, onReset: S -> S = (s: S) => s)(using
       n: ValName
   ): Mode[S] = new Mode[S](n.value, initial, onReset)
 
-  def named[S](name: String, initial: Boolean, onReset: S => S = (s: S) => s): Mode[S] =
+  def named[S](name: String, initial: Boolean, onReset: S -> S = (s: S) => s): Mode[S] =
     new Mode[S](name, initial, onReset)
 
 /** A mode transition: declare it among a reaction's effects, return [[effect]] from the body. */
@@ -348,13 +348,13 @@ final class Builtin private[reactors] (val kind: BuiltinKind) extends TriggerRef
 /** A reaction body: pure functions of the reactor's state and a read-only [[View]]. */
 enum Body[S]:
   /** Returns the new state and the effects. */
-  case Pure(run: (S, View) => (S, Effects), code: String)
+  case Pure(run: (S, View) -> (S, Effects), code: String)
 
   /** Declared without a body (LF reaction declaration). Does nothing. */
   case Empty()
 
   /** Body of a mutation: returns the new state and a [[reactors.Mutation]]. */
-  case Mutate(run: (S, View) => (S, reactors.Mutation[Any]), code: String)
+  case Mutate(run: (S, View) -> (S, reactors.Mutation[Any]), code: String)
 
   def source: String = this match
     case Pure(_, s)   => s
@@ -389,7 +389,7 @@ final class Reaction[S] private[reactors] (
     new Reaction(triggers, sources, effects, label, mode, body, deadline, tardyHandler, lfSources)
 
   /** LF `deadline(d) {= handler =}`. */
-  inline def deadline(d: Duration)(inline handler: (S, View) => (S, Effects)): Reaction[S] =
+  inline def deadline(d: Duration)(inline handler: (S, View) -> (S, Effects)): Reaction[S] =
     withDeadline(Deadline(d, Some(Body.Pure[S](handler, SourceText.of(handler)))))
 
   /** LF `deadline(d)` without a handler: a scheduling hint only. */
@@ -409,7 +409,7 @@ final class Reaction[S] private[reactors] (
     * tardy message (it came after its federate passed its tag). An empty handler only silences the
     * error. `View.intendedTag(port)` gives the original tag.
     */
-  inline def tardy(inline handler: (S, View) => (S, Effects)): Reaction[S] =
+  inline def tardy(inline handler: (S, View) -> (S, Effects)): Reaction[S] =
     withTardy(Body.Pure[S](handler, SourceText.of(handler)))
 
   def withTardy(b: Body[S]): Reaction[S] = copy(tardyHandler = Some(b))
@@ -438,7 +438,7 @@ object Reaction:
       effects: Vector[EffectRef] = Vector.empty,
       label: Option[String] = None,
       mode: Option[Mode[?]] = None
-  )(inline body: (S, View) => (S, Effects)): Reaction[S] =
+  )(inline body: (S, View) -> (S, Effects)): Reaction[S] =
     of(on, uses, effects, label, mode, Body.Pure[S](body, SourceText.of(body)))
 
   /** LF `mutation(triggers)`: a reaction that may create, delete, connect and disconnect. */
@@ -448,7 +448,7 @@ object Reaction:
       effects: Vector[EffectRef] = Vector.empty,
       label: Option[String] = None,
       mode: Option[Mode[?]] = None
-  )(inline body: (S, View) => (S, Mutation[Any])): Reaction[S] =
+  )(inline body: (S, View) -> (S, Mutation[Any])): Reaction[S] =
     of(on, uses, effects, label, mode, Body.Mutate[S](body, SourceText.of(body)))
 
   /** A reaction declaration without a body (LF). */
@@ -707,7 +707,7 @@ trait Reactor:
     * outside modes of this reactor). The modes of this reactor reset their own part
     * ([[Mode.onReset]]).
     */
-  def onReset: S => S = (s: S) => s
+  def onReset: S -> S = (s: S) => s
 
   def inputs: Vector[PortDecl[?]] = Vector.empty
   def outputs: Vector[PortDecl[?]] = Vector.empty

@@ -20,7 +20,7 @@ private[reactors] final class Rti(
     asm: Assembly,
     transport: Transport,
     startDelay: Duration,
-    finished: () => Unit
+    finished: () -> Unit
 ):
   private val fed = asm.federation.getOrElse(throw ReactorError(s"${asm.main} is no federation"))
   private val n = asm.federates.size

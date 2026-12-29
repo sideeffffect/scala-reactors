@@ -16,7 +16,7 @@ private[reactors] final class FederateLink(val asm: Assembly, val me: Int, trans
   val federation: Federation = asm.federation.get
   val spec: FederateSpec = asm.federates(me).federateSpec.get
   private var start: Option[Long] = None
-  private var onStartCbs = Vector.empty[Either[ReactorError, Long] => Unit]
+  private var onStartCbs = Vector.empty[Either[ReactorError, Long] -> Unit]
   private var failedBeforeStart: Option[ReactorError] = None
   // The RTI has failed or its connection closed: nothing more goes to it (reactor-c `rti_failed`).
   @volatile private var rtiGone = false
@@ -35,7 +35,7 @@ private[reactors] final class FederateLink(val asm: Assembly, val me: Int, trans
   /** Calls `cb` with the start time once the RTI has sent it (at once if it has), or with an error
     * if the RTI fails before (reactor-c: "RTI has failed" while it waits for the start time).
     */
-  def onStart(cb: Either[ReactorError, Long] => Unit): Unit =
+  def onStart(cb: Either[ReactorError, Long] -> Unit): Unit =
     val now = synchronized {
       val r = failedBeforeStart.map(Left(_)).orElse(start.map(Right(_)))
       if r.isEmpty then onStartCbs :+= cb
