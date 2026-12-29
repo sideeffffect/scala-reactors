@@ -40,14 +40,20 @@ nothing. Owner decision: 0.1.0 ships without `runtime-zio`; it comes back after 
   `PublishModule` (`LfsModule`); `Seq[JavaModule]` does not type-check.
 - CI (`.github/workflows/ci.yml`, job `publish`): runs after `build-and-test` on push to `main`
   (snapshot) and on a published GitHub release (tag `vX.Y.Z`). Secrets, same names as dapr4s:
-  `PUBLISH_USER`, `PUBLISH_PASSWORD`, `PUBLISH_SECRET_KEY`, `PUBLISH_SECRET_KEY_PASSWORD`.
+  `PUBLISH_USER`, `PUBLISH_PASSWORD`, `PUBLISH_SECRET_KEY`, `PUBLISH_SECRET_KEY_PASSWORD`; set on
+  2026-12-29 from the `liquibase-doobie` variables (piped, never printed).
+  A push to `main` whose version is not a snapshot (tagged commit) skips publishing: the release
+  event publishes it. After a release upload, `scripts/central-await.py <dir>-<version>` polls the
+  Portal and fails the job on `FAILED`.
 - Do not run `ScalafmtModule/` over the whole repo: it also reformats `.mill` files and docs
   that `__.checkFormat` does not check.
 
 ## How to release
 
-1. zio-blocks release out; set `Versions.zioBlocks` to it; checks green.
-2. Create a GitHub release with a new tag `vX.Y.Z` on `main`. CI publishes `X.Y.Z`.
+1. Checks green on `main`. (For `runtime-zio`: a zio-blocks release, `Versions.zioBlocks` set to
+   it, `ReactorsPublish` back on `runtime-zio`.)
+2. Create a GitHub release with a new tag `vX.Y.Z` on `main`. CI publishes `X.Y.Z` and waits
+   until Central has validated it.
 
 ## Publish from a local machine
 
@@ -71,7 +77,6 @@ Run it on a clean checkout of the tag (else the version is a snapshot).
 
 - zio-blocks snapshot dependency (above): blocks `runtime-zio` only.
 - GitHub Actions do not start on this repo (account billing), so CI cannot publish.
-- The four secrets are not yet set on this repo.
 - The repo is private; the POM links to it.
 
 ## See Also

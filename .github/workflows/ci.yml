@@ -50,9 +50,19 @@ jobs:
             MILL_PGP_SECRET_BASE64="$key"
           fi
           export MILL_PGP_SECRET_BASE64
-          echo "Publishing version $(./mill --ticker false show publishVersion | tail -1 | tr -d '"')"
+          version="$(./mill --ticker false show publishVersion | tail -1 | tr -d '"')"
+          # A tagged commit pushed to main has a release version; the release event publishes it.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [[ "$version" != *-SNAPSHOT ]]; then
+            echo "Version $version is a release; the release event publishes it."
+            exit 0
+          fi
+          echo "Publishing version $version"
           ./mill --ticker false mill.javalib.SonatypeCentralPublishModule/publishAll \
             --publishArtifacts __.publishArtifacts
+          # publishAll returns before Central validates a release; fail here if Central rejects it.
+          if [[ "$version" != *-SNAPSHOT ]]; then
+            python3 scripts/central-await.py "$(basename "$PWD")-$version"
+          fi
         env:
           MILL_SONATYPE_USERNAME: ${{ secrets.PUBLISH_USER }}
           MILL_SONATYPE_PASSWORD: ${{ secrets.PUBLISH_PASSWORD }}

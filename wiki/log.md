@@ -1191,3 +1191,9 @@
 
 ## [2026-12-29] lint | central snapshot rejection
 - `python3 scripts/wiki-lint.py`. Heuristic: README says "Libraries are published", still true; `runtime-zio` caveat is in the article and in `build.mill`.
+
+## [2026-12-29] learn | CI publishing readiness
+- Set the four `PUBLISH_*` secrets on this repo; CI publish step skips release versions on push and fails on a rejected Central deployment (`scripts/central-await.py`). Updated [Publishing to Maven Central](project/publishing.md).
+
+## [2026-12-29] lint | CI publishing
+- `python3 scripts/wiki-lint.py`. Heuristic: "secrets not set" blocker removed; release steps match the workflow.
