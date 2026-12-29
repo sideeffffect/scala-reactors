@@ -1,7 +1,7 @@
 # Scala 3 Features for a Reactor DSL
 
-> Sources: Scala 3 Reference (scala/scala3 main, release 3.10.1), Unknown; first-hand compile experiments with Scala 3.10.1, 2026-12-02
-> Raw: [Context functions](../../raw/scala/scala3-ref-context-functions.md); [Match types](../../raw/scala/scala3-ref-match-types.md); [Opaque types](../../raw/scala/scala3-ref-opaques.md); [Named tuples](../../raw/scala/scala3-ref-named-tuples.md); [Inline](../../raw/scala/scala3-ref-inline.md); [Macros](../../raw/scala/scala3-ref-macros.md); [Capture checking overview](../../raw/scala/scala3-ref-capture-checking-overview.md); [Stateful capabilities](../../raw/scala/scala3-ref-capture-checking-mutability.md); [Separation checking](../../raw/scala/scala3-ref-capture-checking-separation-checking.md); [Classifiers](../../raw/scala/scala3-ref-capture-checking-classifiers.md); [How to use cc](../../raw/scala/scala3-ref-capture-checking-how-to-use.md); [-experimental flag](../../raw/scala/scala3-ref-experimental-flag.md); [Typed mutation effects experiments](../../raw/scala/2026-12-08-typed-mutation-effects-experiments.md)
+> Sources: Scala 3 Reference (scala/scala3 main, release 3.10.1), Unknown; first-hand compile experiments with Scala 3.10.1, 2026-12-02; structural-state prototypes and JMH run, 2026-12-22; `Precise` and variance experiments, 2026-12-08
+> Raw: [Context functions](../../raw/scala/scala3-ref-context-functions.md); [Match types](../../raw/scala/scala3-ref-match-types.md); [Opaque types](../../raw/scala/scala3-ref-opaques.md); [Named tuples](../../raw/scala/scala3-ref-named-tuples.md); [Inline](../../raw/scala/scala3-ref-inline.md); [Macros](../../raw/scala/scala3-ref-macros.md); [Capture checking overview](../../raw/scala/scala3-ref-capture-checking-overview.md); [Stateful capabilities](../../raw/scala/scala3-ref-capture-checking-mutability.md); [Separation checking](../../raw/scala/scala3-ref-capture-checking-separation-checking.md); [Classifiers](../../raw/scala/scala3-ref-capture-checking-classifiers.md); [How to use cc](../../raw/scala/scala3-ref-capture-checking-how-to-use.md); [-experimental flag](../../raw/scala/scala3-ref-experimental-flag.md); [Structural types](../../raw/scala/scala3-ref-structural-types.md)
 
 ## Overview
 
@@ -9,7 +9,9 @@ Scala 3 has features that map well onto LF concepts: **opaque types** for `Tag`,
 `Duration` (zero cost); **match types + `Tuple.Map`** to turn a tuple of declared ports into a
 tuple of typed handles; **named tuples** (stable since 3.7) for readable handle access;
 **context functions** (`ReactionContext ?=> ...`) for implicit access to the current tag inside a
-reaction body; **capture checking** (experimental) to stop a reaction from leaking a write handle
+reaction body (the project used them for imperative bodies until 2026-12-29; bodies are now pure
+functions `(S, View) => (S, Effects)`, see
+[Functional DSL and Model](../project/functional-dsl-proposal.md)); **capture checking** (experimental) to stop a reaction from leaking a write handle
 outside its invocation; **inline/macros** to inspect reaction bodies at compile time. The handle
 encoding and the capture-checking leak test were compiled with Scala 3.10.1 and the project's
 flags (`-Wunused:all -Werror`).
@@ -87,17 +89,30 @@ this.reactionN((in = in), (out = out, log = log)) { (t, e) =>
   `F` did not reduce inside a pattern match: `ins.head match { case Some(x) => x * 2 }` typed
   `x` as `Any`. Member calls (`ins.head.map(_ * 2)`) worked. Explicit type arguments also work.
 - `-Wunused:all` + `-Werror` rejects unused explicit parameters, also in sketches.
+- A concrete type member cannot be overridden: `class X { type S = (count: Int) }`,
+  `class Y extends X { override type S = (count: Int, extra: Int) }` gives "type S ... has
+  incompatible type". Keep `type S` abstract with an upper bound in every inheritable trait;
+  bounds from several bases intersect (diamonds work); only the final class fixes `S`.
+- An F-bounded abstract member works (`type S <: Rec { def withCount(c: Int): S }`), but the
+  same refinement as a concrete alias (`type S = Rec { ...: S }`) is an "illegal cyclic type
+  reference". A final class may leave `S` abstract.
+- A refinement cannot name itself: `Rec { self => ... }` does not parse, and `this.type` in a
+  refinement is "self reference in refinement is deprecated" (an error under `-Werror`). So an
+  F-bounded structural type has no concrete name; only an abstract type member can stand for it.
+- Named tuples cannot meet a refinement with methods (`withX`), so they cannot serve as an
+  updatable structural state.
+
+## Structural Types: `Selectable` vs `reflectiveSelectable`
+
+A custom `Selectable` (immutable `Map` with `selectDynamic`, and `applyDynamic` for `withX`
+updates) cost 31.4 ± 2.9 ns per read-and-update. `scala.reflect.Selectable.reflectiveSelectable`
+on a case class that conforms structurally cost 1277.6 ± 106.9 ns (Java reflection per call).
+A nominal trait plus a case class cost 7.0 ± 0.3 ns. Setup and use:
+[Functional DSL and Model](../project/functional-dsl-proposal.md), section P2.
 - Type inference widens a type variable instantiated from a lower bound: singletons (`out.type`
   becomes `Port[Int]`) and unions (to their join). Fix: the context bound `[X: scala.Precise]`
   (experimental; needs `import language.experimental.modularity`, else "Illegal context bound:
-  Precise does not take type parameters"). Was used by `Mutation.effects[K: Precise]` until
-  mutations moved to the `MutCtx` capability (2026-12-08; now `Mut` of the capability DSL).
-- A covariant effect parameter combined as `E | E2` in `flatMap` breaks a nested `for`: `E2`
-  occurs only covariantly in the lambda type and becomes `Nothing` before the lambda is typed.
-  Encode the set contravariantly instead (`Mutation[+A, -N]`, `Needs[-K]`, `N & N2`): intersection
-  of contravariant needs is the union of effects. Better still: avoid the effect monad and use a
-  capability (`MutCtx`, now `Mut`), as reaction bodies do. See
-  [Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md).
+  Precise does not take type parameters"). Was used by `Mutation.effects[K: Precise]` in the first mutation API (2026-12-08).
 
 ## Context Functions for Reaction Bodies
 

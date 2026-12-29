@@ -1,6 +1,7 @@
 // Logical execution time (Giotto LET) in LF: the task reads its input at the start of its period
 // and its output is published exactly one period later, through `after`, however long the body
-// takes (Lee and Lohstroh, "Generalizing Logical Execution Time"). Feature 029.
+// takes (Lee and Lohstroh, "Generalizing Logical Execution Time"). Feature 029. The body is pure:
+// `@wcet(work)` gives its execution time to the platform, which waits that long after it.
 target Scala {
   timeout: 45 ms
 }
@@ -10,22 +11,15 @@ reactor Sensor(period: time = 10 ms) {
   output out: Int
   state n: Int = 0
 
-  reaction(t) -> out {=
-    n.set(n.get + 1)
-    out.set(n.get)
-  =}
+  reaction(t) -> out {= (s, _) => (s.withN(s.n + 1), out := s.n + 1) =}
 }
 
 reactor Task(work: time = 3 ms) {
   input in: Int
   output out: Int
 
-  // `@physical`: the body reads physical time (`sleep`, LF `lf_sleep`); opt-in in this project.
-  @physical
-  reaction(in) -> out {=
-    sleep(work)
-    out.set(in.get * 10)
-  =}
+  @wcet(work)
+  reaction(in) -> out {= (s, v) => (s, out := v.get(in) * 10) =}
 }
 
 reactor Actuator(period: time = 10 ms) {
@@ -33,15 +27,18 @@ reactor Actuator(period: time = 10 ms) {
   output log: Long
   state count: Int = 0
 
-  reaction(in) -> log {=
-    count.set(count.get + 1)
-    val ms = elapsed.toNanos / 1000000L
-    if in.get != count.get * 10 then throw ReactorError(s"value ${in.get} at $ms ms")
-    if elapsed != period * count.get then throw ReactorError(s"value ${in.get} at $ms ms")
-    log.set(ms)
+  reaction(in) -> log {= (s, v) =>
+    val count = s.count + 1
+    val ms = v.elapsed.toNanos / 1000000L
+    if v.get(in) != count * 10 then throw AssertionError(s"value ${v.get(in)} at $ms ms")
+    if v.elapsed != period * count then throw AssertionError(s"value ${v.get(in)} at $ms ms")
+    (s.withCount(count), log := ms)
   =}
 
-  reaction(shutdown) {= if count.get != 4 then throw ReactorError(s"${count.get} outputs") =}
+  reaction(shutdown) {= (s, _) =>
+    if s.count != 4 then throw AssertionError(s"${s.count} outputs")
+    (s, Effects.none)
+  =}
 }
 
 main reactor LogicalExecutionTime {

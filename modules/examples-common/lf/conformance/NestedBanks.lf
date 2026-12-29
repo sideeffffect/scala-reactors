@@ -19,10 +19,9 @@ reactor A(bank_index: Int = 0) {
 reactor B(a_bank_index: Int = 0, bank_index: Int = 0) {
   output[2] y: Int
 
-  reaction(startup) -> y {=
+  reaction(startup) -> y {= (s, _) =>
     val base = a_bank_index * 4 + bank_index * 2
-    y(0).set(base)
-    y(1).set(base + 1)
+    (s, (y(0) := base) ++ (y(1) := base + 1))
   =}
 }
 
@@ -36,35 +35,39 @@ reactor C(bank_index: Int = 0) {
 reactor D {
   input[2] u: Int
 
-  reaction(u) {=
+  reaction(u) {= (s, v) =>
     for i <- 0 until u.width do
-      if u(i).get != 6 + i then throw ReactorError(s"Expected ${6 + i}, got ${u(i).get}.")
+      if v.get(u(i)) != 6 + i then throw AssertionError(s"Expected ${6 + i}, got ${v.get(u(i))}.")
+    (s, Effects.none)
   =}
 }
 
 reactor E {
   input[8] t: Int
 
-  reaction(t) {=
+  reaction(t) {= (s, v) =>
     for i <- 0 until t.width do
-      if t(i).get != i then throw ReactorError(s"Expected $i, got ${t(i).get}.")
+      if v.get(t(i)) != i then throw AssertionError(s"Expected $i, got ${v.get(t(i))}.")
+    (s, Effects.none)
   =}
 }
 
 reactor F(c_bank_index: Int = 0) {
   input w: Int
 
-  reaction(w) {=
-    if w.get != c_bank_index * 2 then
-      throw ReactorError(s"Expected ${c_bank_index * 2}, got ${w.get}.")
+  reaction(w) {= (s, v) =>
+    if v.get(w) != c_bank_index * 2 then
+      throw AssertionError(s"Expected ${c_bank_index * 2}, got ${v.get(w)}.")
+    (s, Effects.none)
   =}
 }
 
 reactor G(c_bank_index: Int = 0) {
   input s: Int
 
-  reaction(s) {=
-    if s.get != c_bank_index * 2 + 1 then
-      throw ReactorError(s"Expected ${c_bank_index * 2 + 1}, got ${s.get}.")
+  reaction(s) {= (st, v) =>
+    if v.get(s) != c_bank_index * 2 + 1 then
+      throw AssertionError(s"Expected ${c_bank_index * 2 + 1}, got ${v.get(s)}.")
+    (st, Effects.none)
   =}
 }

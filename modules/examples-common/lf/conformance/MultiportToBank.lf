@@ -7,12 +7,12 @@ reactor Source(width: Int = 2) {
   output[width] out: Int // Connected to a bank of Destination reactors
   input dummy: Int // Not connected to anything
 
-  reaction(startup) -> out {=
-    for i <- 0 until out.width do out(i).set(i)
+  reaction(startup) -> out {= (s, _) =>
+    (s, Effects.all((0 until out.width).map(i => out(i) := i)))
   =}
 
-  reaction(dummy) -> out {=
-    for i <- 0 until out.width do out(i).set(i)
+  reaction(dummy) -> out {= (s, _) =>
+    (s, Effects.all((0 until out.width).map(i => out(i) := i)))
   =}
 }
 
@@ -20,13 +20,14 @@ reactor Destination(bank_index: Int = 0) {
   input in: Int
   state received: Boolean = false
 
-  reaction(in) {=
-    if in.get != bank_index then throw ReactorError(s"Expected $bank_index, got ${in.get}.")
-    received.set(true)
+  reaction(in) {= (s, v) =>
+    if v.get(in) != bank_index then throw AssertionError(s"Expected ${bank_index}, got ${v.get(in)}.")
+    (s.withReceived(true), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw ReactorError(s"Destination $bank_index received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError(s"Destination $bank_index received no input!")
+    (s, Effects.none)
   =}
 }
 

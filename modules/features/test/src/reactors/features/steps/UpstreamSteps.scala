@@ -2,7 +2,7 @@ package reactors.features.steps
 
 import io.cucumber.datatable.DataTable
 import reactors.*
-import reactors.features.{Steps, World}
+import reactors.features.Steps
 
 import scala.jdk.CollectionConverters.*
 
@@ -10,8 +10,11 @@ import scala.jdk.CollectionConverters.*
   * with the run configuration of their LF target.
   */
 object UpstreamPrograms:
-  val all: Map[String, (() => Any, RunConfig)] =
+  val all: Map[String, (() => Reactor, RunConfig)] =
     ModeUpstream.programs ++ BankUpstream.programs ++ EnclaveUpstream.programs
+
+  /** Body costs of the programs that run under a virtual clock (their LF bodies sleep). */
+  val costs: Map[String, (String, Tag) => Duration] = EnclaveUpstream.costs
 
   /** Parses `"0 @ 0 ms; 2 @ 500 ms; 0 @ 500 ms/1"` (value @ time/microstep); `"none"` is empty. */
   def parseTagged(s: String): Vector[(Tag, String)] =
@@ -43,20 +46,28 @@ object UpstreamPrograms:
         )
       case (None, None) => Vector(port)
 
-/** Steps that run a ported LF test program and check the values on its ports. */
-trait UpstreamSteps extends World:
+/** Steps that run a ported LF test program and check the values on its ports. A program with a body
+  * cost runs under a virtual clock.
+  */
+trait UpstreamSteps extends VirtualClockSteps:
   import UpstreamPrograms.*
 
   private var upstreamCfg = RunConfig(fast = true)
+  private var upstreamCost = Option.empty[(String, Tag) => Duration]
 
   Given("""the LF test program {string}""") { (n: String) =>
     val (make, cfg) = all.getOrElse(n, throw AssertionError(s"no ported program $n"))
     program = Some(make)
     upstreamCfg = cfg
+    upstreamCost = costs.get(n)
   }
 
   When("""the program runs with the options of its LF target""") { () =>
-    runProgram(upstreamCfg)
+    upstreamCost match
+      case None    => runProgram(upstreamCfg)
+      case Some(c) =>
+        bodyCost = c
+        runVirtualProgram(upstreamCfg)
   }
 
   Then("""the ports carry these values at these tags:""") { (table: DataTable) =>

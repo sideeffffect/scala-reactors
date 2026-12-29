@@ -1,18 +1,15 @@
 // Feature 031: main parameters reach a child deadline; `--execution_time 10 msec --deadline_time
-// 5000 msec --expect_violation 0` overrides them (upstream test/C/src/CommandLineDeadline.lf and
-// CCliTest, which use 500 msec: a cold JVM under load can start later than that). Default: 100 ms
-// of work against a 50 ms deadline is a violation. Real time.
+// 500 msec --expect_violation 0` overrides them (upstream test/C/src/CommandLineDeadline.lf and
+// CCliTest). Default: 100 ms of work against a 50 ms deadline is a violation. Real time. The C body
+// sleeps `execution_time`; here the body is pure and `@wcet(execution_time)` gives the platform its
+// execution time.
 target Scala
 
 reactor Source(execution_time: time = 100 ms) {
   output out: Int
 
-  // `@physical`: the body reads physical time (`sleep`, LF `lf_sleep`); opt-in in this project.
-  @physical
-  reaction(startup) -> out {=
-    sleep(execution_time)
-    out.set(42)
-  =}
+  @wcet(execution_time)
+  reaction(startup) -> out {= (s, _) => (s, out := 42) =}
 }
 
 reactor Print(deadline_time: time = 50 ms, expect_violation: Int = 1) {
@@ -20,12 +17,12 @@ reactor Print(deadline_time: time = 50 ms, expect_violation: Int = 1) {
   output violated: Int
   state violation_detected: Int = 0
 
-  reaction(in) {= () =} deadline(deadline_time) {= violation_detected.set(1) =}
+  reaction(in) {= (s, _) => (s, Effects.none) =} deadline(deadline_time) {= (s, _) => (s.withViolation_detected(1), Effects.none) =}
 
-  reaction(shutdown) -> violated {=
-    if violation_detected.get != expect_violation then
-      throw ReactorError(s"Expected expect_violation=$expect_violation but got ${violation_detected.get}.")
-    violated.set(violation_detected.get)
+  reaction(shutdown) -> violated {= (s, _) =>
+    if s.violation_detected != expect_violation then
+      throw AssertionError(s"Expected expect_violation=$expect_violation but got ${s.violation_detected}.")
+    (s, violated := s.violation_detected)
   =}
 }
 

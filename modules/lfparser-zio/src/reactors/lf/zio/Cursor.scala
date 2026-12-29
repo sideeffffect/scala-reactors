@@ -16,6 +16,9 @@ private[zio] type Fail = Label[None.type]
   * the offset `i` is back at the production's start, the failure is soft: a choice tries its next
   * alternative, an option gives `None`. Otherwise the production has committed and the enclosing
   * choice fails too. Scanners only look ahead; they return the end offset, or -1 for no match.
+  *
+  * Mutable (offset, furthest failure) for speed: one cursor per parse, used by one thread, never
+  * shared; the parser returns only the immutable AST (see `wiki/project/lf-tools.md`).
   */
 private[zio] class Cursor(val text: String):
   final val n: Int = text.length

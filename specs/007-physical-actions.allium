@@ -20,8 +20,6 @@ external entity Program {
     current_microstep: Integer
     final_time: Duration?
     final_microstep: Integer?
-    -- The physical instant of the start tag (0, 0), since the epoch.
-    start_instant: Duration
 }
 
 ------------------------------------------------------------
@@ -67,6 +65,8 @@ rule OutsideSchedules {
 -- A reaction may also schedule a physical action. The proposed time is the physical time of the
 -- call (`physical_time` read during the body, as reactor-c reads `lf_time_physical()` in
 -- `lf_schedule_trigger`), not the logical time of the reaction and not the end of the reaction.
+-- Scala DSL: a pure body calls when it returns (an effect), so the call time is the start of the
+-- body plus its run time; work after the call belongs to a later reaction.
 rule ReactionSchedulesPhysical {
     when: ReactionSchedulesPhysicalAction(action, extra, payload)
     ensures: PhysicalTagProposed(action: action,
@@ -130,15 +130,6 @@ rule OutsideRequestsStop {
     when: StopFromOutside(program)
     ensures: program.final_time = program.current_time
     ensures: program.final_microstep = program.current_microstep + 1
-}
-
--- A source thread outside the program reads the start time of the program from its handle
--- (`PhysicalHandle.startTime`), as reactor-c lets any thread call `lf_time_start()`. It is the
--- instant that every tag is relative to, so the thread can time its calls against logical time
--- and not against the instant its own thread started (the startup reaction can run late).
-rule OutsideReadsStartTime {
-    when: StartTimeReadFromOutside(action)
-    ensures: StartTimeReported(action: action, start: action.program.start_instant)
 }
 
 ------------------------------------------------------------

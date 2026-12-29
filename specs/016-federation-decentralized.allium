@@ -6,9 +6,8 @@
 -- reactor-c `federate.c` (`lf_wait_until_time`, `handle_message_now`, STAA thread;
 -- raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md);
 -- reactor-c PR #583 (default maxwait forever).
--- Implementation: modules/core/src/reactors/Federation.scala `Federation`, `Federate`, `link`;
--- Codec.scala `Codec`, `Codec.derived` (case classes, enums, sealed traits; tuples, Option, List,
--- Vector); FederateLink.scala; Engine.scala `Coordinator`; LfOptions.scala `federationRole`,
+-- Implementation: modules/core/src/reactors/Federation.scala `Federation`, `Federate`, `Codec`,
+-- `link`; FederateLink.scala; Engine.scala `Coordinator`; LfOptions.scala `federationRole`,
 -- `federateIndex`; drivers `runFederation`/`runFederate` in runtime-typelevel and runtime-zio.
 
 ------------------------------------------------------------

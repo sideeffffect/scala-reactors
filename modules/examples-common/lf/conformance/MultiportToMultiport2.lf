@@ -4,8 +4,8 @@ target Scala
 reactor Source(width: Int = 2) {
   output[width] out: Int
 
-  reaction(startup) -> out {=
-    for i <- 0 until out.width do out(i).set(i)
+  reaction(startup) -> out {= (s, _) =>
+    (s, Effects.all((0 until out.width).map(i => out(i) := i)))
   =}
 }
 
@@ -13,15 +13,17 @@ reactor Destination(width: Int = 2) {
   input[width] in: Int
   state received: Boolean = false
 
-  reaction(in) {=
-    for i <- 0 until in.width do
-      if in(i).isPresent then
-        received.set(true)
-        if in(i).get != i % 3 then throw ReactorError(s"Expected ${i % 3}, got ${in(i).get}.")
+  reaction(in) {= (s, v) =>
+    val present = v.presentChannels(in)
+    present.foreach { i =>
+      if v.get(in(i)) != i % 3 then throw AssertionError(s"Expected ${i % 3}, got ${v.get(in(i))}.")
+    }
+    (if present.nonEmpty then s.withReceived(true) else s, Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw ReactorError("No input.")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError("No input.")
+    (s, Effects.none)
   =}
 }
 

@@ -9,18 +9,14 @@ reactor Scale(factor: Int = 2) {
   input x: Int
   output y: Int
 
-  reaction(x) -> y {=
-    y.set(x.get * factor)
-  =}
+  reaction(x) -> y {= (s, v) => (s, y := v.get(x) * factor) =}
 }
 
 reactor Print {
   input x: Int
   output log: String
 
-  reaction(x) -> log {=
-    log.set(s"${tag.relativeTo(startTime)} ${x.get}")
-  =}
+  reaction(x) -> log {= (s, v) => (s, log := s"${v.tag.relativeTo(v.startTime)} ${v.get(x)}") =}
 }
 
 main reactor Pipeline {

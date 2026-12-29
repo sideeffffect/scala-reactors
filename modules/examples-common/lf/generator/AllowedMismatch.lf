@@ -6,18 +6,15 @@ target Scala
 reactor Pair {
   output[2] out: Int
 
-  reaction(startup) -> out {=
-    out(0).set(10)
-    out(1).set(11)
-  =}
+  reaction(startup) -> out {= (s, _) => (s, (out(0) := 10) ++ (out(1) := 11)) =}
 }
 
 reactor Triple {
   input[3] in: Int
   output got: String
 
-  reaction(in) -> got {=
-    got.set((0 until in.width).map(i => if in(i).isPresent then in(i).get.toString else "-").mkString(","))
+  reaction(in) -> got {= (s, v) =>
+    (s, got := (0 until in.width).map(i => v(in(i)).fold("-")(_.toString)).mkString(","))
   =}
 }
 

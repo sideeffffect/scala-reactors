@@ -111,3 +111,12 @@ time from `modules/examples-common/lf/` (into `out/examples-*/generatedSources.d
 ## For agents
 
 Read [`AGENTS.md`](AGENTS.md) (`CLAUDE.md` is a symlink to it). The wiki rules there are strict.
+
+## Publishing
+
+Libraries are published to Maven Central as `com.github.sideeffffect::reactors-<module>` from
+GitHub releases (tag `vX.Y.Z`). See [wiki/project/publishing.md](wiki/project/publishing.md).
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).

@@ -22,7 +22,7 @@ object SupervisionLf:
   val deadlineFault = "deadline_fault"
 
   /** A directive with the mode by name. */
-  enum Dir derives CanEqual:
+  enum Dir:
     case Resume, Restart, Stop, Escalate
     case Switch(mode: String, history: Boolean)
 
@@ -55,7 +55,7 @@ object SupervisionLf:
     case switchRe(k, m) => Some(Dir.Switch(m, k == "history"))
     case _              => None
 
-  def toDirective(d: Dir, mode: String => Option[Mode]): Either[String, Directive] = d match
+  def toDirective(d: Dir, mode: String => Option[Mode[?]]): Either[String, Directive] = d match
     case Dir.Resume       => Right(Directive.Resume)
     case Dir.Restart      => Right(Directive.Restart)
     case Dir.Stop         => Right(Directive.Stop)
@@ -97,6 +97,7 @@ object SupervisionLf:
 
   /** The spec of an `@supervise` attribute, or the problems with it. */
   def parse(a: ast.Attribute): Either[Vector[String], Spec] =
+    // Local accumulators of the attribute walk (a tool, not the model); they do not escape.
     val errs = Vector.newBuilder[String]
     var spec = Spec(Vector.empty)
     def str(n: String, v: Option[ast.Literal | ast.Time]): Option[String] = v match
@@ -156,30 +157,28 @@ object SupervisionLf:
   def attribute(s: Spec): ast.Attribute =
     def strP(n: String, v: String) = ast.AttrParam(Some(n), Some(ast.Literal.Str("\"" + v + "\"")))
     def timeP(n: String, t: ast.Time) = ast.AttrParam(Some(n), Some(t))
-    val ps = List.newBuilder[ast.AttrParam]
-    ps += strP("children", s.children.mkString(", "))
-    if s.scope != defaults.scope then ps += strP("scope", scopeText(s.scope))
-    if s.default != Dir.Restart then ps += strP("default", dirText(s.default))
-    s.restartAfter.foreach(t => ps += timeP("restart_after", t))
-    s.maxRestarts.foreach(n => ps += ast.AttrParam(Some("max_restarts"), Some(ast.Literal.Int(n))))
-    s.within.foreach(t => ps += timeP("within", t))
-    if s.watch.nonEmpty then ps += strP("watch", s.watch.map((c, w) => s"$c.$w").mkString(", "))
-    s.rules.foreach((k, d) => ps += strP(ruleKey(k), dirText(d)))
-    ast.Attribute(name, ps.result())
+    val ps = List(
+      Some(strP("children", s.children.mkString(", "))),
+      Option.when(s.scope != defaults.scope)(strP("scope", scopeText(s.scope))),
+      Option.when(s.default != Dir.Restart)(strP("default", dirText(s.default))),
+      s.restartAfter.map(timeP("restart_after", _)),
+      s.maxRestarts.map(n => ast.AttrParam(Some("max_restarts"), Some(ast.Literal.Int(n)))),
+      s.within.map(timeP("within", _)),
+      Option.when(s.watch.nonEmpty)(strP("watch", s.watch.map((c, w) => s"$c.$w").mkString(", ")))
+    ).flatten ++ s.rules.map((k, d) => strP(ruleKey(k), dirText(d)))
+    ast.Attribute(name, ps)
 
   /** The spec of a supervisor in `owner`, or why it cannot be written in LF. */
   def specOf(owner: Reactor, s: Supervisor): Either[String, Spec] =
-    val banks = owner.decls.collect { case Decl.ChildDecl(n, _, ms, true) => n -> ms }
     def nameOf(c: Reactor): Either[String, String] =
-      if c.bankIndex.isEmpty then Right(c.name)
-      else
-        banks
-          .collectFirst { case (n, ms) if ms.exists(_ eq c) => n -> ms }
-          .toRight(s"${c.fqn}: unknown bank")
-          .flatMap((n, ms) =>
-            if ms.forall(m => s.children.exists(_ eq m)) then Right(n)
-            else Left(s"supervisor ${s.fqn}: single bank members cannot be supervised in LF")
-          )
+      owner.children.find(_.members.exists(_ eq c)) match
+        case Some(b: Bank[?]) =>
+          if b.members.forall(m => s.children.exists(_ eq m)) then Right(b.name)
+          else Left(s"supervisor ${s.name}: single bank members cannot be supervised in LF")
+        case Some(k) => Right(k.name)
+        case None    => Left(s"supervisor ${s.name}: $c is not a child of $owner")
+    def watchdogOwner(w: Watchdog): Option[Reactor] =
+      owner.children.flatMap(_.members).find(_.watchdogs.exists(_ eq w))
     val st = s.strategy
     for
       children <- s.children.foldLeft[Either[String, Vector[String]]](Right(Vector.empty))(
@@ -188,9 +187,10 @@ object SupervisionLf:
       watch <- st.watched.foldLeft[Either[String, Vector[(String, String)]]](Right(Vector.empty))(
         (acc, w) =>
           acc.flatMap(v =>
-            if !w.owner.parent.exists(_ eq owner) then
-              Left(s"supervisor ${s.fqn}: watchdog ${w.fqn} is not in a direct child")
-            else nameOf(w.owner).map(n => v :+ (n -> w.name))
+            watchdogOwner(w) match
+              case None =>
+                Left(s"supervisor ${s.name}: watchdog ${w.name} is not in a direct child")
+              case Some(c) => nameOf(c).map(n => v :+ (n -> w.name))
           )
       )
     yield Spec(

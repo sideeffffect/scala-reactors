@@ -5,17 +5,18 @@ reactor Node(num_nodes: Int = 4, bank_index: Int = 0) {
   output out: Int
   state received: Boolean = false
 
-  reaction(startup) -> out {= out.set(bank_index) =}
+  reaction(startup) -> out {= (s, _) => (s, out := bank_index) =}
 
-  reaction(in) {=
-    val count = in.presentChannels.size
-    if count > 0 then received.set(true)
+  reaction(in) {= (s, v) =>
+    val count = v.presentChannels(in).size
     if count != num_nodes then
-      throw ReactorError(s"Received $count messages, expected $num_nodes.")
+      throw AssertionError(s"Received $count messages, expected $num_nodes.")
+    (if count > 0 then s.withReceived(true) else s, Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw ReactorError("Received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError("Received no input!")
+    (s, Effects.none)
   =}
 }
 

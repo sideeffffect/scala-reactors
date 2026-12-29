@@ -46,7 +46,7 @@ Feature: Scala to LF exporter
       """
       main reactor Top
       timer t(0, 10 ms)
-      n.update(_ + 1)
+      s.withN(s.n + 1)
       """
     And the exported LF does not contain "coordination"
     When the LF validator checks the program
@@ -74,8 +74,8 @@ Feature: Scala to LF exporter
     When the LF validator checks the program
     Then the validator reports no errors
     When the Scala generator generates the program
-    Then the generated Scala contains "val a: Federate[One] = federateNamed[One](\"a\", One(), Host.local, None, onUnhandledFault = OnUnhandledFault.FailFederate)"
-    And the generated Scala contains "val b: Federate[Dst] = federateNamed[Dst](\"b\", Dst(), Host.local, None)"
+    Then the generated Scala contains "val a = reactors.Federate.named(\"a\", One(), Host.local, None, onUnhandledFault = OnUnhandledFault.FailFederate)"
+    And the generated Scala contains "val b = reactors.Federate.named(\"b\", Dst(), Host.local, None)"
 
   @obligation:rule-success.DefaultFederatePolicyIsNotExported @obligation:rule-failure.FailingFederatePolicyIsExported.1
   Scenario: rule DefaultFederatePolicyIsNotExported, FailingFederatePolicyIsExported — a federate with the default policy writes no @on_unhandled_fault and generates back with the default
@@ -118,20 +118,6 @@ Feature: Scala to LF exporter
     When the LF exporter exports it
     Then the exported LF contains "deadline(3 ms)"
     And the exported LF does not contain "@deadline_fault"
-
-  @obligation:rule-success.PhysicalReactionIsExported
-  Scenario: rule PhysicalReactionIsExported — a reaction with physical time exports @physical, and generates back
-    Given the Scala program "PhysicalTop": a main reactor whose second timer reaction sleeps withPhysicalTime
-    When the LF exporter exports it
-    Then the exported LF contains "@physical"
-    When the LF validator checks the program
-    Then the validator reports no errors
-
-  @obligation:rule-failure.PhysicalReactionIsExported.1
-  Scenario: rule PhysicalReactionIsExported — a logical reaction has no @physical
-    Given the Scala program "DeadlineTop": a main reactor with a child r whose timer reaction has a deadline of 3 ms with a handler
-    When the LF exporter exports it
-    Then the exported LF does not contain "@physical"
 
   @obligation:invariant.ExportRoundTrips
   Scenario: invariant ExportRoundTrips — every exported program parses back to its model, validates and generates back

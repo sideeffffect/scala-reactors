@@ -57,28 +57,6 @@ The AST digest covers what AST equality covers: positions are in a second parame
 they are not in `toString` and not compared. The generated Scala is generated with the runtime
 package `rt` for both families, so the text does not depend on the family.
 
-### Relaxed priority edges in a trace
-
-The reference trace is the trace of this runtime, not of lfc. Since phase 3, two reactions of one
-reactor that have separate footprints have no priority edge (004 `PriorityEdgeRelaxed`). They can
-share a level and run in a different order than lfc's levels give. Example: `WatchdogAction` at
-the shutdown tag.
-
-```mermaid
-flowchart LR
-  subgraph lfc["lfc levels"]
-    a1["main.reaction_1"] --> a2["main.w.reaction_3"]
-  end
-  subgraph here["this runtime (relaxed)"]
-    b2["main.w.reaction_3"] --> b1["main.reaction_1"]
-  end
-```
-
-The values and the final tag do not change, and the order inside a level is still fixed, so the
-trace is still one function of the program. A reaction that must keep its LF place declares the
-footprint that orders it: the `Worker` shutdown reaction declares `effects(out)`, so it does not
-move before the startup of a worker created at the same tag.
-
 ## Timing-dependent programs
 
 The 13 conformance programs with enclaves (`Enclave*.lf`) have no reference trace. In fast mode
@@ -189,8 +167,3 @@ goes further: it compares full traces, not only the self-checks, because determi
 whole trace a function of the program. Comparing traces as text (`TraceEntry.toString`) is
 slightly weaker than value equality (an `Int 1` and a `Long 1` print the same); the
 self-checking programs catch wrong values.
-
-- **Reference traces follow this runtime's priority order.** Relaxed priority edges (004) can
-  order two independent reactions of one reactor differently than lfc. Argument: their footprints
-  are separate, so no reaction can see the difference in values; the order stays fixed, so both
-  families and all worker counts still give one trace.

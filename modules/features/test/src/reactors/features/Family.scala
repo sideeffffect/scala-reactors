@@ -19,34 +19,46 @@ trait Family:
   /** The package of the family's runtime (`reactors.typelevel`, `reactors.zio`). */
   def runtimePackage: String
 
-  /** Runs `main` to the end and returns the result, or throws the run's error. */
-  def runSync(main: Reactor, cfg: RunConfig): RunResult
+  /** Runs `main` to the end and returns the result, or throws the run's error. `bodyTime`: the
+    * execution time of the bodies (`BodyTime.Virtual`: a cost the driver waits after each body, in
+    * real time; LF `@wcet`).
+    */
+  def runSync(main: Reactor, cfg: RunConfig, bodyTime: BodyTime = BodyTime.Real): RunResult
 
-  /** Starts `main`, calls `drive(schedule, stop)` on this thread, then waits for the result. */
-  def startSync(main: Reactor, cfg: RunConfig)(
+  /** Starts `main`, calls `drive(schedule, stop)` on this thread, then waits for the result.
+    * `watch` sees each port write (relative tag, port fqn, value) when its level commits, on a
+    * driver thread: a test driver follows the run there, not in a body. Not for programs with
+    * mutations.
+    */
+  def startSync(main: Reactor, cfg: RunConfig, watch: (Tag, String, Any) => Unit)(
       drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
   ): RunResult
 
   /** Runs `main` under a virtual clock that starts at 0 and moves only when every task waits.
     * `outside` runs beside the program; its sleeps follow the virtual clock. `seed` orders the
-    * tasks that are ready at one instant. Typelevel: the runtime under cats-effect `TestControl`;
-    * ZIO (no virtual time in zio-blocks): [[VirtualClock]] drives the shared engine.
+    * tasks that are ready at one instant. `cost`: the virtual time a reaction body takes, by fully
+    * qualified reaction name and relative tag ([[BodyTime.Virtual]]). Typelevel: the runtime under
+    * cats-effect `TestControl`; ZIO (no virtual time in zio-blocks): [[VirtualClock]] drives the
+    * shared engine.
     */
   def runVirtual(
       main: Reactor,
       cfg: RunConfig,
       seed: Long = 0L,
-      outside: Vector[Outside] = Vector.empty
+      outside: Vector[Outside] = Vector.empty,
+      cost: (String, Tag) => Duration = Family.noCost
   ): VirtualRun
 
   /** Runs every federate of `main` over `transport`; one result per federate. The RTI fixes the
-    * start time `startDelay` after the last hello (reactor-c `DELAY_START`).
+    * start time `startDelay` after the last hello (reactor-c `DELAY_START`). `bodyTime` as in
+    * [[runSync]].
     */
   def runFederation(
       main: Federation,
       cfg: RunConfig,
       transport: Transport,
-      startDelay: Duration = Duration.Zero
+      startDelay: Duration = Duration.Zero,
+      bodyTime: BodyTime = BodyTime.Real
   ): Vector[RunResult]
 
   /** Runs every federate of `main` over TCP on `addresses` (seen through `wrap`); one result per
@@ -73,54 +85,12 @@ trait Family:
   ): Vector[RunResult]
 
   /** Runs `main` in memory and merges the federates' results, as a generated `main` does. */
-  def runFederationSync(main: Federation, cfg: RunConfig): RunResult
+  def runFederationSync(
+      main: Federation,
+      cfg: RunConfig,
+      bodyTime: BodyTime = BodyTime.Real
+  ): RunResult
 
-  // The same for programs of the capability DSL (`reactors.cap`).
-  private def core(r: cap.Reactor): Reactor = cap.Program.coreOf(r)
-  private def coreFed(f: cap.Federation): Federation = core(f).asInstanceOf[Federation]
-
-  def runSync(main: cap.Reactor, cfg: RunConfig): RunResult = runSync(core(main), cfg)
-  def startSync(main: cap.Reactor, cfg: RunConfig)(
-      drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
-  ): RunResult = startSync(core(main), cfg)(drive)
-  def runVirtual(
-      main: cap.Reactor,
-      cfg: RunConfig,
-      seed: Long,
-      outside: Vector[Outside]
-  ): VirtualRun =
-    runVirtual(core(main), cfg, seed, outside)
-  def runVirtual(main: cap.Reactor, cfg: RunConfig): VirtualRun = runVirtual(core(main), cfg)
-  def runVirtual(main: cap.Reactor, cfg: RunConfig, seed: Long): VirtualRun =
-    runVirtual(core(main), cfg, seed)
-  def runFederation(main: cap.Federation, cfg: RunConfig, transport: Transport): Vector[RunResult] =
-    runFederation(coreFed(main), cfg, transport)
-  def runFederation(
-      main: cap.Federation,
-      cfg: RunConfig,
-      transport: Transport,
-      startDelay: Duration
-  ): Vector[RunResult] = runFederation(coreFed(main), cfg, transport, startDelay)
-  def runFederationTcp(
-      main: cap.Federation,
-      cfg: RunConfig,
-      addresses: Map[Int, Host]
-  ): Vector[RunResult] =
-    runFederationTcp(coreFed(main), cfg, addresses)
-  def runFederationTcp(
-      main: cap.Federation,
-      cfg: RunConfig,
-      addresses: Map[Int, Host],
-      wrap: Transport => Transport
-  ): Vector[RunResult] = runFederationTcp(coreFed(main), cfg, addresses, wrap)
-  def runFederationRtiEnds(
-      main: cap.Federation,
-      cfg: RunConfig,
-      transport: Transport,
-      addresses: Option[Map[Int, Host]],
-      after: Duration,
-      abort: Boolean
-  ): Vector[RunResult] =
-    runFederationRtiEnds(coreFed(main), cfg, transport, addresses, after, abort)
-  def runFederationSync(main: cap.Federation, cfg: RunConfig): RunResult =
-    runFederationSync(coreFed(main), cfg)
+object Family:
+  /** Bodies take no virtual time. */
+  val noCost: (String, Tag) => Duration = (_, _) => Duration.Zero

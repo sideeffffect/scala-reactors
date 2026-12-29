@@ -23,7 +23,7 @@ reactor A extends B, C {
   input a: Int
   output out: Int
 
-  reaction(a, b, c, d) -> out {= out.set(a.get + b.get + c.get + d.get) =}
+  reaction(a, b, c, d) -> out {= (s, v) => (s, out := v.get(a) + v.get(b) + v.get(c) + v.get(d)) =}
 }
 
 main reactor {

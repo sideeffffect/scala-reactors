@@ -32,14 +32,14 @@ flowchart LR
     subgraph vision ["vision: Vision"]
       t(("timer t (firstFrame, framePeriod)"))
       camR["Camera reaction: frame"]
-      asR["BrakingAssistant reaction: sleep analysis"]
+      asR["BrakingAssistant reaction analyse (analysis time)"]
       t --> camR
       camR -- "frame" --> asR
     end
     subgraph braking ["braking: Braking"]
       st(("startup"))
       ped(("physical action pedal"))
-      thr["physicalSource: thread presses pedal"]
+      thr["startup: thread presses pedal"]
       manR["reaction: manual (deadline pedalDeadline)"]
       autoR["reaction: automatic (deadline autoDeadline)"]
       st --> thr
@@ -93,14 +93,12 @@ Frame 0 (counter 0) is the only frame in the run that asks to brake.
 - Two federates, as in the LF source: the wirings only differ when vision and braking do not share
   one event queue. `Run.federation` runs them in one JVM in real time.
 - `Wiring` picks `link`, `link(after = ...)` or `linkPhysical`. One class covers the three LF files.
-- The pedal is a `physicalAction`. `physicalSource(pedal)` starts a daemon thread at startup (a
-  reaction body may not start a thread). The thread schedules the pedal at fixed physical offsets
-  from the start time, which it reads from its handle (`h.startTime`, LF `lf_time_start()`). This
-  replaces the source's keyboard thread, so the test is repeatable. An offset from the moment the
-  thread starts is not enough: in a federation the startup reaction runs about 60 ms after the
-  start time, so each press would come too late.
-- `sleep(tm.analysis)` blocks the assistant for real physical time, as the vision algorithm does.
-  The reaction declares `.withPhysicalTime`.
+- The pedal is a `PhysicalAction` whose source is data: `pedalPresses(presses)`. The engine starts
+  the source with the reactor; its daemon thread schedules the action at fixed physical offsets
+  from the start time (`PhysicalHandle.startTime`). This replaces the source's keyboard thread, so the test is repeatable.
+- The body of the assistant's reaction `analyse` is pure. The analysis time is a cost of the
+  platform, given with the run: `CarBrake.analysis(tm)` (`BodyTime.Virtual`). The driver waits
+  `tm.analysis` of physical time after the body, as the vision algorithm takes.
 - `Timing.scaled(10)`: the source pedal deadline is 3 ms. That is too small for JVM jitter. Each
   time ×10 keeps the behaviour and gives each deadline at least 30 ms of slack.
 - Braking writes to a `log` output port, not to `println`. The test reads it with

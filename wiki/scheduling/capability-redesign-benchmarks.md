@@ -5,6 +5,8 @@
 
 ## Overview
 
+> **Status 2026-12-29:** these numbers are for the deleted `reactors.cap` DSL. A new before/after run against `main`'s functional DSL is step 8 of [Functional DSL with a Capability Layer](../project/functional-capability-layer.md).
+
 Phase 5 of the [capability redesign](../project/capability-redesign.md) measures performance
 before and after. Owner decision: report only, no gate. Result:
 

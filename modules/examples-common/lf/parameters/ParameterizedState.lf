@@ -8,7 +8,7 @@ reactor Foo(bar: Int = 42) {
   state baz: Int = bar
   output out: Int
 
-  reaction(startup) -> out {= out.set(baz.get) =}
+  reaction(startup) -> out {= (s, _) => (s, out := s.baz) =}
 }
 
 main reactor ParameterizedState {

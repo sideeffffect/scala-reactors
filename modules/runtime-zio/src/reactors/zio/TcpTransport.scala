@@ -21,8 +21,11 @@ import java.util.concurrent.{ConcurrentLinkedQueue, LinkedBlockingQueue}
   * sender's id, then [[Transport.framed]] frames. One thread per local node delivers frames in
   * order.
   */
-final class TcpTransport private (addresses: Map[Int, Host], local: Set[Int], connectFor: Duration)
-    extends Transport:
+private[zio] final class TcpTransport private (
+    addresses: Map[Int, Host],
+    local: Set[Int],
+    connectFor: Duration
+) extends Transport:
   Transport.checkPorts(addresses)
 
   private enum Inbound:
@@ -101,7 +104,7 @@ final class TcpTransport private (addresses: Map[Int, Host], local: Set[Int], co
       while !closed do
         val s = server.accept()
         sockets.add(s)
-        fork(s"reactors-tcp-read-$me")(readLoop(me, s))
+        val _ = fork(s"reactors-tcp-read-$me")(readLoop(me, s))
     catch case _: IOException => () // closed
 
   private def readLoop(me: Int, s: Socket): Unit =
@@ -162,5 +165,7 @@ object TcpTransport:
       addresses: Map[Int, Host],
       local: Set[Int],
       connectFor: Duration = 30.sec
-  ): Resource[TcpTransport] =
-    Resource.acquireRelease(new TcpTransport(addresses, local, connectFor))(_.close())
+  ): Resource[Transport] =
+    Resource
+      .acquireRelease(new TcpTransport(addresses, local, connectFor))(_.close())
+      .map(t => t: Transport)

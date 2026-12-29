@@ -15,10 +15,10 @@ A deadline bounds the physical time between the tag of an event and the start of
 
 - Deadlines are lazy. The runtime checks the deadline only when the reaction is ready to run.
 - `DeadlineTest` sends two inputs to `WithDeadline`: one at tag (0, 0), one at tag (0, 1).
-- The second input is set by a reaction that then sleeps. The value of an output is known only when the reaction that sets it returns. So the second input is late by the sleep.
+- The second input is set by a reaction `work` that takes 20 ms of physical time (a cost of the run: `DeadlineTest.work()`). The value of an output is known only when the reaction that sets it returns. So the second input is late by that time.
 - The handler can set outputs. Here it forwards `x` on `d`, and the parent reports it.
-- `PeriodicDeadline` has three sense-compute-actuate chains. Each sensor sleeps at startup.
-- Chain 1 (naive): the timer starts at 0. The first tags wait for the startup sleep, so they miss the deadline.
+- `PeriodicDeadline` has three sense-compute-actuate chains. Each sensor takes long at startup.
+- Chain 1 (naive): the timer starts at 0. The first tags wait for the slow startup, so they miss the deadline.
 - Chain 2: the timer offset is the startup time. No miss, but you must know the startup time.
 - Chain 3: at the end of startup, the sensor schedules a logical action at the elapsed physical time. No miss, and no estimate is necessary.
 
@@ -28,7 +28,7 @@ A deadline bounds the physical time between the tag of an event and the start of
 flowchart LR
   subgraph DeadlineTest
     st(("startup")) --> r1["reaction 1: x = 0, schedule a"]
-    act{{"logical action a"}} --> r2["reaction 2: x = 0, sleep work"]
+    act{{"logical action a"}} --> r2["reaction work (20 ms): x = 0"]
     r1 -.-> act
     subgraph WithDeadline
       wR["reaction: x, deadline"]
@@ -56,8 +56,8 @@ flowchart LR
 sequenceDiagram
   participant S as s1
   participant A as a1
-  Note over S: startup sleeps 600 ms
-  Note over S: tags 0, 200, 400 ms wait for the sleep
+  Note over S: startup takes 600 ms
+  Note over S: tags 0, 200, 400 ms wait for the startup
   S->>A: tags 0, 200, 400 handled at about 600 ms
   Note over A: lag 600, 400, 200 ms > 100 ms: miss
   S->>A: tag 600 ms and later, on time
@@ -66,7 +66,7 @@ sequenceDiagram
 
 ## Expected behaviour
 
-Handbook test: times 10 times the source (deadline 100 ms, sleep 200 ms).
+Handbook test: times 10 times the source (deadline 100 ms, work 200 ms).
 
 | Port | Tag | Value |
 | --- | --- | --- |
@@ -91,9 +91,9 @@ PeriodicDeadline test: period 200 ms, startup 600 ms, deadline 100 ms, timeout 1
 - Real time (`Run.realTime`). A deadline compares logical time with physical time, so fast mode cannot show it.
 - The tests use larger times than the sources, so the margin is 100 ms. A cold or loaded JVM can handle the first tag tens of milliseconds late.
 - `beforeAll` does one run first. When all suites started at once, tag (0, 0) of a first run was more than 100 ms late.
-- `PeriodicDeadline` runs with 3 workers. The three startup sleeps then run in parallel, as on the reactor-c thread pool. With 1 worker they would run one after the other.
-- `StartupSensor` schedules its action with `physicalElapsed`. This is LF `lf_time_physical_elapsed()`.
-- The reactions that sleep or read physical time declare `.withPhysicalTime` (LF `@physical`).
+- The bodies are pure. Execution time is a cost of the platform, given with the run (`BodyTime.Virtual`): `DeadlineTest.work(d)` for the reaction `work`, `PeriodicDeadline.startup(d)` for the `startup` reaction of each sensor. The driver waits the cost after the body, and `physicalNow` in the body is its start plus the cost.
+- `PeriodicDeadline` runs with 3 workers. The three slow startups then run in parallel, as on the reactor-c thread pool, and the level takes the longest cost. With 1 worker they would run one after the other.
+- `StartupSensor` schedules its action with `physicalNow - startTime`. This is LF `lf_time_physical_elapsed()`.
 
 ## Deviations from the source
 

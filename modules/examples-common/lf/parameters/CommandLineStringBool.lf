@@ -7,7 +7,7 @@ target Scala {
 reactor Print(value: String = "Hello, world!", use_default: Boolean = false) {
   output shown: String
 
-  reaction(startup) -> shown {= shown.set(if use_default then "Hello, world!" else value) =}
+  reaction(startup) -> shown {= (s, _) => (s, shown := (if use_default then "Hello, world!" else value)) =}
 }
 
 main reactor CommandLineStringBool(value: String = "Hello, world!", use_default: Boolean = false) {

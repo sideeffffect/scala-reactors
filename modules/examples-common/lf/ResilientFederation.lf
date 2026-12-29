@@ -14,10 +14,9 @@ reactor Requests {
   timer t(0, 5 ms)
   state i: Int = 0
 
-  reaction(t) -> out {=
+  reaction(t) -> out {= (s, _) =>
     val reqs = Vector(3, 13, 2, 1, 0, 4, 5, 6)
-    if i.get < reqs.size then out.set(reqs(i.get))
-    i.update(_ + 1)
+    (s.withI(s.i + 1), Effects.when(s.i < reqs.size)(out := reqs(s.i)))
   =}
 }
 
@@ -26,18 +25,19 @@ reactor Job(req: Int = 0) {
   output response: Int
   timer done(5 ms)
 
-  reaction(startup) {=
+  reaction(startup) {= (s, _) =>
     if req == 13 then throw IllegalArgumentException(s"bad request $req")
+    (s, Effects.none)
   =}
 
-  reaction(done) -> response {= response.set(2 * req) =}
+  reaction(done) -> response {= (s, _) => (s, response := 2 * req) =}
 }
 
 reactor Gather(capacity: Int = 2) {
   input[capacity] in: Int
   output out: {= Vector[(Int, Int)] =}
 
-  reaction(in) -> out {= out.set(in.presentChannels.map(i => i -> in.get(i))) =}
+  reaction(in) -> out {= (s, v) => (s, out := v.presentChannels(in).map(i => i -> v.get(in(i)))) =}
 }
 
 // DynamicBank in LF: a job per request in a free slot, FIFO when full, deleted after it answers.
@@ -50,41 +50,33 @@ reactor Bank(capacity: Int = 2) {
   state pending: {= Vector[Int] =} = {= Vector.empty =}
   state spawned: Long = 0
 
-  mutation spawn(in, release) {=
-    // Loops and matches, not lambdas, over the jobs: a lambda parameter of a type with a
-    // reactor in it does not type check under capture checking (wiki: capture-checking
-    // compiler issues, P3-F8).
-    val freed = release.getOption.getOrElse(Vector.empty)
-    var next = slots.get
-    var f = 0
-    while f < freed.size do
-      val i = freed(f)
-      next(i) match
-        case Some(r) =>
-          Mut.disconnect(r.response, gather.in(i))
-          Mut.deleteChild(r)
-        case None => ()
-      next = next.updated(i, None)
-      f += 1
-    val queue = pending.get ++ in.getOption.toVector
-    val free = next.indices.filter(next(_).isEmpty).toVector
+  mutation spawn(in, release) {= (s, v) =>
+    val freed = v(release).getOrElse(Vector.empty)
+    val afterRelease = s.slots.zipWithIndex.map((x, i) => if freed.contains(i) then None else x)
+    val queue = s.pending ++ v(in).toVector
+    val free = afterRelease.indices.filter(afterRelease(_).isEmpty).toVector
     val (now, later) = queue.splitAt(free.size)
-    val n0 = spawned.get
-    var k = 0
-    while k < now.size do
-      val r = Mut.create(s"r${n0 + k}", Job(now(k)))
-      Mut.connect(r.response, gather.in(free(k)))
-      next = next.updated(free(k), Some(r))
-      k += 1
-    slots.set(next)
-    pending.set(later)
-    spawned.set(n0 + k)
+    val n0 = s.spawned
+    val m = for
+      _ <- Mutation.traverse(freed)(i =>
+        s.slots(i).fold(Mutation.unit)(r =>
+          Mutation.disconnect(r.response, gather.reactor.in(i)) *> Mutation.delete(r)
+        )
+      )
+      made <- Mutation.traverse(now.zip(free).zipWithIndex) { case ((req, slot), k) =>
+        for
+          r <- Mutation.create(s"r${n0 + k}", Job(req))
+          _ <- Mutation.connect(r.response, gather.reactor.in(slot))
+        yield slot -> r
+      }
+    yield made
+    val next = m.value.foldLeft(afterRelease)((acc, sr) => acc.updated(sr._1, Some(sr._2)))
+    (s.withSlots(next).withPending(later).withSpawned(n0 + m.value.size), m)
   =}
 
-  reaction(gather.out) -> out, release {=
-    val rs = gather.out.get
-    out.set(rs.map(_._2))
-    release.schedule(rs.map(_._1))
+  reaction(gather.out) -> out, release {= (s, v) =>
+    val rs = v.get(gather.reactor.out)
+    (s, (out := rs.map(_._2)) ++ release.scheduled(rs.map(_._1)))
   =}
 }
 
@@ -99,9 +91,9 @@ reactor Pool {
   logical action sup: Vector<Fault>
   in -> bank.in
 
-  reaction(sup) -> log {= log.set(sup.get.mkString("; ")) =}
+  reaction(sup) -> log {= (s, v) => (s, log := v.get(sup).mkString("; ")) =}
 
-  reaction(bank.out) -> out {= out.set(bank.out.get.sum) =}
+  reaction(bank.out) -> out {= (s, v) => (s, out := v.get(bank.reactor.out).sum) =}
 }
 
 reactor Primary(hang_at: time = 40 ms) {
@@ -111,12 +103,10 @@ reactor Primary(hang_at: time = 40 ms) {
   state last: Int = 0
   watchdog alive(25 ms) {=  =}
 
-  reaction(value) {= last.set(value.get) =}
+  reaction(value) {= (s, v) => (s.withLast(v.get(value)), Effects.none) =}
 
-  reaction(t) -> command, alive {=
-    if elapsed < hang_at then
-      alive.start()
-      command.set(last.get * 2)
+  reaction(t) -> command, alive {= (s, v) =>
+    (s, Effects.when(v.elapsed < hang_at)(alive.started() ++ (command := s.last * 2)))
   =}
 }
 
@@ -126,9 +116,9 @@ reactor Backup {
   timer t(0, 10 ms)
   state last: Int = 0
 
-  reaction(value) {= last.set(value.get) =}
+  reaction(value) {= (s, v) => (s.withLast(v.get(value)), Effects.none) =}
 
-  reaction(t) -> command {= command.set(last.get) =}
+  reaction(t) -> command {= (s, _) => (s, command := s.last) =}
 }
 
 reactor Controller {
@@ -143,14 +133,14 @@ reactor Controller {
   value -> p.value
   value -> b.value
 
-  reaction(sup) -> log {= log.set(sup.get.mkString("; ")) =}
+  reaction(sup) -> log {= (s, v) => (s, log := v.get(sup).mkString("; ")) =}
 
   initial mode Normal {
-    reaction(p.command) -> applied {= applied.set(p.command.get) =}
+    reaction(p.command) -> applied {= (s, v) => (s, applied := v.get(p.reactor.command)) =}
   }
 
   mode Degraded {
-    reaction(b.command) -> applied {= applied.set(b.command.get) =}
+    reaction(b.command) -> applied {= (s, v) => (s, applied := v.get(b.reactor.command)) =}
   }
 }
 

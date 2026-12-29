@@ -10,10 +10,7 @@ reactor Src {
   output out: Int
   output out2: Int
 
-  reaction(startup) -> out, out2 {=
-    out.set(1)
-    out2.set(2)
-  =}
+  reaction(startup) -> out, out2 {= (s, _) => (s, (out := 1) ++ (out2 := 2)) =}
 }
 
 reactor Dst {
@@ -23,13 +20,9 @@ reactor Dst {
   output got2: Int
 
   // The tag of a physical link is the receiver's physical time plus `after`.
-  reaction(in) -> got {=
-    got.set(elapsed.toNanos / 1000000L)
-  =}
+  reaction(in) -> got {= (s, v) => (s, got := v.elapsed.toNanos / 1000000L) =}
 
-  reaction(in2) -> got2 {=
-    got2.set(in2.get)
-  =}
+  reaction(in2) -> got2 {= (s, v) => (s, got2 := v.get(in2)) =}
 }
 
 federated reactor PhysicalLinkAfter {

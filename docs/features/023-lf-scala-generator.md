@@ -1,7 +1,7 @@
 # LF to Scala Generator
 
 `lfs gen-scala` turns an LF file with `target Scala` into Scala source. The source uses the
-capability DSL of this project (`reactors.cap`, [Safe DSL](034-safe-dsl.md)). Each LF reactor class becomes a Scala class; the main reactor gets a
+runtime DSL of this project. Each LF reactor class becomes a Scala class; the main reactor gets a
 `<Name>Main` object with a `main` method. Federations, enclaves and supervisors have their own
 forms. LF has no Scala target upstream: this generator and its conventions are own work.
 
@@ -19,94 +19,35 @@ flowchart LR
   lf["Pipeline.lf<br/>target Scala"] --> gen["ScalaGenerator.generate<br/>(Options: runtime, package)"]
   gen -->|errors| diags["Diagnostics"]
   gen -->|no errors| src["package p<br/>class Src, class Dst<br/>class Pipeline<br/>object PipelineMain"]
-  src --> main["PipelineMain.main →<br/>runtime.LfMain.run(program(), config, args.toList)"]
+  src --> main["PipelineMain.main →<br/>runtime.LfMain.run(program(), config, args)"]
 ```
 
 ```lf
 target Scala
-reactor Src { output out: Int  reaction(startup) -> out {= out.set(1) =} }
-reactor Dst { input in: Int  reaction(in) {= () =} }
+reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
 main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
 ```
 
 ```scala
-// Generated from <input>.lf by reactors-lf. Do not edit.
 package my.pkg
-
-import language.experimental.safe
-import language.experimental.separationChecking
-import language.experimental.saferExceptions
-import reactors.cap.*
-
 class Src() extends Reactor, Src.Body
-
 object Src:
+  type Shape[S] = reactors.Rec
   trait Body extends Reactor:
-    val out: Output[Int]^ = outputNamed[Int]("out", "Int")
-    reaction(startup).effects(out) {
-      out.set(1)
-    }
-
-class Dst() extends Reactor, Dst.Body
-
-object Dst:
-  trait Body extends Reactor:
-    val in: Input[Int]^ = inputNamed[Int]("in", "Int")
-    reaction(in) {
-      ()
-    }
-
+    type S <: Src.Shape[S]
+    val out = Output.named[Int]("out", "int")
+    override def initial: S = reactors.Rec.of[S]()
+    override def outputs: Vector[reactors.PortDecl[?]] = super.outputs ++ Vector(out)
+    override def reactions: Vector[reactors.Reaction[S]] = super.reactions ++ Vector(
+      reactors.Reaction.of[S](Vector(startup), Vector(), Vector(out), None, None,
+        reactors.Body.Pure[S]({ (s, _) => (s, out := 1) }, " (s, _) => (s, out := 1) "))
+    )
 class Pipeline() extends Reactor, Pipeline.Body
-
-object Pipeline:
-  trait Body extends Reactor:
-    val s: Src^ = childNamed("s", Src())
-    val d: Dst^ = childNamed("d", Dst())
-    connect(s.out, d.in)
-
 object PipelineMain:
-  val config: RunConfig = RunConfig()
   def program(): Pipeline = Pipeline()
-  def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args.toList)
+  def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args)
 ```
-
-Every generated file is compiled in safe mode (feature 033): no casts, no I/O, no hidden mutable
-state, and a reaction body that keeps its context does not compile. Each port, action, state and
-supervisor field has an explicit type (`Output[Int]^`, `State.Of[T, this.type]^`): safe mode cannot
-infer some of them (a `Vector` element type gives "needs an explicit type"), and a child or a
-federate needs one too (the inferred type has its own root capability:
-[compiler issues](../../wiki/scala/capture-checking-compiler-issues.md) P3-F10). The `main` method passes `args.toList`:
-an `Array` is mutable, so safe code cannot pass it on.
-Each file also imports `language.experimental.separationChecking`: a received message is
-read-only; `in.take` copies it and `out.give(v)` sends without a copy (034).
-It also imports `language.experimental.saferExceptions`: a body cannot throw a checked exception
-(LF has no `throws`), unless it catches it itself (034 `UndeclaredThrowRejected`).
-
-### The capability DSL in generated code
-
-The compiler checks each reaction against what it declares; then the engine skips the run-time
-checks for it ([Safe DSL](034-safe-dsl.md)). The generator fills in what LF does not say:
-
-- **State**: LF has no state declarations on reactions. The generator infers them from the body:
-  `s.set`, `s.update`, `s.modify` and `s := v` are writes; any other use of the name is a read
-  (`.reads(s)`, `.writes(s)`). A local that shadows a state name counts (over-approximation).
-- **Channels**: a channel view `x(i)` is read-only. `x(i).set(v)` becomes `x.set(i, v)`. A bank
-  port `b.p` is one view `` `b.p` `` (declared once, before its first use); `b(i).p.set(v)`
-  becomes `` `b.p`.set(i, v) ``, `b(i).p(j).set(v)` becomes `` `b.p`.set(i, j, v) ``, `b(i).p`
-  becomes `` `b.p`(i) `` (or `` `b.p`.member(i) `` for a multiport), and `b.width` becomes a plain
-  `Int` field `` `b#width` ``. `setMode(M)` becomes `M.reset.set()` (`M.history.set()` for a
-  history transition).
-- **Methods and preambles**: a body cannot call a method of its own reactor (the call needs the
-  whole reactor). LF methods and reactor preambles go to the companion object of the class; the
-  class imports their names.
-- **Mutations** are dynamic reactions (`dynamicReaction().trigger(t).write(s).mutation { }`):
-  what they create and connect is known at run time only, so the engine checks them.
-- **The same field of two children** in one declaration (`-> r1.in, r2.in`): one call each
-  (`.effects(r1.in).effects(r2.in)`); in one call the separation checker reports them as
-  overlapping (a false positive, compiler issue F5).
-- **LF export**: when the Scala body text differs from the LF code, the reaction records the LF
-  code (`.withLfSource("code", ...)`), so `gen-lf` gives back the LF code
-  ([LF Exporter](024-lf-exporter.md)).
 
 ## Rules
 
@@ -118,26 +59,31 @@ checks for it ([Safe DSL](034-safe-dsl.md)). The generator fills in what LF does
   gives `Y`; it is not written again as a target property.
 - **CoordinationDefaultsToCentralized**: without the property, `Y` is `Centralized`, as upstream LF.
 - **FederateKeepsHostAndMaxwait**: `@maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;`
-  becomes `val s: Federate[Src] = federateNamed[Src]("s", Src(), Host("10.0.0.2", 15101),
-  Some(10.ms))`. The user part is
+  becomes `reactors.Federate.named("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))`. The user part is
   ignored. `@maxwait(forever)` and no `@maxwait` give `None`; no `at` gives `Host.local`.
 - **FederateKeepsUnhandledFaultPolicy**: `@on_unhandled_fault("fail_federate") a = new A()` in a
-  federated reactor becomes `federateNamed[A]("a", A(), Host.local, None, onUnhandledFault =
+  federated reactor becomes `reactors.Federate.named("a", A(), Host.local, None, onUnhandledFault =
   OnUnhandledFault.FailFederate)` ([019](019-feature-interplay.md)). `"stop_federation"` and no
   attribute leave the argument out (the default).
-- **TardyHandlerIsGenerated**: `tardy {= =}` after a reaction body becomes `.tardy { }`.
-- **PhysicalAttributeGivesPhysicalTime**: `@physical reaction(t)` becomes
-  `reaction(t).withPhysicalTime`; its body may call `physicalNow`, `sleep`, `checkDeadline`.
+- **EmptyBodyIsIdentity**: an empty body (`{= =}`, only white space inside) of a reaction, a
+  deadline handler or a tardy handler becomes the identity
+  `reactors.Body.Pure[S]({ (s, _) => (s, reactors.Effects.none) }, " ")`: the state is unchanged
+  and there are no effects. An empty mutation body becomes `(s, _) => (s, reactors.Mutation.unit)`.
+  The source string keeps the LF text. Upstream, an empty body is a reaction that does nothing; a
+  literal `{ }` would not type-check as a body.
+- **TardyHandlerIsGenerated**: `tardy {= h =}` after a reaction body becomes
+  `.withTardy(reactors.Body.Pure[S]({ h }, ...))`.
 - **StpHandlerIsTardy**: `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream keeps them for backward
-  compatibility) also become `.tardy { h }`. The value `v` goes to the links (below).
+  compatibility) also become `.withTardy(...)` with `h`. The value `v` goes to the links (below).
 - **FederationHoldsOnlyFederates**: a federated reactor holds federates, connections, preambles
   and methods. A reaction, port, state, timer or action there is an error.
 - **BankOfFederatesIsError**: `a = new[2] A()` in a federated reactor is an error.
 - **EnclaveMaxwaitIsGenerated**: `@enclave @maxwait(20 ms) a = new A()` becomes
-  `enclaveNamed("a", A(), Some(Duration.nanos(20000000L)))`; a bank becomes `enclaveBankNamed`.
+  `reactors.Child.named("a", A(), enclave = true, maxwait = Some(Duration.nanos(20000000L)))`; a
+  bank becomes `reactors.Bank.named("b", 2, enclave = true, maxwait = ...)`.
 - **SuperviseIsGenerated**: `@supervise(...)` on a logical action becomes
-  `superviseNamed("sup", Vector(a) ++ b.members, Strategy(...))`; the watched watchdogs of a bank
-  are `b.watchdogsNamed("wd")`. A bad attribute is an error.
+  `reactors.Supervisor.named("sup", a.members ++ b.members, reactors.Strategy(...))` (listed in
+  `supervisors`; the action `sup` is its `faults`). A bad attribute is an error.
 - **PhysicalActionImpliesKeepalive**: a physical action anywhere in the program (also in an
   imported file or a mode) and no `keepalive` target property: the config gets
   `keepalive = true` and the generator reports the info (not a warning, see
@@ -172,6 +118,34 @@ in reactor-cpp and reactor-rs (see [Physical Actions](007-physical-actions.md)).
 
 Invariant **SourceUsesRequestedPackage**: the source declares the package of the request.
 
+### Execution time: `@wcet`
+
+A body is pure: it cannot sleep (the functional DSL has no `sleep`,
+[proposal](../../wiki/project/functional-dsl-proposal.md) D6). Execution time is a cost of the
+platform. In LF it is the reaction attribute `@wcet`:
+
+- **WcetIsBodyCost**: `@wcet(5 ms)` or `@wcet(work)` (`work` a time parameter of the class)
+  records its source on the reaction (`.withLfSource("wcet", "work")`). The main object gets
+  `cost(main)`: for each reaction with `@wcet`, by fully qualified name, the time, or the value of
+  the parameter in that instance (so a command-line override reaches it). The generated `main`
+  runs with `BodyTime.Virtual(cost(program))`: the driver waits the cost after the body, in real
+  time, and `physicalNow` in the body is its start plus the cost. Programs without `@wcet` get no
+  `cost` and run with `BodyTime.Real`.
+- **BadWcetIsError**: `@wcet` without one time or the name of a time parameter is an error.
+
+```mermaid
+flowchart LR
+  lf["@wcet(execution_time)<br/>reaction(startup) -> out"] --> r["Reaction ... .withLfSource(&quot;wcet&quot;, &quot;execution_time&quot;)"]
+  lf --> c["Main.cost(main):<br/>main.s.reaction_1 → s.execution_time"]
+  c --> m["LfMain.run(p, config, args,<br/>BodyTime.Virtual(cost(p)))"]
+  m --> d["driver: body, then waits the cost"]
+```
+
+The feature steps run LF programs as their generated `main` does (`Examples.bodyTimeOf`).
+Examples: `LogicalExecutionTime.lf` (`@wcet(work)`), `inheritance/InheritedDeadline.lf`,
+`parameters/CommandLineDeadline.lf` (`@wcet(execution_time)`), `generator/StpFallback.lf`
+(`@wcet(300 ms)`), the two enclave conformance programs (`@wcet(10 ms)`).
+
 ## Warnings and `@allow`
 
 A warning fails generation (exit code 1, no source): the generator's own warnings and the
@@ -184,7 +158,7 @@ a.o -> b.i
 ```
 
 ```scala
-connect(a.o, b.i, allow = Set(Warning.WidthMismatch))
+(a.reactor.o ~> b.reactor.i).allowing(Warning.WidthMismatch)
 ```
 
 See [Warnings](033-warnings.md) (rules **WarningFailsTool**, **GeneratorPassesAllow**).
@@ -253,13 +227,6 @@ The generated `main` calls `LfMain.runFederation`: without flags all federates r
 
 ## Deviations from upstream
 
-- LF methods cannot read or write the reactor's state: they go to the companion object (a body
-  cannot call a method of its own reactor under capture checking). Upstream methods may use state.
-- Target code changes where the capability DSL needs it: no `Mutation.` (it is `Mut.`), a reactor
-  held in state is deleted with `Mut.deleteChild`, and a lambda over a value whose type holds a
-  reactor does not compile (`match` and loops instead; compiler issue P3-F8).
-- `@physical` on a reaction is an attribute of this project. A reaction without it cannot read
-  physical time or sleep (034): upstream lets every reaction do that.
 - A bank of federates is an error. Upstream allows it (test `C/federated/DistributedBank.lf`).
 - A federated reactor holds only federates and connections. Upstream
   (`FedValidator.validateFederatedReactor`) also allows top-level reactions that touch the ports
@@ -276,5 +243,10 @@ The generated `main` calls `LfMain.runFederation`: without flags all federates r
   [Warnings](033-warnings.md)).
 - `@absent_after` on a physical link is an error. Upstream ignores it: a physical link does not
   hold back the receiver.
+- `@wcet(t)` is the execution time of the body on the platform: the generated main waits `t`
+  after the pure body. Upstream `@wcet` is a worst-case execution time for timing analysis and does
+  not change a run; there the body itself takes the time (`lf_sleep`). The functional DSL has no
+  sleep (D6), so the time moves to the platform. `@wcet(p)` with a time parameter is an own
+  extension (upstream takes a string literal).
 - In-memory programs without a file name (`LfProgram.fromString` with its default name) give an
   unnamed main reactor the class name `<input>`, which is not valid Scala. Real files have a name.

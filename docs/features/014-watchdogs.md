@@ -9,7 +9,7 @@ tag. The expiration is logical time: start tag + timeout + extra.
 |---|---|
 | Spec | [`specs/014-watchdogs.allium`](../../specs/014-watchdogs.allium) |
 | Scenarios | [`features/014-watchdogs/`](../../features/014-watchdogs/) |
-| Code | `modules/core/src/reactors/cap/Reactor.scala` (`Reactor.watchdog`), `cap/Builders.scala` (`WatchdogBuilder`), `Model.scala` (`Watchdog`); `Engine.scala` (`watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `HandlerCtx`, `armedOnly`); `Assembly.scala` (handler effects) |
+| Code | `modules/core/src/reactors/Model.scala` (`Watchdog`, `Watchdog.onExpiry`, `Reactor.watchdogs`); `Engine.scala` (`watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `armedOnly`); `Assembly.scala` (handler effects) |
 | Wiki | [Runtime Implementation](../../wiki/project/runtime-implementation.md) (Watchdogs), [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (Watchdogs), [Feature Interplay](../../wiki/project/feature-interplay.md) |
 | Sources | [reactor-c watchdog.c and CWatchdogGenerator](../../raw/runtimes/2026-12-02-reactor-c-watchdog.md), [starvation](../../raw/runtimes/2026-12-03-reactor-c-watchdog-starvation.md), [Asch et al. 2025](../../raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md) |
 
@@ -17,12 +17,18 @@ tag. The expiration is logical time: start tag + timeout + extra.
 
 ```scala
 final class Watcher extends Reactor:
-  val t: Timer^ = timer(Duration.Zero, 10.ms)
-  val handled: State.Of[Int, this.type]^ = state(0)
-  val fired: Output[Int]^ = output[Int]
-  val w: Watchdog^ = watchdog(25.ms).writes(handled)(handled.update(_ + 1)) // handler
-  reaction(t).effects(w)(w.start())                                          // start or restart
-  reaction(w).effects(fired).reads(handled)(fired.set(handled.get))
+  type S <: Rec { val handled: Int; def withHandled(n: Int): S }
+  def initial: S = Rec.of[S](handled = 0)
+  val t = Timer(Duration.Zero, 10.ms)
+  val fired = Output[Int]
+  val w = Watchdog(25.ms).onExpiry[S]((s, _) => (s.withHandled(s.handled + 1), Effects.none)) // handler
+  override def timers = Vector(t)
+  override def outputs = Vector(fired)
+  override def watchdogs = Vector(w)
+  override def reactions = Vector(
+    Reaction(on = Vector(t), effects = Vector(w))((s, _) => (s, w.started())), // start or restart
+    Reaction(on = Vector(w), effects = Vector(fired))((s, _) => (s, fired := s.handled))
+  )
 ```
 
 ```lf
@@ -37,16 +43,9 @@ reaction(w) -> fired {= lf_set(fired, self->handled); =}
 | stop | `w.stop()` or pure `w.stopped` | `lf_watchdog_stop(w)` | disarmed |
 | react | `reaction(w)` | `reaction(w)` | runs at the expiry tag |
 
-A reaction must declare the watchdog as an effect to start or stop it. In a static reaction this is
-a compile-time check: without `.effects(w)`, `w.start()` is a capture-checking error
-(``Reference `UndeclaredUse.this.w` is not included in the allowed capture set``). A dynamic reaction
-is checked at run time. The handler may read and write the state that it declares
-(`.reads(s)`, `.writes(s)`), schedule the actions it declares (`watchdog(d).effects(a)(...)`), read
-physical time and request a stop. Its context is a `ClockCtx` (034), and its effects are typed
-`Action[?]`: a port, a mode transition or a watchdog as a handler effect, a port write, a mode
-switch, a watchdog start and `updateDeadline` are compile errors. A handler reads no port: no port
-is in its capture set. The engine still checks all of these at run time, for code the types do not
-see (dynamic reactions, LF programs elaborated at run time).
+A reaction must declare the watchdog as an effect to start or stop it. The handler may read and
+write the state of its reactor and schedule the actions it declares (`Watchdog(d, Vector(a)).onExpiry(...)`).
+It may not write ports or change modes.
 
 ## Life of a watchdog
 
@@ -108,11 +107,16 @@ expiry is still at (expiration, 0) when that tag is in the future.
 A start whose arming runs after its expiration (the loop lags) fires at once, on a handler
 thread, without the timer thread. So whether a real-time watchdog that is restarted every period
 expires early depends on the lag of the restarts; the real-time scenarios give the restarts
-190 ms of slack (200 ms watchdog, 10 ms period), also the one with the blocked timer thread.
+190 ms of slack (200 ms watchdog, 10 ms period), also the one with the blocked timer thread. The
+scenario "a watchdog restarted in time never expires" gives 980 ms (1000 ms watchdog, 20 ms
+period): with a 300 ms watchdog a loaded cold JVM fired it at 320 ms (1 of 50 loop runs,
+2026-12-29).
 
-The scenario "a slow reaction elsewhere delays the restart" forces that hang without a time
-margin: a reaction at 50 ms blocks until the watchdog handler has run (a latch), so the restart at
-100 ms comes after physical time passed the expiration at 150 ms on any machine. An earlier version
+The scenario "a slow reaction elsewhere delays the restart" forces that hang without a tight time
+margin: the body of a reaction at 50 ms takes 300 ms (a platform cost, `BodyTime.Virtual`), so the
+restart at 100 ms comes after physical time passed the expiration at 150 ms on any machine. If the
+handler thread lags too, the loop claims the passed expiry before it begins tag 100, at the same
+tag. The scenario checks that the reaction ended after 150 ms. An earlier version
 slept 400 ms at 250 ms and needed the restarts at 100 and 200 ms to be less than 50 ms late; under
 CPU load the first expiry came at 150 ms instead of 350 ms (1 of 30 runs with 64 busy processes).
 
@@ -121,10 +125,8 @@ CPU load the first expiry came at 150 ms instead of 350 ms (1 of 30 runs with 64
 - **WatchdogStarts**: expiration = current logical time + timeout + extra. A new start replaces
   the old expiration.
 - **WatchdogStops**: the watchdog is disarmed.
-- **StaticWatchdogUseChecked**: a static reaction that starts or stops a watchdog it does not
-  declare as an effect does not compile.
-- **UndeclaredWatchdogUseFailsRun**: a dynamic reaction that starts or stops a watchdog it does
-  not declare as an effect fails the run.
+- **UndeclaredWatchdogUseFailsRun**: a reaction that starts or stops a watchdog it does not
+  declare as an effect fails the run.
 - **WatchdogExpires**: the expiration is reached and the watchdog was not restarted or stopped.
   The handler runs, then the watchdog is present at (expiration, 0). An armed watchdog is no
   event: without keepalive and without other events the program stops first (reactor-c).
@@ -132,22 +134,12 @@ CPU load the first expiry came at 150 ms instead of 350 ms (1 of 30 runs with 64
 Invariants:
 
 - **ExpiryAtLogicalExpiration**: the expiry is at the expiration, also in real time.
-- **HandlerEffectsAreOwnActions**: a handler effect that is not an action does not compile
-  (`Required: reactors.cap.Action`); assembly rejects an action of another reactor.
+- **HandlerEffectsAreOwnActions**: assembly rejects a handler effect that is not an action of the
+  watchdog's reactor.
 - **HandlerExcludesOwnerReactions**: the handler never runs while a reaction of its reactor runs.
 
 ## Deviations from upstream
 
-- **Undeclared watchdog use is a compile error.** reactor-c rejects it in the code generator, so
-  a C program never runs with it. Here a static reaction gets the same check from capture checking
-  (StaticWatchdogUseChecked). The run-time check stays for dynamic reactions and for LF programs
-  that are elaborated at run time, which the compiler does not see.
-
-- **The handler sees physical time** (034): it gets a `ClockCtx` (physical time, no deadline).
-  Starting or stopping a watchdog needs the watchdog among the reaction's effects at compile time.
-- **Handler effects are actions only.** reactor-c (`CWatchdogGenerator`) also accepts modes as
-  handler effects. Here a mode switch from a handler thread is not supported: the handler
-  schedules an action, and a reaction to it switches the mode (034 deviation 7).
 - **Fast mode** has no physical time, so the expiry is a logical event: logical time reaches the
   expiration. reactor-c supports watchdogs only in the threaded runtime with physical time. Fast
   and real-time runs give the same expiry tag (scenario "in real time the expiry is at the tag
@@ -162,3 +154,8 @@ Invariants:
 - **Handler errors.** A handler that throws in a supervised reactor is a `Crashed` fault and its
   writes are lost ([Supervision](013-supervision.md)). Unsupervised, the run fails. reactor-c has
   no exceptions.
+- **Slow bodies are a cost of the platform.** Bodies and handlers are pure: they cannot sleep
+  (LF `lf_sleep`). A slow body is a cost of the platform (`BodyTime.Virtual`, by fqn): in real
+  time the driver waits the cost after the body, and a watchdog handler thread waits its cost
+  under the owner's lock. The startup reaction that "blocks 100 ms" while a 1 ms watchdog expires
+  is such a cost.

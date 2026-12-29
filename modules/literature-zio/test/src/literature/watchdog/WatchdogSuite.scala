@@ -9,7 +9,7 @@ class WatchdogSuite extends munit.FunSuite:
 
   // Inputs 4 and 8 come 300 ms late in physical time: deadline 250 ms, so 50 ms of slack. The
   // on-time inputs have 250 ms of slack.
-  private lazy val run = Run.federation(WatchdogDemo(), 5.sec)
+  private lazy val run = Run.federation(WatchdogDemo(), 5.sec, WatchdogDemo.slowSource)
 
   test("the slow inputs are late and ignored") {
     assertEquals(

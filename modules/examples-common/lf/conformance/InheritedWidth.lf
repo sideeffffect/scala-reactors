@@ -6,11 +6,14 @@ reactor Parent(n_triggers: Int = 1) {
 reactor Child extends Parent {
   input[n_triggers] in: Int
 
-  reaction(in) {= if in(0).get != 42 then throw ReactorError(s"Expected 42, got ${in(0).get}.") =}
+  reaction(in) {= (s, v) =>
+    if v.get(in(0)) != 42 then throw AssertionError(s"Expected 42, got ${v.get(in(0))}.")
+    (s, Effects.none)
+  =}
 }
 
 main reactor {
   c = new Child()
 
-  reaction(startup) -> c.in {= c.in(0).set(42) =}
+  reaction(startup) -> c.in {= (s, _) => (s, c.reactor.in(0) := 42) =}
 }

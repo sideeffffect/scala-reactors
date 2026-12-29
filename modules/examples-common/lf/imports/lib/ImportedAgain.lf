@@ -10,8 +10,8 @@ reactor ImportedAgain {
   input x: Int
   output got: Int
 
-  reaction(x) -> got {=
-    if x.get != 42 then throw ReactorError(s"Expected input to be 42. Got: ${x.get}.")
-    got.set(x.get)
+  reaction(x) -> got {= (s, v) =>
+    if v.get(x) != 42 then throw AssertionError(s"Expected input to be 42. Got: ${v.get(x)}.")
+    (s, got := v.get(x))
   =}
 }

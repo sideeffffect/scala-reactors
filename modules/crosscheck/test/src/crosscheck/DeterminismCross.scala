@@ -21,8 +21,8 @@ class DeterminismCrossGlue extends ScalaDsl with EN:
     val p = Prop.forAll(DeterminismSteps.nets(30)) { spec =>
       Prop.forAllNoShrink(Gen.choose(1, 8)) { w =>
         val cfg = DeterminismSteps.fast.copy(workers = w)
-        val tl = reactors.typelevel.Runtime.run(net(spec), cfg).unsafeRunSync()
-        val zi = reactors.zio.Runtime.run(net(spec), cfg).block
+        val tl = reactors.typelevel.Runtime.run(RNet(spec), cfg).unsafeRunSync()
+        val zi = reactors.zio.Runtime.run(RNet(spec), cfg).block
         val (a, b) = (Observer.canonical(tl), Observer.canonical(zi))
         (a == b) :| s"$w workers: ${Observer.diff(a, b)}\n$spec"
       }

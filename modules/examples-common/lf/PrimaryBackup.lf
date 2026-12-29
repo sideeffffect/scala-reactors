@@ -10,9 +10,9 @@ reactor Sensor {
   timer t(0, 10 ms)
   state n: Int = 0
 
-  reaction(t) -> reading {=
-    n.update(_ + 1)
-    reading.set(if n.get == 5 then -1 else n.get)
+  reaction(t) -> reading {= (s, _) =>
+    val n = s.n + 1
+    (s.withN(n), reading := (if n == 5 then -1 else n))
   =}
 }
 
@@ -21,11 +21,11 @@ reactor Primary(hang_at: time = 120 ms) {
   output command: Int
   watchdog alive(25 ms) {=  =}
 
-  reaction(sensor) -> command, alive {=
-    if elapsed < hang_at then
-      if sensor.get < 0 then throw IllegalArgumentException(s"bad reading ${sensor.get}")
-      alive.start()
-      command.set(sensor.get * 2)
+  reaction(sensor) -> command, alive {= (s, v) =>
+    if v.elapsed < hang_at then
+      if v.get(sensor) < 0 then throw IllegalArgumentException(s"bad reading ${v.get(sensor)}")
+      (s, alive.started() ++ (command := v.get(sensor) * 2))
+    else (s, Effects.none)
   =}
 }
 
@@ -33,21 +33,21 @@ reactor Backup {
   input sensor: Int
   output command: Int
 
-  reaction(sensor) -> command {= command.set(sensor.get) =}
+  reaction(sensor) -> command {= (s, v) => (s, command := v.get(sensor)) =}
 }
 
 reactor Actuator {
   input cmd: Int
   output applied: Int
 
-  reaction(cmd) -> applied {= applied.set(cmd.get) =}
+  reaction(cmd) -> applied {= (s, v) => (s, applied := v.get(cmd)) =}
 }
 
 reactor Log {
   input msg: String
   output line: String
 
-  reaction(msg) -> line {= line.set(msg.get) =}
+  reaction(msg) -> line {= (s, v) => (s, line := v.get(msg)) =}
 }
 
 main reactor PrimaryBackup {
@@ -68,13 +68,17 @@ main reactor PrimaryBackup {
   s.reading -> p.sensor
   s.reading -> b.sensor
 
-  reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
+  reaction(sup) -> log.msg {= (s, v) => (s, log.reactor.msg := v.get(sup).mkString("; ")) =}
 
   initial mode Normal {
-    reaction(p.command) -> act.cmd {= act.cmd.set(p.command.get) =}
+    reaction(p.command) -> act.cmd {= (s, v) =>
+      (s, act.reactor.cmd := v.get(p.reactor.command))
+    =}
   }
 
   mode Degraded {
-    reaction(b.command) -> act.cmd {= act.cmd.set(b.command.get) =}
+    reaction(b.command) -> act.cmd {= (s, v) =>
+      (s, act.reactor.cmd := v.get(b.reactor.command))
+    =}
   }
 }

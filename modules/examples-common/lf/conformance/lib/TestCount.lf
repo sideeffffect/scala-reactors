@@ -8,14 +8,14 @@ reactor TestCount(start: Int = 1, stride: Int = 1, num_inputs: Int = 1) {
   state inputs_received: Int = 0
   input in: Int
 
-  reaction(in) {=
-    if in.get != count.get then throw ReactorError(s"Expected ${count.get}, got ${in.get}.")
-    count.set(count.get + stride)
-    inputs_received.set(inputs_received.get + 1)
+  reaction(in) {= (s, v) =>
+    if v.get(in) != s.count then throw AssertionError(s"Expected ${s.count}, got ${v.get(in)}.")
+    (s.withCount(s.count + stride).withInputs_received(s.inputs_received + 1), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if inputs_received.get != num_inputs then
-      throw ReactorError(s"Expected $num_inputs inputs, got ${inputs_received.get}.")
+  reaction(shutdown) {= (s, _) =>
+    if s.inputs_received != num_inputs then
+      throw AssertionError(s"Expected $num_inputs inputs, got ${s.inputs_received}.")
+    (s, Effects.none)
   =}
 }

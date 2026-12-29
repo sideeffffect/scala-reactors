@@ -5,7 +5,7 @@ import reactors.lf as ast
 import java.nio.file.{Files, Path}
 
 /** `Info` is printed and never fails; `Warning` has a [[reactors.Warning]] kind. */
-enum Severity derives CanEqual:
+enum Severity:
   case Error, Warning, Info
 
 final case class Diagnostic(
@@ -26,7 +26,7 @@ object Diagnostic:
     Diagnostic(Severity.Warning, message, file, pos, Some(kind))
 
 /** A reactor class with the file that declares it. */
-final case class ClassRef(cls: ast.Reactor, file: String) derives CanEqual:
+final case class ClassRef(cls: ast.Reactor, file: String):
   def name: String = cls.name.getOrElse(Path.of(file).getFileName.toString.stripSuffix(".lf"))
 
 /** A parsed LF file and the files it imports, transitively. */
@@ -97,6 +97,7 @@ object LfProgram:
         Left(Vector(Diagnostic(Severity.Error, "file not found", f, ast.Pos.none)))
       else parse(Files.readString(Path.of(f)), f)
     read(file).flatMap { root =>
+      // Local accumulators of the import walk (a tool, not the model); they do not escape.
       var errors = Vector.empty[Diagnostic]
       var done = Map.empty[String, ast.Model]
       def visit(from: String, m: ast.Model): Unit =

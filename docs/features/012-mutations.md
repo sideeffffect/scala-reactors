@@ -1,42 +1,38 @@
 # Mutations
 
 A **mutation** is a reaction that changes the structure of the program while it runs. It creates
-and deletes child reactors, and it adds and removes connections. The body of a mutation is direct
-style: it calls `Mut.create`, `Mut.connect`, ... and `Mut` records each change. The runtime applies
-the recorded changes at the tag of the mutation, after the mutation's level. Then it reassembles the program and keeps all
+and deletes child reactors, and it adds and removes connections. The body of a mutation returns a
+pure `Mutation` value: a description of the changes. The runtime applies the changes at the tag
+of the mutation, after the mutation's level. Then it reassembles the program and keeps all
 run-time state. Any number of workers gives the same trace.
 
 | Artefact | Path |
 |---|---|
 | Spec | [`specs/012-mutations.allium`](../../specs/012-mutations.allium) |
 | Scenarios | [`features/012-mutations/`](../../features/012-mutations/) |
-| Code | `modules/core/src/reactors/cap/Contexts.scala` (`Mut`), `cap/Reactor.scala` (`Reactor.mutation`), `cap/Builders.scala` (`MutationBuilder`), `Mutation.scala` (`Change`), `Engine.scala` (`restructure`, `applyChanges`, `finishMutations`, `remap`), `Assembly.scala` (`reassemble`), `Dag.scala` (`Dag`, `DagDelta`); `modules/library/src/reactors/cap/DynamicBank.scala` (`DynamicBank`, `Responder`) |
+| Code | `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`), `Model.scala` (`Reaction.mutation`, `Body.Mutate`), `Engine.scala` (`restructure`, `applyChanges`, `finishMutations`, `remap`), `Assembly.scala` (`reassemble`), `Dag.scala` (`Dag`, `DagDelta`), `DynamicBank.scala` (`DynamicBank`, `Responder`) |
 | Test programs | `modules/core/test/src/reactors/MutationPrograms.scala` (`Spawner`, `LazyTop`, `Rewire`, `Sieve`, `BankTop`, ...) |
 | Wiki | [Mutations in the Scala Runtime](../../wiki/reactors/mutations.md), [Dynamism, Location Transparency and Supervision](../../wiki/concurrency/dynamism-location-supervision.md), [Feature Interplay](../../wiki/project/feature-interplay.md) |
 
 ## Writing a mutation
 
 ```scala
-import language.experimental.captureChecking
-import reactors.cap.*
-
-final class Worker(val i: Int) extends Reactor:
-  val out: Output[Int]^ = output[Int]
-  reaction(startup).effects(out)(out.set(i))
-
-final class Sink extends Reactor:
-  val in: Input[Int]^ = input[Int]
-  reaction(in)(())
-
 final class Spawner extends Reactor:
-  val t: Timer^ = timer(Duration.Zero, 10.ms)
-  val n: State.Of[Int, this.type]^ = state(0)
-  val sink: Sink^ = child(Sink())
-  mutation(t).changes(sink.in).writes(n) {
-    val w = Mut.create(s"w${n.get}", Worker(n.get)) // a fresh reactor: wired without a declaration
-    Mut.connect(w.out, sink.in)                      // sink.in is declared in `changes`
-    n.set(n.get + 1)                                 // ordinary effects, as in a reaction
-  }
+  type S <: Rec { val n: Int; def withN(n: Int): S }
+  def initial: S = Rec.of[S](n = 0)
+  val t = Timer(Duration.Zero, 10.ms)
+  val sink = Child(Sink())
+  override def timers = Vector(t)
+  override def children = Vector(sink)
+  override def reactions = Vector(
+    Reaction.mutation(on = Vector(t)) { (s, _) =>
+      val m = for
+        w <- Mutation.create(s"w${s.n}", Worker(s.n)) // the created reactor is its own handle
+        _ <- Mutation.connect(w.out, sink(_.in))
+      yield ()
+      (s.withN(s.n + 1), m)                            // the new state, then the changes
+    }
+  )
 ```
 
 ```lf
@@ -45,9 +41,10 @@ reactor Spawner {
   timer t(0, 10 ms)
   state n: Int = 0
   sink = new Sink()
-  mutation(t) -> sink.in {=
-    val w = Mut.create(s"w${n.get}", Worker(n.get))
-    Mut.connect(w.out, sink.in)
+  mutation(t) -> sink.in {= (s, _) =>
+    val m = Mutation.create(s"w${s.n}", Worker(s.n))
+      .flatMap(w => Mutation.connect(w.out, sink.reactor.in))
+    (s.withN(s.n + 1), m)
   =}
 }
 ```
@@ -55,42 +52,10 @@ reactor Spawner {
 | Change | What it does |
 |---|---|
 | `create(name, r)` | `r` becomes a child of the mutation's reactor; startup runs at this tag |
-| `delete(r)` | `r` (a local, consumed) and every reactor inside it run shutdown at this tag and are gone after it |
-| `deleteChild(r)` | the same for a child held in a field (a field cannot be consumed) |
-| `connect(a, b)` (also `after`, `connectPhysical`) | adds a connection in the mutation's reactor |
+| `delete(r)` | the child `r` and every reactor inside it run shutdown at this tag and are gone after it |
+| `connect(a, b)` (also `after`, `physical`) | adds a connection in the mutation's reactor |
 | `disconnect(a, b)` | removes that connection |
-| `out.set(v)`, `a.schedule(v)`, `s.set(v)` | ordinary effects, as in a reaction; only declared ones compile (034 `UndeclaredMutationEffectRejected`) |
-
-The body is direct style, like a reaction body. It gets a `Ctx` and a `Mut`, which permits the
-structural changes above (`Mut.create`, `Mut.delete`, `Mut.deleteChild`, `Mut.connect`, ...).
-`changes(...)` declares the children and ports that the body deletes or connects, `effects`,
-`reads` and `writes` the rest, as in a reaction. Each change call adds one `Change` to a buffer;
-the engine applies the buffer after the level, in call order. A reaction gets no `Mut`, so a
-structural change there does not compile (034 `StructuralChangeOutsideMutationRejected`). If the body throws,
-the whole buffer is dropped: a mutation applies all its changes or none.
-
-## Static and dynamic mutations
-
-```mermaid
-flowchart LR
-  body["mutation body"] --> q{"static (capture-checked)?"}
-  q -- yes --> cc["compile time:<br/>only declared or created<br/>elements (StaticMutationChangesDeclared);<br/>no use after delete (DeletedReactorConsumed)"]
-  q -- "no: dynamicReaction(...).mutation" --> rt["run time:<br/>own output must be a declared<br/>effect (ConnectionAdded)"]
-  cc --> apply["changes applied after the level"]
-  rt --> apply
-```
-
-- **StaticMutationChangesDeclared**: a static mutation names only what its builder declares
-  (`changes` for children and ports it connects, disconnects or deletes; `effects`, `reads`,
-  `writes`) and the reactors it creates (`Mut.create` returns a fresh reactor). Anything else is a
-  capture-checking error: ``Reference `R.this.w0.out.rd` is not included in the allowed capture
-  set {R.this.startup.rd}``. This is stricter than the run-time rule (only own outputs): every
-  structural change is visible in the declaration.
-- **DeletedReactorConsumed**: `Mut.delete(w)` consumes `w`. With separation checking, a later use
-  of `w` or its ports does not compile ("Illegal access to w.in.rd, which was passed as a consume
-  parameter to method delete").
-- A dynamic mutation (`dynamicReaction().trigger(t).mutation { ... }`, used for programs that keep
-  created reactors in state) is checked at run time, as below.
+| `effects(e)` | ordinary effects: ports, states, actions |
 
 ## When the changes apply
 
@@ -134,8 +99,7 @@ A change that breaks the program fails the run with an error that names the muta
 
 - a child name that is already taken;
 - deleting a reactor that is not a direct child, or a member of a bank;
-- an own output as a destination that the mutation does not declare as an effect (dynamic
-  mutations only: a static one does not compile);
+- an own output as a destination that the mutation does not declare as an effect;
 - a connection that closes a causality loop, or a second source for a port;
 - disconnecting a connection that does not exist.
 
@@ -192,7 +156,6 @@ gantt
 - **ConnectionAdded**: a new connection carries a value already present; own outputs must be
   declared; no causality loop; one source per port.
 - **ConnectionRemoved**: only an existing connection can be removed.
-- **StaticMutationChangesDeclared**, **DeletedReactorConsumed**: the compile-time checks above.
 - **RequestSpawnsResponder**, **RequestWaits**, **ResponderReleasesSlot**: the dynamic bank.
 
 Invariants: **MutationsBeforeContainedReactions** (priorities), **WorkersDoNotChangeTrace** (a
@@ -207,17 +170,9 @@ LF has mutations only in the TypeScript target and on a reactor-cpp branch; the 
 defines the semantics. This runtime deviates where the argument is recorded in
 [Mutations in the Scala Runtime](../../wiki/reactors/mutations.md):
 
-- **Recorded changes, not a sandbox.** reactor-ts changes the program while the mutation body
-  runs. With parallel workers the order of such changes would depend on thread timing. Here `Mut`
-  records the changes and the engine applies them at one deterministic point (after the level,
-  in priority order).
-- **Compile-time declaration check.** The thesis states the declaration rule as a run-time
-  condition. A static mutation here is checked by capture checking, and it must declare every
-  existing element it changes (stricter than the run-time rule). Argument: the declaration then
-  shows the whole structural footprint, and the compiler proves it; dynamic mutations keep the
-  thesis rule at run time.
-- **Consume on delete.** `Mut.delete` consumes the deleted reactor, so a body cannot wire it after
-  deleting it (separation checking). reactor-ts leaves the handle usable.
+- **Pure values, not a sandbox.** reactor-ts changes the program while the mutation body runs.
+  With parallel workers the order of such changes would depend on thread timing. A pure value is
+  applied at one deterministic point.
 - **Declaration rule.** The thesis lets a mutation connect only ports among its sources and
   effects or of reactors it created. Here only an own output as a destination must be declared.
   By rule L7, declaring a child output as a source is always a causality loop, so the thesis rule

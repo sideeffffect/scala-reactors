@@ -36,6 +36,7 @@ Do not go back to sbt or Scala CLI.
 
 ## See Also
 
+- [Publishing to Maven Central](publishing.md)
 - [Scala Project Setup](../scala/project-setup.md)
 - [Scala 3 Reactor Runtime: Design Options](scala-design-options.md)
 - [Research Plan](research-plan.md)

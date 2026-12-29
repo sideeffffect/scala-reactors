@@ -82,20 +82,22 @@ sequenceDiagram
   network and seed; on two independent writers, some seed gives another raw trace. An order that
   breaks the graph can read an absent value.
 - **LetOutputAtFixedDelay**: logical execution time needs no construct. In
-  `LogicalExecutionTime.lf` a task takes 3 ms of real time per 10 ms period; its output goes through
+  `LogicalExecutionTime.lf` a task takes 3 ms of real time per 10 ms period (`@wcet(work)`: a cost
+  the platform waits after the pure body, see [LF to Scala Generator](023-lf-scala-generator.md));
+  its output goes through
   `after 10 ms`, so the actuator sees it at exactly 10, 20, 30, 40 ms (real-time run).
 
 ## Invariants
 
 | Invariant | Scenario of this feature | Also proven by |
 |---|---|---|
-| **RepeatedRunsAgree** | 3 runs with 4 workers (real body delays): one observation; 3 runs with 1 worker: one raw trace | 015 `OneTracePerProgram` |
-| **WorkerCountIrrelevant** | networks of up to 30 nodes, 1–8 workers, a quarter of the bodies park up to 200 µs | 004 `WorkersDoNotChangeTheTrace` (8 nodes), 028 `RuntimesAgree` (conformance programs, 1 and 4 workers) |
+| **RepeatedRunsAgree** | 3 runs with 4 workers (random real delays before bodies): one observation; 3 runs with 1 worker: one raw trace | 015 `OneTracePerProgram` |
+| **WorkerCountIrrelevant** | networks of up to 30 nodes, 1–8 workers, before a quarter of the bodies the worker parks up to 200 µs of real time (`BodyTime.Jitter`, seeded per run; bodies stay pure), so parallel bodies start and end in a random order | 004 `WorkersDoNotChangeTheTrace` (8 nodes), 028 `RuntimesAgree` (conformance programs, 1 and 4 workers) |
 | **ScheduleAndBodyDelaysIrrelevant** | explorer `LevelBarrier`, 1–8 modelled workers, any seed, bodies of 0–5 µs virtual | 007/009 virtual-clock scenarios (seeded `TestControl` / `VirtualClock`) |
 | **FamiliesAgree** | `@cross`: Typelevel and ZIO in one JVM, networks of up to 30 nodes, 1–8 workers | 028 `RunMatchesReference` (golden traces), `MixedFederationMatchesTwin` |
 | **TransportJitterIrrelevant** | one federate per node (up to 6), 0–500 µs random latency per frame, decentralized and centralized | 016 `DecentralizedEqualsTwin`, 017 `CentralizedEqualsTwin`, 018 `TcpEqualsInMemory`, `InOrderPerPair` |
 | **TraceEqualsReferenceSemantics** | networks of up to 30 nodes, 4 workers, vs the reference simulator | 004 `RuntimeEqualsReferenceSimulator` (8 nodes), 008 `RealTimeMatchesFastMode` |
-| **PlacementIrrelevant** | an enclave per node (up to 12 nodes, 1–4 workers, real body delays); a federation whose link `after 11 ms` maps two sender microsteps to one receiver tag, 20 runs per coordination with 0–500 µs latency | 015 `OneTracePerProgram`, 016 `DecentralizedEqualsTwin`, 017 `CentralizedEqualsTwin` |
+| **PlacementIrrelevant** | an enclave per node (up to 12 nodes, 1–4 workers, random real delays before bodies); a federation whose link `after 11 ms` maps two sender microsteps to one receiver tag, 20 runs per coordination with 0–500 µs latency | 015 `OneTracePerProgram`, 016 `DecentralizedEqualsTwin`, 017 `CentralizedEqualsTwin` |
 
 ### A bug this feature found
 
@@ -135,7 +137,7 @@ node at the top (a federate or an enclave per node), so they use networks withou
   reactions with their writes. It is finer than port values (it sees which reactions ran) and
   coarser than commit order (it ignores the free order of independent reactions).
 - **The explorer models parallelism; it does not create races.** Real threads are tested by the
-  worker-count scenarios with real body delays. A mutant on real threads would fail only with some
+  worker-count scenarios with random real delays before bodies (`BodyTime.Jitter`). A mutant on real threads would fail only with some
   probability; the explorer makes the mutant test deterministic.
 
 ## Not covered (deliberately)

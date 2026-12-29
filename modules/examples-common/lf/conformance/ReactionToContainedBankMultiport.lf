@@ -11,9 +11,8 @@ main reactor(width: Int = 2) {
 
   test = new[width] TestCountMultiport(num_inputs = 11, width = width)
 
-  reaction(t) -> test.in {=
-    for i <- 0 until width do
-      for j <- 0 until width do test(j).in(i).set(count.get)
-      count.set(count.get + 1)
+  reaction(t) -> test.in {= (s, _) =>
+    val writes = for i <- 0 until width; j <- 0 until width yield test(j).in(i) := s.count + i
+    (s.withCount(s.count + width), Effects.all(writes))
   =}
 }

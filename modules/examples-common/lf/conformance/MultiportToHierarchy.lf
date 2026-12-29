@@ -8,10 +8,8 @@ reactor Source(width: Int = 2) {
   output[width] out: Int
   state s: Int = 0
 
-  reaction(t) -> out {=
-    for i <- 0 until 4 do
-      out(i).set(s.get)
-      s.set(s.get + 1)
+  reaction(t) -> out {= (s, _) =>
+    (s.withS(s.s + 4), Effects.all((0 until 4).map(i => out(i) := s.s + i)))
   =}
 }
 
@@ -19,14 +17,15 @@ reactor Destination(width: Int = 4) {
   state s: Int = 6
   input[width] in: Int
 
-  reaction(in) {=
-    val sum = in.values.flatten.sum
-    if sum != s.get then throw ReactorError(s"Expected ${s.get}, got $sum.")
-    s.set(s.get + 16)
+  reaction(in) {= (s, v) =>
+    val sum = v.values(in).flatten.sum
+    if sum != s.s then throw AssertionError(s"Expected ${s.s}, got $sum.")
+    (s.withS(s.s + 16), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if s.get <= 6 then throw ReactorError("Destination received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if s.s <= 6 then throw AssertionError("Destination received no input!")
+    (s, Effects.none)
   =}
 }
 

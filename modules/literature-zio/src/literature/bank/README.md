@@ -91,8 +91,6 @@ A third test scales `WithProxy` down to 10 ms, 20 ms and a 20 ms delay. It runs 
 
 - `Account` writes each decision to a `log` output port. It does not print "Accepted" or "Denied".
   The test reads the trace with `RunResult.valuesOf("main.account.log")`.
-- Both reactions call the helper `apply(amount)(using Ctx[log.type])`. The `using` type says that
-  the helper writes `log`, so only a reaction that declares `log` can call it.
 - The tests run in fast mode (`Run.fast`). Logical time jumps from 1 s to 2 s to 3 s at once, so a test takes milliseconds, not seconds.
 - The real-time test shows that fast mode does not change the result. It uses milliseconds to keep the test short.
 - `ProxyDelay` uses a `logicalAction` with `minDelay = delay`, as in the paper. A connection with `after` would give the same result.

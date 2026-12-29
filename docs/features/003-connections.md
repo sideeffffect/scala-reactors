@@ -10,35 +10,23 @@ source.
 |---|---|
 | Spec | [`specs/003-connections.allium`](../../specs/003-connections.allium) |
 | Scenarios | [`features/003-connections/`](../../features/003-connections/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Input`, `Output`, `Connection`, `Reactor.connect`, `connectPhysical`, `broadcast`, `connectAll`), `Assembly.scala` (`ChannelEdge`, direction check, "at most one source" check), `Engine.scala` (`setPort`, `flushDelayed`, `pileUp`) |
+| Code | `modules/core/src/reactors/Model.scala` (`Input`, `Output`, `Connection`, `~>`, `Connection.after`, `asPhysical`, `asBroadcast`, `Reactor.connections`), `Assembly.scala` (`ChannelEdge`, direction check, "at most one source" check), `Engine.scala` (`setPort`, `flushDelayed`, `pileUp`) |
 | Wiki | [Reactor Model](../../wiki/reactors/reactor-model.md), [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md), [Runtime Implementation](../../wiki/project/runtime-implementation.md) |
 
 ## Declaring connections
 
 ```scala
-final class Counter extends Reactor:
-  val t: Timer^ = timer(Duration.Zero, 1.ms)
-  val n: State.Of[Int, this.type]^ = state(0)
-  val out: Output[Int]^ = output[Int]
-  reaction(t).effects(out).writes(n) { n.update(_ + 1); out.set(n.get) }
-
-final class Doubler extends Reactor:
-  val in: Input[Int]^ = input[Int]
-  val out: Output[Int]^ = output[Int]
-  reaction(in).effects(out)(out.set(in.get * 2))
-
-final class Sink extends Reactor:
-  val in: Input[Int]^ = input[Int]
-  reaction(in)(())
-
-final class Pipeline extends Reactor:
-  val c: Counter^ = child(Counter())
-  val d: Doubler^ = child(Doubler())
-  val s: Sink^ = child(Sink())
-  connect(c.out, d.in)              // c.out -> d.in
-  connect(d.out, s.in, 10.ms)       // d.out -> s.in after 10 ms
-  // connectPhysical(d.out, s.in)   // d.out ~> s.in
-  // broadcast(e.out, g.in)         // (e.out)+ -> g.in
+final class Pipeline extends Stateless:
+  val c = Child(Counter())
+  val d = Child(Doubler())
+  val s = Child(Sink())
+  override def children = Vector(c, d, s)
+  override def connections = Vector(
+    c(_.out) ~> d(_.in),                  // c.out -> d.in
+    (d(_.out) ~> s(_.in)).after(10.ms)    // d.out -> s.in after 10 ms
+    // (d(_.out) ~> s(_.in)).asPhysical   // d.out ~> s.in
+    // (e(_.out) ~> g(_.in)).asBroadcast  // (e.out)+ -> g.in
+  )
 ```
 
 ```lf
@@ -73,16 +61,10 @@ flowchart TB
 - **ConnectionAccepted**: the source is an input of the container or an output of a child. The
   destination is an output of the container or an input of a child. A destination has at most one
   source: one connection, or the reactions of one reactor.
-
-  `connect`, `connectPhysical` and `broadcast` check the value types at **compile time** (feature
-  [034](034-safe-dsl.md), rule `ConnectionTypeMismatchRejected`). The direction and the level are
-  checked by the assembly, with the errors below, for every connection (034 rule
-  `ConnectionLevelRejected`). `connectDynamic` takes untyped ends, for programs built from data
-  (the LF elaborator, random networks). The scenarios of this feature use `connectDynamic`.
-  - `connectDynamic(Vector(s.in), Vector(t.in), ...)`: `main.s.in cannot be a source here`.
-  - `connect(a.out, b.out)` through `connectDynamic`: `main.b.out cannot be a destination here`.
+  - `s(_.in) ~> t(_.in)`: `main.s.in cannot be a source here`.
+  - `a(_.out) ~> b(_.out)`: `main.b.out cannot be a destination here`.
   - two connections into `s.in`: `port main.s.in has 2 sources; at most one is allowed`.
-  - `e.out` to `m.d.in` (a grandchild's input): `main.m.d.in cannot be a destination here`.
+  - `e(_.out) ~> m(_.d(_.in))` (a grandchild's input): `main.m.d.in cannot be a destination here`.
     A connection never skips a level; the composite `m` must pass the value on.
 
 A composite passes a value down and up at the same tag (LF `Hierarchy.lf`, `SendingInside.lf`):
@@ -101,12 +83,16 @@ flowchart LR
 ```
 
 ```scala
-final class Middle extends Reactor:
-  val in: Input[Int]^ = input[Int]
-  val out: Output[Int]^ = output[Int]
-  val d: Doubler^ = child(Doubler())
-  connect(in, d.in)   // down: container input -> child input
-  connect(d.out, out) // up: child output -> container output
+final class Middle extends Stateless:
+  val in = Input[Int]; val out = Output[Int]
+  val d = Child(Doubler())
+  override def inputs = Vector(in)
+  override def outputs = Vector(out)
+  override def children = Vector(d)
+  override def connections = Vector(
+    in ~> d(_.in),   // down: container input -> child input
+    d(_.out) ~> out  // up: child output -> container output
+  )
 ```
 
 Different widths on the two sides of a connection are a warning, as in LF; the surplus channels
@@ -139,8 +125,9 @@ sequenceDiagram
 - **PhysicalConnectionDelivers**: `~>` delivers at the physical time of sending plus the delay, at
   microstep 0. The tag is not deterministic. If that tag is not after the sending tag (fast mode
   runs ahead of the clock), the value comes one microstep later. The scenarios prove that the
-  physical clock is used: a sender that is busy for 30 ms at startup (logical tag `(0, 0)`)
-  records the physical time of sending, and the value arrives no earlier than that time plus the
+  physical clock is used: a sender that is busy for 30 ms at startup (logical tag `(0, 0)`; under
+  a virtual clock its first reaction has a cost of 30 ms, as a pure body cannot sleep) records the
+  physical time of sending, and the value arrives no earlier than that time plus the
   delay; a direct connection from the same sender still delivers at `(0, 0)`. In fast mode, a
   value sent at 10 s arrives at `(10 s, 1)`, not at `(10 s + d, 0)`.
 - **PortsAreAbsentAtTheNextTag**: a port is present only at the tag of its value. A value that no

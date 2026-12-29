@@ -11,28 +11,21 @@ reactor Numbers {
   timer t(0, 1 ms)
   state n: Int = 2
 
-  reaction(t) -> out {=
-    out.set(n.get)
-    n.update(_ + 1)
-  =}
+  reaction(t) -> out {= (s, _) => (s.withN(s.n + 1), out := s.n) =}
 }
 
 reactor Filter(prime: Int = 2) {
   input in: Int
   output out: Int
 
-  reaction(in) -> out {=
-    if in.get % prime != 0 then out.set(in.get)
-  =}
+  reaction(in) -> out {= (s, v) => (s, Effects.when(v.get(in) % prime != 0)(out := v.get(in))) =}
 }
 
 reactor Found {
   input in: Int
   output out: Int
 
-  reaction(in) -> out {=
-    out.set(in.get)
-  =}
+  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =}
 }
 
 main reactor Sieve {
@@ -42,22 +35,17 @@ main reactor Sieve {
   state last: {= Option[Filter] =} = {= None =}
   numbers.out -> found.in
 
-  reaction(found.out) -> prime {=
-    prime.schedule(found.out.get)
-  =}
+  reaction(found.out) -> prime {= (s, v) => (s, prime.scheduled(v.get(found.reactor.out))) =}
 
-  mutation(prime) {=
-    val p = prime.getOption.getOrElse(0)
-    val f = Mut.create(s"f$p", Filter(p))
-    // No `val tail`: a local holding a port of a field hides the reactor (separation checker).
-    last.get match
-      case Some(l) =>
-        Mut.disconnect(l.out, found.in)
-        Mut.connect(l.out, f.in)
-      case None =>
-        Mut.disconnect(numbers.out, found.in)
-        Mut.connect(numbers.out, f.in)
-    Mut.connect(f.out, found.in)
-    last.set(Some(f))
+  mutation(prime) {= (s, v) =>
+    val p = v(prime).getOrElse(0)
+    val tail: PortSet[Int] = s.last.fold(numbers.reactor.out)(_.out)
+    val m = for
+      f <- Mutation.create(s"f$p", Filter(p))
+      _ <- Mutation.disconnect(tail, found.reactor.in)
+      _ <- Mutation.connect(tail, f.in)
+      _ <- Mutation.connect(f.out, found.reactor.in)
+    yield f
+    (s.withLast(Some(m.value)), m)
   =}
 }

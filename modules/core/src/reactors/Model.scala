@@ -1,432 +1,425 @@
 package reactors
 
-import language.experimental.captureChecking
-
-import scala.collection.mutable.ArrayBuffer
-
 // Reference kinds used in reaction signatures.
 
 /** Can appear in the trigger list of a reaction. */
-@caps.assumeSafe
 sealed trait TriggerRef
 
 /** Can appear in the `uses` (sources) list of a reaction. */
-@caps.assumeSafe
 sealed trait SourceRef
 
-/** Can appear in the effects list of a reaction. `Key`: what declaring it permits (the body gets
-  * `Ctx[Key]`); the element itself, or the bank for the ports of a bank.
-  */
-@caps.assumeSafe
-sealed trait EffectRef:
-  type Key
+/** Can appear in the effects list of a reaction. */
+sealed trait EffectRef
 
-/** A declared element of a reactor. */
-@caps.assumeSafe
+/** A named element of a reactor definition. An element is a plain value: it has no owner and no
+  * path. A reactor lists its elements in its members ([[Reactor.inputs]], [[Reactor.timers]], ...);
+  * elaboration ([[Elaborate]]) maps each element to the instance that lists it. Identity is the
+  * object: one element belongs to one reactor.
+  */
 sealed trait Element:
   def name: String
-  def owner: Reactor
-
-  /** Mode of `owner` that contains this element, if any. */
-  def mode: Option[Mode]
-  def fqn: String = s"${owner.fqn}.$name"
-
-@caps.assumeSafe
-object Element:
-  /** Elements compare by identity. */
-  given CanEqual[Element, Element] = CanEqual.derived
-
-/** Direction of a port set at the type level (see [[Reactor.Source]]). */
-@caps.assumeSafe
-sealed trait PortDirection
-@caps.assumeSafe
-final abstract class InputDir extends PortDirection
-@caps.assumeSafe
-final abstract class OutputDir extends PortDirection
 
 /** One or more port channels, in connection order. */
-@caps.assumeSafe
 sealed trait PortSet[T] extends TriggerRef with SourceRef with EffectRef:
   def channels: Vector[Port[T]]
   def width: Int = channels.size
 
-  /** [[InputDir]] or [[OutputDir]]; abstract if the direction is known only at run time. */
-  type Dir <: PortDirection
+  /** LF `this -> to`: a connection value (list it in [[Reactor.connections]]). */
+  def ~>(to: PortSet[?]): Connection = Connection(Vector(this), Vector(to))
 
-  /** The reactor that owns the channels (for a bank: a reactor with the bank's parent). The
-    * declaring builders refine it, so that `connect` can check the level of hierarchy.
-    */
-  type Owner <: Reactor
-
-  /** The reactor that contains [[Owner]] (its [[Reactor.Enclosing]]). */
-  type Up
-
-/** Several channels, read and written by index: a multiport, the ports of a bank. */
-@caps.assumeSafe
-sealed trait Channels[T] extends PortSet[T]:
-
-  /** What else permits writing all channels (see [[Port.Group]]). */
-  type Group
-
-  /** Channel `i`: declaring this set (or its [[Group]]) as an effect permits writing it. (The
-    * refinement is spelled out: an alias would not survive an unstable prefix such as `b(i).m`.)
-    */
-  def apply(i: Int): Port[T] {
-    type Group = Channels.this.Key & Channels.this.Group; type Dir = Channels.this.Dir
-    type Owner = Channels.this.Owner; type Up = Channels.this.Up
-  } =
-    channels(i).asInstanceOf[Port[T] {
-    type Group = Channels.this.Key & Channels.this.Group; type Dir = Channels.this.Dir
-    type Owner = Channels.this.Owner; type Up = Channels.this.Up
-  }]
-
-  /** All channels, as [[apply]] gives them. */
-  def all: Vector[Port[T] {
-    type Group = Channels.this.Key & Channels.this.Group; type Dir = Channels.this.Dir
-    type Owner = Channels.this.Owner; type Up = Channels.this.Up
-  }] =
-    channels.asInstanceOf[Vector[Port[T] {
-    type Group = Channels.this.Key & Channels.this.Group; type Dir = Channels.this.Dir
-    type Owner = Channels.this.Owner; type Up = Channels.this.Up
-  }]]
+/** A declared port, single or multi: what [[Reactor.inputs]] and [[Reactor.outputs]] list. */
+sealed trait PortDecl[T] extends PortSet[T] with Element:
+  def isInput: Boolean
+  def typeName: String
 
 /** A single port channel. */
-@caps.assumeSafe
 sealed abstract class Port[T](
     val name: String,
-    val owner: Reactor,
     val typeName: String,
     val multiport: Option[(MultiPort[T], Int)]
-) extends PortSet[T]
-    with Element:
-  def mode: Option[Mode] = None
+) extends PortDecl[T]:
   def channels: Vector[Port[T]] = Vector(this)
-  def isInput: Boolean
 
-  type Key = this.type
+  /** Effect: the port is present with value `v` at the current tag. */
+  def :=(v: T): Effects = Effects(Vector(Effect.SetPort(this, v)))
 
-  /** What else permits writing this port: the multiport it is a channel of (`m(i)`), or the bank
-    * of the reactor that owns it (`b(i).in`, see [[Reactor.Member]]).
-    */
-  type Group
+  override def toString: String = name
 
-  override def toString: String = fqn
-
-@caps.assumeSafe
 final class Input[T] private[reactors] (
     name: String,
-    owner: Reactor,
     typeName: String,
     multiport: Option[(MultiPort[T], Int)] = None
-) extends Port[T](name, owner, typeName, multiport):
-  type Dir = InputDir
+) extends Port[T](name, typeName, multiport):
   def isInput = true
 
-@caps.assumeSafe
+object Input:
+  /** `val in = Input[Int]`: the name comes from the `val`. */
+  def apply[T](using n: ValName, t: TypeName[T]): Input[T] = new Input[T](n.value, t.value)
+  def named[T](name: String, typeName: String): Input[T] = new Input[T](name, typeName)
+
 final class Output[T] private[reactors] (
     name: String,
-    owner: Reactor,
     typeName: String,
     multiport: Option[(MultiPort[T], Int)] = None
-) extends Port[T](name, owner, typeName, multiport):
-  type Dir = OutputDir
+) extends Port[T](name, typeName, multiport):
   def isInput = false
 
-/** A multiport: `input[4] in: T`. */
-@caps.assumeSafe
+object Output:
+  /** `val out = Output[Int]`: the name comes from the `val`. */
+  def apply[T](using n: ValName, t: TypeName[T]): Output[T] = new Output[T](n.value, t.value)
+  def named[T](name: String, typeName: String): Output[T] = new Output[T](name, typeName)
+
+/** A multiport: LF `input[4] in: T`. */
 final class MultiPort[T] private[reactors] (
     val name: String,
-    val owner: Reactor,
     val typeName: String,
     val isInput: Boolean,
     w: Int,
     val widthSource: String
-) extends Channels[T]
-    with Element:
-  type Key = this.type
-  def mode: Option[Mode] = None
-  val channels: Vector[Port[T]] = Vector.tabulate(w) { i =>
-    if isInput then Input[T](s"$name[$i]", owner, typeName, Some(this -> i))
-    else Output[T](s"$name[$i]", owner, typeName, Some(this -> i))
+) extends PortDecl[T]:
+  lazy val channels: Vector[Port[T]] = Vector.tabulate(w) { i =>
+    if isInput then new Input[T](s"$name[$i]", typeName, Some(this -> i))
+    else new Output[T](s"$name[$i]", typeName, Some(this -> i))
   }
-  override def toString: String = fqn
+  def apply(i: Int): Port[T] = channels(i)
+  override def toString: String = name
+
+object MultiPort:
+  /** `val in = MultiPort.input[Int](4)`. */
+  def input[T](width: Int)(using n: ValName, t: TypeName[T]): MultiPort[T] =
+    MultiPort[T](n.value, t.value, isInput = true, width, width.toString)
+
+  /** `val out = MultiPort.output[Int](4)`. */
+  def output[T](width: Int)(using n: ValName, t: TypeName[T]): MultiPort[T] =
+    MultiPort[T](n.value, t.value, isInput = false, width, width.toString)
+
+  /** `widthSource`: LF source of the width (a parameter reference), for LF export. */
+  def named[T](
+      name: String,
+      typeName: String,
+      isInput: Boolean,
+      width: Int,
+      widthSource: String
+  ): MultiPort[T] = MultiPort[T](name, typeName, isInput, width, widthSource)
 
 /** The same port selected in every member of a bank: `b.out` in LF. */
-@caps.assumeSafe
 final class BankPorts[T] private[reactors] (
     val bank: Bank[?],
     val portName: String,
     val channels: Vector[Port[T]]
-) extends Channels[T]:
-  type Key = this.type
-
-  /** LF `interleaved(b.out)`. */
-  def interleaved: Interleaved[T] {
-    type Dir = BankPorts.this.Dir; type Owner = BankPorts.this.Owner; type Up = BankPorts.this.Up
-  } =
-    Interleaved(this).asInstanceOf[Interleaved[T] {
-      type Dir = BankPorts.this.Dir; type Owner = BankPorts.this.Owner; type Up = BankPorts.this.Up
-    }]
+) extends PortSet[T]:
   override def toString: String = s"${bank.name}.$portName"
 
 /** LF `interleaved(b.out)`: port-major order of a bank port set. */
-@caps.assumeSafe
-final class Interleaved[T] private[reactors] (val inner: BankPorts[T]) extends Channels[T]:
-  type Key = inner.Key
+final class Interleaved[T] private[reactors] (val inner: BankPorts[T]) extends PortSet[T]:
   val channels: Vector[Port[T]] =
     val n = inner.bank.width
     val perMember = if n == 0 then 0 else inner.channels.size / n
     Vector.tabulate(perMember, n)((p, b) => inner.channels(b * perMember + p)).flatten
 
-@caps.assumeSafe
+def interleaved[T](ps: BankPorts[T]): Interleaved[T] = Interleaved(ps)
+
+/** LF `timer t(offset, period)`. `lfSources`: LF source of fields that are expressions (for LF
+  * export), for example `Map("period" -> "p")`.
+  */
 final class Timer private[reactors] (
     val name: String,
-    val owner: Reactor,
-    val mode: Option[Mode],
     val offset: Duration,
-    val period: Option[Duration]
+    val period: Option[Duration],
+    val mode: Option[Mode[?]],
+    val lfSources: Map[String, String]
 ) extends Element
     with TriggerRef:
-  override def toString: String = fqn
+  override def toString: String = name
+
+object Timer:
+  /** `val t = Timer(offset, period)`; `period` zero: fires once. */
+  def apply(
+      offset: Duration = Duration.Zero,
+      period: Duration = Duration.Zero,
+      mode: Option[Mode[?]] = None,
+      lfSources: Map[String, String] = Map.empty
+  )(using n: ValName): Timer =
+    new Timer(n.value, offset, Option.when(!period.isZero)(period), mode, lfSources)
+
+  def named(
+      name: String,
+      offset: Duration,
+      period: Option[Duration],
+      mode: Option[Mode[?]] = None,
+      lfSources: Map[String, String] = Map.empty
+  ): Timer = new Timer(name, offset, period, mode, lfSources)
 
 /** Spacing policy of an action with a `min_spacing`. */
-@caps.assumeSafe
-enum Policy derives CanEqual:
+enum Policy:
   case Defer, Drop, Replace, Update
 
-@caps.assumeSafe
+/** A logical or physical action. A physical action may name its [[Source]]: the engine starts it
+  * with the reactor and stops it at the end of the run.
+  */
 final class Action[T] private[reactors] (
     val name: String,
-    val owner: Reactor,
-    val mode: Option[Mode],
     val physical: Boolean,
     val minDelay: Duration,
     val minSpacing: Option[Duration],
     val policy: Policy,
-    val typeName: String
+    val typeName: String,
+    val mode: Option[Mode[?]],
+    val source: Option[Source[T]],
+    val lfSources: Map[String, String]
 ) extends Element
     with TriggerRef
     with EffectRef:
-  type Key = this.type
 
-  override def toString: String = fqn
+  /** Effect: schedules the action at `min_delay + extra` after the current tag (a physical action:
+    * after the physical time of the reaction).
+    */
+  def scheduled(v: T, extra: Duration = Duration.Zero): Effects =
+    Effects(Vector(Effect.Schedule(this, v, extra)))
+  override def toString: String = name
+
+/** `val a = LogicalAction[Int](minDelay = 10.ms)`. */
+object LogicalAction:
+  def apply[T](
+      minDelay: Duration = Duration.Zero,
+      minSpacing: Option[Duration] = None,
+      policy: Policy = Policy.Defer,
+      mode: Option[Mode[?]] = None,
+      lfSources: Map[String, String] = Map.empty
+  )(using n: ValName, t: TypeName[T]): Action[T] =
+    new Action[T](n.value, false, minDelay, minSpacing, policy, t.value, mode, None, lfSources)
+
+/** `val keys = PhysicalAction[Char](source = Some(Source.callback(...)))`. */
+object PhysicalAction:
+  def apply[T](
+      minDelay: Duration = Duration.Zero,
+      minSpacing: Option[Duration] = None,
+      policy: Policy = Policy.Defer,
+      mode: Option[Mode[?]] = None,
+      source: Option[Source[T]] = None,
+      lfSources: Map[String, String] = Map.empty
+  )(using n: ValName, t: TypeName[T]): Action[T] =
+    new Action[T](n.value, true, minDelay, minSpacing, policy, t.value, mode, source, lfSources)
+
+object Action:
+  def named[T](
+      name: String,
+      physical: Boolean,
+      minDelay: Duration,
+      minSpacing: Option[Duration],
+      policy: Policy,
+      typeName: String,
+      mode: Option[Mode[?]] = None,
+      source: Option[Source[T]] = None,
+      lfSources: Map[String, String] = Map.empty
+  ): Action[T] =
+    new Action[T](name, physical, minDelay, minSpacing, policy, typeName, mode, source, lfSources)
 
 /** LF `watchdog w(timeout) -> effects {= handler =}`: expires `timeout` after the logical time of
-  * [[start]] unless restarted or stopped. On expiry the handler runs and `w` triggers reactions. In
-  * real-time mode expiry is physical time passing the expiration (the handler runs on its own
-  * fiber, mutually exclusive with the owner's reactions); in fast mode expiry is the logical time
-  * reaching it.
+  * its start (effect [[started]]) unless restarted or stopped. On expiry the handler runs and `w`
+  * triggers reactions. The handler is pure: from the reactor's state and a [[View]] to a new state
+  * and effects; it may schedule the actions in `effects` and request a stop. In real-time mode
+  * expiry is physical time passing the expiration (the handler runs on its own thread, mutually
+  * exclusive with the owner's reactions); in fast mode expiry is the logical time reaching it.
   */
-@caps.assumeSafe
 final class Watchdog private[reactors] (
     val name: String,
-    val owner: Reactor,
-    val mode: Option[Mode],
     val timeout: Duration,
     val effects: Vector[EffectRef],
-    val handler: Body
+    val mode: Option[Mode[?]],
+    private[reactors] val handler: Option[Body[Any]]
 ) extends Element
     with TriggerRef
     with EffectRef:
-  type Key = this.type
 
-  override def toString: String = fqn
+  /** Effect: arms the watchdog; expiration = current logical time + timeout + extra. */
+  def started(extra: Duration = Duration.Zero): Effects =
+    Effects(Vector(Effect.WatchdogStart(this, extra)))
 
-/** A supervisor of some children of `owner` (Erlang/OTP style, but deterministic). Faults of the
-  * children (and their descendants) are logical events: `faults` is a logical action, present one
-  * microstep after the fault's tag with all faults of that tag in a fixed order. The strategy's
+  /** Effect: disarms the watchdog. */
+  def stopped: Effects = Effects(Vector(Effect.WatchdogStop(this)))
+
+  /** A copy with this expiry handler. */
+  inline def onExpiry[S](inline h: (S, View) => (S, Effects)): Watchdog =
+    withHandler(Body.Pure[S](h, SourceText.of(h)))
+
+  def withHandler[S](b: Body[S]): Watchdog =
+    new Watchdog(name, timeout, effects, mode, Some(b.asInstanceOf[Body[Any]]))
+
+  /** Source of the handler, for LF export. */
+  def handlerSource: Option[String] = handler.map(_.source)
+  override def toString: String = name
+
+object Watchdog:
+  /** `val wd = Watchdog(25.ms)`; add a handler with [[Watchdog.onExpiry]]. */
+  def apply(
+      timeout: Duration,
+      effects: Vector[EffectRef] = Vector.empty,
+      mode: Option[Mode[?]] = None
+  )(using n: ValName): Watchdog = new Watchdog(n.value, timeout, effects, mode, None)
+
+  def named(
+      name: String,
+      timeout: Duration,
+      effects: Vector[EffectRef] = Vector.empty,
+      mode: Option[Mode[?]] = None
+  ): Watchdog = new Watchdog(name, timeout, effects, mode, None)
+
+/** A supervisor of some children of its reactor (Erlang/OTP style, but deterministic). Faults of
+  * the children (and their descendants) are logical events: `faults` is a logical action, present
+  * one microstep after the fault's tag with all faults of that tag in a fixed order. The strategy's
   * directive (restart, stop, ...) applies at defined tags. See [[Strategy]].
   */
-@caps.assumeSafe
 final class Supervisor private[reactors] (
     val name: String,
-    val owner: Reactor,
-    val mode: Option[Mode],
     val children: Vector[Reactor],
     val strategy: Strategy,
-    val faults: Action[Vector[Fault]]
+    val mode: Option[Mode[?]]
 ) extends Element:
-  private var added = Vector.empty[Reactor]
+  val faults: Action[Vector[Fault]] =
+    new Action[Vector[Fault]](
+      name,
+      false,
+      Duration.Zero,
+      None,
+      Policy.Defer,
+      "Vector[Fault]",
+      mode,
+      None,
+      Map.empty
+    )
+  override def toString: String = name
 
-  /** All supervised children: the declared ones, then those a mutation added
-    * ([[reactors.cap.Mut.supervise]], OTP `start_child`), in that order. Deleted children stay here; the
-    * assembly ignores them.
+object Supervisor:
+  /** `val sup = Supervisor(strategy, a, b)`: supervises children `a` and `b` (all members of a
+    * bank) of the same reactor.
     */
-  def supervised: Vector[Reactor] = children ++ added
+  def apply(strategy: Strategy, children: Child[Reactor]*)(using n: ValName): Supervisor =
+    new Supervisor(n.value, children.toVector.flatMap(_.members), strategy, None)
 
-  private[reactors] def dynamicChildren: Vector[Reactor] = added
-  private[reactors] def setDynamicChildren(cs: Vector[Reactor]): Unit = added = cs
-  override def toString: String = fqn
+  /** With the default strategy. */
+  def apply(children: Child[Reactor]*)(using n: ValName): Supervisor =
+    new Supervisor(n.value, children.toVector.flatMap(_.members), Strategy(), None)
 
-@caps.assumeSafe
-final class State[T] private[reactors] (
+  def named(
+      name: String,
+      children: Vector[Reactor],
+      strategy: Strategy,
+      mode: Option[Mode[?]] = None
+  ): Supervisor = new Supervisor(name, children, strategy, mode)
+
+/** A mode of a modal reactor. `onReset`: the state change of a reset entry (LF `reset state` of the
+  * mode); history entries keep the state.
+  */
+final class Mode[S] private[reactors] (
     val name: String,
-    val owner: Reactor,
-    val mode: Option[Mode],
-    val init: () -> T,
-    val reset: Boolean,
-    val typeName: String,
-    val initSource: String
+    val initial: Boolean,
+    val onReset: S => S
 ) extends Element:
 
-  override def toString: String = fqn
-
-/** A mode of a modal reactor. */
-@caps.assumeSafe
-final class Mode private[reactors] (val name: String, val owner: Reactor, val initial: Boolean)
-    extends Element derives CanEqual:
-  def mode: Option[Mode] = None
-
-  /** Effect: reset transition (LF `reset(M)`, the default). */
+  /** Effect reference and transition: reset entry (LF `reset(M)`, the default). */
   val reset: ModeTransition = ModeTransition(this, history = false)
 
-  /** Effect: history transition (LF `history(M)`). */
+  /** Effect reference and transition: history entry (LF `history(M)`). */
   val history: ModeTransition = ModeTransition(this, history = true)
-  override def toString: String = fqn
 
-@caps.assumeSafe
-final case class ModeTransition(mode: Mode, history: Boolean) extends EffectRef:
-  type Key = this.type
+  override def toString: String = name
 
-@caps.assumeSafe
-enum BuiltinKind derives CanEqual:
+object Mode:
+  /** `val on = Mode[S](initial = true, onReset = _.withCount(0))`. */
+  def apply[S](initial: Boolean = false, onReset: S => S = (s: S) => s)(using
+      n: ValName
+  ): Mode[S] = new Mode[S](n.value, initial, onReset)
+
+  def named[S](name: String, initial: Boolean, onReset: S => S = (s: S) => s): Mode[S] =
+    new Mode[S](name, initial, onReset)
+
+/** A mode transition: declare it among a reaction's effects, return [[effect]] from the body. */
+final case class ModeTransition(mode: Mode[?], history: Boolean) extends EffectRef:
+  def effect: Effects = Effects.mode(this)
+
+enum BuiltinKind:
   case Startup, Shutdown, Reset
 
-/** `startup`, `shutdown` or `reset` of one reactor. */
-@caps.assumeSafe
-final class Builtin private[reactors] (val kind: BuiltinKind, val owner: Reactor)
-    extends TriggerRef:
-  override def toString: String = s"${owner.fqn}.${kind.toString.toLowerCase}"
+/** `startup`, `shutdown` or `reset` of one reactor definition ([[Reactor.startup]], ...). */
+final class Builtin private[reactors] (val kind: BuiltinKind) extends TriggerRef:
+  override def toString: String = kind.toString.toLowerCase
 
-/** A reaction body. */
-@caps.assumeSafe
-enum Body:
-  case Imperative(run: ReactionContext -> Unit, code: String)
-  case Pure(run: View -> Effects[Any], code: String)
+/** A reaction body: pure functions of the reactor's state and a read-only [[View]]. */
+enum Body[S]:
+  /** Returns the new state and the effects. */
+  case Pure(run: (S, View) => (S, Effects), code: String)
 
   /** Declared without a body (LF reaction declaration). Does nothing. */
-  case Empty
+  case Empty()
 
-  /** Body of a mutation: as [[Imperative]], with a [[MutCtx]] for structural changes. */
-  case Mutate(run: ReactionContext -> Unit, code: String)
+  /** Body of a mutation: returns the new state and a [[reactors.Mutation]]. */
+  case Mutate(run: (S, View) => (S, reactors.Mutation[Any]), code: String)
 
   def source: String = this match
-    case Imperative(_, s) => s
-    case Pure(_, s)       => s
-    case Empty            => ""
-    case Mutate(_, s)     => s
+    case Pure(_, s)   => s
+    case Empty()      => ""
+    case Mutate(_, s) => s
 
-@caps.assumeSafe
-final case class Deadline(delay: Duration, handler: Option[Body])
+/** LF `deadline(delay)`. `handler`: runs instead of the body when the deadline is missed; `fault`:
+  * a miss is a [[Fault.DeadlineMissed]] for the supervisor (the body does not run).
+  */
+final case class Deadline[S](delay: Duration, handler: Option[Body[S]], fault: Boolean = false)
 
-@caps.assumeSafe
-final class Reaction private[reactors] (
-    val owner: Reactor,
-    val mode: Option[Mode],
-    val index: Int,
-    val label: Option[String],
+/** A reaction: triggers, sources, effects and a pure body. Priority among the reactions of a
+  * reactor is the order of [[Reactor.reactions]]. The methods that set options return a new value.
+  */
+final class Reaction[S] private[reactors] (
     val triggers: Vector[TriggerRef],
     val sources: Vector[SourceRef],
     val effects: Vector[EffectRef],
-    val body: Body
+    val label: Option[String],
+    val mode: Option[Mode[?]],
+    val body: Body[S],
+    val deadline: Option[Deadline[S]],
+    val tardyHandler: Option[Body[S]],
+    val lfSources: Map[String, String]
 ):
-  private var dl: Option[Deadline] = None
-  private var dlFault = false
-  private var phys = false
-  private var thr = false
+  private def copy(
+      deadline: Option[Deadline[S]] = deadline,
+      tardyHandler: Option[Body[S]] = tardyHandler,
+      lfSources: Map[String, String] = lfSources,
+      label: Option[String] = label
+  ): Reaction[S] =
+    new Reaction(triggers, sources, effects, label, mode, body, deadline, tardyHandler, lfSources)
 
-  /** True if the body declares checked exceptions (`throws`): its reactor needs a supervisor. */
-  def declaresThrows: Boolean = thr
-  private[reactors] def markThrows(): Reaction =
-    thr = true
-    this
+  /** LF `deadline(d) {= handler =}`. */
+  inline def deadline(d: Duration)(inline handler: (S, View) => (S, Effects)): Reaction[S] =
+    withDeadline(Deadline(d, Some(Body.Pure[S](handler, SourceText.of(handler)))))
 
-  /** True if the body may read physical time (`withPhysicalTime`, LF `@physical`). */
-  def readsPhysicalTime: Boolean = phys
-
-  private var used: Set[Capability.Kind] = Set.empty
-
-  /** The effect capabilities the body declares (`uses[Io]`, `uses[Rng]`; feature 034). */
-  def capabilities: Set[Capability.Kind] = used
-
-  /** True if the body declares `uses[Io]`: it has effects outside the program. */
-  def usesIo: Boolean = used(Capability.Kind.Io)
-
-  /** True if the body declares `uses[Rng]` (deterministic random numbers). */
-  def usesRng: Boolean = used(Capability.Kind.Rng)
-
-  /** No I/O and no physical time: a second run on the same inputs, state and tag has the same
-    * effects (the engine checks it with [[RunConfig.verifyDeterminism]]).
-    */
-  def isPure: Boolean = !usesIo && !readsPhysicalTime
-  private[reactors] def markUses(ks: Set[Capability.Kind]): Reaction =
-    used = used ++ ks
-    this
-  private[reactors] def markPhysical(): Reaction =
-    phys = true
-    this
-
-  private var stateFp: Option[(Set[State[?]], Set[State[?]])] = None
-
-  /** The state the body reads and writes, if declared per reaction (capability DSL `reads`,
-    * `writes`); `None`: it may use every state of its reactor.
-    */
-  def stateFootprint: Option[(Set[State[?]], Set[State[?]])] = stateFp
-  private[reactors] def markState(reads: Set[State[?]], writes: Set[State[?]]): Reaction =
-    stateFp = Some((reads -- writes, writes))
-    this
-
-  private var static = false
-
-  /** True if the compiler proved the body's accesses (capability DSL): the engine does not check
-    * them again at run time.
-    */
-  def isStatic: Boolean = static
-  private[reactors] def markStatic(): Reaction =
-    static = true
-    this
-
-  private var parId: Option[Int] = None
-
-  /** The `par` group of the reaction (capability DSL): the compiler proved its members separate. */
-  def parGroup: Option[Int] = parId
-  private[reactors] def markPar(group: Int): Reaction =
-    parId = Some(group)
-    this
-  def deadline: Option[Deadline] = dl
-  private var td: Option[Body] = None
-
-  /** LF `tardy {= handler =}`: runs instead of the body when an input is tardy. */
-  def tardyHandler: Option[Body] = td
-
-  private[reactors] def setTardy(b: Body): Reaction =
-    owner.checkOpen()
-    td = Some(b)
-    this
-
-  /** True if a deadline violation is reported to the supervisor (see [[deadlineFault]]). */
-  def deadlineIsFault: Boolean = dlFault
+  /** LF `deadline(d)` without a handler: a scheduling hint only. */
+  def deadlineHint(d: Duration): Reaction[S] = withDeadline(Deadline(d, None))
 
   /** LF `deadline(d)` whose violation is a [[Fault.DeadlineMissed]] for the supervisor of this
     * reactor: the body does not run and the reaction has no effects.
     */
-  def deadlineFault(d: Duration): Reaction =
-    setDeadline(Deadline(d, None))
-    dlFault = true
-    this
+  def deadlineFault(d: Duration): Reaction[S] = withDeadline(Deadline(d, None, fault = true))
 
-  /** LF `deadline(d)` without a handler: a scheduling hint only. */
-  def deadlineHint(d: Duration): Reaction = setDeadline(Deadline(d, None))
+  def withDeadline(d: Deadline[S]): Reaction[S] = copy(deadline = Some(d))
 
-  /** Records the LF source of a field, for LF export (see [[Reactor.lfSource]]). */
-  def withLfSource(field: String, source: String): Reaction =
-    owner.recordSource(this, field, source)
-    this
+  /** True if a deadline violation is reported to the supervisor (see [[deadlineFault]]). */
+  def deadlineIsFault: Boolean = deadline.exists(_.fault)
 
-  private[reactors] def setDeadline(d: Deadline): Reaction =
-    owner.checkOpen()
-    dl = Some(d)
-    this
+  /** LF `tardy {= handler =}`: runs instead of the body when a triggering or used input carries a
+    * tardy message (it came after its federate passed its tag). An empty handler only silences the
+    * error. `View.intendedTag(port)` gives the original tag.
+    */
+  inline def tardy(inline handler: (S, View) => (S, Effects)): Reaction[S] =
+    withTardy(Body.Pure[S](handler, SourceText.of(handler)))
+
+  def withTardy(b: Body[S]): Reaction[S] = copy(tardyHandler = Some(b))
+
+  /** A copy with label `n` (LF reaction name). */
+  def named(n: String): Reaction[S] = copy(label = Some(n))
+
+  /** Records the LF source of a field, for LF export. */
+  def withLfSource(field: String, source: String): Reaction[S] =
+    copy(lfSources = lfSources + (field -> source))
 
   /** True for a mutation: it may change the structure and runs before the other reactions of its
     * reactor and before all reactions of the reactors it contains.
@@ -435,137 +428,302 @@ final class Reaction private[reactors] (
     case Body.Mutate(_, _) => true
     case _                 => false
 
-  def fqn: String = s"${owner.fqn}.${label.getOrElse(s"reaction_${index + 1}")}"
-  override def toString: String = fqn
+  override def toString: String = label.getOrElse("reaction")
 
-/** A bank of reactors: `b = new[n] R()`. */
-@caps.assumeSafe
-final class Bank[R <: Reactor] private[reactors] (val name: String, ms: Vector[R]):
-  def width: Int = ms.size
+object Reaction:
+  /** `Reaction(on = Vector(in), effects = Vector(out)) { (s, v) => (s, out := v.get(in)) }`. */
+  inline def apply[S](
+      on: Vector[TriggerRef] = Vector.empty,
+      uses: Vector[SourceRef] = Vector.empty,
+      effects: Vector[EffectRef] = Vector.empty,
+      label: Option[String] = None,
+      mode: Option[Mode[?]] = None
+  )(inline body: (S, View) => (S, Effects)): Reaction[S] =
+    of(on, uses, effects, label, mode, Body.Pure[S](body, SourceText.of(body)))
 
-  /** The reactor that declares the bank ([[Reactor.Enclosing]] of the members). */
-  type Enclosing
+  /** LF `mutation(triggers)`: a reaction that may create, delete, connect and disconnect. */
+  inline def mutation[S](
+      on: Vector[TriggerRef] = Vector.empty,
+      uses: Vector[SourceRef] = Vector.empty,
+      effects: Vector[EffectRef] = Vector.empty,
+      label: Option[String] = None,
+      mode: Option[Mode[?]] = None
+  )(inline body: (S, View) => (S, Mutation[Any])): Reaction[S] =
+    of(on, uses, effects, label, mode, Body.Mutate[S](body, SourceText.of(body)))
 
-  /** A member, as [[apply]] gives it. */
-  type MemberOf = R { type Member = Bank.this.type; type Enclosing = Bank.this.Enclosing }
+  /** A reaction declaration without a body (LF). */
+  def declared[S](
+      on: Vector[TriggerRef] = Vector.empty,
+      uses: Vector[SourceRef] = Vector.empty,
+      effects: Vector[EffectRef] = Vector.empty,
+      label: Option[String] = None,
+      mode: Option[Mode[?]] = None
+  ): Reaction[S] = of(on, uses, effects, label, mode, Body.Empty())
 
-  /** Member `i`: declaring a port set of this bank as an effect permits writing its ports. */
-  def apply(i: Int): MemberOf = members(i)
+  /** From all parts (generated code and tools). */
+  def of[S](
+      on: Vector[TriggerRef],
+      uses: Vector[SourceRef],
+      effects: Vector[EffectRef],
+      label: Option[String],
+      mode: Option[Mode[?]],
+      body: Body[S]
+  ): Reaction[S] = new Reaction[S](on, uses, effects, label, mode, body, None, None, Map.empty)
 
-  /** The members; see [[apply]]. */
-  def members: Vector[MemberOf] = ms.asInstanceOf[Vector[MemberOf]]
-
-/** A connection statement. Channels are paired at assembly. `allow`: warnings that this statement
-  * may cause (see [[Assembly.of]]).
+/** A child declaration of a reactor: one instance ([[Child.One]], `val x = Child(X())`), a bank
+  * ([[Bank]]) or a federate ([[Federate]]). List it in [[Reactor.children]].
   */
-@caps.assumeSafe
-final case class Connection private[reactors] (
-    owner: Reactor,
-    mode: Option[Mode],
+sealed trait Child[+R <: Reactor]:
+  def name: String
+  def members: Vector[R]
+  def mode: Option[Mode[?]]
+  def enclave: Boolean
+  def maxwait: Option[Duration]
+
+  /** Instance name of member `i`. */
+  def memberName(i: Int): String
+
+  /** Bank index of member `i`, for a bank. */
+  def bankIndex(i: Int): Option[Int]
+
+  /** Placement of a federate. */
+  def federateSpec: Option[FederateSpec] = None
+
+object Child:
+  /** `val x = Child(X())`. `enclave`: LF `@enclave`; `maxwait`: LF `@maxwait(d)` of an enclave. */
+  def apply[R <: Reactor](
+      reactor: R,
+      enclave: Boolean = false,
+      maxwait: Option[Duration] = None,
+      mode: Option[Mode[?]] = None
+  )(using n: ValName): One[R] = One(n.value, reactor, enclave, maxwait, mode)
+
+  def named[R <: Reactor](
+      name: String,
+      reactor: R,
+      enclave: Boolean = false,
+      maxwait: Option[Duration] = None,
+      mode: Option[Mode[?]] = None
+  ): One[R] = One(name, reactor, enclave, maxwait, mode)
+
+  /** One child instance. `x(_.in)` selects a port (or any member) of the child. */
+  final class One[+R <: Reactor] private[reactors] (
+      val name: String,
+      val reactor: R,
+      val enclave: Boolean,
+      val maxwait: Option[Duration],
+      val mode: Option[Mode[?]]
+  ) extends Child[R]:
+    def members: Vector[R] = Vector(reactor)
+    def apply[P](select: R => P): P = select(reactor)
+    def memberName(i: Int): String = name
+    def bankIndex(i: Int): Option[Int] = None
+    override def toString: String = name
+
+/** A bank of reactors: LF `b = new[n] R()`. */
+final class Bank[+R <: Reactor] private[reactors] (
+    val name: String,
+    val members: Vector[R],
+    val enclave: Boolean,
+    val maxwait: Option[Duration],
+    val mode: Option[Mode[?]]
+) extends Child[R]:
+  def width: Int = members.size
+  def apply(i: Int): R = members(i)
+  def memberName(i: Int): String = s"$name[$i]"
+  def bankIndex(i: Int): Option[Int] = Some(i)
+
+  /** The same port of every member, bank-major: LF `b.out`. */
+  def ports[T](f: R => PortSet[T]): BankPorts[T] =
+    val sets = members.map(f)
+    val portName = sets.headOption match
+      case Some(p: Port[T] @unchecked)      => p.name
+      case Some(m: MultiPort[T] @unchecked) => m.name
+      case _                                => "?"
+    BankPorts(this, portName, sets.flatMap(_.channels))
+  override def toString: String = name
+
+object Bank:
+  /** `val b = Bank(4)(i => Worker(i))`. `enclave`: every member is an enclave. */
+  def apply[R <: Reactor](
+      width: Int,
+      enclave: Boolean = false,
+      maxwait: Option[Duration] = None,
+      mode: Option[Mode[?]] = None
+  )(make: Int => R)(using n: ValName): Bank[R] =
+    new Bank(n.value, Vector.tabulate(width)(make), enclave, maxwait, mode)
+
+  def named[R <: Reactor](
+      name: String,
+      width: Int,
+      enclave: Boolean = false,
+      maxwait: Option[Duration] = None,
+      mode: Option[Mode[?]] = None
+  )(make: Int => R): Bank[R] =
+    new Bank(name, Vector.tabulate(width)(make), enclave, maxwait, mode)
+
+/** A federate: a child of a [[Federation]] that runs in its own program at its host. Its ports are
+  * reachable only through [[out]] and [[in]], which [[Federation.link]] requires.
+  */
+final class Federate[+R <: Reactor] private[reactors] (
+    val name: String,
+    val reactor: R,
+    val spec: FederateSpec
+) extends Child[R]:
+  def members: Vector[R] = Vector(reactor)
+  def mode: Option[Mode[?]] = None
+  def enclave: Boolean = true
+  def maxwait: Option[Duration] = None
+  def memberName(i: Int): String = name
+  def bankIndex(i: Int): Option[Int] = None
+  override def federateSpec: Option[FederateSpec] = Some(spec)
+  def out[T](select: R => Output[T]): Federate.Out[T] = Federate.Out(select(reactor))
+  def in[T](select: R => Input[T]): Federate.In[T] = Federate.In(select(reactor))
+  override def toString: String = s"federate $name at ${spec.host}"
+
+object Federate:
+  /** LF `@maxwait(d) name = new R() at host`. No maxwait: wait forever (reactor-c PR #583).
+    * `onUnhandledFault`: see [[OnUnhandledFault]] (LF: `@on_unhandled_fault("fail_federate")`).
+    */
+  def apply[R <: Reactor](
+      reactor: R,
+      at: Host = Host.local,
+      maxwait: Option[Duration] = None,
+      onUnhandledFault: OnUnhandledFault = OnUnhandledFault.StopFederation
+  )(using n: ValName): Federate[R] =
+    new Federate(n.value, reactor, FederateSpec(at, maxwait, onUnhandledFault))
+
+  def named[R <: Reactor](
+      name: String,
+      reactor: R,
+      at: Host,
+      maxwait: Option[Duration],
+      onUnhandledFault: OnUnhandledFault = OnUnhandledFault.StopFederation
+  ): Federate[R] = new Federate(name, reactor, FederateSpec(at, maxwait, onUnhandledFault))
+
+  /** An output port of a federate, as seen from the federation. */
+  final class Out[T] private[reactors] (val port: Output[T])
+
+  /** An input port of a federate, as seen from the federation. */
+  final class In[T] private[reactors] (val port: Input[T])
+
+/** A connection statement: LF `left -> right`. Channels are paired at assembly. `delay`: LF `after
+  * d`; `physical`: LF `~>`; `iterated`: LF `(left)+ -> right`; `allow`: warnings this statement may
+  * cause (see [[Assembly.of]]); `link`: a connection between federates. The methods return copies.
+  */
+final case class Connection(
     left: Vector[PortSet[?]],
     right: Vector[PortSet[?]],
-    iterated: Boolean,
-    delay: Option[Duration],
-    physical: Boolean,
+    delay: Option[Duration] = None,
+    physical: Boolean = false,
+    iterated: Boolean = false,
+    allow: Set[Warning] = Set.empty,
+    mode: Option[Mode[?]] = None,
     link: Option[LinkSpec] = None,
-    allow: Set[Warning] = Set.empty
-)
+    lfSources: Map[String, String] = Map.empty
+):
+  /** LF `-> ... after d`. */
+  def after(d: Duration): Connection = copy(delay = Some(d))
 
-/** Ordered declarations of a reactor, kept for assembly and LF export. */
-@caps.assumeSafe
-enum Decl derives CanEqual:
-  case PortDecl(port: PortSet[?] & Element)
-  case TimerDecl(timer: Timer)
-  case ActionDecl(action: Action[?])
-  case WatchdogDecl(watchdog: Watchdog)
-  case SupervisorDecl(supervisor: Supervisor)
-  case StateDecl(state: State[?])
+  /** LF `~>`: the tag comes from physical time at delivery. */
+  def asPhysical: Connection = copy(physical = true)
 
+  /** LF `(left)+ -> right`: repeat the left side to fill the right side. */
+  def asBroadcast: Connection = copy(iterated = true)
+
+  /** LF `@allow(...)`: these warnings do not fail assembly. */
+  def allowing(ws: Warning*): Connection = copy(allow = allow ++ ws)
+
+  /** The connection belongs to mode `m` of its reactor. */
+  def within(m: Mode[?]): Connection = copy(mode = Some(m))
+
+  /** Records the LF source of a field (for example `delay`), for LF export. */
+  def withLfSource(field: String, source: String): Connection =
+    copy(lfSources = lfSources + (field -> source))
+
+/** Target code and parameters kept only for LF export. */
+enum LfExtra:
   /** `defaultSource`: LF source of the class default (or of the value, if unknown). */
-  case ParamDecl(name: String, typeName: String, defaultSource: String, value: Any)
-  case ChildDecl(name: String, mode: Option[Mode], members: Vector[Reactor], bank: Boolean)
-  case ConnectionDecl(connection: Connection)
-  case ReactionDecl(reaction: Reaction)
-  case ModeDecl(mode: Mode)
-  case MethodDecl(
-      mode: Option[Mode],
+  case Param(name: String, typeName: String, defaultSource: String, value: Any)
+  case Method(
+      mode: Option[Mode[?]],
       name: String,
       args: Vector[(String, String)],
       returnType: Option[String],
       body: String,
       const: Boolean
   )
-  case PreambleDecl(code: String)
+  case Preamble(code: String)
 
-@caps.assumeSafe
+  /** LF `[reset] state name: typeName = initSource` (in `mode`, if any). */
+  case State(
+      mode: Option[Mode[?]],
+      name: String,
+      typeName: String,
+      initSource: String,
+      reset: Boolean
+  )
+
+  /** LF source of a field of an element of this reactor that has no field for it: the argument
+    * `arg:p` of a child (a [[Child]] value), the `width` of a bank, the `timeout` of a watchdog.
+    */
+  case Source(element: AnyRef, field: String, source: String)
+
 final case class ReactorError(msg: String) extends RuntimeException(msg)
 
-/** Base class of all reactors. Declare elements in the constructor. */
-@caps.assumeSafe
-object Reactor:
-  /** Reactors compare by identity. */
-  given CanEqual[Reactor, Reactor] = CanEqual.derived
+/** A reactor definition: an immutable value whose members list its elements. Override the members
+  * it has; the defaults are empty. Elaboration ([[Elaborate]]) reads each member once. The order of
+  * [[reactions]] is their priority.
+  *
+  * State: one immutable record per instance, of type `S`, an abstract type member bounded by the
+  * structural shape of its fields (see [[Rec]]):
+  * {{{
+  * object Counter:
+  *   type Shape[S] = Rec { val count: Int; def withCount(c: Int): S }
+  * final class Counter extends Reactor:
+  *   type S <: Counter.Shape[S]
+  *   def initial: S = Rec.of[S](count = 0)
+  *   val tick = Timer(Duration.Zero, 1.sec)
+  *   val out = Output[Int]
+  *   override def timers = Vector(tick)
+  *   override def outputs = Vector(out)
+  *   override def reactions = Vector(
+  *     Reaction(on = Vector(tick), effects = Vector(out)) { (s, _) =>
+  *       (s.withCount(s.count + 1), out := s.count + 1)
+  *     }
+  *   )
+  * }}}
+  * A definition object is a position in one program: using it at two places is an elaboration
+  * error. Equality is identity, also for case classes.
+  */
+trait Reactor:
+  /** The state record type. Keep it abstract (bounded) in a class that a subclass may extend. */
+  type S <: Rec
 
-  /** What `connect` in reactor `R` accepts as a source of values of type `T`: an input of `R` or
-    * an output of a child of `R` (one level of hierarchy, LF). Subtypes of `T` are accepted.
+  /** The state at startup and after a restart. */
+  def initial: S
+
+  /** Reset of the state when an enclosing mode is entered by a reset transition (LF `reset state`
+    * outside modes of this reactor). The modes of this reactor reset their own part
+    * ([[Mode.onReset]]).
     */
-  type Source[R <: Reactor, T] =
-    (PortSet[? <: T] { type Dir = InputDir; type Owner = R }) |
-      (PortSet[? <: T] { type Dir = OutputDir; type Up = R })
+  def onReset: S => S = (s: S) => s
 
-  /** What `connect` in reactor `R` accepts as a destination of values of type `T`: an output of
-    * `R` or an input of a child of `R`.
-    */
-  type Target[R <: Reactor, T] =
-    (PortSet[T] { type Dir = OutputDir; type Owner = R }) |
-      (PortSet[T] { type Dir = InputDir; type Up = R })
+  def inputs: Vector[PortDecl[?]] = Vector.empty
+  def outputs: Vector[PortDecl[?]] = Vector.empty
+  def timers: Vector[Timer] = Vector.empty
+  def actions: Vector[Action[?]] = Vector.empty
+  def watchdogs: Vector[Watchdog] = Vector.empty
 
-@caps.assumeSafe
-abstract class Reactor extends caps.Pure:
+  /** Modes of this reactor: their `onReset` changes this reactor's state `S`. */
+  def modes: Vector[Mode[S]] = Vector.empty
+  def children: Vector[Child[Reactor]] = Vector.empty
+  def connections: Vector[Connection] = Vector.empty
+  def reactions: Vector[Reaction[S]] = Vector.empty
+  def supervisors: Vector[Supervisor] = Vector.empty
 
-  /** The bank this reactor is a member of, as seen through `bank(i)`: then declaring a port set of
-    * the bank permits writing the ports of this reactor ([[Port.Group]]). Abstract otherwise.
-    */
-  type Member
-
-  /** The reactor that contains this one, as seen through `child(r)` or `bank(i)`: then `connect`
-    * accepts the ports of this reactor in the parent. Abstract otherwise.
-    */
-  type Enclosing
-
-  /** Types of declared ports: they keep [[Member]] (a bank member's ports can be written by a
-    * reaction that declares the bank's ports) and the owner (for `connect`). Use them when a port
-    * `val` has an explicit type.
-    */
-  type In[T] = Input[T] { type Group = Member; type Owner = Reactor.this.type; type Up = Enclosing }
-  type Out[T] = Output[T] { type Group = Member; type Owner = Reactor.this.type; type Up = Enclosing }
-  type MultiIn[T] = MultiPort[T] {
-    type Group = Member; type Dir = InputDir; type Owner = Reactor.this.type; type Up = Enclosing
-  }
-  type MultiOut[T] = MultiPort[T] {
-    type Group = Member; type Dir = OutputDir; type Owner = Reactor.this.type; type Up = Enclosing
-  }
-
-  /** A multiport whose direction is known only at run time: it cannot be a typed `connect` end. */
-  type Multi[T] = MultiPort[T] {
-    type Group = Member; type Owner = Reactor.this.type; type Up = Enclosing
-  }
-
-  private var instName: String = "main"
-  private var parentRef: Option[Reactor] = None
-  private var parentModeRef: Option[Mode] = None
-  private var bankIdx: Option[Int] = None
-  private var enclaveFlag = false
-  private var federateRef: Option[FederateSpec] = None
-  private var maxwaitOpt: Option[Duration] = None
-  private var currentMode: Option[Mode] = None
-  private var sealedFlag = false
-  // Internal buffers: not capabilities of the reactor (capture checking).
-  @caps.unsafe.untrackedCaptures private val declBuf = ArrayBuffer.empty[Decl]
-  private var declaredDecls: Option[Vector[Decl]] = None
-  private var structureLogRef: StructureLog | Null = null
-  @caps.unsafe.untrackedCaptures private val sources = java.util.IdentityHashMap[AnyRef, Map[String, String]]()
-  private var reactionCount = 0
+  /** Parameters, methods and preambles, for LF export only. */
+  def lfExtras: Vector[LfExtra] = Vector.empty
 
   /** LF class name; defaults to the Scala class name. */
   def className: String = getClass.getSimpleName.stripSuffix("$")
@@ -573,364 +731,24 @@ abstract class Reactor extends caps.Pure:
   /** Optional LF type parameters, for export. */
   def typeParams: Vector[String] = Vector.empty
 
-  def name: String = instName
-  def parent: Option[Reactor] = parentRef
+  final val startup: Builtin = Builtin(BuiltinKind.Startup)
+  final val shutdown: Builtin = Builtin(BuiltinKind.Shutdown)
+  final val reset: Builtin = Builtin(BuiltinKind.Reset)
 
-  /** Mode of the parent that contains this instance. */
-  def parentMode: Option[Mode] = parentModeRef
-  def bankIndex: Option[Int] = bankIdx
+  final override def equals(o: Any): Boolean = o match
+    case r: AnyRef => this eq r
+    case _         => false
+  final override def hashCode: Int = System.identityHashCode(this)
+  override def toString: String = className
 
-  /** True if this instance runs as an enclave: its own event queue and logical clock. */
-  def isEnclave: Boolean = enclaveFlag
-
-  /** Where this instance runs if it is a federate (a direct child of a [[Federation]]). */
-  def federateSpec: Option[FederateSpec] = federateRef
-
-  private[reactors] def markFederate(spec: FederateSpec): Unit =
-    enclaveFlag = true
-    federateRef = Some(spec)
-
-  /** LF `@maxwait`: an enclave may start a tag `t` once physical time passes `t + maxwait`, even if
-    * an upstream enclave has not finished `t` (decentralized coordination, real time only).
-    * Messages that arrive for a tag it has passed are tardy.
-    */
-  def maxwait: Option[Duration] = maxwaitOpt
-  def fqn: String = parentRef.fold(instName)(p => s"${p.fqn}.$instName")
-  def decls: Vector[Decl] = declBuf.toVector
-  override def toString: String = fqn
-
-  final lazy val startup: Builtin = Builtin(BuiltinKind.Startup, this)
-  final lazy val shutdown: Builtin = Builtin(BuiltinKind.Shutdown, this)
-  final lazy val reset: Builtin = Builtin(BuiltinKind.Reset, this)
-
-  private[reactors] def checkOpen(): Unit =
-    if sealedFlag && !frozenStatically then
-      throw ReactorError(s"$fqn is already assembled; it cannot change")
-
-  /** True if the compiler proves that nothing declares after assembly (the capability DSL:
-    * `Program.of` consumes the reactor).
-    */
-  private[reactors] def frozenStatically: Boolean = false
-
-  private[reactors] def seal(): Unit =
-    if !sealedFlag then declaredDecls = Some(declBuf.toVector)
-    sealedFlag = true
-  private[reactors] def isSealed: Boolean = sealedFlag
-
-  /** Structural changes of the program rooted here (used on the top-level reactor). */
-  private[reactors] def structureLog: StructureLog = synchronized {
-    if structureLogRef eq null then structureLogRef = StructureLog()
-    structureLogRef.nn
-  }
-
-  /** The declarations made by the constructor, before any mutation. */
-  private[reactors] def declared: Vector[Decl] = declaredDecls.getOrElse(decls)
-
-  /** Restores the declared structure of this subtree (a supervisor restart): children created by
-    * mutations are dropped, deleted declared children come back, connections and dynamically
-    * supervised children are as declared. Returns the reactors whose declarations changed.
-    */
-  private[reactors] def restoreDeclared(): Vector[Reactor] =
-    val mine = declared
-    val changed = Vector.newBuilder[Reactor]
-    if declBuf.toVector != mine then
-      declBuf.clear()
-      declBuf ++= mine
-      changed += this
-    mine.foreach {
-      case Decl.SupervisorDecl(s) if s.dynamicChildren.nonEmpty =>
-        s.setDynamicChildren(Vector.empty)
-        changed += this
-      case _ => ()
-    }
-    mine.foreach {
-      case Decl.ChildDecl(_, _, ms, _) =>
-        ms.foreach { c =>
-          if !c.parentRef.exists(_ eq this) then
-            c.parentRef = Some(this)
-            changed += this
-          changed ++= c.restoreDeclared()
-        }
-      case _ => ()
-    }
-    changed.result().distinct
-
-  /** Current declarations, to roll back a rejected mutation. */
-  private[reactors] def snapshotDecls: Vector[Decl] = declBuf.toVector
-
-  private[reactors] def restoreDecls(ds: Vector[Decl]): Unit =
-    declBuf.clear()
-    declBuf ++= ds
-
-  /** Undoes [[adoptDynamic]] of a rejected mutation. */
-  private[reactors] def detach(): Unit = parentRef = None
-
-  private def add[A](d: Decl, a: A): A =
-    checkOpen()
-    declBuf += d
-    a
-
-  // Ports
-
-  protected def inputNamed[T](name: String, typeName: String): In[T] =
-    val p = Input[T](name, this, typeName)
-    add(Decl.PortDecl(p), p.asInstanceOf[In[T]])
-  protected def outputNamed[T](name: String, typeName: String): Out[T] =
-    val p = Output[T](name, this, typeName)
-    add(Decl.PortDecl(p), p.asInstanceOf[Out[T]])
-
-  /** A multiport whose direction is a run-time value (programs built from data). */
-  protected def multiportNamed[T](
-      name: String,
-      typeName: String,
-      isInput: Boolean,
-      width: Int,
-      widthSource: String
-  ): Multi[T] =
-    val p = MultiPort[T](name, this, typeName, isInput, width, widthSource)
-    add(Decl.PortDecl(p), p.asInstanceOf[Multi[T]])
-
-  // Timers and actions
-
-  protected def timerNamed(name: String, offset: Duration, period: Option[Duration]): Timer =
-    val t = Timer(name, this, currentMode, offset, period)
-    add(Decl.TimerDecl(t), t)
-
-  protected def actionNamed[T](
-      name: String,
-      physical: Boolean,
-      minDelay: Duration,
-      minSpacing: Option[Duration],
-      policy: Policy,
-      typeName: String
-  ): Action[T] =
-    val a = Action[T](name, this, currentMode, physical, minDelay, minSpacing, policy, typeName)
-    add(Decl.ActionDecl(a), a)
-
-  // Watchdogs
-
-  protected def watchdogWith(
-      name: String,
-      timeout: Duration,
-      effects: Vector[EffectRef],
-      handler: Body
-  ): Watchdog =
-    val w = Watchdog(name, this, currentMode, timeout, effects, handler)
-    add(Decl.WatchdogDecl(w), w)
-
-  // Supervision
-
-  protected def superviseNamed(
-      name: String,
-      children: Vector[Reactor],
-      strategy: Strategy
-  ): Supervisor =
-    checkOpen()
-    val faults = Action[Vector[Fault]](
-      name,
-      this,
-      currentMode,
-      physical = false,
-      Duration.Zero,
-      None,
-      Policy.Defer,
-      "Vector[Fault]"
-    )
-    val s = Supervisor(name, this, currentMode, children, strategy, faults)
-    add(Decl.SupervisorDecl(s), s)
-
-  // State and parameters
-
-  protected def stateNamed[T](
-      name: String,
-      init: () -> T,
-      reset: Boolean,
-      typeName: String,
-      initSource: String
-  ): State[T] =
-    val s = State[T](name, this, currentMode, init, reset, typeName, initSource)
-    add(Decl.StateDecl(s), s)
-
-  protected def paramNamed[T](name: String, typeName: String, value: T, defaultSource: String): T =
-    add(Decl.ParamDecl(name, typeName, defaultSource, value), value)
-
-  // Hierarchy
-
-  protected def childNamed[R <: Reactor](name: String, r: R): R { type Enclosing = Reactor.this.type } =
-    r.adopt(this, name, currentMode, None)
-    add(Decl.ChildDecl(name, currentMode, Vector(r), bank = false), r)
-      .asInstanceOf[R { type Enclosing = Reactor.this.type }]
-
-  protected def bankNamed[R <: Reactor](name: String, width: Int)(
-      make: Int => R
-  ): Bank[R] { type Enclosing = Reactor.this.type } =
-    val ms = Vector.tabulate(width) { i =>
-      val r = make(i)
-      r.adopt(this, s"$name[$i]", currentMode, Some(i))
-      r
-    }
-    add(Decl.ChildDecl(name, currentMode, ms, bank = true), Bank(name, ms))
-      .asInstanceOf[Bank[R] { type Enclosing = Reactor.this.type }]
-
-  protected def enclaveNamed[R <: Reactor](
-      name: String,
-      r: R,
-      maxwait: Option[Duration] = None
-  ): R { type Enclosing = Reactor.this.type } =
-    r.enclaveFlag = true
-    r.maxwaitOpt = maxwait
-    childNamed(name, r)
-
-  /** LF `@enclave b = new[n] R()`: every member is an enclave. */
-  protected def enclaveBankNamed[R <: Reactor](
-      name: String,
-      width: Int,
-      maxwait: Option[Duration] = None
-  )(make: Int => R): Bank[R] { type Enclosing = Reactor.this.type } =
-    bankNamed(name, width) { i =>
-      val r = make(i)
-      r.enclaveFlag = true
-      r.maxwaitOpt = maxwait
-      r
-    }
-
-  // Structural changes made by mutations at run time (the reactor is sealed by then).
-
-  private[reactors] def adoptDynamic(r: Reactor, name: String, m: Option[Mode]): Unit =
-    r.adopt(this, name, m, None)
-    declBuf += Decl.ChildDecl(name, m, Vector(r), bank = false)
-
-  private[reactors] def removeChild(r: Reactor): Unit =
-    val i = declBuf.indexWhere {
-      case Decl.ChildDecl(_, _, Vector(c), false) => c eq r
-      case _                                      => false
-    }
-    if i >= 0 then
-      val _ = declBuf.remove(i)
-      r.parentRef = None
-
-  private[reactors] def addConnectionDynamic(c: Connection): Unit =
-    declBuf += Decl.ConnectionDecl(c)
-
-  private[reactors] def removeConnections(p: Connection => Boolean): Vector[Connection] =
-    val gone = declBuf.collect { case Decl.ConnectionDecl(c) if p(c) => c }.toVector
-    declBuf.filterInPlace {
-      case Decl.ConnectionDecl(c) => !gone.exists(_ eq c)
-      case _                      => true
-    }
-    gone
-
-  private def adopt(p: Reactor, n: String, m: Option[Mode], idx: Option[Int]): Unit =
-    if parentRef.isDefined then throw ReactorError(s"$fqn already has a parent")
-    parentRef = Some(p)
-    instName = n
-    parentModeRef = m
-    bankIdx = idx
-
-  // Connections
-
-  /** A connection for programs built from data: types and directions are not checked at compile
-    * time; the assembly still checks the directions.
-    */
-  protected def connectDynamic(
-      from: Vector[PortSet[?]],
-      to: Vector[PortSet[?]],
-      iterated: Boolean,
-      after: Option[Duration],
-      physical: Boolean,
-      allow: Set[Warning] = Set.empty
-  ): Connection =
-    val c = Connection(this, currentMode, from, to, iterated, after, physical, None, allow)
-    add(Decl.ConnectionDecl(c), c)
-
-  private[reactors] def addLink(
-      from: Port[?],
-      to: Port[?],
-      after: Option[Duration],
-      physical: Boolean,
-      spec: LinkSpec
-  ): Connection =
-    val c =
-      Connection(this, currentMode, Vector(from), Vector(to), false, after, physical, Some(spec))
-    add(Decl.ConnectionDecl(c), c)
-
-  // Modes
-
-  protected def modeNamed(name: String, initial: Boolean): Mode =
-    val m = Mode(name, this, initial)
-    add(Decl.ModeDecl(m), m)
-
-  /** Declarations inside `body` belong to mode `m`. */
-  protected def inMode(m: Mode)(body: => Unit): Unit =
-    if m.owner ne this then throw ReactorError(s"mode $m does not belong to $fqn")
-    if currentMode.isDefined then throw ReactorError("modes cannot nest; use a child reactor")
-    currentMode = Some(m)
-    try body
-    finally currentMode = None
-
-  /** Declarations from now on belong to `m` (none: to no mode). The statement form of [[inMode]],
-    * for the capability DSL (`reactors.cap`), whose declarations cannot be in a closure.
-    */
-  private[reactors] def declareInMode(m: Option[Mode]): Unit =
-    m.foreach(x => if x.owner ne this then throw ReactorError(s"mode $x does not belong to $fqn"))
-    currentMode = m
-
-  // Reactions
-
-  private[reactors] def addReaction(
-      label: Option[String],
-      triggers: Vector[TriggerRef],
-      sources: Vector[SourceRef],
-      effects: Vector[EffectRef],
-      body: Body
-  ): Reaction =
-    val r = Reaction(this, currentMode, reactionCount, label, triggers, sources, effects, body)
-    reactionCount += 1
-    add(Decl.ReactionDecl(r), r)
-
-  // Target code kept only for LF export.
-
-  /** Records an LF method (`def` in Scala) so that LF export can emit it. */
-  protected def method(
-      name: String,
-      args: Vector[(String, String)],
-      returnType: Option[String],
-      body: String,
-      const: Boolean = false
-  ): Unit = add(Decl.MethodDecl(currentMode, name, args, returnType, body, const), ())
-
-  protected def preamble(code: String): Unit = add(Decl.PreambleDecl(code), ())
-
-  private[reactors] def recordSource(element: AnyRef, field: String, source: String): Unit =
-    val old = Option(sources.get(element)).getOrElse(Map.empty)
-    val _ = sources.put(element, old + (field -> source))
-
-  /** LF source recorded with [[lfSource]]. */
-  def lfSourceOf(element: AnyRef, field: String): Option[String] =
-    Option(sources.get(element)).flatMap(_.get(field))
+/** A reactor without state. */
+trait Stateless extends Reactor:
+  type S = Rec
+  def initial: Rec = Rec.empty
 
 /** Literal form of a parameter value, for LF export. */
-@caps.assumeSafe
 object ShowValue:
   def apply(v: Any): String = v match
     case s: String => "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
     case d: Long   => d.toString
     case other     => String.valueOf(other)
-
-// Companions, so that safe code may call the synthetic `apply`.
-@caps.assumeSafe
-object ModeTransition
-@caps.assumeSafe
-object Deadline
-@caps.assumeSafe
-object Connection
-@caps.assumeSafe
-object ReactorError
-@caps.assumeSafe
-object Policy
-@caps.assumeSafe
-object BuiltinKind
-@caps.assumeSafe
-object Body
-@caps.assumeSafe
-object Decl

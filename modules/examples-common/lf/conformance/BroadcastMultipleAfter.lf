@@ -6,22 +6,23 @@ target Scala {
 reactor Source(value: Int = 42) {
   output out: Int
 
-  reaction(startup) -> out {= out.set(value) =}
+  reaction(startup) -> out {= (s, _) => (s, out := value) =}
 }
 
 reactor Destination(bank_index: Int = 0) {
   input in: Int
   state received: Boolean = false
 
-  reaction(in) {=
+  reaction(in) {= (s, v) =>
     val expected = bank_index % 3 + 1
-    if in.get != expected then throw ReactorError(s"Expected $expected, got ${in.get}.")
-    if elapsed != 1.sec then throw ReactorError(s"Expected input after 1 s, got $elapsed.")
-    received.set(true)
+    if v.get(in) != expected then throw AssertionError(s"Expected $expected, got ${v.get(in)}.")
+    if v.elapsed != 1.sec then throw AssertionError(s"Expected input after 1 s, got ${v.elapsed}.")
+    (s.withReceived(true), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw ReactorError(s"Destination $bank_index received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError(s"Destination $bank_index received no input!")
+    (s, Effects.none)
   =}
 }
 

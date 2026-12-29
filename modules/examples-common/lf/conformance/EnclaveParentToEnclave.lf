@@ -1,6 +1,7 @@
 /**
- * Port of C enclave/ParentToEnclave.lf: a slow main enclave feeds an enclave. The sleep is 10 ms
- * (C: 100 ms) to keep the suite fast.
+ * Port of C enclave/ParentToEnclave.lf: a slow main enclave feeds an enclave. The C body sleeps
+ * 100 ms; here the body is pure and `@wcet(10 ms)` gives the platform its execution time (10 ms, to
+ * keep the suite fast).
  */
 target Scala {
   timeout: 1 s
@@ -10,12 +11,8 @@ reactor E1 {
   output out: Long
   timer t(0, 100 msec)
 
-  // `@physical`: the body reads physical time (`sleep`, LF `lf_sleep`); opt-in in this project.
-  @physical
-  reaction(t) -> out {=
-    sleep(10.ms)
-    out.set(elapsed.toNanos)
-  =}
+  @wcet(10 ms)
+  reaction(t) -> out {= (s, v) => (s, out := v.elapsed.toNanos) =}
 }
 
 reactor R {
@@ -24,20 +21,22 @@ reactor R {
   state inCnt: Int = 0
   state tCnt: Int = 0
 
-  reaction(in1) {=
-    val exp = elapsed.toNanos - 50.ms.toNanos
-    if in1.get != exp then throw ReactorError(s"Got ${in1.get}, expected $exp.")
-    if inCnt.get != tCnt.get then throw ReactorError(s"inCnt ${inCnt.get} != tCnt ${tCnt.get}.")
-    inCnt.set(inCnt.get + 1)
+  reaction(in1) {= (s, v) =>
+    val exp = v.elapsed.toNanos - 50.ms.toNanos
+    if v.get(in1) != exp then throw AssertionError(s"Got ${v.get(in1)}, expected $exp.")
+    if s.inCnt != s.tCnt then throw AssertionError(s"inCnt ${s.inCnt} != tCnt ${s.tCnt}.")
+    (s.withInCnt(s.inCnt + 1), Effects.none)
   =}
 
-  reaction(t) {=
-    if inCnt.get != tCnt.get + 1 then throw ReactorError("In1 did not fire before timer.")
-    tCnt.set(tCnt.get + 1)
+  reaction(t) {= (s, _) =>
+    if s.inCnt != s.tCnt + 1 then throw AssertionError("In1 did not fire before timer.")
+    (s.withTCnt(s.tCnt + 1), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if inCnt.get != 10 || tCnt.get != 10 then throw ReactorError(s"inCnt ${inCnt.get}, tCnt ${tCnt.get}.")
+  reaction(shutdown) {= (s, _) =>
+    if s.inCnt != 10 || s.tCnt != 10 then
+      throw AssertionError(s"inCnt ${s.inCnt}, tCnt ${s.tCnt}.")
+    (s, Effects.none)
   =}
 }
 

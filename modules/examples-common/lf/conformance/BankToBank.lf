@@ -9,24 +9,22 @@ reactor Source(bank_index: Int = 0) {
   output out: Int
   state s: Int = 0
 
-  reaction(t) -> out {=
-    out.set(s.get)
-    s.set(s.get + bank_index)
-  =}
+  reaction(t) -> out {= (s, _) => (s.withS(s.s + bank_index), out := s.s) =}
 }
 
 reactor Destination(bank_index: Int = 0) {
   state s: Int = 0
   input in: Int
 
-  reaction(in) {=
-    if in.get != s.get then throw ReactorError(s"Expected ${s.get}, got ${in.get}.")
-    s.set(s.get + bank_index)
+  reaction(in) {= (s, v) =>
+    if v.get(in) != s.s then throw AssertionError(s"Expected ${s.s}, got ${v.get(in)}.")
+    (s.withS(s.s + bank_index), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if s.get == 0 && bank_index != 0 then
-      throw ReactorError(s"Destination $bank_index received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if s.s == 0 && bank_index != 0 then
+      throw AssertionError(s"Destination $bank_index received no input!")
+    (s, Effects.none)
   =}
 }
 

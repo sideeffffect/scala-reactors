@@ -9,19 +9,14 @@ reactor Source {
   state n: Int = 0
   output out: Int
 
-  reaction(t) -> out {=
-    n.update(_ + 1)
-    out.set(n.get)
-  =}
+  reaction(t) -> out {= (s, _) => (s.withN(s.n + 1), out := s.n + 1) =}
 }
 
 reactor Scale(factor: Int = 10) {
   input in: Int
   output out: Int
 
-  reaction(in) -> out {=
-    out.set(in.get * factor)
-  =}
+  reaction(in) -> out {= (s, v) => (s, out := v.get(in) * factor) =}
 }
 
 reactor Sink {
@@ -29,10 +24,8 @@ reactor Sink {
   output seen: Int
   output late: Long
 
-  reaction(in) -> seen, late {=
-    seen.set(in.get)
-  =} tardy {=
-    late.set(intendedTag(in).get.relativeTo(startTime).time / 1000000L)
+  reaction(in) -> seen, late {= (s, v) => (s, seen := v.get(in)) =} tardy {= (s, v) =>
+    (s, late := v.intendedTag(in).get.relativeTo(v.startTime).time / 1000000L)
   =}
 }
 

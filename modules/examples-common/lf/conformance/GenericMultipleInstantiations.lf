@@ -5,12 +5,15 @@ reactor R<T>(expected: T = {= ??? =}) {
   input in: T
   state got: Boolean = false
 
-  reaction(in) {=
-    if in.get != expected then throw ReactorError(s"Expected $expected, got ${in.get}.")
-    got.set(true)
+  reaction(in) {= (s, v) =>
+    if v.get(in) != expected then throw AssertionError(s"Expected $expected, got ${v.get(in)}.")
+    (s.withGot(true), Effects.none)
   =}
 
-  reaction(shutdown) {= if !got.get then throw ReactorError("No input.") =}
+  reaction(shutdown) {= (s, _) =>
+    if !s.got then throw AssertionError("No input.")
+    (s, Effects.none)
+  =}
 }
 
 main reactor {
@@ -18,9 +21,5 @@ main reactor {
   r2 = new R<Int>(expected = 2)
   r3 = new R<String>(expected = "test")
 
-  reaction(startup) -> r1.in, r2.in, r3.in {=
-    r1.in.set(1)
-    r2.in.set(2)
-    r3.in.set("test")
-  =}
+  reaction(startup) -> r1.in, r2.in, r3.in {= (s, _) => (s, (r1.reactor.in := 1) ++ (r2.reactor.in := 2) ++ (r3.reactor.in := "test")) =}
 }

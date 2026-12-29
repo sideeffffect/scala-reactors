@@ -7,16 +7,13 @@ target Scala {
 }
 
 // Sends at tag 0 after 300 ms of physical time: `n` must pass tag 0 before (50 ms was too little
-// for a cold JVM under CPU load).
+// for a cold JVM under CPU load). The body is pure: `@wcet(300 ms)` gives the platform its
+// execution time.
 reactor Slow {
   output out: Int
 
-  // `@physical`: the body reads physical time (`sleep`, LF `lf_sleep`); opt-in in this project.
-  @physical
-  reaction(startup) -> out {=
-    sleep(300.ms)
-    out.set(1)
-  =}
+  @wcet(300 ms)
+  reaction(startup) -> out {= (s, _) => (s, out := 1) =}
 }
 
 // STP(2 s): the link waits up to 2 s, so the value is on time.
@@ -24,13 +21,9 @@ reactor Waits(stp: time = 2 sec) {
   input in: Int
   output got: String
 
-  reaction(startup) {= () =}
+  reaction(startup) {= (s, _) => (s, Effects.none) =}
 
-  reaction(in) -> got {=
-    got.set("on time")
-  =} STP(stp) {=
-    got.set("tardy")
-  =}
+  reaction(in) -> got {= (s, _) => (s, got := "on time") =} STP(stp) {= (s, _) => (s, got := "tardy") =}
 }
 
 // STAA(0): the link does not wait, so the value is tardy and the handler runs.
@@ -38,13 +31,9 @@ reactor NoWait {
   input in: Int
   output got: String
 
-  reaction(startup) {= () =}
+  reaction(startup) {= (s, _) => (s, Effects.none) =}
 
-  reaction(in) -> got {=
-    got.set("on time")
-  =} STAA(0) {=
-    got.set("tardy")
-  =}
+  reaction(in) -> got {= (s, _) => (s, got := "on time") =} STAA(0) {= (s, _) => (s, got := "tardy") =}
 }
 
 federated reactor StpFallback {

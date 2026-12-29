@@ -59,6 +59,10 @@ flowchart LR
 
 - **Output to a `log` port, not to stdout.** The test reads it from the trace with
   `RunResult.valuesOf("main.x.log")`. The `@main` prints the same trace.
+- **Pure bodies; execution time is a cost of the run.** The LF sources model slow work with
+  `lf_sleep`. Here a body cannot sleep: the slow reaction has a name, and the run gets its cost
+  (`Run.costs("main.v.vision" -> 50.ms)`, a `BodyTime.Virtual`). The driver waits the cost after
+  the body. Console output is the driver's job (`Run.interactive(..., watch)`).
 - **Fast mode when physical time does not matter.** It is deterministic and quick.
 - **Scaled times in real-time tests.** A deadline compares physical time with logical time. On a
   cold or loaded JVM, the first tag can be tens of milliseconds late. The suites scale the source

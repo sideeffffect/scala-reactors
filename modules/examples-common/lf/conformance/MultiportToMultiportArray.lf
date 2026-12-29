@@ -8,11 +8,12 @@ reactor Source {
   output[2] out: Vector<Int>
   state s: Int = 0
 
-  reaction(t) -> out {=
-    for i <- 0 until out.width do
-      val base = s.get
-      out(i).set(Vector(base, base + 1, base + 2))
-      s.set(base + 3)
+  reaction(t) -> out {= (s, _) =>
+    val vs = (0 until out.width).map(i => s.s + 3 * i)
+    (
+      s.withS(s.s + 3 * out.width),
+      Effects.all(vs.zipWithIndex.map((base, i) => out(i) := Vector(base, base + 1, base + 2)))
+    )
   =}
 }
 
@@ -20,16 +21,17 @@ reactor Destination {
   state s: Int = 15
   input[2] in: Vector<Int>
 
-  reaction(in) {=
+  reaction(in) {= (s, v) =>
     for i <- 0 until in.width do
-      if !in(i).isPresent then throw ReactorError(s"Channel $i is absent.")
-    val sum = (0 until in.width).map(i => in(i).get.sum).sum
-    if sum != s.get then throw ReactorError(s"Expected ${s.get}, got $sum.")
-    s.set(s.get + 36)
+      if !v.present(in(i)) then throw AssertionError(s"Channel $i is absent.")
+    val sum = (0 until in.width).map(i => v.get(in(i)).sum).sum
+    if sum != s.s then throw AssertionError(s"Expected ${s.s}, got $sum.")
+    (s.withS(s.s + 36), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if s.get <= 15 then throw ReactorError("Destination received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if s.s <= 15 then throw AssertionError("Destination received no input!")
+    (s, Effects.none)
   =}
 }
 

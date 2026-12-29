@@ -5,8 +5,5 @@ reactor Count(offset: time = 0, period: time = 1 sec) {
   output out: Int
   timer t(offset, period)
 
-  reaction(t) -> out {=
-    out.set(count.get)
-    count.set(count.get + 1)
-  =}
+  reaction(t) -> out {= (s, _) => (s.withCount(s.count + 1), out := s.count) =}
 }

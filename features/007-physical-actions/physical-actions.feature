@@ -49,8 +49,9 @@ Feature: Physical actions
   @obligation:rule-success.ReactionSchedulesPhysical
   Scenario: rule ReactionSchedulesPhysical — a slow reaction: the tag is the time of the call, not the end of the reaction
     # reactor-c reads lf_time_physical() in lf_schedule_trigger; a read after the reaction gives 30 ms.
+    # A pure body calls when it returns: the work after the call is a second reaction (its cost).
     Given a physical action with min delay 0 ms
-    And a startup reaction sleeps 10 ms, schedules the physical action with payload 3, then sleeps 20 ms
+    And a startup reaction takes 10 ms and schedules the physical action with payload 3, and a second startup reaction takes 20 ms
     When the program runs under a virtual clock in real time with keepalive and timeout 100 ms
     Then the physical action delivers 3@(10 ms, 0)
 
@@ -111,13 +112,6 @@ Feature: Physical actions
     When the program runs in real time with keepalive and timeout 5 sec, while another thread schedules the physical action with payloads "1, 2" 20 ms apart, each after the last was handled, and then requests stop
     Then the reaction to the physical action reads the payloads "1, 2"
     And the run ends before the timeout
-
-  @obligation:rule-success.OutsideReadsStartTime
-  Scenario: rule OutsideReadsStartTime — a source thread times its call from the start time on its handle
-    Given a physical source that waits until 40 ms after the start time on its handle, then schedules the physical action with payload 1
-    When the program runs in real time with keepalive and timeout 1 sec, and the reaction to the physical action requests stop
-    Then the start time on the handle is the start time of the run
-    And the reaction to the physical action reads payload 1 at a tag of 40 ms or later
 
   @obligation:invariant.TagNotBeforeCall @obligation:invariant.SameInstantKeepsCallOrder
   Scenario: invariants TagNotBeforeCall, SameInstantKeepsCallOrder — for any feed of calls

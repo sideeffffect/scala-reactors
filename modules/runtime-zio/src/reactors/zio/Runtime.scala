@@ -34,23 +34,55 @@ trait Running:
 /** The reactor runtime on zio-blocks: one `Async` direct-style loop per enclave drives the shared
   * [[Engine]]. Waits are `Completer`s completed by a timer thread or a wake; nothing blocks a
   * thread while a program waits. Physical time is the system clock.
+  *
+  * Body time: with `BodyTime.Real` (default) the run time of a body counts. With
+  * `BodyTime.Virtual(cost)` the execution time of a body is a cost of the platform, given with the
+  * run, not code in the body: the driver waits `cost(fqn, tag)` of physical time after the body,
+  * and the body sees `physicalNow` = its start + the cost. This replaces LF `lf_sleep` in bodies.
   */
 object Runtime:
 
   /** Assembles and runs `main` until it stops. */
   def run(main: Reactor, cfg: RunConfig = RunConfig()): Async[RunResult] =
-    Async.attempt(Assembly.of(main)).flatMap(run(_, cfg))
+    run(main, cfg, BodyTime.Real)
+
+  /** As `run`, with the execution time of the bodies given by `bodyTime`. */
+  def run(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): Async[RunResult] =
+    Async.attempt(Assembly.of(main)).flatMap(run(_, cfg, bodyTime))
+
+  def run(asm: Assembly, cfg: RunConfig): Async[RunResult] = run(asm, cfg, BodyTime.Real)
 
   // No `ensuring(cancel)`: `Async` is eager, so the finalizer would cancel the run at once, before
   // it ends. A finished run needs no cancel.
-  def run(asm: Assembly, cfg: RunConfig): Async[RunResult] = launch(asm, cfg).join
+  def run(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): Async[RunResult] =
+    launch(asm, cfg, bodyTime).join
 
   /** Starts a program in the background. The resource cancels it on release. */
-  def start(main: Reactor, cfg: RunConfig): Resource[Running] =
-    Resource.acquireRelease(launch(Assembly.of(main), cfg))(_.cancel())
+  def start(main: Reactor, cfg: RunConfig): Resource[Running] = start(main, cfg, BodyTime.Real)
 
-  def start(asm: Assembly, cfg: RunConfig): Resource[Running] =
-    Resource.acquireRelease(launch(asm, cfg))(_.cancel())
+  def start(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): Resource[Running] =
+    Resource.acquireRelease(launch(Assembly.of(main), cfg, bodyTime))(_.cancel())
+
+  /** As `start`; `watch` sees each port write when its level commits (console output of an
+    * interactive program, outside the pure bodies). Not for programs with mutations: their port ids
+    * change.
+    */
+  def start(main: Reactor, cfg: RunConfig, bodyTime: BodyTime, watch: Watch): Resource[Running] =
+    Resource.acquireRelease {
+      val asm = Assembly.of(main)
+      if asm.hasMutations then throw ReactorError("a watch cannot follow a program with mutations")
+      launch(Engine.program(asm, cfg, now(), platform(bodyTime)), Some(watch))
+    }(_.cancel())
+
+  /** Sees a port write of a running program: the tag relative to the start time, the port's fully
+    * qualified name and the value. Runs on a driver thread: keep it short, do not block.
+    */
+  type Watch = (Tag, String, Any) => Unit
+
+  def start(asm: Assembly, cfg: RunConfig): Resource[Running] = start(asm, cfg, BodyTime.Real)
+
+  def start(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): Resource[Running] =
+    Resource.acquireRelease(launch(asm, cfg, bodyTime))(_.cancel())
 
   /** Physical time: ns since the epoch. */
   private def now(): Long =
@@ -68,17 +100,21 @@ object Runtime:
   /** `submit` runs at once on the caller (it only enqueues and wakes); blocking work gets its own
     * worker through `Async.start`.
     */
-  private val platform: Platform = new Platform:
+  private def platform(body: BodyTime): Platform = new Platform:
+    override def bodyTime: BodyTime = body
     def submit(f: Long => Unit): Unit = f(now())
     def submitBlocking(f: Long => Unit): Unit =
       val _ = Async.start(f(now()))
 
-  private def launch(asm: Assembly, cfg: RunConfig): Running =
-    launch(Engine.program(asm, cfg, now(), platform))
+  private def launch(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): Running =
+    launch(Engine.program(asm, cfg, now(), platform(bodyTime)))
 
-  private def launch(prog: Engine.Program): Running =
+  private def launch(prog: Engine.Program, watch: Option[Watch] = None): Running =
     // Start behind a pending value, so the loops run on the async pool, not on this thread.
-    val runs = prog.schedulers.map(s => Async.start(()).flatMap(_ => Driver(s).loop).start)
+    val seen = watch.map(w =>
+      (t: Tag, p: Int, v: Any) => w(t.relativeTo(prog.startTime), prog.asm.portFqn(p), v)
+    )
+    val runs = prog.schedulers.map(s => Async.start(()).flatMap(_ => Driver(s, seen).loop).start)
     val all = Async
       .collectAll(runs)
       .map { rs =>
@@ -103,10 +139,11 @@ object Runtime:
   def runFederation(
       main: Federation,
       cfg: RunConfig = RunConfig(),
-      transport: Transport = InMemoryTransport(),
-      startDelay: Duration = Duration.Zero
+      transport: Transport = Transport.inMemory(),
+      startDelay: Duration = Duration.Zero,
+      bodyTime: BodyTime = BodyTime.Real
   ): Async[RunResult] =
-    federationResults(main, cfg, transport, startDelay).map(rs =>
+    federationResults(main, cfg, transport, startDelay, bodyTime).map(rs =>
       Engine.checkUnhandled(Engine.merge(rs.map(_.startTime).min, rs))
     )
 
@@ -118,14 +155,16 @@ object Runtime:
   def federationResults(
       main: Federation,
       cfg: RunConfig = RunConfig(),
-      transport: Transport = InMemoryTransport(),
-      startDelay: Duration = Duration.Zero
+      transport: Transport = Transport.inMemory(),
+      startDelay: Duration = Duration.Zero,
+      bodyTime: BodyTime = BodyTime.Real
   ): Async[Vector[RunResult]] =
     Async.attempt(Assembly.of(main)).flatMap { asm =>
       val (rti, done) = startRti(asm, transport, startDelay)
       // Started: an `Async` that is not started resumes only while awaited, and `collectAll`
       // would wait on one federate that needs the others.
-      val feds = asm.federates.indices.toVector.map(i => runFederate(asm, i, cfg, transport).start)
+      val feds =
+        asm.federates.indices.toVector.map(i => runFederate(asm, i, cfg, transport, bodyTime).start)
       Async.async {
         val rs = feds.map(f =>
           try Right(f.await)
@@ -144,14 +183,15 @@ object Runtime:
       asm: Assembly,
       index: Int,
       cfg: RunConfig,
-      transport: Transport
+      transport: Transport,
+      bodyTime: BodyTime = BodyTime.Real
   ): Async[RunResult] =
     val link = FederateLink(asm, index, transport)
     val started = new Completer[Long]
     link.onStart(_.fold(started.fail, started.succeed))
     Async.async {
       try
-        val prog = Engine.federate(asm, cfg, platform, link)
+        val prog = Engine.federate(asm, cfg, platform(bodyTime), link)
         link.hello(now())
         prog.start(started.peek.await)
         val r = launch(prog).join.await
@@ -163,16 +203,28 @@ object Runtime:
           throw e
     }
 
+  /** Runs the RTI of `asm` on `transport` while the resource is in use. The `Async` completes when
+    * all federates have finished.
+    */
+  def rti(asm: Assembly, transport: Transport, startDelay: Duration): Resource[Async[Unit]] =
+    Resource.acquireRelease(startRti(asm, transport, startDelay))(_._1.close()).map(_._2)
+
   /** Starts the RTI of `asm` on `transport`; the `Async` completes when all federates have
     * finished.
     */
-  def startRti(asm: Assembly, transport: Transport, startDelay: Duration): (Rti, Async[Unit]) =
+  private[reactors] def startRti(
+      asm: Assembly,
+      transport: Transport,
+      startDelay: Duration
+  ): (Rti, Async[Unit]) =
     val finished = new Completer[Unit]
     val rti = Rti(asm, transport, startDelay, () => finished.succeed(()))
     (rti, finished.peek)
 
-  /** The loop of one enclave, as described in [[Engine]]. */
-  private final class Driver(s: Scheduler):
+  /** The loop of one enclave, as described in [[Engine]]. Its `var`s are loop variables of one
+    * fiber-free driver thread (zio-blocks `Async` has no `IO` loop combinators); nothing escapes.
+    */
+  private final class Driver(s: Scheduler, seen: Option[(Tag, Int, Any) => Unit] = None):
 
     def loop: Async[RunResult] = Async.async {
       var result: Option[RunResult] = None
@@ -201,6 +253,9 @@ object Runtime:
       while batch.nonEmpty do
         val bufs = runBatch(batch).await
         s.commit(bufs, now())
+        seen.foreach(f =>
+          bufs.foreach((_, b) => if b.fault.isEmpty then b.ports.foreach(f(g, _, _)))
+        )
         ready().await
         batch = s.nextBatch()
       s.endOfTag(g, now())
@@ -221,9 +276,37 @@ object Runtime:
       * per group: it starts a new thread each time (3 per level of 10 with 4 workers).
       */
     private def runBatch(batch: Vector[Int]): Async[Vector[(Int, Buffer)]] =
-      Async.attempt(pool match
-        case Some(p) => p.run(batch, rid => s.runOne(rid, now()))
-        case None    => batch.map(rid => s.runOne(rid, now())))
+      if s.realBodies then
+        Async.attempt(pool match
+          case Some(p) => p.run(batch, rid => s.runOne(rid, now()))
+          case None    => batch.map(rid => s.runOne(rid, now())))
+      else withCosts(batch)
+
+    /** `BodyTime.Virtual`: each body takes its cost of physical time after it returns. One worker:
+      * one body after the other, each after the cost of the one before. More: the level runs in
+      * parallel and takes its longest cost.
+      */
+    private def withCosts(batch: Vector[Int]): Async[Vector[(Int, Buffer)]] = pool match
+      case Some(p) =>
+        Async
+          .attempt(p.run(batch, rid => s.runOne(rid, now())))
+          .flatMap(bs => sleep(bs.map(_._2.cost).maxOption.getOrElse(0L)).map(_ => bs))
+      case None =>
+        Async.async {
+          batch.map { rid =>
+            val b = s.runOne(rid, now())
+            sleep(b._2.cost).await
+            b
+          }
+        }
+
+    /** Completes after `ns` of physical time. */
+    private def sleep(ns: Long): Async[Unit] =
+      if ns <= 0 then Async.succeed(())
+      else
+        val c = new Completer[Unit]
+        val _ = timer.schedule((() => c.succeed(())): Runnable, ns, TimeUnit.NANOSECONDS)
+        c.peek
 
     /** Waits until physical time reaches `t`. True if woken early by an external event. */
     private def waitUntil(t: Long): Async[Boolean] =
@@ -246,32 +329,54 @@ object Runtime:
       s.onWake(() => c.succeed(()))
       c.peek
 
-/** Entry point used by generated `main` objects of the zio runtime. Generated code is compiled in
-  * safe mode; this launcher does I/O (command line, exit code) outside every reaction, so it is
-  * `@assumeSafe`.
-  */
-@caps.assumeSafe
+/** Entry point used by generated `main` objects of the zio runtime. */
 object LfMain:
-  def run(main: Reactor, base: RunConfig, args: Seq[String]): Unit =
-    LfOptions.main(base, args.toArray)(cfg => Runtime.run(main, cfg).block)
+  def run(main: Reactor, base: RunConfig, args: Array[String]): Unit =
+    run(main, base, args, BodyTime.Real)
+
+  /** As `run`; `bodyTime` gives the execution time of the bodies (LF `@wcet`). */
+  def run(main: Reactor, base: RunConfig, args: Array[String], bodyTime: BodyTime): Unit =
+    LfOptions.main(base, args)(cfg => Runtime.run(main, cfg, bodyTime).block)
 
   /** Generated `main` of a main reactor with parameters that the command line can set. */
   def run(
       params: Vector[LfOptions.Param],
       make: LfOptions.Overrides => Reactor,
       base: RunConfig,
-      args: Seq[String]
+      args: Array[String]
   ): Unit =
-    LfOptions.withParams(params, args.toArray)((o, rest) => run(make(o), base, rest.toSeq))
+    run(params, make, base, args, _ => BodyTime.Real)
+
+  /** As `run`; `bodyTime` of the program gives the execution time of its bodies (LF `@wcet`). */
+  def run(
+      params: Vector[LfOptions.Param],
+      make: LfOptions.Overrides => Reactor,
+      base: RunConfig,
+      args: Array[String],
+      bodyTime: Reactor => BodyTime
+  ): Unit =
+    LfOptions.withParams(params, args) { (o, rest) =>
+      val main = make(o)
+      run(main, base, rest, bodyTime(main))
+    }
 
   /** Generated `main` of a `federated reactor`: all in this process (in memory), or with `--rti` /
     * `--federate <i|name>` one node over TCP at the addresses of `at` (see [[TcpTransport]]).
     */
-  def runFederation(main: Federation, base: RunConfig, args: Seq[String]): Unit =
+  def runFederation(main: Federation, base: RunConfig, args: Array[String]): Unit =
+    runFederation(main, base, args, BodyTime.Real)
+
+  /** As `runFederation`; `bodyTime` gives the execution time of the bodies (LF `@wcet`). */
+  def runFederation(
+      main: Federation,
+      base: RunConfig,
+      args: Array[String],
+      bodyTime: BodyTime
+  ): Unit =
     import LfOptions.FederationRole
-    LfOptions.mainFederation(base, args.toArray) { (role, cfg) =>
+    LfOptions.mainFederation(base, args) { (role, cfg) =>
       role match
-        case FederationRole.All => Some(Runtime.runFederation(main, cfg).block)
+        case FederationRole.All => Some(Runtime.runFederation(main, cfg, bodyTime = bodyTime).block)
         case FederationRole.Rti =>
           val asm = Assembly.of(main)
           TcpTransport.resource(Transport.addresses(asm), Set(Transport.Rti)).use { t =>
@@ -286,7 +391,7 @@ object LfMain:
           Some(
             TcpTransport
               .resource(Transport.addresses(asm), Set(i))
-              .use(t => Engine.checkUnhandled(Runtime.runFederate(asm, i, cfg, t).block))
+              .use(t => Engine.checkUnhandled(Runtime.runFederate(asm, i, cfg, t, bodyTime).block))
           )
     }
 
@@ -295,40 +400,22 @@ object LfMain:
       params: Vector[LfOptions.Param],
       make: LfOptions.Overrides => Federation,
       base: RunConfig,
-      args: Seq[String]
+      args: Array[String]
   ): Unit =
-    LfOptions.withParams(params, args.toArray)((o, rest) =>
-      runFederation(make(o), base, rest.toSeq)
-    )
+    runFederation(params, make, base, args, _ => BodyTime.Real)
 
-  // Programs of the capability DSL (`reactors.cap`): generated LF code.
-
-  def run(main: reactors.cap.Reactor, base: RunConfig, args: Seq[String]): Unit =
-    run(reactors.cap.Program.root(main), base, args)
-
-  def run(
-      params: Vector[LfOptions.Param],
-      make: LfOptions.Overrides => reactors.cap.Reactor,
-      base: RunConfig,
-      args: Seq[String]
-  )(using DummyImplicit): Unit =
-    run(params, o => reactors.cap.Program.root(make(o)), base, args)
-
-  def runFederation(main: reactors.cap.Federation, base: RunConfig, args: Seq[String]): Unit =
-    runFederation(reactors.cap.Program.root(main).asInstanceOf[Federation], base, args)
-
+  /** As `runFederation`; `bodyTime` of the program gives the execution time of its bodies. */
   def runFederation(
       params: Vector[LfOptions.Param],
-      make: LfOptions.Overrides => reactors.cap.Federation,
+      make: LfOptions.Overrides => Federation,
       base: RunConfig,
-      args: Seq[String]
-  )(using DummyImplicit): Unit =
-    runFederation(
-      params,
-      o => reactors.cap.Program.root(make(o)).asInstanceOf[Federation],
-      base,
-      args
-    )
+      args: Array[String],
+      bodyTime: Federation => BodyTime
+  ): Unit =
+    LfOptions.withParams(params, args) { (o, rest) =>
+      val main = make(o)
+      runFederation(main, base, rest, bodyTime(main))
+    }
 
   /** Start time = last federate's clock + this, as LF (about 1 s): room for clock skew. */
   val startDelay: Duration = 1.sec

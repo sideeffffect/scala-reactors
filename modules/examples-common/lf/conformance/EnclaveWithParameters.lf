@@ -5,8 +5,10 @@ target Scala {
 }
 
 reactor Enclave(p1: Int = 0, p2: Int = 0, p3: Int = 0) {
-  reaction(startup) {=
-    if p1 != 42 || p2 != 43 || p3 != 44 then throw ReactorError("Parameters were not forwarded.")
+  reaction(startup) {= (s, _) =>
+    if p1 != 42 || p2 != 43 || p3 != 44 then
+      throw AssertionError("Parameters were not forwarded.")
+    (s, Effects.none)
   =}
 }
 

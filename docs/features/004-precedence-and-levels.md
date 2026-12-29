@@ -10,8 +10,8 @@ the same for any number of workers: this is the determinism of the reactor model
 |---|---|
 | Spec | [`specs/004-precedence-and-levels.allium`](../../specs/004-precedence-and-levels.allium) |
 | Scenarios | [`features/004-precedence-and-levels/`](../../features/004-precedence-and-levels/) |
-| Code | `modules/core/src/reactors/Assembly.scala` (`Assembly.of`, `contribution` (relaxed priority edges), `precedence`, `priorityOrder`, `proveLevelsSeparate`, `ReactionInfo.level`, causality-loop error), `Footprint.scala` (`Footprint.of`, `mayReorder`), `cap/Reactor.scala` (`par`), `Dag.scala` (Kahn levels, incremental update), `Engine.scala` (`nextBatch`, `commit`); test helper `modules/core/test/src/reactors/RandomNetworks.scala` (generator, graph oracle, reference simulator) |
-| Wiki | [Precedence Graph](../../wiki/reactors/precedence-graph.md), [Level-Parallel Assembly](../../wiki/scheduling/level-parallel-footprints.md), [Reactor Model](../../wiki/reactors/reactor-model.md), [Skill: Property-Based Testing](../../wiki/skills/property-based-testing.md) |
+| Code | `modules/core/src/reactors/Assembly.scala` (`Assembly.of`, `contribution`, `precedence`, `ReactionInfo.level`, causality-loop error), `Dag.scala` (Kahn levels, incremental update), `Engine.scala` (`nextBatch`, `commit`); test helper `modules/core/test/src/reactors/RandomNetworks.scala` (generator, graph oracle, reference simulator) |
+| Wiki | [Precedence Graph](../../wiki/reactors/precedence-graph.md), [Reactor Model](../../wiki/reactors/reactor-model.md), [Skill: Property-Based Testing](../../wiki/skills/property-based-testing.md) |
 
 ## Edges
 
@@ -47,63 +47,6 @@ flowchart LR
   later tag. A physical connection (`~>`) makes no edge either: its tag comes from the physical
   clock, always later than the sending tag.
 
-## Relaxed priority edges and `par`
-
-LF orders all reactions of one reactor by declaration. This project keeps that order as the
-**priority order**, but the assembly may **relax** an edge of it: the edge then gives no level, so
-the two reactions can share a level and run in parallel.
-
-```scala
-import language.experimental.captureChecking
-import reactors.cap.*
-
-final class TwoSeparate extends Reactor:
-  val a: State.Of[Int, this.type]^ = state(0)
-  val b: State.Of[Int, this.type]^ = state(0)
-  val x: Output[Int]^ = output[Int]
-  val y: Output[Int]^ = output[Int]
-  reaction(startup).effects(x).writes(a) { a.update(_ + 1); x.set(a.get) }   // level 0
-  reaction(startup).effects(y).writes(b) { b.update(_ + 2); y.set(b.get) }   // level 0 too
-```
-
-```mermaid
-flowchart TD
-  pair["reactions a before b, one reactor,<br/>not in different modes"] --> par{"same par group?"}
-  par -- yes --> sep{"footprints separate?"}
-  par -- no --> plain{"both plain?<br/>static, state declared,<br/>no mutation, throws,<br/>deadline, physical time"}
-  plain -- no --> kept["DeclarationOrderEdge:<br/>edge kept, a level apart"]
-  plain -- yes --> sep
-  sep -- no --> kept
-  sep -- yes --> relaxed["PriorityEdgeRelaxed:<br/>relaxed edge, may share a level"]
-  relaxed --> loop["still counts for causality loops"]
-```
-
-- **Footprint** (`Footprint.of`): triggers and sources are read; effects are written;
-  `reads(s)` reads `s` and `writes(s)` writes `s`; a mode transition writes the reactor's mode;
-  `uses[Io]` writes the outside world. Two footprints are separate when no write of one meets a
-  read or a write of the other.
-- **PriorityEdgeRelaxed**: two plain reactions with separate footprints get a relaxed edge.
-  Not plain: a dynamic reaction (it writes all state of its reactor), a mutation, a reaction with
-  `throws`, a deadline or physical time. Their order is observable (structure changes, fault
-  order, deadline handlers, the physical clock), so they keep the edge.
-- **CausalityLoopRejected** counts relaxed edges: the LF handbook's loop (`a.y -> b.x`,
-  `b.y -> a.x`, b's input reaction before its startup reaction) is rejected as by lfc, although
-  b's two reactions are separate. Declared the other way round, the cycle is open.
-- **ParOverlapRejected**: `par(r1, ..., r4)` asks for the guarantee. With separation checking
-  the compiler rejects arguments that interfere ("The two sets overlap at"). Without it, the
-  assembly rejects the group (**ParOverlapRejectedAtAssembly**, "are not separate"). A `par`
-  group relaxes its edges even for reactions that are not plain (deadlines).
-
-```scala
-import language.experimental.separationChecking
-
-par(reaction(t).effects(x)(x.set(1)), reaction(t).effects(x)(x.set(2)))
-// error: The two sets overlap at : {R.this.x}
-```
-
-- **LevelsAreSeparate**: the assembly proves every level separate (`proveLevelsSeparate`); two
-  reactions of one level never interfere, except reactions in different modes of one reactor.
-
 ## Levels
 
 ```mermaid
@@ -117,8 +60,8 @@ flowchart TD
 ```
 
 - **LevelsAssigned**: the level of a reaction is the longest path to it from a root (Kahn's
-  algorithm), over the edges that are not relaxed.
-- **LevelsRespectPrecedence**: every edge that is not relaxed goes from a lower to a higher level.
+  algorithm).
+- **LevelsRespectPrecedence**: every edge goes from a lower to a higher level.
 - **ReactionsSortedByLevel**: reaction ids follow the levels. Without deadlines the runtime runs
   one level after the other, and commits the writes of a level in reaction order. With deadlines,
   deadline priority can run an independent reaction of a later level first
@@ -203,8 +146,7 @@ sequenceDiagram
 ```
 
 - **WorkersDoNotChangeTheTrace**: 1, 2, 4 or 8 workers give the same trace (reactions, tags,
-  values, in the same order), also when relaxed reactions of one reactor share a level: the
-  engine commits a level in reaction order.
+  values, in the same order).
 - **RuntimeEqualsReferenceSimulator**: on random networks (timers, actions, delayed and undelayed
   connections, pure and imperative reactions), the runtime equals a reference simulator, a direct
   implementation of the semantics in the test code.
@@ -217,20 +159,6 @@ scenario also checks that the shrinker of the generator keeps the generator's in
 failing case shrinks to a valid, smaller network.
 
 ## Deviations from upstream
-
-- **Level-parallel reactions of one reactor (relaxed priority edges).** reactor-c never runs two
-  reactions of one reactor at once: lfc chains them, so they are on different levels. Here two
-  plain reactions with separate declared footprints share a level. Argument: capture checking
-  proves that a static body touches only what its builder declares (the explicit capture set),
-  separate footprints commute (System Capybara, theorem 5.7), and the engine commits a level in
-  reaction order. So ports and state get the values of the LF order, and the number of workers
-  changes no trace. What can differ from lfc: the level of a reaction, so the order of two
-  independent reactions in the trace (example: feature 028, `WatchdogAction.trace`). The relaxed
-  edges still count for causality loops, so this project rejects the same loops as lfc. (Also a
-  comment in the spec.)
-- **`par`.** LF has no way to state that two reactions are independent. `par` is the Capybara
-  `par` rule: separation checking proves the arguments separate at compile time; the assembly
-  checks the same for sources without separation checking.
 
 - **Edges for declaration order.** lfc adds an edge only from the previous reaction of the same
   reactor (`ReactionInstanceGraph.addNodesAndEdges`). This project adds an edge from each reaction

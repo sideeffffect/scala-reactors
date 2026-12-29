@@ -8,8 +8,8 @@
 -- (raw/papers/2023-01-23-schulz-rosengarten-et-al-modal-reactors.md: reset returns to the initial
 -- state).
 -- Implementation: modules/core/src/reactors/Engine.scala (`Scheduler.commit`, `restructure`,
--- `startTree`, `raise`, `fireWatchdog`, `claimExpired`); Model.scala `Reactor.restoreDeclared`,
--- `Supervisor.supervised`; Mutation.scala `Change.Supervise`; cap/Contexts.scala `Mut.supervise`.
+-- `startTree`, `raise`, `fireWatchdog`, `claimExpired`); Instance.scala (immutable instance
+-- tree); Mutation.scala `Change.Supervise`, `Mutation.supervise`.
 
 ------------------------------------------------------------
 -- External Entities
@@ -48,7 +48,7 @@ entity StructureChange {
 }
 
 -- A child of a supervisor, declared or created by a mutation and supervised with
--- `Mut.supervise` (OTP `start_child`).
+-- `Mutation.supervise` (OTP `start_child`).
 entity Child {
     supervisor: Supervisor
     reactor: Reactor
@@ -61,6 +61,15 @@ entity Child {
 entity FederateFault {
     handled_inside: Boolean
     policy: stop_federation | fail_federate
+}
+
+-- The stop round that an unhandled federate fault starts (stop consensus, 016/017).
+entity FederationStop {
+    -- The federation runs in fast mode.
+    fast: Boolean
+    -- A federate without inputs on the path of the fault (it runs free) has begun the timeout tag
+    -- and not yet ended when the RTI's stop query reaches it.
+    free_runner_live_at_timeout: Boolean
 }
 
 -- A message on a link into a federate (see 016-federation-decentralized).
@@ -139,7 +148,8 @@ rule RestForOneFollowsStartOrder {
 -- cross-federate connection) stops the whole federation by stop consensus; the run reports it as
 -- unhandled. The stop tag is the largest of the request and each federate's begun tag plus one
 -- microstep when the query reached it (016/017 stop rules): a free-running federate may be any
--- number of periods past the fault in real time, bounded only by physical time.
+-- number of periods past the fault in real time, bounded only by physical time. In fast mode it is
+-- bounded only by the timeout (StopTagFollowsSourceProgress).
 -- This is a project extension (deterministic supervision: a run stops on an unhandled fault, and
 -- a federation stops as one program); it is the default policy.
 rule UnhandledFederateFaultStopsFederation {
@@ -147,6 +157,26 @@ rule UnhandledFederateFaultStopsFederation {
     requires: not fault.handled_inside
     requires: fault.policy = stop_federation
     ensures: FederationStopRequested(fault)
+}
+
+-- In fast mode a free-running federate is bounded only by the timeout. If it has begun the
+-- timeout tag and not yet ended when the stop query reaches it, it answers the timeout tag plus one
+-- microstep (reactor-c `handle_stop_request_message`: a federate past the proposed tag makes a
+-- counteroffer of its current tag plus one microstep; the RTI grants the largest reply), so the
+-- federates that stop end at the timeout. If it has already ended (resigned), the RTI does not ask
+-- it, and the others stop at the tag of the request or of their own progress, before the timeout.
+-- Which case happens depends on thread timing: in fast mode the stop tag of a federation follows
+-- how far the free-running federates have run. This keeps reactor-c's stop consensus. It is not
+-- extended with the fast-mode stop lookahead of enclaves (015 FastStopAfterLookahead): that would
+-- delay every federate by a lookahead against every other one, a coordination that reactor-c's
+-- federations do not have (docs/features/019-feature-interplay.md, "Deviations from upstream").
+-- In real time the query reaches a free runner long before the timeout tag: the rule does not
+-- apply.
+rule StopTagFollowsSourceProgress {
+    when: stop: FederationStop.created
+    requires: stop.fast
+    requires: stop.free_runner_live_at_timeout
+    ensures: FederationStopsAtTimeout(stop)
 }
 
 -- Upstream behaviour, chosen per federate with `onUnhandledFault = FailFederate`: reactor-c exits

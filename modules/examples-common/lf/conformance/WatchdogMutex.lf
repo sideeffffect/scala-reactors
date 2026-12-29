@@ -4,20 +4,20 @@ target Scala
 main reactor {
   state phase: String = "invalid"
   timer t(1 sec)
-  watchdog watch(1 msec) {=
-    if phase.get != "startup done" then throw ReactorError(s"Handler in phase ${phase.get}.")
-    phase.set("handler done")
+  watchdog watch(1 msec) {= (s, _) =>
+    if s.phase != "startup done" then throw AssertionError(s"Handler in phase ${s.phase}.")
+    (s.withPhase("handler done"), Effects.none)
   =}
 
-  reaction(startup) -> watch {=
-    watch.start()
-    phase.set("startup done")
+  reaction(startup) -> watch {= (s, _) => (s.withPhase("startup done"), watch.started()) =}
+
+  reaction(watch) {= (s, _) =>
+    if s.phase != "handler done" then throw AssertionError("Watchdog handler not finished.")
+    (s.withPhase("reaction done"), Effects.none)
   =}
 
-  reaction(watch) {=
-    if phase.get != "handler done" then throw ReactorError("Watchdog handler not finished.")
-    phase.set("reaction done")
+  reaction(t) {= (s, _) =>
+    if s.phase != "reaction done" then throw AssertionError("Watchdog did not expire.")
+    (s, Effects.none)
   =}
-
-  reaction(t) {= if phase.get != "reaction done" then throw ReactorError("Watchdog did not expire.") =}
 }

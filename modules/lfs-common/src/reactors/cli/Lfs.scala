@@ -114,7 +114,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
         val errs = if errors.isEmpty then "" else show(errors)
         Outcome(if bad.isEmpty && errors.isEmpty then 0 else 1, "", errs + msg)
       else if flag(rest, "--write") then
-        ok.foreach((p, t, f) => if t != f then Files.writeString(p, f))
+        ok.foreach((p, t, f) => if t != f then Files.writeString(p, f): Unit)
         Outcome(if errors.isEmpty then 0 else 1, "", if errors.isEmpty then "" else show(errors))
       else
         Outcome(
@@ -148,7 +148,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
   private def levels(rest: List[String]): Outcome = assembled(rest) { asm =>
     val lines = asm.reactions.map { ri =>
       val dl = ri.inferredDeadline.fold("")(d => s" deadline ${d.show}")
-      s"L${ri.level} ${ri.reaction.fqn}$dl"
+      s"L${ri.level} ${ri.fqn}$dl"
     }
     Outcome(0, lines.mkString("", "\n", "\n"), "")
   }
@@ -291,21 +291,20 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
     */
   def instantiate(name: String): Either[String, (Reactor, Option[RunConfig])] =
     def obj(n: String): Option[Any] =
+      // `null`: the receiver of a static field in Java reflection.
       try Some(Class.forName(n + "$").getField("MODULE$").get(null))
       catch case _: ReflectiveOperationException => None
     obj(name).filter(_.getClass.getMethods.exists(_.getName == "program")) match
       case Some(o) =>
         try
-          val prog = reactors.cap.Program.coreOf(o.getClass.getMethod("program").invoke(o))
+          val prog = o.getClass.getMethod("program").invoke(o).asInstanceOf[Reactor]
           val cfg = o.getClass.getMethod("config").invoke(o).asInstanceOf[RunConfig]
           Right(prog -> Some(cfg))
         catch case e: (ReflectiveOperationException | ClassCastException) => Left(s"$name: $e")
       case None =>
         try
           Right(
-            reactors.cap.Program.coreOf(
-              Class.forName(name).getDeclaredConstructor().newInstance()
-            ) -> None
+            Class.forName(name).getDeclaredConstructor().newInstance().asInstanceOf[Reactor] -> None
           )
         catch
           case e: (ReflectiveOperationException | ClassCastException) =>

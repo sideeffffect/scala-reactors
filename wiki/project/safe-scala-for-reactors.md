@@ -5,13 +5,15 @@
 
 ## Overview
 
+> **Status 2026-12-29:** `reactors.cap` is deleted too; safe mode and capture checking now come back as the typed layer of the functional DSL ([Functional DSL with a Capability Layer](functional-capability-layer.md)).
+
 > **Status 2026-12-19: the `Ctx[E]` phantom-type DSL described in the tables below is deleted.**
 > Phase 3 of the [capability redesign](capability-redesign.md) replaced it with the capability DSL
 > `reactors.cap` ([Capability DSL](../scala/capability-dsl.md)): elements are capabilities, a body's
 > capture set is its declaration, and the `BodyCheck` read check is gone. Safe mode, `BodyCheck`
 > (determinism, I/O, thread hand-off, context as a value), `uses[Io]`/`uses[Rng]`, `throws`, clocks
 > and the closed context stay. The current rules and error texts are in
-> [feature 034](../../docs/features/034-safe-dsl.md). This article keeps the history of the design.
+> feature 034 (removed 2026-12-29 with `reactors.cap`; see commit 74d3e2c). This article keeps the history of the design.
 
 Goal: reactor programs written only in the Safe Scala subset, with misuse caught at compile time.
 Result of the research (2026-12-07): it is possible **today on 3.10.1**, in layers. (1) Stable
@@ -25,7 +27,7 @@ the physical-time methods of `ReactionContext` stay callable, so a determinism c
 item. General facts on the features: [Safe Mode and Capture Checking](../scala/safe-mode-and-capture-checking.md).
 
 **Status 2026-12-07: implemented** (old DSL, replaced 2026-12-19) as feature 034
-([doc](../../docs/features/034-safe-dsl.md), [spec](../../specs/034-safe-dsl.allium)): module
+(doc and spec of feature 034, in git history at 74d3e2c): module
 `safe` (`modules/safe/src/reactors/safe/`, `SafeReactor`, `Ctx`, `PhysicalCtx`, `Handle`,
 `BodyCheck`, `time`, `policy`, `supervision`, `mutations`) and the run-time close in core
 (`Context.scala` `LiveContext`, `Engine.scala` `runBody`). The owner accepted `-experimental`
@@ -194,7 +196,7 @@ declaring it (`reaction(a) -> out, late` now).
 
 ## Effect Capabilities: `uses[Io]`, `uses[Rng]`, replay (2026-12-19)
 
-Feature [035](../../docs/features/035-effect-capabilities.md)
+Feature 035 (removed 2026-12-29, history at 74d3e2c)
 ([E60–E66](../../raw/scala/2026-12-19-io-and-rng-capabilities.md)), on the pattern of `.throws[X]`:
 
 | Item | Design | Code |
@@ -225,7 +227,7 @@ replay hook; replay of mutations (needs comparable `Change`s); `Io` in watchdog 
   table above records what was kept and what was rejected, with the experiment.
 - Decision (owner, 2026-12-08): physical time opt-in only; determinism is an error with no
   escape hatch (also generated code); safe mode always on for generated LF code; run-time checks
-  stay as backstop. Recorded as deviations in [034](../../docs/features/034-safe-dsl.md).
+  stay as backstop. Recorded as deviations in feature 034 (history at 74d3e2c).
 - Open: separation checking for two reactions of one reactor; report the `Vector` refinement
   quirk (E30) upstream; typed effects for mutations (now through `MutCtx`).
 - Decision (owner, 2026-12-08): implement typed connections, direction by types (assembly check

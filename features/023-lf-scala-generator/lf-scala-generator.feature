@@ -8,8 +8,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target C
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       main reactor { s = new Src()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program
@@ -30,8 +30,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program in package "my.pkg"
@@ -42,8 +42,7 @@ Feature: LF to Scala generator
       class Dst
       class Pipeline
       object PipelineMain:
-      import language.experimental.safe
-      def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args.toList)
+      def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args)
       """
 
   @obligation:rule-success.CoordinationDefaultsToCentralized @obligation:config-default.default_coordination @obligation:rule-failure.FederatedReactorBecomesFederation.1
@@ -51,8 +50,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} tardy {= println(intendedTag(in)) =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} tardy {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed at 10.0.0.1:15100 {
         @maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;
         @maxwait(forever) d = new Dst() at [::1]:15102;
@@ -65,7 +64,7 @@ Feature: LF to Scala generator
       class Fed() extends Federation(Coordination.Centralized, Host("10.0.0.1", 15100)), Fed.Body
       trait Body extends Federation:
       link(s.out(_.out), d.in(_.in), Some(5.ms), absentAfter = Duration.Forever)
-      LfMain.runFederation(program(), config, args.toList)
+      LfMain.runFederation(program(), config, args)
       """
 
   @obligation:rule-success.FederateKeepsHostAndMaxwait @obligation:rule-failure.FederateKeepsHostAndMaxwait.1
@@ -73,8 +72,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} tardy {= println(intendedTag(in)) =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} tardy {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed at 10.0.0.1:15100 {
         @maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;
         @maxwait(forever) d = new Dst() at [::1]:15102;
@@ -84,33 +83,17 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      val s: Federate[Src] = federateNamed[Src]("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
-      val d: Federate[Dst] = federateNamed[Dst]("d", Dst(), Host("::1", 15102), None)
+      val s = reactors.Federate.named("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
+      val d = reactors.Federate.named("d", Dst(), Host("::1", 15102), None)
       """
-
-  @obligation:rule-success.PhysicalAttributeGivesPhysicalTime
-  Scenario: rule PhysicalAttributeGivesPhysicalTime — a reaction with @physical may sleep and read physical time
-    Given the LF program for the tools:
-      """
-      target Scala
-      main reactor Busy {
-        timer t
-        reaction(t) {= () =}
-        @physical
-        reaction(t) {= sleep(1.ms) =}
-      }
-      """
-    When the Scala generator generates the program
-    Then the generated Scala contains "reaction(t).withPhysicalTime {"
-    And the Scala generator reports no errors
 
   @obligation:rule-success.TardyHandlerIsGenerated
   Scenario: rule TardyHandlerIsGenerated — a tardy handler becomes a tardy handler of the reaction
     Given the LF program for the tools:
       """
       target Scala
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} tardy {= println(intendedTag(in)) =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} tardy {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed at 10.0.0.1:15100 {
         @maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;
         @maxwait(forever) d = new Dst() at [::1]:15102;
@@ -118,15 +101,15 @@ Feature: LF to Scala generator
       }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "}.tardy {"
+    Then the generated Scala contains ".withTardy(reactors.Body.Pure[S]({"
 
   @obligation:rule-success.FederatedReactorBecomesFederation @obligation:rule-failure.CoordinationDefaultsToCentralized.1
   Scenario: rule FederatedReactorBecomesFederation, CoordinationDefaultsToCentralized — the target property coordination: decentralized
     Given the LF program for the tools:
       """
       target Scala { coordination: decentralized }
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Src()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program
@@ -143,7 +126,7 @@ Feature: LF to Scala generator
       federated reactor { a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a: Federate[A] = federateNamed[A](\"a\", A(), Host.local, None)"
+    Then the generated Scala contains "val a = reactors.Federate.named(\"a\", A(), Host.local, None)"
 
   @obligation:rule-success.FederateKeepsUnhandledFaultPolicy
   Scenario: rule FederateKeepsUnhandledFaultPolicy — @on_unhandled_fault("fail_federate") gives OnUnhandledFault.FailFederate
@@ -155,8 +138,8 @@ Feature: LF to Scala generator
       federated reactor { @maxwait(10 ms) @on_unhandled_fault("fail_federate") a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a: Federate[A] = federateNamed[A](\"a\", A(), Host.local, Some(10.ms), onUnhandledFault = OnUnhandledFault.FailFederate)"
-    And the generated Scala contains "val b: Federate[B] = federateNamed[B](\"b\", B(), Host.local, None)"
+    Then the generated Scala contains "val a = reactors.Federate.named(\"a\", A(), Host.local, Some(10.ms), onUnhandledFault = OnUnhandledFault.FailFederate)"
+    And the generated Scala contains "val b = reactors.Federate.named(\"b\", B(), Host.local, None)"
 
   @obligation:rule-failure.FederateKeepsUnhandledFaultPolicy.1
   Scenario: rule FederateKeepsUnhandledFaultPolicy — "stop_federation" and no attribute give the default policy
@@ -168,7 +151,7 @@ Feature: LF to Scala generator
       federated reactor { @on_unhandled_fault("stop_federation") a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a: Federate[A] = federateNamed[A](\"a\", A(), Host.local, None)"
+    Then the generated Scala contains "val a = reactors.Federate.named(\"a\", A(), Host.local, None)"
     And the generated Scala does not contain "onUnhandledFault"
 
   @obligation:rule-success.FederationHoldsOnlyFederates @obligation:rule-entity-creation.FederationHoldsOnlyFederates.1
@@ -176,7 +159,7 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      federated reactor { reaction(startup) {= () =} }
+      federated reactor { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     When the Scala generator generates the program
     Then the Scala generator fails with an error that mentions "only federates"
@@ -209,14 +192,14 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor A { timer t(0, 10 ms)  reaction(t) {= () =} }
+      reactor A { timer t(0, 10 ms)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       main reactor { @enclave @maxwait(20 ms) a = new A()  @enclave @maxwait(5 ms) b = new[2] A() }
       """
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      enclaveNamed("a", A(), Some(Duration.nanos(20000000L)))
-      enclaveBankNamed("b", 2, Some(Duration.nanos(5000000L)))
+      reactors.Child.named("a", A(), enclave = true, maxwait = Some(Duration.nanos(20000000L)))
+      reactors.Bank.named("b", 2, enclave = true, maxwait = Some(Duration.nanos(5000000L)))
       """
 
   @obligation:rule-failure.EnclaveMaxwaitIsGenerated.1
@@ -224,18 +207,18 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor A { timer t(0, 10 ms)  reaction(t) {= () =} }
+      reactor A { timer t(0, 10 ms)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       main reactor { @enclave a = new A() }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a: A^ = enclaveNamed(\"a\", A())"
+    Then the generated Scala contains "val a = reactors.Child.named(\"a\", A(), enclave = true)"
 
   @obligation:rule-success.SuperviseIsGenerated
-  Scenario: rule SuperviseIsGenerated — @supervise becomes superviseNamed with the strategy
+  Scenario: rule SuperviseIsGenerated — @supervise becomes Supervisor.named with the strategy
     Given the LF program for the tools:
       """
       target Scala
-      reactor W { timer t(0, 10 ms)  watchdog wd(20 ms) {= =}  reaction(t) -> wd {= wd.start() =} }
+      reactor W { timer t(0, 10 ms)  watchdog wd(20 ms) {= =}  reaction(t) -> wd {= (s, _) => (s, wd.started()) =} }
       main reactor {
         a = new W()
         b = new[2] W()
@@ -244,15 +227,15 @@ Feature: LF to Scala generator
         @supervise(children = "a, b", scope = "rest_for_one", restart_after = 5 ms, max_restarts = 3,
           within = 1 sec, watch = "a.wd, b.wd", on_watchdog_expired = "reset(Down)", on_crashed = "resume")
         logical action sup: Vector<Fault>
-        reaction(sup) {= () =}
+        reaction(sup) {= (s, _) => (s, Effects.none) =}
       }
       """
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      val sup: LogicalAction[Vector[Fault]]^ = superviseNamed("sup", Vector(a) ++ b.members, Strategy(
+      val sup_supervisor = reactors.Supervisor.named("sup", a.members ++ b.members, reactors.Strategy(
       RestartScope.RestForOne
-      Vector(a.wd) ++ b.watchdogsNamed("wd")
+      Vector(a.reactor.wd) ++ b.members.map(_.wd)
       FaultKind.WatchdogExpired -> Directive.Switch(Down.reset)
       """
 
@@ -267,6 +250,52 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the Scala generator fails with an error that mentions "unknown scope"
 
+  @obligation:rule-success.WcetIsBodyCost @obligation:rule-failure.BadWcetIsError.1
+  Scenario: rule WcetIsBodyCost, BadWcetIsError — @wcet(t) and @wcet(param) give the pure bodies their execution time in the generated main
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Work(work: time = 7 ms) {
+        output a: int
+        output b: int
+        @wcet(work)
+        reaction(startup) -> a {= (s, _) => (s, a := 1) =}
+        @wcet(3 ms)
+        reaction(startup) -> b {= (s, _) => (s, b := 2) =}
+      }
+      main reactor { w = new Work() }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator reports no errors
+    And the generated Scala contains these lines:
+      """
+      .withLfSource("wcet", "work")
+      .withLfSource("wcet", "3 ms")
+      def cost(main: Reactor): (String, Tag) => Duration =
+      case (x: Work.Body, "work") => x.work
+      case (_: Work.Body, "3 ms") => 3.ms
+      LfMain.run(p, config, args, BodyTime.Virtual(cost(p)))
+      """
+    # 300 ms of work against a 200 ms deadline: missed. With the default 100 ms it would be met, and
+    # the program's own check (expect_violation = 1) would fail: the parameter reaches the cost.
+    When the LF program "parameters/CommandLineDeadline" runs with the arguments "--execution_time 300 msec --deadline_time 200 msec"
+    Then the example port "main.p.violated" carries the values:
+      | 1 |
+
+  @obligation:rule-failure.WcetIsBodyCost.1 @obligation:rule-success.BadWcetIsError @obligation:rule-entity-creation.BadWcetIsError.1
+  Scenario: rule BadWcetIsError, WcetIsBodyCost — @wcet with a parameter that is not a time is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Work(n: int = 3) {
+        @wcet(n)
+        reaction(startup) {= (s, _) => (s, Effects.none) =}
+      }
+      main reactor { w = new Work() }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator fails with an error that mentions "@wcet(n): n is not a time parameter"
+
   @obligation:rule-success.PhysicalActionImpliesKeepalive @obligation:rule-entity-creation.PhysicalActionImpliesKeepalive.1 @obligation:rule-failure.KeepaliveFromTarget.1
   Scenario: rule PhysicalActionImpliesKeepalive, KeepaliveFromTarget — a physical action without the keepalive property sets keepalive, with a notice (as lfc; info here)
     Given the LF program for the tools:
@@ -274,7 +303,7 @@ Feature: LF to Scala generator
       target Scala
       reactor Sensor {
         physical action a: Int
-        reaction(a) {= () =}
+        reaction(a) {= (s, _) => (s, Effects.none) =}
       }
       main reactor Main { s = new Sensor() }
       """
@@ -288,8 +317,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor Sensor { physical action a: int  output out: int  reaction(a) -> out {= () =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Sensor { physical action a: int  output out: int  reaction(a) -> out {= (s, _) => (s, Effects.none) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Sensor()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program
@@ -302,8 +331,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala { keepalive: false, timeout: 1 sec }
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Src()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program
@@ -316,7 +345,7 @@ Feature: LF to Scala generator
       target Scala { keepalive: false }
       main reactor Main {
         physical action a: Int
-        reaction(a) {= () =}
+        reaction(a) {= (s, _) => (s, Effects.none) =}
       }
       """
     When the Scala generator generates the program
@@ -330,8 +359,8 @@ Feature: LF to Scala generator
       target Scala
       main reactor Main {
         logical action a: Int
-        reaction(startup) -> a {= a.schedule(1) =}
-        reaction(a) {= () =}
+        reaction(startup) -> a {= (s, _) => (s, a.scheduled(1)) =}
+        reaction(a) {= (s, _) => (s, Effects.none) =}
       }
       """
     When the Scala generator generates the program
@@ -346,11 +375,11 @@ Feature: LF to Scala generator
       reactor Src {
         output out: Int
         timer t(1 msec)
-        reaction(t) -> out {= out.set(42) =}
+        reaction(t) -> out {= (s, _) => (s, out := 42) =}
       }
       reactor Snk {
         input in: Int
-        reaction(in) {= () =}
+        reaction(in) {= (s, _) => (s, Effects.none) =}
       }
       main reactor Main {
         @enclave src = new Src()
@@ -359,7 +388,7 @@ Feature: LF to Scala generator
       }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "enclaveNamed("
+    Then the generated Scala contains "reactors.Child.named(\"src\", Src(), enclave = true)"
     And the generated Scala contains "val config: RunConfig = RunConfig()"
     And the Scala generator says nothing about keepalive
 
@@ -370,14 +399,14 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala { coordination: decentralized }
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
       reactor Waits(stp: time = 500 ms) {
         input in: int
-        reaction(in) {= () =} STP(stp) {= println("late") =}
-        reaction(in) {= () =} STP(20 ms) {= () =}
+        reaction(in) {= (s, _) => (s, Effects.none) =} STP(stp) {= (s, _) => (s, Effects.stop) =}
+        reaction(in) {= (s, _) => (s, Effects.none) =} STP(20 ms) {= (s, _) => (s, Effects.none) =}
       }
-      reactor Reader { input in: int  reaction(startup) in {= () =} STP(60 ms) {= () =} }
-      reactor Inner { input in: int  reaction(in) {= () =} STAA(30 ms) {= () =} }
+      reactor Reader { input in: int  reaction(startup) in {= (s, _) => (s, Effects.none) =} STP(60 ms) {= (s, _) => (s, Effects.none) =} }
+      reactor Inner { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} STAA(30 ms) {= (s, _) => (s, Effects.none) =} }
       reactor Box { input in: int  k = new Inner()  in -> k.in }
       federated reactor Fed {
         s = new Src()  w = new Waits(stp = 200 ms)  r = new Reader()  b = new Box()
@@ -389,11 +418,11 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      }.tardy {
-      println("late")
-      link(s.out(_.out), w.in(_.in), None, absentAfter = Duration.nanos(200000000L))
-      link(s.out(_.out), r.in(_.in), None, absentAfter = Duration.nanos(60000000L))
-      link(s.out(_.out), b.in(_.in), None, absentAfter = Duration.nanos(30000000L))
+      .withTardy(reactors.Body.Pure[S]({
+      (s, _) => (s, Effects.stop)
+      reactors.Federation.link(s.out(_.out), w.in(_.in), None, absentAfter = Duration.nanos(200000000L))
+      reactors.Federation.link(s.out(_.out), r.in(_.in), None, absentAfter = Duration.nanos(60000000L))
+      reactors.Federation.link(s.out(_.out), b.in(_.in), None, absentAfter = Duration.nanos(30000000L))
       """
 
   @obligation:rule-success.ExplicitAbsentAfterIsKept @obligation:rule-failure.StpValueIsAbsentAfterFallback.1 @obligation:rule-failure.ExplicitAbsentAfterIsKept.1
@@ -401,8 +430,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala { coordination: decentralized }
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Waits { input in: int  reaction(in) {= () =} STP(500 ms) {= () =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Waits { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} STP(500 ms) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed {
         s = new Src()  a = new Waits()  z = new Waits()
         @absent_after(7 ms) s.out -> a.in
@@ -421,8 +450,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala { coordination: centralized }
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Waits { input in: int  reaction(in) {= () =} STP(500 ms) {= () =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Waits { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} STP(500 ms) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Src()  w = new Waits()  s.out -> w.in after 5 ms }
       """
     When the Scala generator generates the program
@@ -435,8 +464,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor Src { output out: int  output out2: int  reaction(startup) -> out, out2 {= out.set(1) =} }
-      reactor Dst { input in: int  input in2: int  reaction(in, in2) {= () =} }
+      reactor Src { output out: int  output out2: int  reaction(startup) -> out, out2 {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  input in2: int  reaction(in, in2) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed {
         s = new Src()  d = new Dst()
         s.out ~> d.in after 100 ms
@@ -456,8 +485,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Src()  d = new Dst()  @absent_after(5 ms) s.out ~> d.in }
       """
     When the Scala generator generates the program
@@ -468,8 +497,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Src()  d = new Dst()  s.out -> d.in serializer "<s>" }
       """
     When the Scala generator generates the program
@@ -511,3 +540,30 @@ Feature: LF to Scala generator
       | on time |
     And the example port "main.n.got" carries the values:
       | tardy |
+
+  @obligation:rule-success.EmptyBodyIsIdentity
+  Scenario: rule EmptyBodyIsIdentity — an empty body is the identity; a program with empty bodies compiles and runs, with the state unchanged and no effects
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R {
+        output o: int
+        reaction(startup) -> o {= =} deadline(1 sec) {=  =}
+        mutation(startup) {= =}
+      }
+      main reactor { r = new R() }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator reports no errors
+    And the generated Scala contains these lines:
+      """
+      (s, _) => (s, reactors.Effects.none)
+      }, " "))
+      .withDeadline(reactors.Deadline(1.sec, Some(reactors.Body.Pure[S]({
+      (s, _) => (s, reactors.Mutation.unit)
+      """
+    # Generated and compiled by the family's examples module: `got` is 5 + 1, so the empty reactions
+    # before it left the state 5 and the empty startup reaction sent nothing.
+    When the example "generator/EmptyBody" runs
+    Then the example port "main.q.got" carries the values:
+      | 6 |

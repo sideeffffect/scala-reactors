@@ -3,7 +3,6 @@ package reactors
 /** A span of logical or physical time, in nanoseconds. */
 opaque type Duration = Long
 
-@caps.assumeSafe
 object Duration:
   val Zero: Duration = 0L
 
@@ -103,37 +102,30 @@ object Duration:
         s"${d / k} $u"
 
   given Ordering[Duration] = Ordering.Long
-  given CanEqual[Duration, Duration] = CanEqual.derived
 
-/** A reading of the physical clock, in ns since the epoch. It is not a logical time: it meets a
-  * [[Tag]] only through `physicalTime - tag` (the lag of the clock behind the tag), and a raw
-  * `Long` only through `toNanos`.
-  */
-opaque type PhysicalTime = Long
+/** Time literals: `10.ms`, `1.sec`. */
+extension (n: Long)
+  def ns: Duration = Duration.nanos(n)
+  def us: Duration = Duration.nanos(n * 1000L)
+  def ms: Duration = Duration.nanos(n * 1000000L)
+  def sec: Duration = Duration.nanos(n * 1000000000L)
+  def minutes: Duration = Duration.nanos(n * 60000000000L)
+  def hours: Duration = Duration.nanos(n * 3600000000000L)
+  def days: Duration = Duration.nanos(n * 86400000000000L)
+  def weeks: Duration = Duration.nanos(n * 604800000000000L)
 
-@caps.assumeSafe
-object PhysicalTime:
-  def fromNanos(n: Long): PhysicalTime = n
-
-  extension (t: PhysicalTime)
-    def toNanos: Long = t
-
-    /** The physical time between `o` and `t`. */
-    def -(o: PhysicalTime): Duration = Duration.nanos(t - o)
-
-    /** The lag of physical time `t` behind the logical time of `tag` (negative: ahead). */
-    def -(tag: Tag): Duration = Duration.nanos(t - tag.time)
-    def +(d: Duration): PhysicalTime = t + d.toNanos
-    def compare(o: PhysicalTime): Int = java.lang.Long.compare(t, o)
-    def <(o: PhysicalTime): Boolean = t < o
-    def <=(o: PhysicalTime): Boolean = t <= o
-
-  given Ordering[PhysicalTime] = Ordering.Long
-  given CanEqual[PhysicalTime, PhysicalTime] = CanEqual.derived
+extension (n: Int)
+  def ns: Duration = Duration.nanos(n.toLong)
+  def us: Duration = Duration.nanos(n * 1000L)
+  def ms: Duration = Duration.nanos(n * 1000000L)
+  def sec: Duration = Duration.nanos(n * 1000000000L)
+  def minutes: Duration = Duration.nanos(n * 60000000000L)
+  def hours: Duration = Duration.nanos(n * 3600000000000L)
+  def days: Duration = Duration.nanos(n * 86400000000000L)
+  def weeks: Duration = Duration.nanos(n * 604800000000000L)
 
 /** A superdense tag: absolute time in ns plus microstep. Ordered lexicographically. */
-@caps.assumeSafe
-final case class Tag(time: Long, microstep: Long) derives CanEqual:
+final case class Tag(time: Long, microstep: Long):
 
   /** reactor-c `lf_delay_tag`: delay 0 gives the next microstep; d > 0 gives (t + d, 0). Saturates:
     * `never` stays `never`; `forever` or an overflow gives `forever`.
@@ -174,7 +166,6 @@ final case class Tag(time: Long, microstep: Long) derives CanEqual:
 
   override def toString: String = s"($time, $microstep)"
 
-@caps.assumeSafe
 object Tag:
   val Forever: Tag = Tag(Long.MaxValue, Long.MaxValue)
 

@@ -10,23 +10,20 @@ import reactors.*
 trait World extends ScalaDsl with EN:
   def family: Family
 
-  /** Builds the main reactor of the scenario (of either DSL); set by the `Given` steps of a
-    * feature. Read it with [[mainReactor]].
-    */
-  var program: Option[() => Any] = None
-
-  /** A new engine reactor from `program`. */
-  def mainReactor(): Reactor =
-    cap.Program.coreOf(program.getOrElse(sys.error("no program: a Given step must build one"))())
+  /** Builds the main reactor of the scenario; set by the `Given` steps of a feature. */
+  var program: Option[() => Reactor] = None
   var result: Option[RunResult] = None
   var failure: Option[Throwable] = None
+
+  /** The execution time of the bodies of `program` (a cost of the platform, by fqn). */
+  var programBodyTime: BodyTime = BodyTime.Real
 
   def run: RunResult = result.getOrElse(sys.error(s"no run: ${failure.getOrElse("not run")}"))
 
   /** Runs `program` with `cfg`; keeps the result or the error. */
   def runProgram(cfg: RunConfig): Unit =
-    val main = mainReactor()
-    try result = Some(family.runSync(main, cfg))
+    val main = program.getOrElse(sys.error("no program: a Given step must build one"))()
+    try result = Some(family.runSync(main, cfg, programBodyTime))
     catch case e: Exception => failure = Some(e)
 
   /** The relative tags at which the reaction named `name` ran. */
@@ -55,16 +52,6 @@ trait World extends ScalaDsl with EN:
     failure.foreach(e => throw AssertionError(s"the run failed: $e", e))
   }
 
-  Then("""building the program fails with an error that mentions {string}""") { (s: String) =>
-    val err =
-      try
-        val _ = mainReactor()
-        None
-      catch case e: Exception => Some(e)
-    val msg = err.map(_.getMessage).getOrElse(throw AssertionError("the program was built"))
-    Steps.check(msg.contains(s), s"error '$msg' does not mention '$s'")
-  }
-
 /** Helpers for step definitions. */
 object Steps:
   val DurationRegex: String =
@@ -77,16 +64,6 @@ object Steps:
       case _          => sys.error(s"bad duration $s")
 
   def check(cond: Boolean, msg: => String): Unit = if !cond then throw AssertionError(msg)
-
-  /** Phase 3 compile-time proof: `snippet` (cap DSL, with `feature`, e.g. `captureChecking` or
-    * `safe`) does not compile, with an error that contains `fragment`. Steps use it where the old
-    * DSL failed at run time and the static form is now a compile error; the step then runs the
-    * `dynamicReaction` form, which the engine still checks at run time.
-    */
-  def rejected(snippet: String, fragment: String, feature: String = "captureChecking"): Unit =
-    val errs =
-      Compile.errors(s"import language.experimental.$feature\nimport reactors.cap.*\n\n$snippet")
-    check(errs.exists(_.contains(fragment)), s"static form: expected '$fragment', got $errs")
 
   def equal[A](got: A, exp: A, what: => String = ""): Unit =
     if got != exp then throw AssertionError(s"$what: expected $exp, got $got")

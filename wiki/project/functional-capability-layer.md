@@ -1,0 +1,134 @@
+# Functional DSL with a Capability Layer: Design
+
+> Sources: Project owner, 2026-12-29 (request "merge main to PR #8; the functional DSL is how we do things from now on; also exploit the experimental Scala features"; interview answers E1–E8); prototypes on Scala `3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY`, 2026-12-29 (scratchpad, summarized below)
+> Raw: none (owner interview and own prototypes)
+
+## Overview
+
+Status: **design accepted 2026-12-29, implementation in progress** on PR
+https://github.com/sideeffffect/scala-reactors/pull/8.
+
+PR #10 made the DSL functional ([Functional DSL and Model](functional-dsl-proposal.md)): a
+reactor is an immutable definition, a body is a pure function `(S, View) => (S, Effects)`, and
+only the scheduler kernel is mutable. Its decision D5 left typed effects for "a typed layer
+later". This design is that layer. It uses capture checking, separation checking, safe mode and
+`saferExceptions` of the pinned Scala nightly. It replaces the imperative capability DSL
+`reactors.cap` of PR #8 ([Capability DSL](../scala/capability-dsl.md), now historical), which
+broke the rule "functional core, no magic".
+
+The rule from the earlier interview still holds: what the compiler checks is not checked again
+at run time.
+
+## Owner decisions (2026-12-29)
+
+| # | Question | Decision |
+|---|----------|----------|
+| E1 | `reactors.cap` vs the functional DSL | Drop `reactors.cap`. The functional DSL of PR #10 is the only DSL; capture checking is added as its typed layer. Keep the nightly pin, the [compiler-issues register](../scala/capture-checking-compiler-issues.md) and the research. |
+| E2 | How the compiler checks what a body may use | Capture sets. Ports, actions, timers, watchdogs and mode transitions are `SharedCapability`; a reaction's declared triggers, sources and effects are the capture set of its pure body; `Effects^{effects}` is its result. The run-time "declared effects only" check goes where the compiler covers it. |
+| E3 | Safe mode | All reactor code: generated LF code, `library`, literature, features and test reactors. Program entry points and drivers stay outside. |
+| E4 | Parallelism inside one reactor | Yes, by state-field footprints. A reaction may declare the part of `S` it uses; its body sees only that type. The engine runs reactions with disjoint footprints at the same level in parallel and merges their field writes. A deviation from LF, documented. |
+| E5 | Kernel (main's D9) | Checked by the compiler: kernel classes extend `caps.Mutable`, mutating methods are `update def`, separation checking on. A public type that leaks kernel state shows `^` and fails. |
+| E6 | Faults | `saferExceptions`: a body declares the checked exceptions it may throw; an undeclared one does not compile; supervisor strategies can match on the declared types. |
+| E7 | One reactor object at two places | `consume` in `Child`, `Bank` and `Federate`, and the elaboration check stays while scala/scala3#26584 makes `consume` incomplete. |
+| E8 | Compiler | The pinned nightly stays (earlier decision). |
+
+## API
+
+```scala
+import language.experimental.safe          // reactor code (E3); generated code too
+
+object X:
+  type Count[S] = Rec { val count: Int; def withCount(c: Int): S }
+
+final class X extends Reactor:
+  type S <: X.Count[S]
+  def initial: S = Rec.of[S](count = 1)
+  val dbl: Input[Unit] = Input[Unit]       // public element fields need an explicit type (G3)
+  val inc: Input[Int] = Input[Int]
+  val log: Output[Int] = Output[Int]
+
+  override def inputs = Vector(dbl, inc)
+  override def outputs = Vector(log)
+  override def reactions = Vector(
+    Reaction[S].on(dbl) { (s, v) => (s.withCount(s.count * 2), Effects.none) },
+    Reaction[S].on(inc).effects(log).state[X.Count[S]] { (s, v) =>
+      val c = s.count + v.get(inc)
+      (s.withCount(c), log := c)
+    }
+  )
+```
+
+- `Reaction[S]` starts an immutable builder. `.on(t…)`, `.uses(s…)`, `.effects(e…)` (1 to 4
+  arguments each, chainable) return a new builder whose capture-set type parameter grows by
+  exactly the arguments: `Builder[S, {C, t1}, E]`. The body is
+  `(F, View) ->{C} (S, Effects^{E})`. The builder registers nothing (main's rule).
+- `.state[F]` (optional): the footprint. `S <: F` is checked; the body reads only the fields of
+  `F` (`val x`) and writes only those with an updater (`def withX`). Without `.state`, the
+  footprint is all of `S`.
+- `port := v`, `action.scheduled(v)`, `mode.reset`, … have type `Effects^{port}` and so on;
+  `++` unions the capture sets.
+- A helper that a body calls must be in the companion object or a pure function value. A method
+  of the reactor captures `this` and does not compile (G2). Plain fields (`step: Int`) stay
+  readable.
+- `Reactor` extends `SharedCapability` (a class with capability fields must, G1).
+- `.throws[E]` (E6): the body gets `CanThrow[E]`; a throw is a fault for the supervisor.
+- Mutation bodies, deadline and tardy handlers and watchdog handlers have the same capture-set
+  typing.
+
+## Prototype results (nightly 20261218)
+
+All on the pinned nightly, scratchpad probes, 2026-12-29:
+
+- An undeclared port in a body: `Reference Bad.this.other is not included in the allowed capture
+  set {Bad.this.inc, Bad.this.log}`.
+- A captured `var` of the reactor and a call of a reactor method: rejected (the closure captures
+  `this`).
+- Safe mode: `println` ("tagged @rejectSafe") and `asInstanceOf` rejected.
+- `Reaction[S].on(…).effects(…)`: exact capture sets, because each step's result type names the
+  arguments as paths.
+- Main's whole `core` compiles on the nightly; with capture checking on, 31 errors (the port).
+
+## Gaps found (also in the compiler-issues register)
+
+- **G1** A class with fields of capability type must extend `Capability`. So `Reactor` is a
+  `SharedCapability`. Intended.
+- **G2** A body that calls a method of its reactor captures `this`. Helpers go to the companion.
+  Intended; matches the earlier "companion helpers" decision.
+- **G3** A public field whose inferred type captures a fresh root capability needs an explicit
+  type ("does not conform to the type that is externally visible in other compilation units").
+  Every public element field gets a type: `val inc: Input[Int] = Input[Int]`. A factory typed
+  `Port[T]^{}` hides the capability and loses the check, so it is no workaround. Intended
+  (separate compilation).
+- **G4** Reach capabilities (`{on*}`) are removed ("Reach capability is no longer supported").
+  So a `Vector` of ports cannot name the capture set of its elements.
+- **G5** Capture-set type parameters are inferred from all constraints, also from the body: with
+  `on: Vector[Ref^{On}]` the body's extra reference widens `On`, and an undeclared port is
+  accepted silently. Hence the builder with path-dependent result types.
+- **G6** The footprint type cannot come from the lambda parameter: `apply[F >: S](body: (F, View)
+  => …)` fixes `F = S` before it types the lambda, and `(s: A[S], v) => …` still conforms. Hence
+  `.state[F]`.
+
+## Plan
+
+1. Merge `main` into PR #8: main's functional code and features; `reactors.cap` and its features
+   (034, 035) and rules go; nightly pin and wiki research stay. Green.
+2. Core: capability elements, builder, typed `Effects`, `.state[F]`, `.throws[E]`, `consume` in
+   `Child`; capture checking in `core`; `Compile` test helper back.
+3. Kernel: `caps.Mutable`, `update def`, separation checking (E5).
+4. Engine: footprint-parallel levels and the field merge (port of PR #8's level-parallel
+   assembly to main's engine); run-time effect checks removed where static.
+5. Generator: emits the builder, explicit field types, companion helpers, safe-mode import, and
+   infers `.state[F]` from LF bodies.
+6. Migration of all hand-written reactors (mechanical: field types, builder, helpers).
+7. Features 1:1:1: safe DSL and typed effects, footprint parallelism, typed faults, kernel
+   rules; compile-fail scenarios.
+8. JMH: before/after against main; QuadBench back.
+9. Wiki, PR body.
+
+## See Also
+
+- [Functional DSL and Model](functional-dsl-proposal.md): the base design (D1–D9)
+- [Functional DSL: Migration Guide](functional-dsl-migration.md)
+- [Capture-Checking Compiler Issues](../scala/capture-checking-compiler-issues.md)
+- [Capability DSL](../scala/capability-dsl.md): the imperative design this replaces
+- [Safe Mode and Capture Checking](../scala/safe-mode-and-capture-checking.md)

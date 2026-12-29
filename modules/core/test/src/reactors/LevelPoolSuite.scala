@@ -59,7 +59,7 @@ class LevelPoolSuite extends munit.FunSuite:
   test("trivial levels stay on the calling thread and start no thread per level") {
     val p = LevelPool(4)
     val batch = Vector.range(0, 10)
-    level(p, batch, 0L) // first run: durations unknown, helpers may wake
+    val _ = level(p, batch, 0L) // first run: durations unknown, helpers may wake
     val mx = ManagementFactory.getThreadMXBean
     val started = mx.getTotalStartedThreadCount
     val helped = (1 to 1000).count(_ => level(p, batch, 0L)._2 > 1)
@@ -93,7 +93,7 @@ class LevelPoolSuite extends munit.FunSuite:
     // Not `intercept`: munit rethrows fatal errors.
     val caught =
       try
-        p.run(
+        val _ = p.run(
           Vector.range(0, 8),
           rid =>
             spin(1_000_000L)

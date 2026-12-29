@@ -1292,3 +1292,189 @@
 
 ## [2026-12-20] lint | phase 5
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: the 2026-12-19 "typelevelVirtual 0–15 % slower" note (engine-separation raw) is answered by the new article (refuted); no wiki page repeated it as a fact. "LiveContext wrapper removed" is true only against M1/M2, not against origin/main (which never had it); the article says so. New article has inbound links from three articles and the index.
+## [2026-12-22] learn | Functional DSL and Model: Review and Proposal
+- Owner rule "functional core, no magic" added to `AGENTS.md`/`CLAUDE.md` (Scala rules).
+- Review of `Model.scala` (registration side effects, mutable builders, `inMode`, 12 `var`s in `Reactor`, undo machinery), `Engine.scala` (mutable kernel, 67 `var`s), usage counts (531 `reaction(`, 6 `.pure`).
+- Proposal: immutable definitions with abstract members, pure bodies, elaboration to an immutable instance tree, mutations return new structure, mutable kernel only; migration stack; open decisions D1–D5.
+- Updated: [Runtime Implementation](project/runtime-implementation.md) links the proposal.
+
+## [2026-12-22] lint | functional DSL proposal
+- Script: `python3 scripts/wiki-lint.py`: 0 errors. Heuristic: new article has inbound links (index, Runtime Implementation, Literature Examples); claims checked against code at 3199e11 (`Reactor.addReaction`, 12 `var`s, `Effects.stop`, 132 `.lf` files, Scala 3.10.1 has `-Wsafe-init`); no contradiction with [Design Options](project/scala-design-options.md) (it already named the pure form primary).
+
+## [2026-12-22] ingest | Scala 3 Reference: Programmatic Structural Types
+- Raw: `raw/scala/scala3-ref-structural-types.md`. Compiled into [Scala 3 Features for a Reactor DSL](scala/scala3-features-for-reactor-dsl.md) (type member gotchas, `Selectable` vs `reflectiveSelectable`).
+
+## [2026-12-22] learn | Functional DSL: owner interview
+- Owner decisions D1–D9 in [Functional DSL and Model](project/functional-dsl-proposal.md): explicit element lists; `Child` wrapper, `x(_.dbl)`; pure bodies everywhere incl. LF (explicit lambda), no escape hatch, physical sources as data, `sleep` dropped; one state `S` per reactor as an abstract bounded type member over a `Selectable` record; `Rec.of` macro; mode `onReset: S => S`; run-time effect check; big-bang migration; kernel: header comments, no mutable public types.
+- Experiments: overriding a concrete type member fails; diamond with structural bounds works; JMH (`scala-cli --power run --jmh Bench.scala`, JMH 1.37, JDK 17): nominal 7.0, `Selectable` 31.4, `reflectiveSelectable` 1277.6 ns/op.
+
+## [2026-12-22] lint | functional DSL decisions
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: proposal status and index row match the decisions; open-decision list replaced by a decision table; Literature Examples and Runtime Implementation still describe today's DSL, which is correct until the migration lands; new raw file is cited.
+
+## [2026-12-22] learn | Reactor state: type parameter vs type member
+- Prototypes (Scala 3.10.1, `-Werror -Wsafe-init`): `Reactor[S]` with bounded parameters works for the diamond with a nominal case-class state; with the `Selectable` record the final class has no legal concrete `S` (cyclic alias; self reference in refinement deprecated). Recorded in [Functional DSL and Model](project/functional-dsl-proposal.md) P2 and [Scala 3 Features for a Reactor DSL](scala/scala3-features-for-reactor-dsl.md).
+
+## [2026-12-22] lint | type parameter vs type member
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: P2 and the decision table agree (D4 still says type member; the new subsection says a parameter means switching to nominal state).
+
+## [2026-12-22] learn | D4c: keep the type member
+- Owner keeps `type S` (abstract member) with the `Selectable` record; type parameter rejected. Recorded in [Functional DSL and Model](project/functional-dsl-proposal.md).
+
+## [2026-12-22] lint | D4c
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: decision table, P2 subsection and index row agree.
+
+## [2026-12-29] learn | functional DSL implemented in core
+- `core` migrated to the functional model (branch `feat/functional-dsl`): new [Functional DSL: Migration Guide](project/functional-dsl-migration.md); proposal status updated; Scala gotchas (expected type through `.named`, `-Wsafe-init` fixes, F-bounded `S`) in [Scala Implementation Gotchas](scala/implementation-gotchas.md). Smoke runs: interplay values equal feature 019; 150 random networks equal the reference simulator.
+
+## [2026-12-29] lint | functional DSL migration guide
+- Script: `python3 scripts/wiki-lint.py` (0 errors). Heuristic: index row added; proposal links the guide; Runtime Implementation and Literature Examples still describe the old DSL, correct until the other modules migrate (stated in the proposal's See Also).
+
+## [2026-12-29] learn | literature-zio on the functional DSL
+- `literature-zio` migrated (src and test; `./mill literature-zio.test`: 56 tests pass). [Literature Examples](project/literature-examples.md): `spend(d)` replaces `sleep` (zio runtime has no `BodyTime.Virtual`), pure SplitMix64 random source, pedal and keyboard as `Source` values, `reactors.Source` name clash, `-Wsafe-init` in munit suites. Core: `PhysicalHandle.startTime` added ([Migration Guide](project/functional-dsl-migration.md)).
+
+## [2026-12-29] lint | literature-zio migration
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: index row date updated; literature article states the open owner decision (`spend` vs public `BodyTime` costs in `runtime-zio`); migration guide documents `PhysicalHandle.startTime`.
+
+## [2026-12-29] learn | feature steps M–Z on the functional DSL
+- Migrated `modules/features/test/src` files M–Z. [Migration Guide](project/functional-dsl-migration.md) gains "Lessons from the feature steps": own writes are invisible to a body, physical schedule at the body's end, state ownership as a `typeChecks` test, mutation properties on the `Instance` tree, a core message fix. Features 002 and 007 changed spec comments, document and scenario text (pure bodies, no `sleep`).
+
+## [2026-12-29] lint | feature steps M–Z
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the migration guide links the code it describes; no contradiction with the `sleep` replacement section.
+
+## [2026-12-29] learn | LF tools and examples on the functional DSL
+- Migrated `modules/lf` (generator, exporter, validator, elaborator, diagrams), `lfs-*` and every LF program in `modules/examples-common/lf` to pure bodies `(s, v) => (s, effects)`. [LF Tools](project/lf-tools.md) records the new Scala target conventions and the exporter fix (`LfExporter.body` keeps the code text: a lambda head follows `{=`). [Mutations](reactors/mutations.md): mutation bodies return `(state, Mutation)`. `@pure` is ignored now.
+
+## [2026-12-29] lint | LF tools and examples
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: lf-tools no longer describes imperative bodies or `outputNamed`; mutations no longer refers to `@pure`.
+
+## [2026-12-29] learn | functional DSL integration: whole repository green
+- Integrated the parallel module migrations: `./mill __.checkFormat` and `./mill __.test` pass. `crosscheck.test` needed the Cucumber `-Wsafe-init` `-Wconf` too ([Scala Implementation Gotchas](scala/implementation-gotchas.md)). Old-API leftovers removed from `docs/features/*` samples and code rows, spec header comments and inline LF bodies of scenarios (now pure lambdas). Kernel-only mutability: reason comments added (`Coordinator`, `Rti`, `Dag`, parser `Cursor`, tools, bench), three `Validator` walks made pure, a `null` removed from `TrainDoor`. Status updated in [Functional DSL and Model](project/functional-dsl-proposal.md), [Migration Guide](project/functional-dsl-migration.md), [Runtime Implementation](project/runtime-implementation.md), [Allium Features](project/allium-features.md).
+- 019 `UnhandledFederateFaultStopsFederation`: fast-mode race (a live source at the timeout answers the stop query with the timeout's next tag); scenario now runs in real time, doc 019 explains why ([Deflake Real-Time Scenarios](skills/deflake-real-time-scenarios.md)).
+
+## [2026-12-29] lint | functional DSL integration
+- Script: `python3 scripts/wiki-lint.py` (0 errors). Heuristic: proposal status, See Also and Migration section no longer say "old DSL"/"not migrated"; Runtime Implementation DSL section rewritten (no `sleep`, `inMode`, `ReactionContext` as current API); historical mentions in Scala Features and Gotchas marked as removed; index rows dated 2026-12-29.
+
+## [2026-12-29] learn | kernel API closed
+- `Engine.Program`/`Scheduler`/`Buffer`, `FederateLink`, `Rti`, `InMemoryTransport` are `private[reactors]`; zio `TcpTransport` is `private[zio]` (its `resource` gives a `Transport`). New public entry points: `Transport.inMemory(...)`, zio `Runtime.rti(...)` (a `Resource[Async[Unit]]`). `Elaborator` is `private[tools]`; pure `Elaborator.linearize`/`instantiate` return `(result, Vector[Diagnostic])`. `Reactor.modes` is `Vector[Mode[S]]` (generator emits `Vector[reactors.Mode[S]]`; conformance digests of Modes, PrimaryBackup, ResilientFederation regenerated). `Assembly.build` checks return errors and warnings as values. Updated [Migration Guide](project/functional-dsl-migration.md), [Federation Implementation](project/federation-implementation.md).
+
+## [2026-12-29] lint | kernel API closed
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: removed claims that `Program.schedule` is for outside code and that `modes` must be `Vector[Mode[?]]`; `startRti` no longer named as public.
+
+## [2026-12-29] learn | feature 002 cleanup and fast-mode federated loop
+- Feature 002: removed the vacuous invariant `PureReactionsEqualImperativeOnes` (spec, doc, scenario; every body is pure since D6); `StateDeclared` scenario checks type name and initial source again through the generated `HelloWorld.lf` reactor ([Migration Guide](project/functional-dsl-migration.md)).
+- `FedPrograms.Loop(Decentralized, maxwait = Some(1.ms))` fast mode: hangs on the old engine (`origin/main` e51f844) too, so not a regression; evidence in [Federation Implementation](project/federation-implementation.md) Gotchas; cancel-time "reports an error" lines in [Scala Implementation Gotchas](scala/implementation-gotchas.md).
+
+## [2026-12-29] lint | feature 002 cleanup and fast-mode federated loop
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the migration guide's open point is closed and links the evidence; federation gotcha and Scala gotcha cross-reference each other; index dates updated.
+
+## [2026-12-29] learn | body cost on the real clock: runtime-zio, literature, LF `@wcet`
+- runtime-zio got the public `BodyTime` option (run, start, federation) and `Runtime.Watch`; literature-zio lost `spend` and the `println` in `ReflexGame` bodies; LF programs lost `Thread.sleep` and a busy wait for `@wcet` ([Migration Guide](project/functional-dsl-migration.md), "`sleep` replacement").
+
+## [2026-12-29] lint | body cost
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the migration guide links the code paths; index row date unchanged (same day).
+
+## [2026-12-29] learn | integrate round 1: no sleep in bodies, watchdog handler cost
+- The last `Thread.sleep` calls in reaction and handler bodies are gone: federation ports (`SlowStopSender`, `BusySink`, `Delay`, `SlowWatchdog`) and `WatchdogSteps.Exclusive` take platform costs (`FedPorts.Port.bodyTime`, `World.programBodyTime`, `Family.runFederation(..., bodyTime)`). New core rule: a real-time watchdog handler takes the cost of the watchdog's fqn, waited under the owner's lock (`Engine` `handlerCost`). Deviation notes in docs 014, 016, 017 rewritten. 023 `@wcet` scenario titles name both rules (tag lint). Remaining test devices (latches, semaphore, park jitter) listed in the [Migration Guide](project/functional-dsl-migration.md); D6 row of [Functional DSL and Model](project/functional-dsl-proposal.md) records the implementation; cost-fqn gotcha in [Scala Implementation Gotchas](scala/implementation-gotchas.md).
+
+## [2026-12-29] lint | integrate round 1
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the migration guide no longer allows `Thread.sleep` in test bodies; proposal P3 and D6 agree with the guide; gotcha links Allium Features.
+
+## [2026-12-29] learn | review round 2: no impure test devices, LF bodies, stale names
+- Test bodies are pure now: latches in 013/014/015/019 programs → a sender body cost on the real clock with both physical times checked (`OnceHost`, `SlowGuardedPipeline`, `SlowElsewhere`); the 007 driver thread learns "handled" from the driver's watch (runtime-typelevel got `Runtime.start(main, cfg, bodyTime, watch)`, `Family.startSync(main, cfg, watch)`); 029 jitter is a random `BodyTime.Virtual` (`DeterminismSteps.jitter`), `RNode` lost `delay`. Gotcha: the test virtual clock does not see the maxwait wake (`Engine.watchdogTimer`). See [Migration Guide](project/functional-dsl-migration.md).
+- LF scenarios 022/023/025/033: bodies `{= () =}`, `println`, `a.schedule`, `w.start()` → pure lambdas (D3).
+- 019: fast-mode default-policy example back ("one tag no later than the timeout"); spec 019 states that in fast mode the stop tag follows the free-running federates.
+- Stale generator and restart names fixed in [LF Tools](project/lf-tools.md), [Deterministic Supervision](project/deterministic-supervision.md), [Feature Interplay](project/feature-interplay.md), [Runtime Implementation](project/runtime-implementation.md); [Literature Examples](project/literature-examples.md) body-time bullet rewritten; [Functional DSL and Model](project/functional-dsl-proposal.md) lists the changed features exactly and the D6 row has no exception.
+
+## [2026-12-29] lint | review round 2
+- Script: `python3 scripts/wiki-lint.py` (67 articles, 0 errors). Heuristic: no wiki claim of `literature.spend`, body latches or `realDelay` left outside historical notes; the deflake skill says latches are no longer allowed in bodies; index rows of Deterministic Supervision, Feature Interplay, Literature Examples and the Migration Guide updated.
+
+## [2026-12-29] learn | integrate round 2: warm-up per program, last impure LF bodies
+- Full `./mill __.test` failed twice in `literature-zio` `DeadlinesSuite` PeriodicDeadline (tag 600 late). Measured: the first PeriodicDeadline run began tag (0, 0) 74 ms late idle, 247 ms under load, even after the `DeadlineTest` warm-up. Fix: `beforeAll` warms up PeriodicDeadline too; 5/5 passed under 16 busy loops (before 1/3 failed). See [Scala Implementation Gotchas](scala/implementation-gotchas.md) "JVM warm-up" and [Migration Guide](project/functional-dsl-migration.md) "Verification done".
+- 022 and 023 `@supervise` scenarios: `{= wd.start() =}` → `{= (s, _) => (s, wd.started()) =}` (D3); [Deterministic Supervision](project/deterministic-supervision.md) names `wd.started()`.
+
+## [2026-12-29] lint | integrate round 2
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the gotcha and the migration guide give the same numbers and link each other; the 2026-12-15 log entry on the same flake stays as history; index row of Scala Implementation Gotchas updated.
+
+## [2026-12-29] learn | review round 3: removed API names in wiki and docs
+- Deadlines: `View.deadlineMissed` (implemented by `Engine.Ctx`) is LF `lf_check_deadline`; for `invoke = true` the body calls the handler itself. `Effects.updateDeadline(d)` is `lf_update_deadline`. LF `lf_sleep` has no counterpart; body time is `BodyTime.Virtual(cost)` in tests. Fixed in [Runtime Implementation](project/runtime-implementation.md) and [LF Advanced Features](reactors/lf-advanced-features.md); note in [Feature Review 2026-12](project/feature-review-2026-12.md).
+- [Functional DSL and Model](project/functional-dsl-proposal.md): 033 moved to "spec semantics changed" (`GeneratorPassesAllow` ensures `.allowing(`).
+- Old-DSL snippets rewritten in the functional DSL: [Deterministic Supervision](project/deterministic-supervision.md) (`Controller`, `Reaction.deadlineFault`, LF `(s, v)` body), [Federation Implementation](project/federation-implementation.md) (`Federate(...)` in `children`, `link` in `connections`, `.tardy((s, v) => ...)`), [Mutations in the Scala Runtime](reactors/mutations.md) (`Reaction.mutation[S]`, `(S, View) => (S, Mutation[Any])`), [Fail on Warning](project/fail-on-warning.md) (`Connection.allowing`; the generator emits `.allowing(`), [LF Tools](project/lf-tools.md) (`Body.Mutate[S]`). [Scala Design Options](project/scala-design-options.md) sketch marked superseded; [Allium Features](project/allium-features.md) `Thread.sleep` bullet made historical.
+- docs: 012 LF mutation example uses a `(s, _) =>` body; 007 names `PhysicalAction(source = Some(Source.callback(...)))` instead of the removed `a.handle`.
+
+## [2026-12-29] lint | review round 3
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: grep of wiki/, docs/ and specs/ for `sleep(`, `checkDeadline`, `ReactionContext`, `inMode`, `.effects(`, `.pure`, `addReaction`, `ReactionBuilder`, `Thread.sleep`, `federate(`, `child(`, `timer(`, `state(`, `allow = Set(`, `a.handle`: remaining hits are LF/C/TS code, other runtimes (reactor-ts `addReaction`, xronos `ReactionContext`), historical notes, the migration guide's old→new table and the proposal's review of the old DSL. Index Updated dates and the Fail on Warning row updated.
+
+## [2026-12-29] learn | generator: no var scope, empty body is the identity
+- `ScalaGenerator.Gen`: the federation context is `Scope.federates: Option[Map[...]]`, passed to `instance`, `connection`, `link`, `absentAfter`; the vars `inFederation` and `federates` are gone. `Elaborator.instantiate` takes `depth` as an argument (limit 64 unchanged); the `var depth` is gone.
+- Empty LF body `{= =}` generates the identity body (spec/doc/scenario 023 `EmptyBodyIsIdentity`; example `modules/examples-common/lf/generator/EmptyBody.lf`; one new row in `features/028-cross-family-conformance/golden/parsers.tsv`, no other row changed). Updated [LF Tools](project/lf-tools.md), [Functional DSL: Migration Guide](project/functional-dsl-migration.md).
+
+## [2026-12-29] lint | generator empty body
+- `python3 scripts/wiki-lint.py`; heuristic: grep wiki/ and docs/ for `Pure[S]({ })`, `inFederation`, `var depth`: no stale claims left.
+
+## [2026-12-29] learn | maxwait wakes on the platform clock; 013/015 Tardy on virtual time
+- `Platform.wakeAfter(ns)(f)` (default `Engine.watchdogTimer`): `Coordinator.maxwaitPassed`, `Coordinator.arm` and the link wait of `Scheduler.ready` use it. Typelevel: `IO.sleep` through the run's `Dispatcher`; test `VirtualClock`: timed queue, earliest time joins the clock jump. Real-time watchdogs stay on `Engine.watchdogTimer`. See [Migration Guide](project/functional-dsl-migration.md), [Scala Implementation Gotchas](scala/implementation-gotchas.md).
+- 013 TardyMessageIsFault (supervised) and 015 MessageCrosses run under the virtual clock now: fault at exactly (300 ms, 1). 013 TardyMessageIsFault.1 (unsupervised) now proves the late delivery: messages of 50 and 100 ms reach the sink at (100 ms, 1) and (100 ms, 2), no fault value in the trace (before, only "counts in order").
+- 019 fast-mode stop race: reactor-c `handle_stop_request_message` counteroffers current tag + 1 microstep and the RTI grants the largest reply, so the race is upstream semantics. Rule `StopTagFollowsSourceProgress` (spec 019), two fast-mode scenarios with platform costs fix each case; doc 019 "Deviations from upstream" explains why the enclave stop lookahead (015) is not extended. See [Skill: Deflake Real-Time Scenarios](skills/deflake-real-time-scenarios.md), [Functional DSL and Model](project/functional-dsl-proposal.md).
+
+## [2026-12-29] learn | deflake loop 013/014/015/019
+- Setup: Cucumber CLI on `features-<family>.test.runClasspath`, 13 scenario targets per JVM (013:207,218; 014:76,83; 015:155; 019:181,182,215,216,231,232,246,257), one cold JVM per run, 8 `yes` burners, load average 10 to 35 on 16 CPUs (other agents built too).
+- Round 1 (old 019 real-time timeout 100 ms): ZIO run 7 failed 019 real-time stop (both coordinations) with final tag (100 ms, 0): 70 ms of slack. Fix: timeout 1 s (970 ms).
+- Round 2 (50 runs each): Typelevel 50/50; ZIO 48/50: 014 WatchdogExpires.1 fired at 320 ms (300 ms watchdog, 280 ms slack) → 1000 ms watchdog, timeout 1100 ms; 019 TardyMessageIsFault.2 "no tardy message" (100 ms latency) → 300 ms latency, timeout 1 s.
+- Round 3 (final texts, 50 runs each): Typelevel 50/50, ZIO 50/50. The four StopTagFollowsSourceProgress examples passed 100 of 100 runs per family (rounds 2 and 3).
+
+## [2026-12-29] lint | maxwait wakes, 019 stop rule, deflake loop
+- `python3 scripts/wiki-lint.py` (67 articles, 0 errors). Heuristic: no wiki claim left that the virtual clock misses maxwait wakes (migration guide, gotchas, deflake skill, deterministic supervision updated); proposal names `StopTagFollowsSourceProgress`, which exists now, and lists 019 under "spec semantics changed"; index rows of the migration guide, gotchas and deflake skill updated.
+
+## [2026-12-29] lint | integrate round 3 (generator, scenarios 013-019, wiki)
+- Integrated the three fix reports. Checks: `./mill __.reformat`; `./mill __.checkFormat && ./mill __.test` (pipefail) green at load average 4.5 to 8; `allium check` specs 019 and 023: no findings; `python3 scripts/wiki-lint.py` clean. Heuristic: [Feature Interplay](project/feature-interplay.md) stop gotcha now names rule `StopTagFollowsSourceProgress` and the reactor-c reason.
+
+## [2026-12-29] learn | determinism jitter: real pre-body park (`BodyTime.Jitter`)
+- Review finding: WorkerCountIrrelevant and RepeatedRunsAgree (029) were weaker than on origin/main. A random `BodyTime.Virtual` cost is waited only after the body; typelevel then skips `LevelPool` and runs `parTraverseN`, zio sleeps once for the level's longest cost. So the interleaving of parallel bodies was not perturbed.
+- Fix: new `BodyTime.Jitter(park)` (`modules/core/src/reactors/Engine.scala`). `Scheduler.runOne` parks the worker for `park(fqn, tag)` before the body, outside the owner's lock, also in fast mode; it counts as real bodies, so both families use `LevelPool`. `DeterminismSteps.jitter()` uses it (a quarter of the bodies, up to 200 µs, fresh seed per run), as `realDelay` did on origin/main. Spec 029 unchanged (`body_delays` stays abstract); doc 029 rows and feature texts say "random real body delays" again. See [Migration Guide](project/functional-dsl-migration.md), [Functional DSL and Model](project/functional-dsl-proposal.md).
+
+## [2026-12-29] lint | determinism jitter
+- `python3 scripts/wiki-lint.py` (67 articles, 0 errors). Heuristic: grep of wiki/, docs/ and specs/ for `jitter()`, `random cost`, `random body cost`, `realDelay`: the migration guide, the proposal (029 row, D6) and the index row now name `BodyTime.Jitter`; the old "random cost" claim stays only as the recorded dead end.
+
+## [2026-12-29] learn | tpolecat scalac options in Mill
+- Read sbt-tpolecat (`TpolecatPlugin`) and scalac-options v0.1.11; ported to `tpolecat.mill` (`TpolecatModule`), mixed into `Common`. New article [Tpolecat Scalac Options](scala/tpolecat-scalac-options.md); updated [Scala Project Setup](scala/project-setup.md) and AGENTS.md (flags).
+- Warnings after PR #10: about 100, all fixed in code, no `-Wconf`. Idioms from the Scala 3 `Linter`/`Typer` source: `this.type` results and `: Unit` ascriptions are exempt.
+
+## [2026-12-29] lint | tpolecat
+- `python3 scripts/wiki-lint.py`. Heuristic: grep of wiki/ for `-Wunused:all -Werror` flag lists: project-setup updated; implementation-gotchas keeps it as the historical flag set of its findings.
+
+## [2026-12-29] learn | Publishing to Maven Central
+- Owner decision: publish libraries to Central as `com.github.sideeffffect`, set up like dapr4s; 0.1.0 waits for a zio-blocks release. New article [Publishing to Maven Central](project/publishing.md); See Also in [Build Tool Decision](project/build-tool-decision.md).
+
+## [2026-12-29] lint | publishing
+- `python3 scripts/wiki-lint.py`. Heuristic: grep of wiki/ for `publish`: build-tool-decision now links the new article; no contradictions.
+
+## [2026-12-29] lint | monitor review of PR #10, #11, #12 (e51f844..6f08606)
+- `python3 scripts/wiki-lint.py` (69 articles, 0 errors); every article has a `> Raw:` line; path and `./mill <module>` checks: only the known relative `lf/...` and C-source false positives (line numbers moved).
+- Heuristic: the 4 new articles each have inbound links and an index row; the new raw file has its metadata header and is cited. Old side-effect DSL sketches remain only in design-record articles, which now say "superseded 2026-12-29"; other `reaction(...)` hits are LF syntax. No contradictions found.
+- Open: [Tpolecat Scalac Options](scala/tpolecat-scalac-options.md) has `Raw: none` although its sources are public code (sbt-tpolecat `TpolecatPlugin`, scalac-options v0.1.11); AGENTS rule 4 wants them in `raw/` first.
+
+## [2026-12-29] learn | Release 0.1.0 now
+- Owner overrode the wait: 0.1.0 on the zio-blocks snapshot, published locally. Added the `REACTORS_ALLOW_SNAPSHOT_DEPS` override and the local publish procedure (personal credentials from `liquibase-doobie` Actions variables) to [Publishing to Maven Central](project/publishing.md).
+
+## [2026-12-29] lint | release 0.1.0
+- `python3 scripts/wiki-lint.py`. Heuristic: the article's "waits" decision is now marked as overridden; no other article claims a release date.
+
+## [2026-12-29] learn | Central rejects snapshot dependencies
+- First 0.1.0 upload FAILED on Central: "Dependencies to SNAPSHOT versions not allowed" (`reactors-runtime-zio_3`); nothing published. Owner: ship 0.1.0 without `runtime-zio`. Removed the `REACTORS_ALLOW_SNAPSHOT_DEPS` override; documented the Portal status API in [Publishing to Maven Central](project/publishing.md).
+
+## [2026-12-29] lint | central snapshot rejection
+- `python3 scripts/wiki-lint.py`. Heuristic: README says "Libraries are published", still true; `runtime-zio` caveat is in the article and in `build.mill`.
+
+## [2026-12-29] learn | CI publishing readiness
+- Set the four `PUBLISH_*` secrets on this repo; CI publish step skips release versions on push and fails on a rejected Central deployment (`scripts/central-await.py`). Updated [Publishing to Maven Central](project/publishing.md).
+
+## [2026-12-29] lint | CI publishing
+- `python3 scripts/wiki-lint.py`. Heuristic: "secrets not set" blocker removed; release steps match the workflow.
+
+## [2026-12-29] learn | merge of main (functional DSL) into PR #8; capability layer design
+- Merged `origin/main` (bb44d1c: functional DSL #10, tpolecat #11, publishing #12) into PR #8. Code, specs, docs and features: `main`'s; `reactors.cap`, features 034/035 and their rules dropped (history at 74d3e2c). Kept: pinned nightly (build.mill), wiki research, compiler-issues register.
+- Probes: `main`'s `core` compiles on the nightly; with capture checking on, 31 errors. Pure bodies with a capture set built by an immutable builder reject undeclared ports, captured `var`s and reactor methods; safe mode rejects `println` and casts. Gaps G1–G6.
+- Owner decisions E1–E8: new article [Functional DSL with a Capability Layer](project/functional-capability-layer.md). Status banners on the `reactors.cap` articles.
+
+## [2026-12-29] lint | merge of main
+- `scripts/wiki-lint.py`: 0 errors. Fixed links to the removed 034/035 docs (literature-examples, safe-scala-for-reactors); auto-merged text in literature-examples that claimed safe-DSL checks rewritten to the current state.

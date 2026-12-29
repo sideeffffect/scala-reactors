@@ -12,7 +12,7 @@ Feature: The lfs command-line tool
       reactor Src {
         output out: Int
 
-        reaction(startup) -> out {= out.set(1) =}
+        reaction(startup) -> out {= (s, _) => (s, out := 1) =}
       }
 
       main reactor Top {

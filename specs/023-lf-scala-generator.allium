@@ -23,6 +23,12 @@
 --   of upstream `SupportedSerializers`. `proto` and `ros2` are errors: the runtime has no such
 --   codec. A serializer on a connection inside a federate is a warning; upstream ignores it.
 -- * The keepalive notice of lfc (a warning) is an info here (033-warnings).
+-- * `@wcet(t)` on a reaction is the execution time of its body on the platform: the generated
+--   main runs with `BodyTime.Virtual`, whose cost is `t` for that reaction (the driver waits `t`
+--   after the pure body). Upstream `@wcet` is a worst-case execution time for timing analysis and
+--   does not change a run; there the body itself takes the time (`lf_sleep`). The functional DSL has
+--   no sleep (wiki/project/functional-dsl-proposal.md, D6). `@wcet(p)` with a time parameter `p` is
+--   an own extension (upstream takes a string literal).
 -- * `@absent_after` on a physical link is an error. A physical link does not hold back the
 --   receiver (the value takes the receiver's physical time), so upstream ignores the attribute
 --   there.
@@ -103,12 +109,12 @@ entity Federate {
     host: String?
     maxwait: Duration?
     maxwait_forever: Boolean
-    -- The host and bound in the generated `federateNamed(...)`; null is `None`.
+    -- The host and bound in the generated `Federate.named(...)`; null is `None`.
     generated_host: String?
     generated_maxwait: Duration?
     -- The value of `@on_unhandled_fault(...)`; null when absent.
     on_unhandled_fault: String?
-    -- The `onUnhandledFault` argument of the generated `federateNamed(...)`; null when the
+    -- The `onUnhandledFault` argument of the generated `Federate.named(...)`; null when the
     -- default (`StopFederation`) is left out.
     generated_on_unhandled_fault: String?
 }
@@ -119,10 +125,14 @@ entity TardyReaction {
     generates_tardy: Boolean
 }
 
--- A reaction with the `@physical` attribute (this project only: 034 PhysicalTimeOnlyInPhysicalReactions).
-entity PhysicalReaction {
+-- A reaction, mutation, deadline handler or tardy handler whose body is empty (`{= =}`, only
+-- white space between the delimiters).
+entity EmptyBody {
     file: LfFile
-    generates_physical_time: Boolean
+    -- The generated body is the identity: `(s, _) => (s, Effects.none)`, or
+    -- `(s, _) => (s, Mutation.unit)` for a mutation. The state is unchanged and there are no
+    -- effects (and no changes).
+    generates_identity: Boolean
 }
 
 -- A reaction with `STP(v) {= =}` or `STAA(v) {= =}` (upstream, kept for backward compatibility).
@@ -155,7 +165,7 @@ entity EnclaveInstance {
     file: LfFile
     name: String
     maxwait: Duration?
-    -- The bound in the generated `enclaveNamed(...)`; null is no bound.
+    -- The bound in the generated `Child.named(..., enclave = true, maxwait = ...)`; null is no bound.
     generated_maxwait: Duration?
 }
 
@@ -164,6 +174,14 @@ entity SuperviseAction {
     file: LfFile
     name: String
     problems: Set<String>
+}
+
+-- A reaction with a `@wcet(...)` attribute.
+entity WcetReaction {
+    file: LfFile
+    -- The attribute holds one time (`@wcet(5 ms)`) or the name of a time parameter of the
+    -- reaction's class (`@wcet(work)`).
+    valid: Boolean
 }
 
 ------------------------------------------------------------
@@ -247,25 +265,25 @@ rule FederateKeepsHostAndMaxwait {
     ensures: federate.generated_maxwait = federate.maxwait
 }
 
--- `@on_unhandled_fault("fail_federate") a = new A();` → `federateNamed(..., onUnhandledFault =
--- OnUnhandledFault.FailFederate)`. No attribute or `"stop_federation"` gives the default.
+-- `@on_unhandled_fault("fail_federate") a = new A();` → `reactors.Federate.named(...,
+-- onUnhandledFault = OnUnhandledFault.FailFederate)`. No attribute or `"stop_federation"` gives the default.
 rule FederateKeepsUnhandledFaultPolicy {
     when: federate: Federate.created
     requires: federate.on_unhandled_fault = "fail_federate"
     ensures: federate.generated_on_unhandled_fault = "FailFederate"
 }
 
+-- An empty body does nothing, as an empty reaction body upstream (a C function with no
+-- statements): the generated body is the identity, so the Scala source type-checks.
+rule EmptyBodyIsIdentity {
+    when: body: EmptyBody.created
+    ensures: body.generates_identity = true
+}
+
 -- A `tardy` handler is generated after the body.
 rule TardyHandlerIsGenerated {
     when: reaction: TardyReaction.created
     ensures: reaction.generates_tardy = true
-}
-
--- `@physical reaction(...)` becomes `reaction(...).withPhysicalTime`: its body may read physical
--- time and sleep. Deviation: upstream has no such attribute; every reaction may read physical time.
-rule PhysicalAttributeGivesPhysicalTime {
-    when: reaction: PhysicalReaction.created
-    ensures: reaction.generates_physical_time = true
 }
 
 -- `STP(v) {= h =}` and `STAA(v) {= h =}`: `h` is the tardy handler (upstream
@@ -329,18 +347,33 @@ rule BankOfFederatesIsError {
     ensures: Diagnostic.created(file: member.reactor.file, severity: error, subject: "bank of federates")
 }
 
--- `@enclave @maxwait(d)` → `enclaveNamed(name, R(), Some(d))`.
+-- `@enclave @maxwait(d)` → `reactors.Child.named(name, R(), enclave = true, maxwait = Some(d))`.
 rule EnclaveMaxwaitIsGenerated {
     when: enclave: EnclaveInstance.created
     requires: enclave.maxwait != null
     ensures: enclave.generated_maxwait = enclave.maxwait
 }
 
--- `@supervise(...)` on a logical action → `superviseNamed(name, children, Strategy(...))`.
+-- `@supervise(...)` on a logical action → `Supervisor.named(name, children, Strategy(...))`.
 rule SuperviseIsGenerated {
     when: action: SuperviseAction.created
     requires: action.problems.count = 0
     ensures: SupervisorDeclared(action.file, action.name)
+}
+
+-- `@wcet(t)` / `@wcet(p)`: the main object gets `cost(main)` (by reaction fqn: `t`, or the value of
+-- `p` in the instance), and the generated `main` runs with `BodyTime.Virtual(cost(program))`.
+rule WcetIsBodyCost {
+    when: reaction: WcetReaction.created
+    requires: reaction.valid
+    ensures: BodyCostGenerated(reaction.file)
+}
+
+-- `@wcet` without one time or time parameter is an error.
+rule BadWcetIsError {
+    when: reaction: WcetReaction.created
+    requires: not reaction.valid
+    ensures: Diagnostic.created(file: reaction.file, severity: error, subject: "@wcet")
 }
 
 ------------------------------------------------------------

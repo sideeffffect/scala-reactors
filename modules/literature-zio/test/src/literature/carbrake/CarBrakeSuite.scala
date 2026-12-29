@@ -16,7 +16,7 @@ class CarBrakeSuite extends munit.FunSuite:
 
   private def log(w: Wiring): Vector[(Tag, String)] =
     Run
-      .federation(CarBrake(w, presses, tm), 1500.ms)
+      .federation(CarBrake(w, presses, tm), 1500.ms, CarBrake.analysis(tm))
       .valuesOf("main.braking.log")
       .map((t, v) => t -> v.toString)
 

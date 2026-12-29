@@ -13,7 +13,7 @@ A notice that is only information is an **info**: it has no kind.
 
 A warning **fails** the tool that finds it: `Assembly.of`, `lfs check`, `lfs gen-scala`,
 `lfs gen-lf`, the examples build. To accept one warning, allow its kind at its site, like Scala's
-`@nowarn`: `@allow("id", ...)` on the LF statement, `allow = Set(Warning.X)` on a DSL connection.
+`@nowarn`: `@allow("id", ...)` on the LF statement, `.allowing(Warning.X)` on a DSL connection.
 An allow that suppresses nothing is an error.
 
 | Artefact | Path |
@@ -123,11 +123,11 @@ main reactor {
 }
 ```
 
-In the DSL, `connect` (and `connectAll`, `broadcast`, `connectPhysical`) take
-`allow`:
+In the DSL, a connection (`a ~> b`, also `.asBroadcast`, `.asPhysical`) takes the allowed kinds
+with `.allowing` (`Mutation.connect` takes `allow = Set(...)`):
 
 ```scala
-connect(a.o, b.i, allow = Set(Warning.WidthMismatch))
+(a.o ~> b.i).allowing(Warning.WidthMismatch)
 ```
 
 `Assembly.of` fails with `AssemblyError` on every warning that the connection does not allow and

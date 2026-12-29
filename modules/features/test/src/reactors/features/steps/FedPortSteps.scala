@@ -17,6 +17,7 @@ trait FedPortSteps extends FederationSteps:
     val coord = coordination(c)
     customFederation = Some(() => p.fed(coord, knobs))
     customTwin = p.twin
+    customBodyTime = p.bodyTime
     fedCoordination = Some(coord)
 
   Given("""the federation {word} ported from LF, with {word} coordination""") {
@@ -106,6 +107,20 @@ trait FedPortSteps extends FederationSteps:
         showValues(parseValues(exp)),
         s"values of $port before $stop"
       )
+  }
+
+  Then("""federated reaction {string} runs before {string} at the tags {string}""") {
+    (first: String, second: String, tags: String) =>
+      val got = fedMerged.trace
+        .filter(e => e.reaction == first || e.reaction == second)
+        .groupBy(_.tag)
+        .toVector
+        .sortBy(_._1)
+        .collect { case (t, es) if es.size == 2 => t -> es.map(_.reaction) }
+      val want = tags.split(", ").toVector.map { d =>
+        Tag(if d == "0" then 0L else Steps.duration(d).toNanos, 0) -> Vector(first, second)
+      }
+      Steps.equal(got, want, s"order of $first and $second")
   }
 
   Then("""federated port {string} has the values {string}""") { (port: String, exp: String) =>

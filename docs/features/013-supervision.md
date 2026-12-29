@@ -14,42 +14,41 @@ Lingua Franca has no supervision. This feature is an extension of this project. 
 |---|---|
 | Spec | [`specs/013-supervision.allium`](../../specs/013-supervision.allium) |
 | Scenarios | [`features/013-supervision/`](../../features/013-supervision/) |
-| Code | `modules/core/src/reactors/Supervision.scala` (`Fault`, `Directive`, `RestartScope`, `Strategy`); `Model.scala` (`Reactor.supervise`, `Reaction.deadlineFault`, `Reactor.enclave(r, maxwait)`); `Engine.scala` (`raise`, `raiseTo`, `tardy`, `affected`, `deliver`, `plan`, `stopTree`, `startTree`); LF form in `modules/lf/src/reactors/tools/SupervisionLf.scala` |
+| Code | `modules/core/src/reactors/Supervision.scala` (`Fault`, `Directive`, `RestartScope`, `Strategy`); `Model.scala` (`Supervisor`, `Reaction.deadlineFault`, `Child(r, enclave = true, maxwait = ...)`); `Engine.scala` (`raise`, `raiseTo`, `tardy`, `affected`, `deliver`, `plan`, `stopTree`, `startTree`); LF form in `modules/lf/src/reactors/tools/SupervisionLf.scala` |
 | Wiki | [Deterministic Supervision](../../wiki/project/deterministic-supervision.md), [Dynamism, Location Transparency and Supervision](../../wiki/concurrency/dynamism-location-supervision.md), [Actors vs Reactors](../../wiki/concurrency/actors-vs-reactors.md) |
 | Sources | [OTP supervisor](../../raw/concurrency/2026-12-06-erlang-otp-supervisor-behaviour.md), [Pekko supervision](../../raw/concurrency/2026-12-06-pekko-supervision-and-monitoring.md), [Pekko typed fault tolerance](../../raw/concurrency/2026-12-06-pekko-typed-fault-tolerance.md) |
 
 ## Declaring a supervisor
 
 ```scala
-final class Primary extends Reactor:
-  val wd: Watchdog^ = watchdog(50.ms)(())
-  reaction(startup).effects(wd)(wd.start())
-
-final class Backup extends Reactor:
-  reaction(startup)(())
-
-final class Controller extends Reactor:
-  val p: Primary^ = child(Primary())
-  val b: Backup^ = child(Backup())
-  val normal: Mode^ = initialMode
-  val degraded: Mode^ = mode
-  val sup: Supervisor^ = supervise(
+final class Controller extends Stateless:
+  val p = Child(Primary())
+  val b = Child(Backup())
+  val normal = Mode[S](initial = true)
+  val degraded = Mode[S]()
+  val sup = Supervisor(
     Strategy.oneForOne
       .intensity(3, 1.sec)        // at most 3 restarts within 1 s of logical time
       .restartAfter(10.ms)        // restart 10 ms after the fault
-      .watch(p.wd)                // expiry of p.wd is a fault
+      .watching(p(_.wd))          // expiry of p.wd is a fault
       .on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset)),
     p
   )
-  val log: Output[Vector[Fault]]^ = output[Vector[Fault]]
-  reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+  val log = Output[Vector[Fault]]
+  override def children = Vector(p, b)
+  override def modes = Vector(normal, degraded)
+  override def supervisors = Vector(sup)
+  override def outputs = Vector(log)
+  override def reactions = Vector(
+    Reaction(on = Vector(sup.faults), effects = Vector(log))((s, v) => (s, log := v.get(sup.faults)))
+  )
 ```
 
 ```lf
 @supervise(children = "p", max_restarts = 3, within = 1 sec, restart_after = 10 ms,
   watch = "p.wd", on_watchdog_expired = "reset(Degraded)")
 logical action sup: Vector<Fault>
-reaction(sup) -> log {= log.set(sup.get) =}
+reaction(sup) -> log {= (s, v) => (s, log := v.get(sup)) =}
 ```
 
 `sup.faults` is an ordinary logical action of type `Vector[Fault]`: all faults of one tag. A
@@ -162,11 +161,6 @@ stateDiagram-v2
 
 ## Rules
 
-- **ThrowingReactionNeedsSupervisor**: a reaction or mutation that declares a checked exception
-  (`.throws[X]`, 033) expects to fail, so its fault needs a handler. The engine rejects the program
-  when it assembles it (at start and after each mutation) if the reactor of that reaction has no
-  supervisor and is not in a federate: "reaction ... declares throws, but reactor ... has no
-  supervisor".
 - **BodyCrashes**: a reaction body, deadline handler or watchdog handler throws. Its effects are
   discarded and a `Crashed` fault is raised at the tag of the run.
 - **DeadlineMissIsFault**: a reaction with `deadlineFault(d)` (LF `@deadline_fault`) starts late.
@@ -197,14 +191,20 @@ Invariants:
 
 Whether a deadline miss, a tardy message or a real-time watchdog expiry happens depends on
 physical time, as in LF. Its tag does not. The scenarios for these cases use wide margins (80 ms
-watchdog with 10 ms kicks, 25 ms block for a 10 ms deadline) or force the outcome. The
-TardyMessageIsFault scenario forces it: the sender enclave sends only one message, at 50 ms. It
-waits on a latch, and the receiver enclave opens the latch when `maxwait` lets it begin 50 ms. So
-the message is late on any machine. The receiver then waits at 100 ms on a second latch, which the
-sender opens at (50 ms, 1), after the end of its tag 50 ms put the message in the receiver's
-queue. So the late message is delivered before the receiver leaves 100 ms, never dropped after
-the last tag. An earlier version sent at every tick: under CPU load the sender's 0 ms and 100 ms
-messages were also late (two or three `Tardy` faults), 2 of 20 runs.
+watchdog with 10 ms kicks), run under a virtual clock (a 25 ms body cost for a 10 ms deadline, an
+80 ms cost for a late message: a pure body cannot sleep, so a slow body is a cost of the test
+platform, `BodyTime.Virtual`). In the TardyMessageIsFault scenario the sender enclave sends only
+one message, at 50 ms, from a body that costs 300 ms of virtual time. So the message leaves at
+350 ms, after `maxwait` (20 ms) let the receiver enclave begin 50 ms at 70 ms; the receiver is then
+at 300 ms and gets the message at (300 ms, 1), long before the last tag (1 s). The scenario checks
+both times (the sender's `physicalNow` at the end of the body and the receiver's physical time at
+50 ms) and the exact tag of the fault. The scenario for an unsupervised sink checks that the
+messages of 50 ms and 100 ms really come late, at (100 ms, 1) and (100 ms, 2), and that no fault is
+raised. Both run under the virtual clock: the engine schedules the maxwait wake through the
+platform (`Platform.wakeAfter`), so the virtual clock sees it. Earlier versions held the message
+with latches in the bodies, then ran on the real clock with a 280 ms margin; bodies are pure now
+(D6). A version that sent at every tick had the 0 ms and 100 ms messages late too under CPU load
+(two or three `Tardy` faults), 2 of 20 runs.
 
 ## Deviations from upstream
 
@@ -222,9 +222,6 @@ messages were also late (two or three `Tardy` faults), 2 of 20 runs.
   inputs is one, for any worker count and both runtimes (scenario
   "TraceIndependentOfWorkers"; cross-family equality in `crosscheck`). Only *whether* a physical
   fault happens depends on physical time, which is already so in LF.
-- A reaction that declares a checked exception (`.throws[X]`) must be supervised (or in a
-  federate). LF has no checked exceptions; this ties Scala's `CanThrow` to OTP supervision, so a
-  declared failure always has a handler.
 - Unsupervised tardiness is no error (as LF, which prints and goes on); an unsupervised crash
   stays an error.
 - Supervised children may not be or contain enclaves: a restart would change another enclave's

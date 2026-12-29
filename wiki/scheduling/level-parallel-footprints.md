@@ -5,6 +5,8 @@
 
 ## Overview
 
+> **Status 2026-12-29:** the implementation was removed with `reactors.cap` in the merge of `main`. Decision E4 ([Functional DSL with a Capability Layer](../project/functional-capability-layer.md)) brings it back on state-field footprints (`.state[F]`) of the functional DSL.
+
 The engine runs one level (a batch of reactions without dependencies between them) on
 `workers` threads (`LevelPool`) and commits the results in priority order, so the result does not
 depend on the number of workers. Upstream LF puts all reactions of one reactor in a total order

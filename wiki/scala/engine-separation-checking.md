@@ -5,6 +5,8 @@
 
 ## Overview
 
+> **Status 2026-12-29:** the engine this article describes was replaced by `main`'s engine of the functional DSL in the merge. Decision E5 ([Functional DSL with a Capability Layer](../project/functional-capability-layer.md)) re-applies `caps.Mutable`, `update def` and separation checking to that kernel; the patterns and gotchas below stay valid.
+
 The core engine (`modules/core/src/reactors/`) keeps mutable state in a few classes. Comments
 stated who may change it ("only its driver loop changes it"). This work moves those rules into the
 compiler with **separation checking** (`import language.experimental.separationChecking`, which

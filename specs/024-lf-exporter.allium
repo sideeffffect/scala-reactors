@@ -51,7 +51,7 @@ entity ExportedWatchdog {
     written: Boolean
 }
 
--- A child created with `enclave(...)`.
+-- A child created with `Child(..., enclave = true)`.
 entity ExportedEnclave {
     program: ScalaProgram
     maxwait: Duration?
@@ -67,14 +67,6 @@ entity ExportedFederate {
     on_unhandled_fault_attribute: String?
     -- The policy of the federate that the Scala generator generates back from the exported LF.
     generated_fails_alone: Boolean
-}
-
--- A reaction of the Scala program. `reads_physical_time`: built with `withPhysicalTime` or
--- `physicalReaction`.
-entity ExportedReaction {
-    program: ScalaProgram
-    reads_physical_time: Boolean
-    physical_attribute: Boolean
 }
 
 -- A reaction with a deadline.
@@ -142,7 +134,7 @@ rule WatchdogIsExported {
     ensures: watchdog.written = true
 }
 
--- `federate(r, onUnhandledFault = FailFederate)` exports as `@on_unhandled_fault("fail_federate")`
+-- `Federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)` exports as `@on_unhandled_fault("fail_federate")`
 -- and generates back with the same policy.
 rule FailingFederatePolicyIsExported {
     when: federate: ExportedFederate.created
@@ -159,19 +151,11 @@ rule DefaultFederatePolicyIsNotExported {
     ensures: federate.generated_fails_alone = false
 }
 
--- `enclave(r)` exports as `@enclave`; a maxwait adds `@maxwait(d)`.
+-- `Child(r, enclave = true)` exports as `@enclave`; `maxwait = Some(d)` adds `@maxwait(d)`.
 rule EnclaveIsExported {
     when: enclave: ExportedEnclave.created
     ensures: enclave.enclave_attribute = true
     ensures: enclave.maxwait_attribute = enclave.maxwait
-}
-
--- A reaction that may read physical time exports as `@physical` (this project only; 023
--- PhysicalAttributeGivesPhysicalTime reads it back).
-rule PhysicalReactionIsExported {
-    when: reaction: ExportedReaction.created
-    requires: reaction.reads_physical_time
-    ensures: reaction.physical_attribute = true
 }
 
 -- `.deadlineFault(d)` exports as `@deadline_fault` on the reaction.

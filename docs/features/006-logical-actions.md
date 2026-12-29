@@ -10,18 +10,24 @@ actions are deterministic.
 | Spec | [`specs/006-logical-actions.allium`](../../specs/006-logical-actions.allium) |
 | Scenarios | [`features/006-logical-actions/`](../../features/006-logical-actions/) |
 | Steps | `modules/features/test/src/reactors/features/steps/LogicalActionSteps.scala` |
-| Code | `modules/core/src/reactors/Model.scala` (`Action`, `Reactor.logicalAction`, `Policy`), `Engine.scala` (`Scheduler.scheduleAction`, `pileUp`) |
+| Code | `modules/core/src/reactors/Model.scala` (`Action`, `LogicalAction`, `Action.scheduled`, `Policy`), `Engine.scala` (`Scheduler.scheduleAction`, `pileUp`) |
 | Wiki | [Actions and Timers](../../wiki/reactors/actions-and-timers.md), [Action Collision Semantics](../../wiki/reactors/action-collision-semantics.md) |
 
 ## Declaring and scheduling
 
 ```scala
-final class Tick extends Reactor:
+final class Tick extends Stateless:
   // min_delay 0, min_spacing 10 ms, policy defer
-  val a = logicalAction[Int](Duration.Zero, Some(10.ms), Policy.Defer)
-  val out = output[Int]
-  reaction(startup).effects(a)(a.schedule(1, 100.ms)) // payload 1, extra delay 100 ms
-  reaction(a).effects(out)(out.set(a.get))             // reads the payload
+  val a = LogicalAction[Int](Duration.Zero, Some(10.ms), Policy.Defer)
+  val out = Output[Int]
+  override def actions = Vector(a)
+  override def outputs = Vector(out)
+  override def reactions = Vector(
+    // payload 1, extra delay 100 ms
+    Reaction(on = Vector(startup), effects = Vector(a))((s, _) => (s, a.scheduled(1, 100.ms))),
+    // reads the payload
+    Reaction(on = Vector(a), effects = Vector(out))((s, v) => (s, out := v.get(a)))
+  )
 ```
 
 ```lf

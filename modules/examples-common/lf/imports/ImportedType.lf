@@ -10,10 +10,7 @@ reactor Test {
   state s: Foo = {= Foo(0.0) =}
   output out: Double
 
-  reaction(startup) -> out {=
-    s.set(Foo(42.0))
-    out.set(s.get.foo)
-  =}
+  reaction(startup) -> out {= (s, _) => (s.withS(Foo(42.0)), out := Foo(42.0).foo) =}
 }
 
 main reactor ImportedType {

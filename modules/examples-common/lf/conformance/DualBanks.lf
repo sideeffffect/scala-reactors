@@ -4,25 +4,29 @@ reactor Base(bank_index: Int = 0) {
   input I: Int
   state received: Boolean = false
 
-  reaction(shutdown) {=
-    if !received.get then throw ReactorError(s"Bank member $bank_index received no input.")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError(s"Bank member $bank_index received no input.")
+    (s, Effects.none)
   =}
 }
 
 reactor Hello extends Base {
-  reaction(I) {= received.set(true) =}
+  reaction(I) {= (s, _) => (s.withReceived(true), Effects.none) =}
 }
 
 reactor World extends Base {
-  reaction(I) {= received.set(true) =}
+  reaction(I) {= (s, _) => (s.withReceived(true), Effects.none) =}
 }
 
 main reactor {
   hellos = new[3] Hello()
   worlds = new[3] World()
 
-  reaction(startup) -> hellos.I, worlds.I {=
-    for i <- 0 until hellos.width do hellos(i).I.set(1)
-    for i <- 0 until worlds.width do worlds(i).I.set(1)
+  reaction(startup) -> hellos.I, worlds.I {= (s, _) =>
+    (
+      s,
+      Effects.all((0 until hellos.width).map(i => hellos(i).I := 1)) ++
+        Effects.all((0 until worlds.width).map(i => worlds(i).I := 1))
+    )
   =}
 }

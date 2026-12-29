@@ -5,8 +5,13 @@ import scala.collection.mutable
 /** The network side of one federate in this process: joins the transport, says hello to the RTI
   * (after the program is built), learns the start time and hands later frames to the engine's
   * coordinator. Frames that come before the program has started wait here.
+  *
+  * Kernel: network state of one federate (start time, callbacks, frames that came early). Mutable
+  * because transport threads deliver frames while the driver runs; every change is under this
+  * object's lock (or volatile), and only immutable values leave it. Private to `reactors`: only the
+  * drivers use it.
   */
-final class FederateLink(val asm: Assembly, val me: Int, transport: Transport):
+private[reactors] final class FederateLink(val asm: Assembly, val me: Int, transport: Transport):
   if me < 0 || me >= asm.federates.size then throw ReactorError(s"no federate $me in ${asm.main}")
   val federation: Federation = asm.federation.get
   val spec: FederateSpec = asm.federates(me).federateSpec.get
@@ -20,7 +25,7 @@ final class FederateLink(val asm: Assembly, val me: Int, transport: Transport):
   private val early = mutable.ArrayBuffer.empty[(Int, Frame)]
 
   // Joined under the lock: a frame that comes at once waits for the constructor.
-  private val endpoint: Endpoint = synchronized(transport.join(me, receive))
+  private val endpoint: Endpoint = synchronized(transport.join(me, (receive(_, _): @unchecked)))
 
   /** Sends the clock reading `clock` (ns since the epoch) to the RTI for the start time. A driver
     * calls it once the program is built, so that a cold build does not eat into the first tags.

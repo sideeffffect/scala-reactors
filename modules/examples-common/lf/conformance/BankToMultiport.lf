@@ -4,22 +4,24 @@ target Scala
 reactor Source(bank_index: Int = 0) {
   output out: Int
 
-  reaction(startup) -> out {= out.set(bank_index) =}
+  reaction(startup) -> out {= (s, _) => (s, out := bank_index) =}
 }
 
 reactor Sink(width: Int = 4) {
   input[width] in: Int
   state received: Boolean = false
 
-  reaction(in) {=
-    for i <- 0 until in.width do
-      if in(i).isPresent then
-        received.set(true)
-        if in(i).get != i then throw ReactorError(s"Expected $i, got ${in(i).get}.")
+  reaction(in) {= (s, v) =>
+    val present = (0 until in.width).filter(i => v.present(in(i)))
+    present.foreach { i =>
+      if v.get(in(i)) != i then throw AssertionError(s"Expected $i, got ${v.get(in(i))}.")
+    }
+    (if present.nonEmpty then s.withReceived(true) else s, Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw ReactorError("Sink received no data.")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError("Sink received no data.")
+    (s, Effects.none)
   =}
 }
 

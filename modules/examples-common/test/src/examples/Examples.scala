@@ -37,9 +37,24 @@ object Examples:
     val c = Class.forName(s"${packageOf(f)}.${main}Main$$")
     val obj = c.getField("MODULE$").get(null)
     (
-      () => reactors.cap.Program.coreOf(c.getMethod("program").invoke(obj)),
+      () => c.getMethod("program").invoke(obj).asInstanceOf[Reactor],
       c.getMethod("config").invoke(obj).asInstanceOf[RunConfig]
     )
+
+  /** The execution time of the bodies of a program of an LF file: `BodyTime.Virtual` of the
+    * generated `cost` (LF `@wcet`), or `BodyTime.Real` if the program has no `@wcet`.
+    */
+  def bodyTimeOf(f: Path, main: String): Reactor => BodyTime =
+    val c = Class.forName(s"${packageOf(f)}.${main}Main$$")
+    val obj = c.getField("MODULE$").get(null)
+    c.getMethods.find(m => m.getName == "cost" && m.getParameterCount == 1) match
+      case None    => _ => BodyTime.Real
+      case Some(m) =>
+        p => BodyTime.Virtual(m.invoke(obj, p).asInstanceOf[(String, Tag) => Duration])
+
+  /** As [[bodyTimeOf]], for an [[example]] by name. */
+  def bodyTime(name: String): Reactor => BodyTime =
+    bodyTimeOf(lfDir.resolve(s"$name.lf"), name.split('/').last)
 
   /** The top-level examples with a main reactor of the same name. */
   val named: Vector[String] =

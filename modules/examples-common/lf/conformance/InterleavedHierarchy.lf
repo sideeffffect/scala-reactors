@@ -8,28 +8,26 @@ reactor A {
   state count: Int = 0
   timer t(0, 10 ms)
 
-  reaction(t) -> out {=
-    for i <- 0 until 2 do
-      out(i).set(count.get)
-      count.set(count.get + 1)
-  =}
+  reaction(t) -> out {= (s, _) => (s.withCount(s.count + 2), (out(0) := s.count) ++ (out(1) := s.count + 1)) =}
 }
 
 reactor B(bank_index: Int = 0) {
   input[3] in: Int
   state received: Int = 0
 
-  reaction(in) {=
-    // a[k].out[p] goes to b[p].in[k], and a[k].out[p] = 2 * step + p.
-    val step = received.get
+  reaction(in) {= (s, v) =>
+    val step = s.received
     for i <- 0 until 3 do
-      if in(i).get != 2 * step + bank_index then
-        throw ReactorError(s"b[$bank_index].in[$i]: expected ${2 * step + bank_index}, got ${in(i).get}.")
-    received.set(step + 1)
+      if v.get(in(i)) != 2 * step + bank_index then
+        throw AssertionError(
+          s"b[$bank_index].in[$i]: expected ${2 * step + bank_index}, got ${v.get(in(i))}."
+        )
+    (s.withReceived(step + 1), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if received.get != 3 then throw ReactorError(s"Expected 3 inputs, got ${received.get}.")
+  reaction(shutdown) {= (s, _) =>
+    if s.received != 3 then throw AssertionError(s"Expected 3 inputs, got ${s.received}.")
+    (s, Effects.none)
   =}
 }
 

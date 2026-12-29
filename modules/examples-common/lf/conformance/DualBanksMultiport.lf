@@ -4,21 +4,22 @@ reactor Base(bank_index: Int = 0) {
   input[2] I: Int
   state received: Boolean = false
 
-  reaction(shutdown) {=
-    if !received.get then
-      throw ReactorError(s"Bank member $bank_index did not receive all inputs.")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then
+      throw AssertionError(s"Bank member $bank_index did not receive all inputs.")
+    (s, Effects.none)
   =}
 }
 
 reactor Hello extends Base {
-  reaction(I) {=
-    if I(0).isPresent && I(1).isPresent then received.set(true)
+  reaction(I) {= (s, v) =>
+    (if v.present(I(0)) && v.present(I(1)) then s.withReceived(true) else s, Effects.none)
   =}
 }
 
 reactor World extends Base {
-  reaction(I) {=
-    if I(0).isPresent && I(1).isPresent then received.set(true)
+  reaction(I) {= (s, v) =>
+    (if v.present(I(0)) && v.present(I(1)) then s.withReceived(true) else s, Effects.none)
   =}
 }
 
@@ -26,12 +27,11 @@ main reactor {
   hellos = new[3] Hello()
   worlds = new[3] World()
 
-  reaction(startup) -> hellos.I, worlds.I {=
-    for i <- 0 until hellos.width do
-      hellos(i).I(0).set(1)
-      hellos(i).I(1).set(1)
-    for i <- 0 until worlds.width do
-      worlds(i).I(0).set(1)
-      worlds(i).I(1).set(1)
+  reaction(startup) -> hellos.I, worlds.I {= (s, _) =>
+    (
+      s,
+      Effects.all((0 until hellos.width).map(i => (hellos(i).I(0) := 1) ++ (hellos(i).I(1) := 1))) ++
+        Effects.all((0 until worlds.width).map(i => (worlds(i).I(0) := 1) ++ (worlds(i).I(1) := 1)))
+    )
   =}
 }

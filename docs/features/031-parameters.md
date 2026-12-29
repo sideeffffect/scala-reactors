@@ -34,7 +34,8 @@ flowchart LR
   gives the members of `p[1]` the ids 4, 5, 6.
 - **ParameterSetsDerivedValues**: widths (`WidthParameter.lf`, also through a child parameter),
   timers (`CommandLineParam.lf`), action delay and spacing (`CommandLineAction.lf`), deadlines
-  (`CommandLineDeadline.lf`), lists (`ArrayAsParameter.lf`, with LF list literals `{1, 2, 3, 4}`).
+  (`CommandLineDeadline.lf`; its `execution_time` is the `@wcet` of the source's reaction, so an
+  override also changes the execution time), lists (`ArrayAsParameter.lf`, with LF list literals `{1, 2, 3, 4}`).
 
 ## The command line
 
@@ -53,7 +54,7 @@ object CommandLineParamMain:
   def program(o: LfOptions.Overrides): CommandLineParam =
     CommandLineParam(period = o.get[Duration]("period", 1.sec), expected = o.get[Int]("expected", 6), value = o.get[Double]("value", 3.14159))
   def main(args: Array[String]): Unit =
-    reactors.typelevel.LfMain.run(params, o => program(o), config, args.toList)
+    reactors.typelevel.LfMain.run(params, o => program(o), config, args)
 ```
 
 ```mermaid

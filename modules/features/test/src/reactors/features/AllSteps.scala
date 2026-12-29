@@ -12,7 +12,6 @@ trait AllSteps
     with ConnectionSteps
     with DeadlineSteps
     with DeterminismSteps
-    with EffectCapabilitySteps
     with EnclaveSteps
     with ExampleSteps
     with FederationSteps
@@ -36,7 +35,6 @@ trait AllSteps
     with PhysicalActionSteps
     with PrecedenceSteps
     with ReactionSteps
-    with SafeDslSteps
     with SupervisionSteps
     with TimerSteps
     with TransportSteps

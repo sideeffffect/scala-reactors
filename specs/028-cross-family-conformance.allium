@@ -87,13 +87,6 @@ config {
 -- A deterministic program, run in fast mode on any family with any number of workers, gives the
 -- reference trace (every executed reaction with its tag and the values it set) and the reference
 -- final tag.
--- The reference is the trace of this runtime's priority order, not of lfc's levels. Relaxed
--- priority edges (004 PriorityEdgeRelaxed) let two reactions of one reactor with separate
--- footprints share a level, so within one tag they can run in another order than in lfc (e.g.
--- WatchdogAction: at the shutdown tag `main.w.reaction_3` runs before `main.reaction_1`). The
--- values set by each reaction and the final tag do not change; the order is still fixed (priority order
--- inside a level), so the trace stays one function of the program. A reaction that must keep its
--- LF place declares the footprint that orders it (Worker's shutdown declares `effects(out)`).
 rule RunMatchesReference {
     when: ProgramRunsFast(family, program, workers)
     requires: not program.timing_dependent

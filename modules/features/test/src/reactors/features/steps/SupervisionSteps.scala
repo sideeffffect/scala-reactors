@@ -2,15 +2,157 @@ package reactors.features.steps
 
 import reactors.*
 import reactors.SupervisionPrograms.*
-import reactors.features.{Steps, World}
-
-import reactors.features.steps.SupervisionStepsPrograms.*
+import reactors.features.Steps
 
 /** Programs of `features/013-supervision` that `SupervisionPrograms` does not have. */
 object SupervisionSteps:
 
-  /** A checked exception of [[CheckedWorker]]. */
-  final class WorkerFailure extends Exception("checked boom")
+  /** Outputs the faults of `sup` on `log`. */
+  private def logFaults[S](sup: Supervisor, log: Output[Vector[Fault]]): Reaction[S] =
+    Reaction[S](on = Vector(sup.faults), effects = Vector(log)) { (s, v) =>
+      (s, log := v.get(sup.faults))
+    }
+
+  private def idle[S](t: TriggerRef): Reaction[S] =
+    Reaction[S](on = Vector(t))((s, _) => (s, Effects.none))
+
+  /** A counting worker without a supervisor. */
+  final class Lone(failAt: Set[Duration]) extends Stateless:
+    val a = Child(SupervisionPrograms.Worker(failAt))
+    override def children = Vector(a)
+
+  /** Primary and backup as in `Controller`, with or without a supervisor that watches the primary's
+    * watchdog. The primary hangs at 30 ms; its watchdog expires at 45 ms. On the expiry the
+    * supervisor switches to the backup, or with `switch = false` resumes the primary.
+    */
+  final class WatchdogHost(supervised: Boolean, watched: Boolean, switch: Boolean = true)
+      extends Stateless:
+    val p = Child(Primary(30.ms, 25.ms, recordLag = false))
+    val b = Child(Backup())
+    val normal = Mode[Rec](initial = true)
+    val degraded = Mode[Rec]()
+    val log = Output[Vector[Fault]]
+    private val sup = Option.when(supervised) {
+      val directive = if switch then Directive.Switch(degraded.reset) else Directive.Resume
+      val base = Strategy.oneForOne.on(FaultKind.WatchdogExpired, directive)
+      Supervisor.named("sup", p.members, if watched then base.watching(p(_.wd)) else base)
+    }
+    val out = Output[Int]
+    override def children = Vector(p, b)
+    override def modes = Vector(normal, degraded)
+    override def supervisors = sup.toVector
+    override def outputs = Vector(log, out)
+    override def reactions = sup.toVector.map(logFaults[S](_, log)) ++ Vector(
+      Reaction[S](on = Vector(p(_.out)), effects = Vector(out), mode = Some(normal)) { (s, v) =>
+        (s, out := v.get(p(_.out)))
+      },
+      Reaction[S](on = Vector(b(_.out)), effects = Vector(out), mode = Some(degraded)) { (s, v) =>
+        (s, out := v.get(b(_.out)))
+      }
+    )
+
+  /** A receiver with a plain 10 ms deadline: on a miss its handler outputs -1. */
+  final class PlainReceiver extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in)))
+        .deadline(10.ms)((s, _) => (s, out := -1))
+    )
+
+  /** `DeadlineHost` with a plain deadline; the receiver is supervised (resume). */
+  final class PlainDeadlineHost extends Stateless:
+    val s = Child(Slow())
+    val r = Child(PlainReceiver())
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), r)
+    val log = Output[Vector[Fault]]
+    override def children = Vector(s, r)
+    override def connections = Vector(s(_.out) ~> r(_.in))
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log)
+    override def reactions = Vector(logFaults[S](sup, log))
+
+  /** `TardyReceiver` without a supervisor. */
+  final class BareReceiver extends Stateless:
+    val in = Input[Int]
+    val t = Timer(Duration.Zero, 50.ms)
+    val k = Child(TardySink())
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def children = Vector(k)
+    override def connections = Vector(in ~> k(_.in))
+    override def reactions = Vector(idle[S](t))
+
+  /** `TardyHost` whose receiver has no supervisor. */
+  final class BareTardyHost(maxwait: Duration) extends Stateless:
+    val s = Child(Slow(), enclave = true)
+    val r = Child(BareReceiver(), enclave = true, maxwait = Some(maxwait))
+    override def children = Vector(s, r)
+    override def connections = Vector(s(_.out) ~> r(_.in))
+
+  /** Sends one message, at 50 ms, from the reaction `send` (its cost: [[Slow.cost]]). `sent` is the
+    * physical time (ns since start) at which the message leaves: the end of the body.
+    */
+  final class OnceSender extends Stateless:
+    val t = Timer(50.ms)
+    val out = Output[Int]
+    val sent = Output[Long]
+    override def timers = Vector(t)
+    override def outputs = Vector(out, sent)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out, sent)) { (s, v) =>
+        (s, (sent := v.physicalNow - v.startTime) ++ (out := 1))
+      }.named("send")
+    )
+
+  /** `TardyReceiver` that records physical times (ns since start): `began` when it begins 50 ms,
+    * `ended` in its shutdown reaction, at its last tag.
+    */
+  final class MarkedReceiver extends Stateless:
+    val in = Input[Int]
+    val t = Timer(Duration.Zero, 50.ms)
+    val k = Child(TardySink())
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), k)
+    val log = Output[Vector[Fault]]
+    val began = Output[Long]
+    val ended = Output[Long]
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def children = Vector(k)
+    override def connections = Vector(in ~> k(_.in))
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log, began, ended)
+    override def reactions = Vector(
+      logFaults[S](sup, log),
+      Reaction[S](on = Vector(t), effects = Vector(began)) { (s, v) =>
+        (s, Effects.when(v.elapsed == 50.ms)(began := v.physicalTime - v.startTime))
+      },
+      Reaction[S](on = Vector(shutdown), effects = Vector(ended)) { (s, v) =>
+        (s, ended := v.physicalTime - v.startTime)
+      }
+    )
+
+  /** A sender enclave with one message (50 ms) and a receiver enclave with `maxwait`. The cost of
+    * `main.s.send` ([[Slow.cost]], waited on the real clock) fixes when the message leaves: after
+    * the receiver began 50 ms (late) or after its last tag (dropped), with a wide margin. Not under
+    * the virtual clock: it does not see the maxwait wake (`Engine.watchdogTimer`).
+    */
+  final class OnceHost(maxwait: Duration) extends Stateless:
+    val s = Child(OnceSender(), enclave = true)
+    val r = Child(MarkedReceiver(), enclave = true, maxwait = Some(maxwait))
+    override def children = Vector(s, r)
+    override def connections = Vector(s(_.out) ~> r(_.in))
+
+  /** Supervises `a` twice and a grandchild. */
+  final class Bad extends Stateless:
+    val a = Child(SupervisionPrograms.Worker(Set.empty))
+    val x = Child(Team(Strategy.oneForOne, Set.empty, Set.empty))
+    val s1 = Supervisor(a)
+    val s2 = Supervisor(a, x(_.a))
+    override def children = Vector(a, x)
+    override def supervisors = Vector(s1, s2)
 
   private val ScopeR = """(one-for-one|one-for-all|rest-for-one)""".r
   private val DefaultR = """default (resume|restart|stop|escalate)""".r
@@ -58,7 +200,7 @@ object SupervisionSteps:
     Iterator.iterate(t)(_.getCause).takeWhile(_ != null).map(_.toString).mkString(" / ")
 
 /** Steps of `features/013-supervision`. */
-trait SupervisionSteps extends World:
+trait SupervisionSteps extends VirtualClockSteps:
   import SupervisionSteps.*
 
   private var teamStrategy = Strategy()
@@ -80,6 +222,9 @@ trait SupervisionSteps extends World:
 
   private def ints(port: String): Vector[(Tag, Int)] =
     run.valuesOf(port).map((t, v) => t -> v.asInstanceOf[Int])
+
+  private def longs(port: String): Vector[Long] =
+    run.valuesOf(port).map(_._2.asInstanceOf[Long])
 
   private def faultsOf(port: String): Vector[(Tag, Vector[Fault])] =
     run.valuesOf(port).map((t, v) => t -> v.asInstanceOf[Vector[Fault]])
@@ -105,16 +250,6 @@ trait SupervisionSteps extends World:
     outer = Some(strategy(s))
     useTeam()
   }
-
-  Given(
-    """a counting worker "a" without a supervisor whose reaction declares a checked exception"""
-  ) { () =>
-    program = Some(() => CheckedLone())
-  }
-
-  Given(
-    """a counting worker "a" under a supervisor whose reaction declares and throws a checked exception at {duration}"""
-  ) { (d: Duration) => program = Some(() => CheckedTeam(Set(d))) }
 
   Given("""a counting worker "a" without a supervisor that throws at {duration}""") {
     (d: Duration) => program = Some(() => Lone(Set(d)))
@@ -148,23 +283,32 @@ trait SupervisionSteps extends World:
 
   Given(
     """a sender that blocks {int} ms at 50 ms and a supervised receiver with a 10 ms deadline fault"""
-  ) { (block: Int) => program = Some(() => DeadlineHost(block.toLong)) }
+  ) { (block: Int) =>
+    bodyCost = Slow.cost(block.ms)
+    program = Some(() => DeadlineHost())
+  }
 
   Given(
     """a sender that blocks {int} ms at 50 ms and a supervised receiver with a plain 10 ms deadline"""
-  ) { (block: Int) => program = Some(() => PlainDeadlineHost(block.toLong)) }
+  ) { (block: Int) =>
+    bodyCost = Slow.cost(block.ms)
+    program = Some(() => PlainDeadlineHost())
+  }
 
   Given(
-    """a sender enclave that holds its only message, at 50 ms, until the receiver enclave, with maxwait {duration}, has shut down; the sink is supervised"""
-  ) { (mw: Duration) => program = Some(() => ShutdownGatedHost(mw)) }
-
-  Given(
-    """a sender enclave that holds its only message, at 50 ms, until the receiver enclave, with maxwait {duration}, has begun 50 ms; the sink is supervised"""
-  ) { (mw: Duration) => program = Some(() => GatedTardyHost(mw)) }
+    """a sender enclave that sends only at 50 ms, in a body that takes {int} ms, and a receiver enclave with maxwait {duration}; the sink is supervised"""
+  ) { (block: Int, mw: Duration) =>
+    bodyCost = Slow.cost(block.ms)
+    programBodyTime = BodyTime.Virtual(bodyCost)
+    program = Some(() => OnceHost(mw))
+  }
 
   Given(
     """a sender enclave that blocks {int} ms at 50 ms and a receiver enclave with maxwait {duration} whose sink is not supervised"""
-  ) { (block: Int, mw: Duration) => program = Some(() => BareTardyHost(block.toLong, mw)) }
+  ) { (block: Int, mw: Duration) =>
+    bodyCost = Slow.cost(block.ms)
+    program = Some(() => BareTardyHost(mw))
+  }
 
   Given(
     """a pool that creates a worker every 10 ms, deletes its declared child at 10 ms and throws at {duration}"""
@@ -208,23 +352,6 @@ trait SupervisionSteps extends World:
   ) { (t: String, w: String) =>
     val f = Fault.Escalated("main.team", "main.team.sup", crash(s"main.team.$w"))
     Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "outer faults")
-  }
-
-  Then("""the run is rejected before any reaction runs, with an error that mentions {string}""") {
-    (s: String) =>
-      Steps.check(result.isEmpty, s"the run succeeded: ${result.map(_.finalTag)}")
-      val text = failure.fold("")(errorText)
-      Steps.check(text.contains(s), s"error does not mention '$s': $text")
-  }
-
-  Then(
-    """the supervisor receives only a crash of worker "a" at {string} that mentions {string}"""
-  ) { (t: String, m: String) =>
-    faultsOf("main.log") match
-      case Vector((at, Vector(Fault.Crashed("main.a", "main.a.reaction_1", msg))))
-          if at == tag(t) && msg.contains(m) =>
-        ()
-      case other => Steps.check(false, s"faults: $other")
   }
 
   Then("""the run fails because of an unhandled fault that mentions {string}""") { (s: String) =>
@@ -299,7 +426,7 @@ trait SupervisionSteps extends World:
   Then(
     """the miss at 50 ms is a deadline fault at 50 ms microstep 1, the body did not run then, and each tick either ran or missed"""
   ) { () =>
-    // Real time: the tick at 50 ms is 25 ms late. Under CPU load other ticks may miss too.
+    // The tick at 50 ms is 25 ms late (the cost of the sender at 50 ms).
     val log = faultsOf("main.log")
     val faults = log.flatMap(_._2)
     Steps.check(log.map(_._1).contains(Tag(50000000L, 1)), s"log: $log")
@@ -325,11 +452,12 @@ trait SupervisionSteps extends World:
     """the message of 50 ms is a tardy fault of the sink at the tag of its late delivery, where the sink processes it"""
   ) { () =>
     val at50 = Tag(50000000L, 0)
-    Steps.equal(run.valuesOf("main.s.gated"), Vector(at50 -> true), "the gate opened")
-    Steps.equal(
-      run.valuesOf("main.r.waited"),
-      Vector(Tag(100000000L, 0) -> true),
-      "the message was posted"
+    failure.foreach(e => throw AssertionError(s"the run failed: $e", e))
+    val sent = longs("main.s.sent")
+    val began = longs("main.r.began")
+    Steps.check(
+      sent.size == 1 && began.size == 1 && sent.head > began.head,
+      s"the message did not leave after the receiver began 50 ms: sent $sent, began $began"
     )
     val log = faultsOf("main.r.log")
     val faults = log.flatMap(_._2)
@@ -352,10 +480,40 @@ trait SupervisionSteps extends World:
   Then(
     """the message of 50 ms was sent after the receiver's last tag and is dropped without a fault"""
   ) { () =>
-    val at50 = Tag(50000000L, 0)
-    Steps.equal(run.valuesOf("main.s.gated"), Vector(at50 -> true), "the receiver shut down first")
+    failure.foreach(e => throw AssertionError(s"the run failed: $e", e))
+    val sent = longs("main.s.sent")
+    val ended = longs("main.r.ended")
+    Steps.check(
+      sent.size == 1 && ended.size == 1 && sent.head > ended.head,
+      s"the message did not leave after the receiver's last tag: sent $sent, ended $ended"
+    )
     Steps.equal(run.valuesOf("main.r.k.out"), Vector.empty, "sink outputs")
     Steps.equal(faultsOf("main.r.log"), Vector.empty, "faults of the receiver")
+  }
+
+  Then("""the tardy fault of the sink is at {string}""") { (t: String) =>
+    val faults = faultsOf("main.r.log").flatMap(_._2)
+    Steps.equal(faults.collect { case f: Fault.Tardy => f.actual }, Vector(tag(t)), s"$faults")
+  }
+
+  Then(
+    """the messages of 50 ms and 100 ms reach the unsupervised sink late, at {string}, and no fault is raised"""
+  ) { (ts: String) =>
+    failure.foreach(e => throw AssertionError(s"the run failed: $e", e))
+    val late = ts.split(";").toVector.map(_.trim).filter(_.nonEmpty).map(tag)
+    val sent = run.valuesOf("main.s.out").map(_._1)
+    val got = run.valuesOf("main.r.k.out").map(_._1)
+    val clue = s"sent at $sent, sink got at $got"
+    // The i-th value the sink gets is the i-th sent (one connection, in order).
+    Steps.check(got.size <= sent.size, clue)
+    val pairs = sent.zip(got)
+    Steps.equal(
+      pairs.collect { case (s, g) if Ordering[Tag].lt(s, g) => (s, g) },
+      Vector(Tag(50000000L, 0), Tag(100000000L, 0)).zip(late),
+      s"late deliveries (intended, actual): $clue"
+    )
+    val faults = run.trace.flatMap(_.writes).filter(_._2.isInstanceOf[Fault])
+    Steps.equal(faults, Vector.empty, "fault writes in the trace")
   }
 
   Then("""the unsupervised sink counts every value it gets, in order, and nothing fails""") { () =>
@@ -384,7 +542,7 @@ trait SupervisionSteps extends World:
       case Some(e: AssemblyError) => e.errors
       case other                  =>
         try
-          Assembly.of(mainReactor())
+          val _ = Assembly.of(program.get())
           Vector(s"no assembly error, run: $other")
         catch case e: AssemblyError => e.errors
     Steps.check(errs.exists(_.contains(a)), s"no '$a' in $errs")

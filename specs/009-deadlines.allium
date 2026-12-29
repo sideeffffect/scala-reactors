@@ -8,8 +8,8 @@
 -- (raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md); LF tests DeadlineZero.lf,
 -- DeadlineAnytime.lf, DeadlineUpdateDecrease.lf.
 -- Implementation: modules/core/src/reactors/Model.scala `Reaction.deadline`, `deadlineHint`,
--- `deadlineFault`; Engine.scala `Scheduler.runOne`, `Ctx.checkDeadline`, `Ctx.updateDeadline`;
--- Context.scala `checkDeadline`, `updateDeadline`, `sleep`, `physicalNow`; Assembly.scala
+-- `deadlineFault`; Engine.scala `Scheduler.runOne`, `deadlineOf`, `BodyTime.Virtual`;
+-- Context.scala `View.deadlineMissed`, `View.physicalNow`, `Effects.updateDeadline`; Assembly.scala
 -- `inferDeadlines`, `ReactionInfo.inferredDeadline`.
 -- `deadlineFault` (a violation becomes a fault for a supervisor) belongs to 013-supervision.
 --
@@ -24,7 +24,11 @@
 -- order decides. (2) In a program with mutations (012), priority orders only the reactions of one
 -- level: there is no upstream semantics for both. A batch is the run of the priority order with the
 -- level of its head, so several workers run only independent reactions (as GEDF_NP runs only heads
--- of the current level).
+-- of the current level). (3) Bodies are pure (Scala DSL): a body cannot sleep (LF `lf_sleep`); its
+-- run time is a property of the platform (`BodyTime.Virtual` gives it a cost under a virtual
+-- clock), and `physicalNow` during the body is its start plus that cost. `lf_check_deadline` is
+-- `View.deadlineMissed`; with `invoke` the body calls the handler's function itself.
+-- `lf_update_deadline` is an effect: it applies when the body returns (see DeadlineUpdated).
 
 ------------------------------------------------------------
 -- Entities and Variants
@@ -88,7 +92,9 @@ rule ReactionBodyRuns {
 
 -- LF `lf_check_deadline(self, invoke)`: during the body, at physical time T, the deadline is
 -- violated if T - t > deadline (strict, no special case for 0). With `invoke`, the handler runs at
--- once, inside the body; the body then goes on. The call returns whether it is violated.
+-- once, inside the body; the body then goes on. The call returns whether it is violated. Scala DSL:
+-- `View.deadlineMissed` (T is the start of the body plus its run time); with `invoke` the body
+-- calls the handler's function and goes on with its result.
 rule DeadlineCheckedInBody {
     when: ReactionChecksDeadline(reaction, tag_time, physical_time, invoke)
     requires: reaction.deadline != null
@@ -98,7 +104,9 @@ rule DeadlineCheckedInBody {
 }
 
 -- LF `lf_update_deadline(self, d)`: the running reaction has deadline d from now on, at later tags
--- too. Inferred deadlines do not change (reactor-c changes `reaction->deadline` only).
+-- too. Inferred deadlines do not change (reactor-c changes `reaction->deadline` only). Scala DSL
+-- (deviation 3): `Effects.updateDeadline(d)` applies when the body returns, so it holds from the
+-- next run on; a body that checks after its update compares with d itself.
 rule DeadlineUpdated {
     when: ReactionUpdatesDeadline(reaction, deadline)
     ensures: reaction.deadline = deadline
@@ -117,7 +125,8 @@ rule DeadlinePassesUpstream {
 
 -- Deadline priority: of two reactions triggered at one tag, the one with the shorter inferred
 -- deadline starts first; no deadline counts as infinite. With one worker the bodies run in this
--- order; side effects outside the model (a shared counter, physical time) show it.
+-- order, and the trace lists the reactions of a tag in this order (bodies are pure: the C global
+-- counter of the LF tests has no equivalent).
 rule DeadlinePriority {
     when: ReactionsTriggered(first, second, tag_time)
     requires: first.inferred_deadline != null
@@ -156,7 +165,7 @@ invariant InferredNotLonger {
 }
 
 -- When the runtime keeps up with physical time (zero lag, as under a virtual clock while no body
--- sleeps), no deadline handler runs, whatever the positive deadline.
+-- has a cost), no deadline handler runs, whatever the positive deadline.
 invariant NeverLateWithoutLag {
     for s in ReactionStarts:
         s.reaction.deadline != null and s.reaction.deadline > 0.seconds

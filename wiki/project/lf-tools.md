@@ -116,12 +116,27 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - `target Scala`; other targets are **rejected** (owner decision).
 - Types and target code are Scala. Parameters become `val` constructor parameters.
   `time` maps to `Duration`; time literals map to `100.ms`, `1.sec`.
-- Reaction bodies are imperative Scala with helpers `tag`, `startTime`, `elapsed`,
-  `requestStop()`, `setMode(m)` (the generator rewrites it to `m.reset.set()`); ports use `x.get`, `y.set(v)`; state uses `n.get`, `n.set(v)`.
-- `@pure` on a reaction makes the body a pure function `View => Effects`.
-- Declarations use named builders (`outputNamed[Int]("y", "Int")`) that keep the LF name and
-  type text, and `lfSource(...)` records LF expressions (parameter references, widths, delays),
-  so the exporter can reproduce the LF.
+- Reaction bodies are **pure lambdas** `(s, v) => (newState, effects)` (functional DSL,
+  2026-12-29): `s` is the state record (`s.n`, `s.withN(x)`), `v` the `View` (`v.get(in)`,
+  `v(in)`, `v.present(p)`, `v.elapsed`); effects are values (`out := x`, `a.scheduled(x, d)`,
+  `w.started()`, `M.reset.effect`, `Effects.stop`, `Effects.when(c)(e)`, `e1 ++ e2`). An unused
+  parameter is `_` (`-Wunused:all`). A child port is `c.reactor.p` (bank: `b(i).p`). A mutation
+  body returns `(newState, Mutation[...])`. A body cannot read its own writes. `@pure` is no
+  longer needed (every body is pure) and the generator ignores it. An empty body `{= =}`
+  (reaction, deadline or tardy handler) generates the identity `(s, _) => (s,
+  reactors.Effects.none)`; an empty mutation body `(s, _) => (s, reactors.Mutation.unit)` (feature
+  023 `EmptyBodyIsIdentity`, example `generator/EmptyBody.lf`, 2026-12-29). Before, `{ }` was
+  emitted and did not type-check. An empty watchdog handler still generates no handler.
+- Generated code: per LF class `X`, `object X { type Shape[S] = Rec { val n: Int; def withN(v:
+  Int): S }; trait Body { type S <: X.Shape[S] ... } }`; elements are `val`s built with
+  `reactors.Input.named`, `reactors.Timer.named`, ... and listed in overridden members
+  (`override def reactions = super.reactions ++ Vector(...)`); `initial` is
+  `reactors.Rec.of[S](n = (0: Int), ...)` over the whole inheritance chain. Bodies are
+  `reactors.Body.Pure[S]({code}, "raw LF text")`. Export metadata (LF expressions of parameters,
+  widths, delays, state declarations) is `lfSources` maps and `lfExtras`
+  (`LfExtra.Param/State/Source/Method/Preamble`), so the exporter can reproduce the LF.
+- `LfExporter.body` keeps the code text as written: a lambda head may follow `{=` on the first
+  line, so moving the text to a new line (the old trick) breaks `Code.normalize` equality.
 - **Classes as traits** (2026-12-02): each LF class `X` becomes `class X(all params) extends
   Reactor, X.Body` plus `object X { trait Body extends Reactor, <bases>.Body }`. The trait holds
   the members; own parameters are abstract `val`s in the trait. So LF inheritance, including
@@ -135,17 +150,25 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - **Banks:** the member lambda's parameter is `bank_index` (the member index, as in C target
   code); an LF parameter reference `bank_index` in an argument means the **parent's** parameter
   and is generated as `this.bank_index`. The lambda parameter is `_` when unused (`-Werror`).
-- `watchdog w(t) -> a {= h =}` → `val w = watchdogNamed("w", t, a) { h }`, emitted after
-  actions; reaction bodies use `w.start()`, `w.stop()`.
-- `@enclave c = new R()` → `enclaveNamed("c", R())`; on a bank, `enclaveBankNamed`. The
-  elaborator (`addChild`/`addBank` with `enclave`) and the exporter (`Attribute("enclave")` when
-  `isEnclave`) handle it too.
+- `watchdog w(t) -> a {= h =}` → `val w = reactors.Watchdog.named("w", t, Vector(a))`, with
+  `.withHandler(reactors.Body.Pure[S]({ h }, ...))` when `h` is not empty; emitted after actions
+  and listed in `override def watchdogs`. Reaction bodies return the effects `w.started()` and
+  `w.stopped`.
+- `@enclave c = new R()` → `val c = reactors.Child.named("c", R(), enclave = true)`; on a bank
+  `reactors.Bank.named("c", n, enclave = true)(_ => R())`. The elaborator and the
+  exporter (`Attribute("enclave")` for a child with `enclave = true`) handle it too.
 - Own extensions for supervision (2026-12-06, `SupervisionLf`): `@supervise(...)` on a
-  `logical action sup: Vector<Fault>` → `superviseNamed("sup", Vector(...), Strategy(...)).faults`;
-  `@deadline_fault` on a reaction → `.deadlineFault(d)`; `@maxwait(d)` with `@enclave` →
-  `enclaveNamed(..., Some(d))`. Elaborator, validator and exporter handle all three. Multi-line
+  `logical action sup: Vector<Fault>` → `val sup_supervisor = reactors.Supervisor.named("sup",
+  children, reactors.Strategy(...))` and `val sup = sup_supervisor.faults`, listed in
+  `override def supervisors`; `@deadline_fault` on a reaction → `.deadlineFault(d)`; `@maxwait(d)`
+  with `@enclave` → `reactors.Child.named(..., enclave = true, maxwait = Some(Duration.nanos(..)))`. Elaborator, validator and exporter handle all three. Multi-line
   code is exported with a leading newline (`LfExporter.body`), or `Code.normalize` flattens it.
   See [Deterministic Supervision](deterministic-supervision.md).
+- `@wcet(5 ms)` / `@wcet(param)` on a reaction (2026-12-29, feature 023): execution time as a
+  platform cost (pure bodies cannot sleep). `.withLfSource("wcet", src)` on the reaction and
+  `cost(main)` in the main object; the generated `main` runs with `BodyTime.Virtual(cost(p))`.
+  The elaborator and the exporter ignore it (open: export `@wcet` from `lfSources`). See
+  [Migration Guide](functional-dsl-migration.md), "`sleep` replacement".
 - An LF parameter must not be named like a `Reactor` member (`name`, `parent`, ...): error.
 - `Options.packageOf` maps an LF file to its Scala package; imports then refer to that package.
   The conformance suite uses one package per LF file, so test files can reuse class names.
@@ -181,19 +204,22 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 ### Federations (2026-12-06)
 
 - `federated reactor X at host { ... }` → `class X extends Federation(Coordination.Y, Host(..)),
-  X.Body` and `trait Body extends Federation` (it calls the protected `federateNamed`/`link`).
+  X.Body` and `trait Body extends Federation` (its members are `reactors.Federate.named(...)`
+  values and `reactors.Federation.link(...)` connections).
   `Y` from the target property `coordination` (default centralized, as LF, since 2026-12-07;
   decentralized before).
-- `@maxwait(d) a = new A() at user@addr:port;` → `federateNamed("a", A(), Host("addr", port),
-  Some(d))`; `@maxwait(forever)` or none → `None`. The user part of a host is ignored; IPv6 in
+- `@maxwait(d) a = new A() at user@addr:port;` → `reactors.Federate.named("a", A(),
+  Host("addr", port), Some(d))`; `@maxwait(forever)` or none → `None`. The user part of a host is ignored; IPv6 in
   brackets. LF grammar: `at host` needs `;` (`('at' host ';') | ';'?`), both parsers follow it.
-- `@absent_after(d) a.out -> b.in after t` → `link(a.out(_.out), b.in(_.in), Some(t),
-  absentAfter = d)`; `a.out ~> b.in after t` → `linkPhysical(..., Some(t))` (the receiver tags
+- `@absent_after(d) a.out -> b.in after t` → `reactors.Federation.link(a.out(_.out), b.in(_.in),
+  Some(t), absentAfter = d)`; `a.out ~> b.in after t` → `reactors.Federation.linkPhysical(...,
+  Some(t))` (the receiver tags
   the value with its physical time + t). `@absent_after` on `~>` is an error (no effect). Values
   need a given `Codec` (compile error otherwise): it is upstream `serializer "native"` (and
   `custom`); `proto`/`ros2` are errors.
-- `reaction(..) {= =} tardy {= =}` → `.tardy { }` after the body (and after a deadline).
-  `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream backward compatibility): `h` → `.tardy { h }`;
+- `reaction(..) {= b =} tardy {= h =}` → `.withTardy(reactors.Body.Pure[S]({ h }, ...))` after
+  the body (and after a deadline); `h` is a pure lambda `(s, v) => ...` like every body (D3).
+  `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream backward compatibility): `h` → the tardy handler;
   `v` is the `absentAfter` of a link into a port the reaction reads, when the link has no
   `@absent_after` (or `@absent_after(0)`) and coordination is decentralized: the max over the
   reactions of the federate and of the children the port feeds (upstream
@@ -212,7 +238,7 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   `Elaborator.onUnhandledFaultOf(i, federate)` parses it (shared by validator, elaborator and
   generator); outside a federated reactor it is an error, an unknown value or a non-string is
   "unknown policy". The generator adds `onUnhandledFault = OnUnhandledFault.FailFederate` to
-  `federateNamed`; the exporter writes the attribute only for `FailFederate` (the default is
+  `reactors.Federate.named`; the exporter writes the attribute only for `FailFederate` (the default is
   left out, as default arguments are). Before, the exporter dropped the policy silently. Name
   and value style follow `@supervise` (snake case: `scope = "one_for_all"`).
 - PR #4 alignment (done after the merge): `Elaborator.maxwaitOf(i, federate)` reads `@maxwait`
@@ -327,8 +353,8 @@ Upstream sources: `LFValidator` (`checkReactor`, `checkParameter`, `checkImport`
 
 - `lfc` compatibility: the Scala target is not upstream; LF tools from lf-lang reject it.
 - Mutations work since
-  2026-12-06: `mutation(...) {= v => ... =}` generates `mutation(...) { v => ... }`, whose body
-  returns a `Mutation`. The exporter writes `mutation` back, the elaborator gives the validator a
+  2026-12-06. Since 2026-12-29 `mutation(...) {= (s, v) => ... =}` generates
+  `Body.Mutate[S]`, whose body returns `(S, Mutation[?])`. The exporter writes `mutation` back, the elaborator gives the validator a
   mutation (so L7 loops are found), and the "TypeScript only" warning is gone for `target Scala`
   ([Mutations in the Scala Runtime](../reactors/mutations.md)).
 - Federations run since 2026-12-06: see [Federation Implementation](federation-implementation.md).

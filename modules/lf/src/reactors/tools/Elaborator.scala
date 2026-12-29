@@ -3,7 +3,7 @@ package reactors.tools
 import reactors.*
 import reactors.lf as ast
 
-import scala.collection.mutable
+import scala.collection.immutable.VectorMap
 
 /** Values of LF parameters during elaboration. */
 enum Value:
@@ -17,104 +17,64 @@ enum Value:
   case CodeV(code: String)
   case ListV(items: Vector[Value])
 
-/** A reactor built from an LF class at run time. Reaction bodies are empty: the result has the
-  * structure of the program (ports, connections, reactions, modes) for analysis and diagrams.
+/** The elements of a [[DynReactor]] by LF name, in declaration order. Elaboration builds it in
+  * steps (modes, children, ports, ...); each step returns a new value.
   */
-final class DynReactor(cls: ClassRef, val params: Map[String, Value]) extends Reactor:
+final case class DynParts(
+    ports: VectorMap[String, PortDecl[Any]] = VectorMap.empty,
+    timers: VectorMap[String, Timer] = VectorMap.empty,
+    actions: VectorMap[String, Action[Any]] = VectorMap.empty,
+    watchdogs: VectorMap[String, Watchdog] = VectorMap.empty,
+    supervisors: VectorMap[String, Supervisor] = VectorMap.empty,
+    modes: VectorMap[String, Mode[Rec]] = VectorMap.empty,
+    children: VectorMap[String, Child[DynReactor]] = VectorMap.empty,
+    connections: Vector[Connection] = Vector.empty,
+    reactions: Vector[Reaction[Rec]] = Vector.empty
+):
+  /** An action or the faults action of a supervisor, by name. */
+  def action(n: String): Option[Action[?]] = actions.get(n).orElse(supervisors.get(n).map(_.faults))
+  def hasAction(n: String): Boolean = actions.contains(n) || supervisors.contains(n)
+
+/** A reactor built from an LF class at run time. Reaction bodies do nothing: the result has the
+  * structure of the program (ports, connections, reactions, modes) for analysis and diagrams.
+  * `mkReactions` gets this reactor: reactions refer to its `startup`, `shutdown` and `reset`.
+  */
+final class DynReactor(
+    cls: ClassRef,
+    val params: Map[String, Value],
+    base: DynParts,
+    mkReactions: DynReactor => Vector[Reaction[Rec]]
+) extends Stateless:
   override def className: String = cls.name
-  val ports = mutable.LinkedHashMap.empty[String, PortSet[?] & Element]
-  val timers = mutable.LinkedHashMap.empty[String, Timer]
-  val actions = mutable.LinkedHashMap.empty[String, Action[?]]
-  val watchdogs = mutable.LinkedHashMap.empty[String, Watchdog]
-  val modes = mutable.LinkedHashMap.empty[String, Mode]
-  val children = mutable.LinkedHashMap.empty[String, Either[DynReactor, Bank[DynReactor]]]
+  lazy val parts: DynParts = base.copy(reactions = mkReactions(this))
+  override def inputs: Vector[PortDecl[?]] = parts.ports.values.filter(_.isInput).toVector
+  override def outputs: Vector[PortDecl[?]] = parts.ports.values.filterNot(_.isInput).toVector
+  override def timers: Vector[Timer] = parts.timers.values.toVector
+  override def actions: Vector[Action[?]] = parts.actions.values.toVector
+  override def watchdogs: Vector[Watchdog] = parts.watchdogs.values.toVector
+  override def modes: Vector[Mode[Rec]] = parts.modes.values.toVector
+  override def children: Vector[Child[Reactor]] = parts.children.values.toVector
+  override def connections: Vector[Connection] = parts.connections
+  override def reactions: Vector[Reaction[Rec]] = parts.reactions
+  override def supervisors: Vector[Supervisor] = parts.supervisors.values.toVector
 
-  def addPort(name: String, tpe: String, isInput: Boolean, width: Option[Int]): Unit =
-    val p: PortSet[?] & Element = width match
-      case Some(w) => multiportNamed[Any](name, tpe, isInput, w, w.toString)
-      case None    => if isInput then inputNamed[Any](name, tpe) else outputNamed[Any](name, tpe)
-    ports(name) = p
+  /** A port of this reactor by LF name. */
+  def port(n: String): Option[PortDecl[Any]] = base.ports.get(n)
 
-  def addTimer(name: String, offset: Duration, period: Option[Duration]): Unit =
-    timers(name) = timerNamed(name, offset, period)
+object DynReactor:
+  def builtin(r: Reactor, k: ast.Trigger): Builtin = k match
+    case ast.Trigger.Shutdown => r.shutdown
+    case ast.Trigger.Reset    => r.reset
+    case _                    => r.startup
 
-  def addAction(
-      name: String,
-      physical: Boolean,
-      minDelay: Duration,
-      minSpacing: Option[Duration],
-      policy: Policy,
-      tpe: String
-  ): Unit = actions(name) = actionNamed[Any](name, physical, minDelay, minSpacing, policy, tpe)
-
-  def addWatchdog(name: String, timeout: Duration, effects: Vector[EffectRef], code: String): Unit =
-    watchdogs(name) = watchdogWith(name, timeout, effects, Body.Imperative(_ => (), code))
-
-  def addSupervisor(name: String, children: Vector[Reactor], strategy: Strategy): Unit =
-    actions(name) = superviseNamed(name, children, strategy).faults
-
-  def addState(name: String, tpe: String, init: String, reset: Boolean): Unit =
-    val _ = stateNamed[Any](name, () => (), reset, tpe, init)
-
-  def addMode(name: String, initial: Boolean): Unit = modes(name) = modeNamed(name, initial)
-
-  def addChild(
-      name: String,
-      r: DynReactor,
-      enclave: Boolean,
-      maxwait: Option[Duration] = None
-  ): Unit =
-    children(name) = Left(if enclave then enclaveNamed(name, r, maxwait) else childNamed(name, r))
-
-  def addBank(name: String, width: Int, enclave: Boolean, maxwait: Option[Duration] = None)(
-      make: Int => DynReactor
-  ): Unit =
-    children(name) = Right(
-      if enclave then enclaveBankNamed(name, width, maxwait)(make)
-      else bankNamed(name, width)(make)
-    )
-
-  def addConnection(
-      l: Vector[PortSet[?]],
-      r: Vector[PortSet[?]],
-      iterated: Boolean,
-      after: Option[Duration],
-      physical: Boolean
-  ): Connection =
-    connectDynamic(l, r, iterated, after, physical)
-
-  def addReaction(
-      label: Option[String],
-      t: Vector[TriggerRef],
-      s: Vector[SourceRef],
-      e: Vector[EffectRef],
-      deadline: Option[Duration],
-      code: String,
-      mutation: Boolean = false,
-      deadlineFault: Boolean = false
-  ): Unit =
-    val body =
-      if mutation then Body.Mutate(_ => (), code)
-      else if code.isEmpty then Body.Empty
-      else Body.Imperative(_ => (), code)
-    val r = addReaction(label, t, s, e, body)
-    deadline.foreach(d =>
-      if deadlineFault then r.deadlineFault(d) else r.setDeadline(Deadline(d, None))
-    )
-
-  def within(m: Option[Mode])(body: => Unit): Unit = m match
-    case Some(x) => inMode(x)(body)
-    case None    => body
-
-  def builtin(k: ast.Trigger): Builtin = k match
-    case ast.Trigger.Shutdown => shutdown
-    case ast.Trigger.Reset    => reset
-    case _                    => startup
-
-/** Builds runtime structure from LF classes. Collects diagnostics instead of failing early. */
-final class Elaborator(prog: LfProgram):
+/** Builds runtime structure from LF classes. Collects diagnostics instead of failing early. The
+  * diagnostics builder and the connection sites are local to one elaboration (a tool, not the
+  * model): the reactors it returns are immutable. Private to `tools`: others use the pure functions
+  * of the companion ([[Elaborator.linearize]], [[Elaborator.instantiate]],
+  * [[Elaborator.assemble]]), which return the result with its diagnostics.
+  */
+private[tools] final class Elaborator(prog: LfProgram):
   private val diags = Vector.newBuilder[Diagnostic]
-  private var depth = 0
   private val sites = java.util.IdentityHashMap[Connection, (String, ast.Pos)]()
 
   def diagnostics: Vector[Diagnostic] = diags.result()
@@ -188,16 +148,23 @@ final class Elaborator(prog: LfProgram):
             Vector.empty
       } :+ c
 
-  /** Instantiates a class with argument values. */
-  def instantiate(c: ClassRef, args: Map[String, Value], bankIndex: Option[Int]): DynReactor =
-    depth += 1
-    if depth > 64 then
-      depth -= 1
+  /** Instantiates a class with argument values; `depth` is its nesting depth (0 at the top). */
+  def instantiate(
+      c: ClassRef,
+      args: Map[String, Value],
+      bankIndex: Option[Int],
+      depth: Int = 0
+  ): DynReactor =
+    if depth >= 64 then
       throw AssemblyError(Vector(s"instantiation too deep at ${c.name}: recursive reactor?"))
-    try build(c, args, bankIndex)
-    finally depth -= 1
+    build(c, args, bankIndex, depth)
 
-  private def build(c: ClassRef, args: Map[String, Value], bankIndex: Option[Int]): DynReactor =
+  private def build(
+      c: ClassRef,
+      args: Map[String, Value],
+      bankIndex: Option[Int],
+      depth: Int
+  ): DynReactor =
     val chain = linearize(c, c.file)
     val params = chain.flatMap(_.cls.params)
     val defaults = params.foldLeft(Map.empty[String, Value]) { (env, p) =>
@@ -208,7 +175,6 @@ final class Elaborator(prog: LfProgram):
     }
     val env0 = defaults ++ args
     val env = bankIndex.fold(env0)(i => env0 + ("bank_index" -> Value.IntV(i)))
-    val r = DynReactor(c, env)
     // Members with their mode, in source order, bases first.
     val members: Vector[(ClassRef, Option[String], ast.Member)] = chain.flatMap { k =>
       k.cls.members.toVector.flatMap {
@@ -217,43 +183,47 @@ final class Elaborator(prog: LfProgram):
         case x => Vector((k, None, x))
       }
     }
-    def modeOf(n: Option[String]): Option[Mode] = n.flatMap(r.modes.get)
-    members.foreach {
-      case (_, _, m: ast.Mode) => r.addMode(m.name.getOrElse(""), m.initial)
-      case _                   => ()
-    }
-    members.foreach {
-      case (k, mn, i: ast.Instantiation) =>
-        r.within(modeOf(mn))(instance(r, k, i, env))
-      case _ => ()
-    }
-    members.foreach {
-      case (k, _, p: ast.Input) =>
-        r.addPort(
-          p.name,
-          typeName(p.tpe),
-          isInput = true,
-          p.width.map(width(_, r, env, k.file, p.pos))
+    val p0 = DynParts(modes = VectorMap.from(members.collect { case (_, _, m: ast.Mode) =>
+      val n = m.name.getOrElse("")
+      n -> Mode.named[Rec](n, m.initial)
+    }))
+    def modeOf(p: DynParts, n: Option[String]): Option[Mode[?]] = n.flatMap(p.modes.get)
+    val p1 = members.foldLeft(p0) {
+      case (p, (k, mn, i: ast.Instantiation)) =>
+        instance(p, k, i, env, modeOf(p, mn), depth).fold(p)(ch =>
+          p.copy(children = p.children + (i.name -> ch))
         )
-      case (k, _, p: ast.Output) =>
-        r.addPort(
-          p.name,
-          typeName(p.tpe),
-          isInput = false,
-          p.width.map(width(_, r, env, k.file, p.pos))
-        )
-      case _ => ()
+      case (p, _) => p
     }
-    members.foreach {
-      case (k, mn, t: ast.Timer) =>
-        r.within(modeOf(mn)) {
-          r.addTimer(
-            t.name,
-            t.offset.fold(Duration.Zero)(time(_, env, k.file, t.pos)),
-            t.period.map(time(_, env, k.file, t.pos)).filterNot(_.isZero)
-          )
-        }
-      case (k, mn, a: ast.Action) if !a.attributes.exists(_.name == SupervisionLf.name) =>
+    def port(
+        p: DynParts,
+        name: String,
+        t: Option[ast.Type],
+        isInput: Boolean,
+        w: Option[ast.WidthSpec],
+        f: String,
+        pos: ast.Pos
+    ): DynParts =
+      val tn = typeName(t)
+      val decl: PortDecl[Any] = w.map(width(_, p, env, f, pos)) match
+        case Some(n) => MultiPort.named[Any](name, tn, isInput, n, n.toString)
+        case None    => if isInput then Input.named[Any](name, tn) else Output.named[Any](name, tn)
+      p.copy(ports = p.ports + (name -> decl))
+    val p2 = members.foldLeft(p1) {
+      case (p, (k, _, x: ast.Input))  => port(p, x.name, x.tpe, true, x.width, k.file, x.pos)
+      case (p, (k, _, x: ast.Output)) => port(p, x.name, x.tpe, false, x.width, k.file, x.pos)
+      case (p, _)                     => p
+    }
+    val p3 = members.foldLeft(p2) {
+      case (p, (k, mn, t: ast.Timer)) =>
+        val tm = Timer.named(
+          t.name,
+          t.offset.fold(Duration.Zero)(time(_, env, k.file, t.pos)),
+          t.period.map(time(_, env, k.file, t.pos)).filterNot(_.isZero),
+          modeOf(p, mn)
+        )
+        p.copy(timers = p.timers + (t.name -> tm))
+      case (p, (k, mn, a: ast.Action)) if !a.attributes.exists(_.name == SupervisionLf.name) =>
         val policy = a.policy.map(_.stripPrefix("\"").stripSuffix("\"")) match
           case None | Some("defer") => Policy.Defer
           case Some("drop")         => Policy.Drop
@@ -262,58 +232,68 @@ final class Elaborator(prog: LfProgram):
           case Some(o)              =>
             err(s"unknown spacing policy \"$o\"", k.file, a.pos)
             Policy.Defer
-        r.within(modeOf(mn)) {
-          r.addAction(
-            a.name,
-            a.origin.contains(ast.ActionOrigin.Physical),
-            a.minDelay.fold(Duration.Zero)(time(_, env, k.file, a.pos)),
-            a.minSpacing.map(time(_, env, k.file, a.pos)),
-            policy,
-            typeName(a.tpe)
-          )
-        }
-      case (_, mn, s: ast.StateVar) =>
-        r.within(modeOf(mn))(
-          r.addState(s.name, typeName(s.tpe), s.init.fold("")(_.toString), s.reset)
+        val act = Action.named[Any](
+          a.name,
+          a.origin.contains(ast.ActionOrigin.Physical),
+          a.minDelay.fold(Duration.Zero)(time(_, env, k.file, a.pos)),
+          a.minSpacing.map(time(_, env, k.file, a.pos)),
+          policy,
+          typeName(a.tpe),
+          modeOf(p, mn)
         )
-      case _ => ()
+        p.copy(actions = p.actions + (a.name -> act))
+      case (p, _) => p
     }
     // Watchdogs after actions: a handler's effects are actions.
-    members.foreach {
-      case (k, mn, w: ast.Watchdog) =>
+    val p4 = members.foldLeft(p3) {
+      case (p, (k, mn, w: ast.Watchdog)) =>
         val effs: Vector[EffectRef] = w.effects.toVector.flatMap {
-          case ast.Effect.Ref(ref) if ref.container.isEmpty && r.actions.contains(ref.variable) =>
-            r.actions.get(ref.variable)
+          case ast.Effect.Ref(ref) if ref.container.isEmpty && p.actions.contains(ref.variable) =>
+            p.actions.get(ref.variable)
           case e =>
             err(s"watchdog ${w.name}: effect $e must be an action", k.file, w.pos)
             None
         }
-        r.within(modeOf(mn)) {
-          r.addWatchdog(w.name, time(w.timeout, env, k.file, w.pos), effs, w.code.raw)
-        }
-      case _ => ()
+        val wd = Watchdog
+          .named(w.name, time(w.timeout, env, k.file, w.pos), effs, modeOf(p, mn))
+          .withHandler(reactors.Body.Pure[Rec]((s, _) => (s, Effects.none), w.code.raw))
+        p.copy(watchdogs = p.watchdogs + (w.name -> wd))
+      case (p, _) => p
     }
     // Supervisors after children and watchdogs.
-    members.foreach {
-      case (k, mn, a: ast.Action) =>
-        a.attributes.find(_.name == SupervisionLf.name).foreach { at =>
-          supervisor(r, k, a, at)
-            .foreach(st => r.within(modeOf(mn))(r.addSupervisor(a.name, st._1, st._2)))
+    val p5 = members.foldLeft(p4) {
+      case (p, (k, mn, a: ast.Action)) =>
+        a.attributes.find(_.name == SupervisionLf.name).flatMap(supervisor(p, k, a, _)) match
+          case Some((children, st)) =>
+            val sv = Supervisor.named(a.name, children, st, modeOf(p, mn))
+            p.copy(supervisors = p.supervisors + (a.name -> sv))
+          case None => p
+      case (p, _) => p
+    }
+    val p6 = members.foldLeft(p5) {
+      case (p, (k, mn, cn: ast.Connection)) =>
+        connection(p, k, cn, env, modeOf(p, mn)).fold(p)(x =>
+          p.copy(connections = p.connections :+ x)
+        )
+      case (p, _) => p
+    }
+    val r = DynReactor(
+      c,
+      env,
+      p6,
+      self =>
+        members.collect { case (k, mn, rx: ast.Reaction) =>
+          reaction(self, p6, k, rx, env, modeOf(p6, mn))
         }
-      case _ => ()
-    }
-    members.foreach {
-      case (k, mn, cn: ast.Connection) => r.within(modeOf(mn))(connection(r, k, cn, env))
-      case (k, mn, rx: ast.Reaction)   => r.within(modeOf(mn))(reaction(r, k, rx, env))
-      case _                           => ()
-    }
+    )
+    val _ = r.parts // elaborate the reactions now: their diagnostics belong to this pass
     r
 
   private def typeName(t: Option[ast.Type]): String = t.fold("")(TypeText.of)
 
   private def width(
       w: ast.WidthSpec,
-      r: DynReactor,
+      p: DynParts,
       env: Map[String, Value],
       file: String,
       pos: ast.Pos
@@ -325,14 +305,14 @@ final class Elaborator(prog: LfProgram):
       case ast.WidthSpec.Terms(ts) =>
         ts.map {
           case ast.WidthTerm.Width(n) => n
-          case ast.WidthTerm.Param(p) =>
-            env.get(p) match
+          case ast.WidthTerm.Param(x) =>
+            env.get(x) match
               case Some(Value.IntV(v)) => v.toInt
               case other               =>
-                err(s"width parameter $p is not an integer: $other", file, pos)
+                err(s"width parameter $x is not an integer: $other", file, pos)
                 1
           case ast.WidthTerm.WidthOf(ref) =>
-            portSet(r, ref, file).map(_.width).getOrElse(1)
+            portSet(p, ref, file).map(_.width).getOrElse(1)
           case ast.WidthTerm.CodeTerm(c) =>
             c.raw.trim.toIntOption.getOrElse {
               err(s"cannot evaluate width `${c.raw.trim}`", file, pos)
@@ -341,13 +321,17 @@ final class Elaborator(prog: LfProgram):
         }.sum
 
   private def instance(
-      r: DynReactor,
+      p: DynParts,
       k: ClassRef,
       i: ast.Instantiation,
-      env: Map[String, Value]
-  ): Unit =
+      env: Map[String, Value],
+      mode: Option[Mode[?]],
+      depth: Int
+  ): Option[Child[DynReactor]] =
     prog.classesOf(k.file).get(i.reactorClass) match
-      case None      => err(s"unknown reactor class ${i.reactorClass}", k.file, i.pos)
+      case None =>
+        err(s"unknown reactor class ${i.reactorClass}", k.file, i.pos)
+        None
       case Some(cls) =>
         val args = i.args.map(a => a.param -> initValue(a.init, env)).toMap
         val enclave = i.attributes.exists(_.name == "enclave")
@@ -363,34 +347,39 @@ final class Elaborator(prog: LfProgram):
         // A federate's policy acts only in a federated run; here it is only checked.
         Elaborator.onUnhandledFaultOf(i, federate).foreach(_.left.foreach(err(_, k.file, i.pos)))
         i.width match
-          case None    => r.addChild(i.name, instantiate(cls, args, None), enclave, maxwait)
+          case None =>
+            Some(
+              Child.named(i.name, instantiate(cls, args, None, depth + 1), enclave, maxwait, mode)
+            )
           case Some(w) =>
-            val n = width(w, r, env, k.file, i.pos)
-            r.addBank(i.name, n, enclave, maxwait)(j => instantiate(cls, args, Some(j)))
+            val n = width(w, p, env, k.file, i.pos)
+            Some(
+              Bank.named(i.name, n, enclave, maxwait, mode)(j =>
+                instantiate(cls, args, Some(j), depth + 1)
+              )
+            )
 
   /** Resolves a port reference. */
   def portSet(
-      r: DynReactor,
+      p: DynParts,
       ref: ast.VarRef,
       file: String,
       stmt: ast.Pos = ast.Pos.none
   ): Option[PortSet[?]] =
     val found: Option[PortSet[?]] = ref.container match
-      case None    => r.ports.get(ref.variable)
+      case None    => p.ports.get(ref.variable)
       case Some(c) =>
-        r.children.get(c) match
-          case Some(Left(child)) => child.ports.get(ref.variable)
-          case Some(Right(bank)) =>
-            if bank.members.forall(_.ports.contains(ref.variable)) then
-              Some(
-                BankPorts(bank, ref.variable, bank.members.flatMap(_.ports(ref.variable).channels))
-              )
+        p.children.get(c) match
+          case Some(b: Bank[DynReactor] @unchecked) =>
+            if b.members.forall(_.port(ref.variable).isDefined) then
+              Some(b.ports[Any](m => m.port(ref.variable).get))
             else None
-          case None => None
+          case Some(child) => child.members.headOption.flatMap(_.port(ref.variable))
+          case None        => None
     val result = found.map { ps =>
       if ref.interleaved then
         ps match
-          case b: BankPorts[?] => b.interleaved
+          case b: BankPorts[?] => interleaved(b)
           case other           =>
             warn(
               Warning.InterleavedNotBank,
@@ -407,43 +396,59 @@ final class Elaborator(prog: LfProgram):
   def show(ref: ast.VarRef): String = ref.container.fold(ref.variable)(c => s"$c.${ref.variable}")
 
   private def connection(
-      r: DynReactor,
+      p: DynParts,
       k: ClassRef,
       c: ast.Connection,
-      env: Map[String, Value]
-  ): Unit =
-    val l = c.left.flatMap(portSet(r, _, k.file, c.pos)).toVector
-    val rt = c.right.flatMap(portSet(r, _, k.file, c.pos)).toVector
-    if l.size == c.left.size && rt.size == c.right.size then
-      val cn =
-        r.addConnection(l, rt, c.iterated, c.delay.map(time(_, env, k.file, c.pos)), c.physical)
+      env: Map[String, Value],
+      mode: Option[Mode[?]]
+  ): Option[Connection] =
+    val l = c.left.flatMap(portSet(p, _, k.file, c.pos)).toVector
+    val rt = c.right.flatMap(portSet(p, _, k.file, c.pos)).toVector
+    Option.when(l.size == c.left.size && rt.size == c.right.size) {
+      val cn = Connection(
+        l,
+        rt,
+        c.delay.map(time(_, env, k.file, c.pos)),
+        c.physical,
+        c.iterated,
+        mode = mode
+      )
       val _ = sites.put(cn, k.file -> c.pos)
+      cn
+    }
 
-  private def reaction(r: DynReactor, k: ClassRef, x: ast.Reaction, env: Map[String, Value]): Unit =
+  private def reaction(
+      r: DynReactor,
+      p: DynParts,
+      k: ClassRef,
+      x: ast.Reaction,
+      env: Map[String, Value],
+      mode: Option[Mode[?]]
+  ): Reaction[Rec] =
     val f = k.file
     val triggers: Vector[TriggerRef] = x.triggers.toVector.flatMap {
-      case ast.Trigger.Ref(ref) if ref.container.isEmpty && r.timers.contains(ref.variable) =>
-        r.timers.get(ref.variable)
-      case ast.Trigger.Ref(ref) if ref.container.isEmpty && r.actions.contains(ref.variable) =>
-        r.actions.get(ref.variable)
-      case ast.Trigger.Ref(ref) if ref.container.isEmpty && r.watchdogs.contains(ref.variable) =>
-        r.watchdogs.get(ref.variable)
-      case ast.Trigger.Ref(ref) => portSet(r, ref, f, x.pos)
-      case b                    => Some(r.builtin(b))
+      case ast.Trigger.Ref(ref) if ref.container.isEmpty && p.timers.contains(ref.variable) =>
+        p.timers.get(ref.variable)
+      case ast.Trigger.Ref(ref) if ref.container.isEmpty && p.hasAction(ref.variable) =>
+        p.action(ref.variable)
+      case ast.Trigger.Ref(ref) if ref.container.isEmpty && p.watchdogs.contains(ref.variable) =>
+        p.watchdogs.get(ref.variable)
+      case ast.Trigger.Ref(ref) => portSet(p, ref, f, x.pos)
+      case b                    => Some(DynReactor.builtin(r, b))
     }
-    val sources: Vector[SourceRef] = x.sources.toVector.flatMap(portSet(r, _, f, x.pos))
+    val sources: Vector[SourceRef] = x.sources.toVector.flatMap(portSet(p, _, f, x.pos))
     val effects: Vector[EffectRef] = x.effects.toVector.flatMap {
-      case ast.Effect.Ref(ref) if ref.container.isEmpty && r.actions.contains(ref.variable) =>
-        r.actions.get(ref.variable)
-      case ast.Effect.Ref(ref) if ref.container.isEmpty && r.watchdogs.contains(ref.variable) =>
-        r.watchdogs.get(ref.variable)
-      case ast.Effect.Ref(ref) if ref.container.isEmpty && r.modes.contains(ref.variable) =>
-        r.modes.get(ref.variable).map(_.reset)
-      case ast.Effect.Ref(ref)            => portSet(r, ref, f, x.pos)
+      case ast.Effect.Ref(ref) if ref.container.isEmpty && p.hasAction(ref.variable) =>
+        p.action(ref.variable)
+      case ast.Effect.Ref(ref) if ref.container.isEmpty && p.watchdogs.contains(ref.variable) =>
+        p.watchdogs.get(ref.variable)
+      case ast.Effect.Ref(ref) if ref.container.isEmpty && p.modes.contains(ref.variable) =>
+        p.modes.get(ref.variable).map(_.reset)
+      case ast.Effect.Ref(ref)            => portSet(p, ref, f, x.pos)
       case ast.Effect.Transition(kind, m) =>
-        r.modes.get(m) match
-          case Some(mode) =>
-            Some(if kind == ast.TransitionKind.History then mode.history else mode.reset)
+        p.modes.get(m) match
+          case Some(md) =>
+            Some(if kind == ast.TransitionKind.History then md.history else md.reset)
           case None =>
             err(s"unknown mode $m", f, x.pos)
             None
@@ -452,29 +457,25 @@ final class Elaborator(prog: LfProgram):
     val dlFault = x.attributes.exists(_.name == SupervisionLf.deadlineFault)
     if dlFault && x.deadline.exists(_.code.isDefined) then
       err("@deadline_fault: the deadline must not have a handler", f, x.pos)
-    r.addReaction(
-      x.name,
-      triggers,
-      sources,
-      effects,
-      dl,
-      x.code.fold("")(_.raw),
-      x.mutation,
-      dlFault
-    )
+    val code = x.code.fold("")(_.raw)
+    val body: reactors.Body[Rec] =
+      if x.mutation then reactors.Body.Mutate[Rec]((s, _) => (s, Mutation.unit), code)
+      else if code.isEmpty then reactors.Body.Empty[Rec]()
+      else reactors.Body.Pure[Rec]((s, _) => (s, Effects.none), code)
+    val rx = Reaction.of[Rec](triggers, sources, effects, x.name, mode, body)
+    dl.fold(rx)(d => if dlFault then rx.deadlineFault(d) else rx.withDeadline(Deadline(d, None)))
 
   /** Children and strategy of an `@supervise` action. */
   private def supervisor(
-      r: DynReactor,
+      p: DynParts,
       k: ClassRef,
       a: ast.Action,
       at: ast.Attribute
   ): Option[(Vector[Reactor], Strategy)] =
     val f = k.file
-    def members(n: String): Vector[Reactor] = r.children.get(n) match
-      case Some(Left(c))  => Vector(c)
-      case Some(Right(b)) => b.members
-      case None           =>
+    def members(n: String): Vector[DynReactor] = p.children.get(n) match
+      case Some(c) => c.members
+      case None    =>
         err(s"supervisor ${a.name}: unknown child $n", f, a.pos)
         Vector.empty
     SupervisionLf.parse(at) match
@@ -487,15 +488,13 @@ final class Elaborator(prog: LfProgram):
         val children = spec.children.flatMap(members)
         val watched = spec.watch.flatMap { (c, w) =>
           members(c).flatMap { m =>
-            val wd = m match
-              case d: DynReactor => d.watchdogs.get(w)
-              case _             => None
+            val wd = m.parts.watchdogs.get(w)
             if wd.isEmpty then err(s"supervisor ${a.name}: $c has no watchdog $w", f, a.pos)
             wd
           }
         }
         def dir(d: SupervisionLf.Dir): Directive =
-          SupervisionLf.toDirective(d, r.modes.get) match
+          SupervisionLf.toDirective(d, p.modes.get) match
             case Right(x) => x
             case Left(e)  =>
               err(s"supervisor ${a.name}: $e", f, a.pos)
@@ -514,6 +513,31 @@ final class Elaborator(prog: LfProgram):
         Some(children -> st)
 
 object Elaborator:
+
+  /** Base classes of `c` first, then `c` (see [[Elaborator.linearize]]), with the diagnostics of
+    * the walk (unknown base, cyclic inheritance).
+    */
+  def linearize(prog: LfProgram, c: ClassRef): (Vector[ClassRef], Vector[Diagnostic]) =
+    val e = Elaborator(prog)
+    val chain = e.linearize(c, c.file)
+    (chain, e.diagnostics)
+
+  /** Instantiates class `c` with argument values. The reactor is `None` when instantiation failed
+    * (an assembly error, e.g. too deep recursion); its message is then among the diagnostics.
+    */
+  def instantiate(
+      prog: LfProgram,
+      c: ClassRef,
+      args: Map[String, Value] = Map.empty,
+      bankIndex: Option[Int] = None
+  ): (Option[DynReactor], Vector[Diagnostic]) =
+    val e = Elaborator(prog)
+    try
+      val r = e.instantiate(c, args, bankIndex)
+      (Some(r), e.diagnostics)
+    catch
+      case ae: AssemblyError =>
+        (None, e.diagnostics ++ ae.errors.map(Diagnostic(Severity.Error, _, c.file, c.cls.pos)))
 
   /** `@maxwait(d)` of an instance: on an `@enclave`, or on a federate (an instance in a
     * `federated reactor`, where `forever` is [[Duration.Forever]]).

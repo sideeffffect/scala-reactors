@@ -9,5 +9,5 @@ main reactor Import {
   timer t
   a = new Imported()
 
-  reaction(t) -> a.x {= a.x.set(42) =}
+  reaction(t) -> a.x {= (s, _) => (s, a.reactor.x := 42) =}
 }

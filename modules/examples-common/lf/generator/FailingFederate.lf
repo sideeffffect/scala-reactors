@@ -9,7 +9,7 @@ target Scala {
 reactor Crashes {
   timer t(10 ms)
 
-  reaction(t) {=
+  reaction(t) {= (_, _) =>
     throw IllegalStateException("crash at 10 ms")
   =}
 }
@@ -19,10 +19,7 @@ reactor Counts {
   state n: Int = 0
   output got: Int
 
-  reaction(t) -> got {=
-    n.set(n.get + 1)
-    got.set(n.get)
-  =}
+  reaction(t) -> got {= (s, _) => (s.withN(s.n + 1), got := s.n + 1) =}
 }
 
 federated reactor FailingFederate {

@@ -10,10 +10,10 @@ main reactor {
 
   s = new[2] Count()
 
-  reaction(s.out) {=
+  reaction(s.out) {= (st, v) =>
     for i <- 0 until s.width do
-      if s(i).out.get != count.get then
-        throw ReactorError(s"Expected ${count.get}, got ${s(i).out.get}.")
-    count.set(count.get + 1)
+      if v.get(s(i).out) != st.count then
+        throw AssertionError(s"Expected ${st.count}, got ${v.get(s(i).out)}.")
+    (st.withCount(st.count + 1), Effects.none)
   =}
 }

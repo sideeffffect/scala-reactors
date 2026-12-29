@@ -51,16 +51,16 @@ are one `trait LfsModule` in `build.mill`, `examples-typelevel` and `examples-zi
 `trait ExamplesModule`.
 
 Shared settings are in traits: `Common` (Scala version, flags, `ScalafmtModule`, `moduleDir`),
-`CommonTests` (munit, munit-scalacheck), `FeaturesModule` (a family's feature runner). Flags: `-deprecation -feature -unchecked -Wunused:all -Werror -language:strictEquality -experimental` (since 2026-12-07). `strictEquality` is filtered out in `CommonTests` and `ExamplesModule` (dynamically typed traces; generated LF code compares generic `T`). `-experimental` is everywhere because `core` uses capture checking in its DSL files (`cap/`, `Context.scala`, `Model.scala`) and the flag spreads to users ([Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md)).
+`CommonTests` (munit, munit-scalacheck), `FeaturesModule` (a family's feature runner). Flags: tpolecat's, through `TpolecatModule` in `tpolecat.mill`, plus `-Wsafe-init`; CI mode (default) has `-Werror`. See [Tpolecat Scalac Options](tpolecat-scalac-options.md).
 
 ## Scala nightly
 
-Owner decision (2026-12-19, [Capability Redesign](../project/capability-redesign.md)): the
-build uses one pinned nightly compiler, never a dynamic "latest".
+Owner decision (2026-12-19, [Capability Redesign](../project/capability-redesign.md); kept on
+2026-12-29, [Functional DSL with a Capability Layer](../project/functional-capability-layer.md)):
+the build uses one pinned nightly compiler, never a dynamic "latest".
 
 - `build.mill`: `Versions.scala = "3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY"`;
-  `Common.repositories` adds `https://repo.scala-lang.org/artifactory/maven-nightlies/`. The
-  `core.test` compiler (`scala3-compiler`) uses the same version.
+  `Common.repositories` adds `https://repo.scala-lang.org/artifactory/maven-nightlies/`.
 - Find the newest: `curl -s https://repo.scala-lang.org/artifactory/maven-nightlies/org/scala-lang/scala3-compiler_3/maven-metadata.xml`
   (`<latest>`).
 - Bump on purpose: change `Versions.scala`, then `./mill clean && ./mill -k __.compile` (Zinc

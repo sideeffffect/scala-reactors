@@ -10,8 +10,8 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       main reactor { s = new Src()  d = new Dst()  s.out -> d.in }
       """
     When the LF validator checks the program
@@ -81,7 +81,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor P { input in: int  output out: int  reaction(in) -> out {= out.set(in.get) =} }
+      reactor P { input in: int  output out: int  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =} }
       main reactor { a = new P()  b = new P()  a.out -> b.in  b.out -> a.in }
       """
     When the LF validator checks the program
@@ -92,7 +92,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor P { input in: int  output out: int  reaction(in) -> out {= out.set(in.get) =} }
+      reactor P { input in: int  output out: int  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =} }
       main reactor { a = new P()  b = new P()  a.out -> b.in  b.out -> a.in after 1 ms }
       """
     When the LF validator checks the program
@@ -127,8 +127,8 @@ Feature: LF validator and elaborator
       """
       target Scala
       main reactor {
-        initial mode A { reaction(startup) {= () =} }
-        initial mode B { reaction(startup) {= () =} }
+        initial mode A { reaction(startup) {= (s, _) => (s, Effects.none) =} }
+        initial mode B { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       }
       """
     When the LF validator checks the program
@@ -140,8 +140,8 @@ Feature: LF validator and elaborator
       """
       target Scala
       main reactor {
-        mode A { reaction(startup) {= () =} }
-        mode B { reaction(startup) {= () =} }
+        mode A { reaction(startup) {= (s, _) => (s, Effects.none) =} }
+        mode B { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       }
       """
     When the LF validator checks the program
@@ -152,7 +152,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { reaction(startup) {= () =} }
+      main reactor { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports no errors
@@ -163,8 +163,8 @@ Feature: LF validator and elaborator
       """
       target Scala
       main reactor {
-        initial mode A { reaction(startup) -> reset(B) {= () =} }
-        mode B { reaction(startup) {= () =} }
+        initial mode A { reaction(startup) -> reset(B) {= (s, _) => (s, Effects.none) =} }
+        mode B { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       }
       """
     When the LF validator checks the program
@@ -189,9 +189,9 @@ Feature: LF validator and elaborator
       main reactor {
         logical action a
         watchdog w(5 ms) -> a {= =}
-        reaction(startup) -> w {= w.start() =}
-        reaction(w) {= () =}
-        reaction(a) {= () =}
+        reaction(startup) -> w {= (s, _) => (s, w.started()) =}
+        reaction(w) {= (s, _) => (s, Effects.none) =}
+        reaction(a) {= (s, _) => (s, Effects.none) =}
       }
       """
     When the LF validator checks the program
@@ -217,7 +217,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor W { timer t(0, 10 ms)  watchdog wd(20 ms) {= =}  reaction(t) -> wd {= wd.start() =} }
+      reactor W { timer t(0, 10 ms)  watchdog wd(20 ms) {= =}  reaction(t) -> wd {= (s, _) => (s, wd.started()) =} }
       main reactor {
         a = new W()
         b = new[2] W()
@@ -226,7 +226,7 @@ Feature: LF validator and elaborator
         @supervise(children = "a, b", scope = "rest_for_one", restart_after = 5 ms, max_restarts = 3,
           within = 1 sec, watch = "a.wd, b.wd", on_watchdog_expired = "reset(Down)", on_crashed = "resume")
         logical action sup: Vector<Fault>
-        reaction(sup) {= () =}
+        reaction(sup) {= (s, _) => (s, Effects.none) =}
       }
       """
     When the LF validator checks the program
@@ -271,7 +271,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor A { timer t(0, 10 ms)  reaction(t) {= () =} }
+      reactor A { timer t(0, 10 ms)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       main reactor { @enclave @maxwait(20 ms) a = new A()  @enclave @maxwait(5 ms) b = new[2] A() }
       """
     When the LF validator checks the program
@@ -282,7 +282,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor A { timer t(0, 10 ms)  reaction(t) {= () =} }
+      reactor A { timer t(0, 10 ms)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       main reactor { @enclave @maxwait(20 ms) a = new A()  @enclave @maxwait(5 ms) b = new[2] A() }
       """
     When the elaborator assembles the program
@@ -384,7 +384,7 @@ Feature: LF validator and elaborator
       reactor R {
         timer t
         @deadline_fault
-        reaction(t) {= () =} deadline(3 ms)
+        reaction(t) {= (s, _) => (s, Effects.none) =} deadline(3 ms)
       }
       main reactor { r = new R()  @supervise(children = "r") logical action sup: Vector<Fault> }
       """
@@ -396,7 +396,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor R { timer t  reaction(t) {= () =} deadline(3 ms) {= =} }
+      reactor R { timer t  reaction(t) {= (s, _) => (s, Effects.none) =} deadline(3 ms) {= =} }
       main reactor { r = new R() }
       """
     When the elaborator assembles the program
@@ -420,7 +420,7 @@ Feature: LF validator and elaborator
   Scenario: rule MissingTargetIsError — a file without a target declaration is an error
     Given the LF program for the tools:
       """
-      main reactor { reaction(startup) {= () =} }
+      main reactor { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "Target declaration is required in .lf files."
@@ -430,7 +430,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { reaction(startup) {= () =} }
+      main reactor { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports no errors
@@ -440,7 +440,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Fortran
-      main reactor { reaction(startup) {= () =} }
+      main reactor { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "Unrecognized target: Fortran"
@@ -454,7 +454,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor A { reaction(startup) {= () =} }
+      main reactor A { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       federated reactor B { }
       """
     When the LF validator checks the program
@@ -502,7 +502,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor { timer t }
-      main reactor { reaction(startup) {= () =} }
+      main reactor { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "Reactor must be named."
@@ -564,7 +564,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor A { input x: Int  state s: Int = 0  reaction(x) {= () =} }
+      reactor A { input x: Int  state s: Int = 0  reaction(x) {= (s, _) => (s, Effects.none) =} }
       reactor B { output x: Int  state s: Int = 0 }
       main reactor { a = new A()  b = new B()  b.x -> a.x }
       """
@@ -672,7 +672,7 @@ Feature: LF validator and elaborator
     Given the LF file "Lib.lf" for the tools:
       """
       target Scala
-      main reactor Lib { reaction(startup) {= () =} }
+      main reactor Lib { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     And the LF file "Top.lf" for the tools:
       """
@@ -778,7 +778,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       import A from "Lib.lf"
-      main reactor Top { reaction(startup) {= () =} }
+      main reactor Top { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the file "Top.lf"
     Then the validator reports a warning that mentions "Unused import."
@@ -790,7 +790,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { timer t(0, 10)  reaction(t) {= () =} }
+      main reactor { timer t(0, 10)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "Missing time unit"
@@ -800,7 +800,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { timer t(0, 10 ms)  reaction(t) {= () =} deadline(0) {= () =} }
+      main reactor { timer t(0, 10 ms)  reaction(t) {= (s, _) => (s, Effects.none) =} deadline(0) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports no errors
@@ -810,7 +810,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { timer t(0, period)  reaction(t) {= () =} }
+      main reactor { timer t(0, period)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "unknown parameter period"
@@ -820,7 +820,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor(period: Int = 10) { timer t(0, period)  reaction(t) {= () =} }
+      main reactor(period: Int = 10) { timer t(0, period)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "Referenced parameter is not of time type: period"
@@ -830,7 +830,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor(period: time = 10 ms) { timer t(0, period)  reaction(t) {= () =} }
+      main reactor(period: time = 10 ms) { timer t(0, period)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports no errors
@@ -840,7 +840,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { timer t(0, "soon")  reaction(t) {= () =} }
+      main reactor { timer t(0, "soon")  reaction(t) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "Invalid time value"
@@ -850,7 +850,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { timer t(0, {= 10.ms =})  reaction(t) {= () =} }
+      main reactor { timer t(0, {= 10.ms =})  reaction(t) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports no error that mentions "Invalid time value"
@@ -861,7 +861,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor A { output o: Int }
-      reactor B { input i: Int  reaction(i) {= () =} }
+      reactor B { input i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor { a = new A()  b = new B()  a.o -> b.i after {= 1.ms =} }
       """
     When the LF validator checks the program
@@ -873,7 +873,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor A { output o: Int }
-      reactor B { input i: Int  reaction(i) {= () =} }
+      reactor B { input i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor { a = new A()  b = new B()  a.o -> b.i serializer "json" }
       """
     When the LF validator checks the program
@@ -890,7 +890,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor A { output o: Int }
-      reactor B { input i: Int  reaction(i) {= () =} }
+      reactor B { input i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor(d: time = 2 ms) { a = new A()  b = new B()  c = new B()  a.o -> b.i after 1 ms  a.o -> c.i after d }
       """
     When the LF validator checks the program
@@ -901,7 +901,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { timer t({= 1.sec =})  reaction(t) {= () =} }
+      main reactor { timer t({= 1.sec =})  reaction(t) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "cannot evaluate `1.sec` as a time"
@@ -912,7 +912,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor(p: time = 2 sec) { timer t(1 sec, p)  reaction(t) {= () =} }
+      main reactor(p: time = 2 sec) { timer t(1 sec, p)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports no errors
@@ -924,7 +924,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { action a  reaction(a) {= () =} }
+      main reactor { action a  reaction(a) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "Action must have modifier `logical` or `physical`."
@@ -934,7 +934,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { logical action a  physical action p  reaction(a, p) {= () =} }
+      main reactor { logical action a  physical action p  reaction(a, p) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports no errors
@@ -944,7 +944,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { logical action a(0, 10 ms, "skip")  reaction(a) {= () =} }
+      main reactor { logical action a(0, 10 ms, "skip")  reaction(a) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "Unrecognized spacing violation policy: skip. Available policies are: defer, drop, replace, update."
@@ -958,7 +958,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { initial mode M { reset state s: Int  reaction(startup) {= () =} } }
+      main reactor { initial mode M { reset state s: Int  reaction(startup) {= (s, _) => (s, Effects.none) =} } }
       """
     When the LF validator checks the program
     Then the validator reports an error that mentions "The state variable can not be automatically reset without an initial value."
@@ -968,7 +968,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { initial mode M { reset state s: Int = 0  reaction(startup) {= () =} } }
+      main reactor { initial mode M { reset state s: Int = 0  reaction(startup) {= (s, _) => (s, Effects.none) =} } }
       """
     When the LF validator checks the program
     Then the validator reports no errors
@@ -980,7 +980,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { reaction() {= () =} }
+      main reactor { reaction() {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports a warning that mentions "Reaction has no trigger."
@@ -991,7 +991,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { reaction(startup) {= () =} }
+      main reactor { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports no warning that mentions "no trigger"
@@ -1001,7 +1001,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      main reactor { reaction(reset) {= () =} }
+      main reactor { reaction(reset) {= (s, _) => (s, Effects.none) =} }
       """
     When the LF validator checks the program
     Then the validator reports a warning that mentions "reset trigger outside a modal context"
@@ -1011,7 +1011,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor R { state n: Int = 0  reaction(reset) {= n.set(0) =} }
+      reactor R { state n: Int = 0  reaction(reset) {= (s, _) => (s.withN(0), Effects.none) =} }
       main reactor { initial mode M { r = new R() } }
       """
     When the LF validator checks the program
@@ -1055,10 +1055,10 @@ Feature: LF validator and elaborator
 
     Examples:
       | reaction                                  | message            |
-      | reaction(nope) {= () =}                   | unknown trigger nope |
-      | reaction(startup) nope {= () =}           | unknown source nope |
-      | reaction(startup) -> nope {= () =}        | unknown effect nope |
-      | reaction(startup) -> reset(Gone) {= () =} | unknown mode Gone  |
+      | reaction(nope) {= (s, _) => (s, Effects.none) =}                   | unknown trigger nope |
+      | reaction(startup) nope {= (s, _) => (s, Effects.none) =}           | unknown source nope |
+      | reaction(startup) -> nope {= (s, _) => (s, Effects.none) =}        | unknown effect nope |
+      | reaction(startup) -> reset(Gone) {= (s, _) => (s, Effects.none) =} | unknown mode Gone  |
 
   @obligation:rule-failure.UnknownReactionRefIsError.1 @obligation:rule-failure.ReactionRefKindIsChecked.1
   Scenario: rule ReactionRefKindIsChecked, UnknownReactionRefIsError — every allowed kind of trigger, source and effect is valid
@@ -1077,7 +1077,7 @@ Feature: LF validator and elaborator
         e = new C()
         initial mode M { }
         mode N { }
-        reaction(i, d.o, t, a) j, c.o -> o, e.i, a, reset(N) {= () =}
+        reaction(i, d.o, t, a) j, c.o -> o, e.i, a, reset(N) {= (s, _) => (s, Effects.none) =}
       }
       main reactor { r = new R() }
       """
@@ -1098,21 +1098,21 @@ Feature: LF validator and elaborator
 
     Examples:
       | reaction                         | message                                                        |
-      | reaction(o) {= () =}             | Cannot have an output of this reactor as a trigger: o          |
-      | reaction(c.i) {= () =}           | Cannot have an input of a contained reactor as a trigger: c.i  |
-      | reaction(i) o {= () =}           | Cannot have an output of this reactor as a source: o           |
-      | reaction(i) c.i {= () =}         | Cannot have an input of a contained reactor as a source: c.i   |
-      | reaction(i) t {= () =}           | t (timer) cannot be a source                                   |
-      | reaction(t) -> i {= () =}        | Cannot have an input of this reactor as an effect: i           |
-      | reaction(t) -> c.o {= () =}      | Cannot have an output of a contained reactor as an effect: c.o |
-      | reaction(i) -> t {= () =}        | t (timer) cannot be an effect                                  |
+      | reaction(o) {= (s, _) => (s, Effects.none) =}             | Cannot have an output of this reactor as a trigger: o          |
+      | reaction(c.i) {= (s, _) => (s, Effects.none) =}           | Cannot have an input of a contained reactor as a trigger: c.i  |
+      | reaction(i) o {= (s, _) => (s, Effects.none) =}           | Cannot have an output of this reactor as a source: o           |
+      | reaction(i) c.i {= (s, _) => (s, Effects.none) =}         | Cannot have an input of a contained reactor as a source: c.i   |
+      | reaction(i) t {= (s, _) => (s, Effects.none) =}           | t (timer) cannot be a source                                   |
+      | reaction(t) -> i {= (s, _) => (s, Effects.none) =}        | Cannot have an input of this reactor as an effect: i           |
+      | reaction(t) -> c.o {= (s, _) => (s, Effects.none) =}      | Cannot have an output of a contained reactor as an effect: c.o |
+      | reaction(i) -> t {= (s, _) => (s, Effects.none) =}        | t (timer) cannot be an effect                                  |
 
   @obligation:rule-success.SourceAlreadyTriggerIsError @obligation:rule-entity-creation.SourceAlreadyTriggerIsError.1
   Scenario: rule SourceAlreadyTriggerIsError — a source that is also a trigger is an error
     Given the LF program for the tools:
       """
       target Scala
-      reactor R { input i: Int  reaction(i) i {= () =} }
+      reactor R { input i: Int  reaction(i) i {= (s, _) => (s, Effects.none) =} }
       main reactor { r = new R() }
       """
     When the LF validator checks the program
@@ -1123,7 +1123,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor R { input i: Int  input j: Int  reaction(i) j {= () =} }
+      reactor R { input i: Int  input j: Int  reaction(i) j {= (s, _) => (s, Effects.none) =} }
       main reactor { r = new R() }
       """
     When the LF validator checks the program
@@ -1135,7 +1135,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       main reactor {
-        initial mode IM { reaction(startup) -> M {= () =} }
+        initial mode IM { reaction(startup) -> M {= (s, _) => (s, Effects.none) =} }
         mode M { reset state s: Int = 0 }
       }
       """
@@ -1149,7 +1149,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       main reactor {
-        initial mode IM { reaction(startup) -> reset(M) {= () =} }
+        initial mode IM { reaction(startup) -> reset(M) {= (s, _) => (s, Effects.none) =} }
         mode M { reset state s: Int = 0 }
       }
       """
@@ -1165,7 +1165,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor A { output[2] o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor { a = new A()  b = new B()  a.o -> b.i }
       """
     When the LF validator checks the program
@@ -1178,7 +1178,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor A(w: Int = 2) { output[w] o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor { a = new A(w = 3)  b = new B()  a.o -> b.i }
       """
     When the LF validator checks the program
@@ -1191,7 +1191,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor A { output[2] o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor { a = new A()  b = new B()  (a.o)+ -> b.i }
       """
     When the LF validator checks the program
@@ -1203,7 +1203,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor A { output o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor { a = new A()  b = new B()  (a.o)+ -> b.i }
       """
     When the LF validator checks the program
@@ -1216,7 +1216,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor Foo { output out: Int }
-      reactor Bar { output out: Int  x = new Foo()  x.out -> out  reaction(startup) -> out {= () =} }
+      reactor Bar { output out: Int  x = new Foo()  x.out -> out  reaction(startup) -> out {= (s, _) => (s, Effects.none) =} }
       main reactor { b = new Bar() }
       """
     When the LF validator checks the program
@@ -1231,8 +1231,8 @@ Feature: LF validator and elaborator
       reactor Bar {
         output out: Int
         x = new Foo()
-        initial mode A { x.out -> out  reaction(startup) -> reset(B) {= () =} }
-        mode B { reaction(reset) -> out {= () =} }
+        initial mode A { x.out -> out  reaction(startup) -> reset(B) {= (s, _) => (s, Effects.none) =} }
+        mode B { reaction(reset) -> out {= (s, _) => (s, Effects.none) =} }
       }
       main reactor { b = new Bar() }
       """
@@ -1245,7 +1245,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor Source { output out: Int }
-      reactor Sink { input in: Int  reaction(in) {= () =} }
+      reactor Sink { input in: Int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       reactor Box { input in: Int  src = new Source()  sink = new Sink()  in -> sink.in  src.out -> sink.in }
       main reactor { b = new Box() }
       """
@@ -1258,12 +1258,12 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor Source { output out: Int }
-      reactor Sink { input in: Int  reaction(in) {= () =} }
+      reactor Sink { input in: Int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       reactor Box {
         input in: Int
         src = new Source()
         sink = new Sink()
-        initial mode A { in -> sink.in  reaction(startup) -> reset(B) {= () =} }
+        initial mode A { in -> sink.in  reaction(startup) -> reset(B) {= (s, _) => (s, Effects.none) =} }
         mode B { src.out -> sink.in }
       }
       main reactor { b = new Box() }
@@ -1277,7 +1277,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       reactor A { output[2] o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       reactor Inner { a = new A()  b = new B()  a.o -> b.i }
       main reactor { x = new Inner() }
       """
@@ -1293,7 +1293,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       main reactor {
-        initial mode IM { reaction(startup) -> reset(M) {= () =} }
+        initial mode IM { reaction(startup) -> reset(M) {= (s, _) => (s, Effects.none) =} }
         mode M { state s: Int = 0 }
       }
       """
@@ -1306,7 +1306,7 @@ Feature: LF validator and elaborator
       """
       target Scala
       main reactor {
-        initial mode IM { reaction(startup) -> <transition> {= () =} }
+        initial mode IM { reaction(startup) -> <transition> {= (s, _) => (s, Effects.none) =} }
         mode M { <state> }
       }
       """
@@ -1316,7 +1316,7 @@ Feature: LF validator and elaborator
     Examples:
       | transition | state                                                  |
       | reset(M)   | reset state s: Int = 0                                 |
-      | reset(M)   | state s: Int = 0  reaction(reset) {= s.set(0) =}       |
+      | reset(M)   | state s: Int = 0  reaction(reset) {= (st, _) => (st.withS(0), Effects.none) =}       |
       | history(M) | state s: Int = 0                                       |
 
   @obligation:rule-success.ContainedStateNotResetIsError @obligation:rule-entity-creation.ContainedStateNotResetIsError.1
@@ -1326,7 +1326,7 @@ Feature: LF validator and elaborator
       target Scala
       reactor R { state s: Int = 0 }
       main reactor {
-        initial mode IM { reaction(startup) -> reset(M) {= () =} }
+        initial mode IM { reaction(startup) -> reset(M) {= (s, _) => (s, Effects.none) =} }
         mode M { r = new R() }
       }
       """
@@ -1338,9 +1338,9 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor R { state s: Int = 0  reaction(reset) {= s.set(0) =} }
+      reactor R { state s: Int = 0  reaction(reset) {= (st, _) => (st.withS(0), Effects.none) =} }
       main reactor {
-        initial mode IM { reaction(startup) -> reset(M) {= () =} }
+        initial mode IM { reaction(startup) -> reset(M) {= (s, _) => (s, Effects.none) =} }
         mode M { r = new R() }
       }
       """

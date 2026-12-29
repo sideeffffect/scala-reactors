@@ -120,8 +120,8 @@ At (3000, 0), `a1 executed` comes before the switch. Both reactions are in mode 
 - The lfc test has five `int` outputs and a `TraceTesting` reactor. Here one `log: String` port carries all events.
   The test reads it with `RunResult.valuesOf("main.modal.log")` and compares the full trace.
 - The test uses fast mode (`Run.fast`). The lfc test has `fast: false`, but the trace has only logical tags, so fast mode gives the same trace in milliseconds.
-- `inMode(one) { ... }` declares timers, actions and reactions inside a mode. This matches `mode One { ... }` in LF.
-- A reaction declares the transition as an effect: `two.reset` or `one.history`. Then `setMode` picks the target. This matches `-> reset(Two)` and `lf_set_mode(Two)`.
+- Each timer, action and reaction of a mode names it: `mode = Some(one)`. This matches `mode One { ... }` in LF.
+- A reaction declares the transition among its effects: `two.reset` or `one.history`. Its body returns `two.reset.effect`. This matches `-> reset(Two)` and `lf_set_mode(Two)`.
 
 ## Deviations from the source
 

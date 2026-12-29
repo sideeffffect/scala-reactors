@@ -6,8 +6,8 @@ reactor Counter(step: Int = 1) {
   state n: Int = 0
   timer t(0, 1 ms)
 
-  reaction(t) -> out {=
-    n.set(n.get + step)
-    out.set(n.get)
+  reaction(t) -> out {= (s, _) =>
+    val n = s.n + step
+    (s.withN(n), out := n)
   =}
 }

@@ -1,6 +1,6 @@
 # Federation Implementation
 
-> Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018 and 029, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06; pull-on-demand implementation and measurements, 2026-12-07
+> Sources: First-hand implementation and tests, 2026-12-06; feature scenarios 016-018 and 029, 2026-12-06; reactor-c (lf-lang) `federate.c` and `rti_common.c` at commit cce628a, 2026-12-06; sibling PR #4 (deterministic supervision), 2026-12-06; pull-on-demand implementation and measurements, 2026-12-07; fast-mode loop recheck against `origin/main`, 2026-12-29
 > Raw: [reactor-c federate.c: decentralized](../../raw/distributed/2026-12-06-reactor-c-federate-c-decentralized.md); [reactor-c rti_common.c: grants](../../raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); [reactor-c lost connections and bounded_NET](../../raw/distributed/2026-12-06-reactor-c-lost-connection.md); [reactor-c tag helpers and LF physical min delay](../../raw/distributed/2026-12-06-reactor-c-tag-helpers-and-physical-min-delay.md); [reactor-c failed and lost RTI](../../raw/distributed/2026-12-06-reactor-c-failed-and-lost-rti.md); [lfc federated keepalive](../../raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md)
 
 ## Overview
@@ -18,35 +18,38 @@ Scala code does it, and why.
 Code: `modules/core/src/reactors/Federation.scala` (API), `Transport.scala` (`Frame`, `Transport`,
 `InMemoryTransport`), `FederateLink.scala`, `Rti.scala`, `Engine.scala` (`Coordinator`,
 `Scheduler`); drivers `runFederation`/`runFederate`/`rti` (Typelevel) and
-`runFederation`/`runFederate`/`startRti` (ZIO) in `modules/runtime-typelevel/src/reactors/typelevel/Runtime.scala`
+`runFederation`/`runFederate`/`rti` (ZIO; `startRti` is `private[reactors]`) in `modules/runtime-typelevel/src/reactors/typelevel/Runtime.scala`
 and `modules/runtime-zio/src/reactors/zio/Runtime.scala`.
 
 ## API
 
 ```scala
 final class Pipeline extends Federation(Coordination.Decentralized):
-  val src   = federate(Source())                          // at = Host.local
-  val relay = federate(Relay(), at = Host("10.0.0.2"))
-  val sink  = federate(Sink(), maxwait = Some(10.ms))     // None = wait forever
-  link(src.out(_.out), relay.in(_.in))                    // needs a given Codec[Int]
-  link(relay.out(_.out), sink.in(_.in), after = Some(5.ms), absentAfter = 2.ms)
+  val src   = Federate(Source())                          // at = Host.local
+  val relay = Federate(Relay(), at = Host("10.0.0.2"))
+  val sink  = Federate(Sink(), maxwait = Some(10.ms))     // None = wait forever
+  override def children = Vector(src, relay, sink)
+  override def connections = Vector(
+    link(src.out(_.out), relay.in(_.in)),                 // needs a given Codec[Int]
+    link(relay.out(_.out), sink.in(_.in), after = Some(5.ms), absentAfter = 2.ms)
+  )
 
 // receiver side
-reaction(in).effects(out)(out.set(in.get))
-  .tardy(log(intendedTag(in)))                            // LF `tardy { =}` handler
+Reaction[S](on = Vector(in), effects = Vector(out, late))((s, v) => (s, out := v.get(in)))
+  .tardy((s, v) => (s, late := v.intendedTag(in).get))   // LF `tardy {= =}` handler
 ```
 
 - `Federation()` without arguments is centralized, as LF (since 2026-12-07; decentralized
   before). The LF generator uses the same default.
-- `federate(r, at, maxwait)` returns a `Federate[R]`. Its ports are reachable only through
-  `out(_.port)` / `in(_.port)`. So `connect(a.out, b.in)` across federates cannot be written by
+- `Federate(r, at, maxwait)` (listed in `children`) is a `Federate[R]`. Its ports are reachable only
+  through `out(_.port)` / `in(_.port)`. So `a.out ~> b.in` across federates cannot be written by
   accident; `Assembly` also rejects a plain connection in a federation ("use `link`").
 - `link` needs a `Codec[T]` at compile time (givens for Int, Long, Double, Boolean, String, Unit;
   `Codec.via` for others). `linkPhysical(from, to, after)` is LF `~> ... after d`: the receiver
   tags a value with its physical time + d (`Engine.deliverRemote`); a physical link never holds
   back the receiver, so it has no `absentAfter`.
 - Run: `Runtime.runFederation(main, cfg, transport)` runs all federates and the RTI in one JVM;
-  `runFederate(asm, index, cfg, transport)` runs one federate; `rti`/`startRti` runs the RTI. A
+  `runFederate(asm, index, cfg, transport)` runs one federate; `rti` (both families) runs the RTI. A
   plain `Runtime.run` of a federation is an error ("run it with runFederation or runFederate").
 
 ## Architecture
@@ -61,7 +64,8 @@ reaction(in).effects(out)(out.set(in.get))
   a binary form (`Frame.toBytes`/`fromBytes`); the in-memory transport serializes too by default,
   so tests exercise the codec.
 - **Transport** = `join(me, deliver): Endpoint`. Contract: reliable, FIFO per pair of nodes, one
-  frame at a time per sender (as TCP). `InMemoryTransport(latency)` injects latency per frame and
+  frame at a time per sender (as TCP). `Transport.inMemory(latency)` (an `InMemoryTransport`,
+  `private[reactors]` since 2026-12-29, as `Rti` and `FederateLink`) injects latency per frame and
   keeps per-pair order even when latencies differ (each scheduled task delivers the head of its
   pair queue).
 - **Link knowledge.** For each incoming link edge e, `known(e)` is an exclusive bound: no more
@@ -92,7 +96,7 @@ RTI and federate 0 on fs2, federates 1 and 2 on zio-blocks; trace and final tags
   zio-blocks `Resource`. Writers flush only when their queue is empty (one write per burst).
 - **Deployment.** One process per node: `TcpTransport.resource(Transport.addresses(asm), Set(i))`
   and `Runtime.runFederate(asm, i, cfg, t)`; the RTI process uses `Set(Transport.Rti)` and
-  `Runtime.rti` / `Runtime.startRti`. Every process builds the same `Assembly`.
+  `Runtime.rti` (a resource in both families). Every process builds the same `Assembly`.
 - Tests: `features/018-transports/` (both coordinations fast and real-time stop consensus
   over loopback sockets, centralized zero-delay cycle, addresses and port check), on both
   families; free ports from `ServerSocket(0)`, so the two families' suites, which Mill runs in
@@ -334,7 +338,7 @@ RTI `termination`).
   ended before `Start` and the start failed. Wait for `rti.startTime.isDefined` first. Mutation
   (federate handler off): 7 of 8 rows hang.
 - Full run (2026-12-06, spec 019 rule `UnhandledFaultFailsOnlyItsFederate`):
-  `federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)` (`FederateSpec`). In
+  `Federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)` (`FederateSpec`). In
   `Scheduler.raise` an unhandled fault then throws (as without federates) instead of requesting a
   stop; the driver fails, `runFederate` calls `link.fail()`. `federationResults` (both families)
   no longer cancels the other federates: Typelevel `parTraverse(runFederate(...).attempt)`, ZIO
@@ -366,7 +370,7 @@ Sibling PR #4 (deterministic supervision) adds `Reactor.maxwait: Option[Duration
 `enclave(r, maxwait)`, an engine check `maxwaitPassed(me, t, now)` (start t once physical time
 passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, intended, actual)`.
 
-- **Same type and meaning.** `federate(r, at, maxwait: Option[Duration] = None)`: `None` = wait
+- **Same type and meaning.** `Federate(r, at, maxwait: Option[Duration] = None)`: `None` = wait
   forever; start t once physical time ≥ t.time + maxwait; fast mode ignores it. Same as PR #4.
 - **Difference (reasoned).** PR #4's maxwait guards enclave-to-enclave messages in one process;
   here it guards link inputs, and it also has the intra-tag deadline with `absentAfter`, which
@@ -403,7 +407,8 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   family runs until its step accepted Gather's "missing input" fault at the stop tag only.
 - **Typelevel: a blocking body starved a queued fiber.** `SlowAtRequestedStop` failed 2 of 3
   full runs on Typelevel only: the receiver decided `Await`, the stop grant woke it, and its fiber
-  ran only after the sender's 50 ms (then 500 ms) `sleep` in a reaction body. Found with an
+  ran only after the sender's 50 ms (then 500 ms) `sleep` in a reaction body (bodies no longer
+  sleep since 2026-12-29: body time is a platform cost). Found with an
   in-memory event log (stderr logging hid it) and a parallel ZIO suite as load (1 in 13 runs).
   The fiber sat in the local queue of the compute worker that then blocked in `Thread.sleep`.
   Fix: `runtime-typelevel` `Driver.runOne` runs real-time bodies with `IO.blocking`
@@ -416,7 +421,14 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   maxwait forever and zero lookahead, Chandy–Misra null messages make no progress. reactor-c has
   the same behaviour. Use centralized (PTAG), or real time with `maxwait = Some(0)` and
   `absentAfter = Forever` (test "maxwait 0 + absent_after forever keeps a zero-delay loop
-  exact"), or add an `after` delay.
+  exact"), or add an `after` delay. Checked again 2026-12-29 (functional DSL migration):
+  `FedPrograms.Loop(Decentralized, maxwait = Some(1.ms))`, fast mode, timeout 100 ms, in-memory
+  transport, Typelevel `Runtime.federationResults`: no federate ends within 60 s on the branch
+  and on `origin/main` e51f844 (old engine) alike; maxwait `None` hangs too; centralized fast and
+  decentralized real time end in under 1 s. Not a regression: both engines treat maxwait as
+  forever in fast mode (`linksAllow`, `linkDeadline` in `Engine.scala`). The RTI line
+  "federate i reports an error and has exited" in such a run comes from the cancellation of the
+  hung federates (their `Resource` release sends `Failed`), not from a federate error.
 - **`Assembly` lazy vals.** New `Assembly` fields that read `outEdges` must be `lazy`: a strict
   val initialized before `outEdges` gave an NPE.
 - **Join under the lock.** `Rti` and `FederateLink` call `transport.join` inside `synchronized`:

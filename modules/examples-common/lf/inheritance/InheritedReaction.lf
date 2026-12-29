@@ -8,24 +8,23 @@ reactor A {
   input a: Int
   output out: Int
 
-  reaction(a) -> out {= out.set(a.get) =}
+  reaction(a) -> out {= (s, v) => (s, out := v.get(a)) =}
 }
 
 reactor B extends A {
   input b: Int
 
-  reaction(a, b) -> out {=
-    if !out.isPresent || out.get != 3 then
-      throw ReactorError("the inherited reaction did not set out to 3 before B")
-    out.set(a.get + b.get)
+  reaction(a, b) -> out {= (s, v) =>
+    if !v(out).contains(3) then
+      throw AssertionError("the inherited reaction did not set out to 3 before B")
+    (s, out := v.get(a) + v.get(b))
   =}
 }
 
 main reactor InheritedReaction {
   b = new B()
 
-  reaction(startup) -> b.b, b.a {=
-    b.b.set(2)
-    b.a.set(3)
+  reaction(startup) -> b.b, b.a {= (s, _) =>
+    (s, (b.reactor.b := 2) ++ (b.reactor.a := 3))
   =}
 }

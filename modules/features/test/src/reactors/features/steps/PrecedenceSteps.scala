@@ -9,10 +9,238 @@ import reactors.RandomNetworks.{*, given}
 import reactors.features.{Steps, World}
 
 import scala.util.Try
-import reactors.features.steps.PrecedenceStepsPrograms.*
 
 /** Reactors and properties of `features/004-precedence-and-levels`. */
 object PrecedenceSteps:
+
+  private def idle[S](t: TriggerRef, mode: Option[Mode[?]] = None): Reaction[S] =
+    Reaction[S](on = Vector(t), mode = mode)((s, _) => (s, Effects.none))
+
+  final class ThreeOnStartup extends Stateless:
+    override def reactions = Vector(idle[S](startup), idle[S](startup), idle[S](startup))
+
+  final class OneOnStartup extends Stateless:
+    override def reactions = Vector(idle[S](startup))
+
+  final class Unconnected extends Stateless:
+    val a = Child(OneOnStartup())
+    val b = Child(OneOnStartup())
+    override def children = Vector(a, b)
+
+  final class Writer extends Stateless:
+    val out = Output[Int]
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := 1))
+    )
+
+  /** Triggered by a timer; reads `in` only as a source. */
+  final class UsesReader extends Stateless:
+    val in = Input[Int]
+    val t = Timer()
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), uses = Vector(in))((s, _) => (s, Effects.none))
+    )
+
+  final class UsesTop extends Stateless:
+    val w = Child(Writer())
+    val r = Child(UsesReader())
+    override def children = Vector(w, r)
+    override def connections = Vector(w(_.out) ~> r(_.in))
+
+  final class Echo extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in)))
+    )
+
+  final class EchoRing extends Stateless:
+    val a = Child(Echo())
+    val b = Child(Echo())
+    override def children = Vector(a, b)
+    override def connections = Vector(a(_.out) ~> b(_.in), b(_.out) ~> a(_.in))
+
+  final class SelfEcho extends Stateless:
+    val e = Child(Echo())
+    override def children = Vector(e)
+    override def connections = Vector(e(_.out) ~> e(_.in))
+
+  final class Ping extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := 0)),
+      Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>
+        (s, Effects.when(v.get(in) < 3)(out := v.get(in) + 1))
+      }
+    )
+
+  final class PingRing extends Stateless:
+    val a = Child(Ping())
+    val b = Child(Ping())
+    override def children = Vector(a, b)
+    override def connections =
+      Vector((a(_.out) ~> b(_.in)).after(Duration.Zero), b(_.out) ~> a(_.in))
+
+  /** LF `PhysicalConnectionCycle.lf`: `a.out ~> b.in`, `b.out -> a.in`. */
+  final class PhysicalCycle extends Stateless:
+    val a = Child(Echo())
+    val b = Child(Echo())
+    override def children = Vector(a, b)
+    override def connections = Vector((a(_.out) ~> b(_.in)).asPhysical, b(_.out) ~> a(_.in))
+
+  /** Two independent pass-through paths: `in1 -> p -> out1`, `in2 -> q -> out2`. */
+  final class TwoPaths extends Stateless:
+    val in1 = Input[Int]
+    val in2 = Input[Int]
+    val out1 = Output[Int]
+    val out2 = Output[Int]
+    val p = Child(Echo())
+    val q = Child(Echo())
+    override def inputs = Vector(in1, in2)
+    override def outputs = Vector(out1, out2)
+    override def children = Vector(p, q)
+    override def connections =
+      Vector(in1 ~> p(_.in), p(_.out) ~> out1, in2 ~> q(_.in), q(_.out) ~> out2)
+
+  /** `w -> m.in1`, `m.out1 -> e -> m.in2`: a loop of reactors (m, e, m), not of reactions. */
+  final class FalseLoop extends Stateless:
+    val w = Child(Writer())
+    val m = Child(TwoPaths())
+    val e = Child(Echo())
+    override def children = Vector(w, m, e)
+    override def connections =
+      Vector(w(_.out) ~> m(_.in1), m(_.out1) ~> e(_.in), e(_.out) ~> m(_.in2))
+
+  /** A composite with one path `in -> p -> out`, fed back from outside: a true loop. */
+  final class OnePath extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    val p = Child(Echo())
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def children = Vector(p)
+    override def connections = Vector(in ~> p(_.in), p(_.out) ~> out)
+
+  final class TrueLoop extends Stateless:
+    val m = Child(OnePath())
+    override def children = Vector(m)
+    override def connections = Vector(m(_.out) ~> m(_.in))
+
+  /** One reaction outside modes, then one in each of two modes. */
+  /** With `outsideLast`, the reaction outside modes is declared after the two modal ones. */
+  final class TwoModes(outsideLast: Boolean = false) extends Stateless:
+    val a = Mode[Rec](initial = true)
+    val b = Mode[Rec]()
+    override def modes = Vector(a, b)
+    override def reactions =
+      val modal = Vector(idle[S](startup, Some(a)), idle[S](startup, Some(b)))
+      if outsideLast then modal :+ idle[S](startup) else idle[S](startup) +: modal
+
+  /** Mode `a` reads `inA` and writes `outB`; mode `b` (or `a` too, if `oneMode`) reads `inB` and
+    * writes `outA`. Each reaction switches to the other mode; a 1 ms timer triggers both.
+    */
+  final class Flip(oneMode: Boolean) extends Reactor:
+    type S <: Shapes.N[S]
+    def initial: S = Rec.of[S](n = 0)
+    val inA = Input[Int]
+    val inB = Input[Int]
+    val outA = Output[Int]
+    val outB = Output[Int]
+    val t = Timer(Duration.Zero, 1.ms)
+    val a = Mode[S](initial = true)
+    val b = Mode[S]()
+    override def inputs = Vector(inA, inB)
+    override def outputs = Vector(outA, outB)
+    override def timers = Vector(t)
+    override def modes = Vector(a, b)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t, inA), effects = Vector(outB, b.reset), mode = Some(a)) { (s, _) =>
+        (s.withN(s.n + 1), (outB := s.n + 1) ++ b.reset.effect)
+      },
+      Reaction[S](
+        on = Vector(t, inB),
+        effects = Vector(outA, a.reset),
+        mode = Some(if oneMode then a else b)
+      )((s, _) => (s.withN(s.n + 1), (outA := s.n + 1) ++ a.reset.effect))
+    )
+
+  /** `m.outA -> m.inA`, `m.outB -> m.inB`: a loop through the two reactions of `m`. */
+  final class FlipLoop(oneMode: Boolean) extends Stateless:
+    val m = Child(Flip(oneMode))
+    override def children = Vector(m)
+    override def connections = Vector(m(_.outA) ~> m(_.inA), m(_.outB) ~> m(_.inB))
+
+  /** Two echoes in modes `x` and `y` of the parent, connected in a ring outside modes. */
+  /** lfc ModeLoop: mode `two` reads `in2` (declared first); mode `one` writes `out` at startup. */
+  final class ModalAcrossLoop extends Stateless:
+    val in2 = Input[Int]
+    val out = Output[Int]
+    val two = Mode[Rec]()
+    val one = Mode[Rec](initial = true)
+    override def inputs = Vector(in2)
+    override def outputs = Vector(out)
+    override def modes = Vector(two, one)
+    override def reactions = Vector(
+      idle[S](in2, Some(two)),
+      Reaction[S](on = Vector(startup), effects = Vector(out), mode = Some(one))((s, _) =>
+        (s, out := 1)
+      )
+    )
+
+  /** `out` of the modal reactor goes through an echo back to its `in2`, without delay. */
+  final class ModeLoop extends Stateless:
+    val m = Child(ModalAcrossLoop())
+    val e = Child(Echo())
+    override def children = Vector(m, e)
+    override def connections = Vector(m(_.out) ~> e(_.in), e(_.out) ~> m(_.in2))
+
+  final class EchoesInModes extends Stateless:
+    val x = Mode[Rec](initial = true)
+    val y = Mode[Rec]()
+    val a = Child(Echo(), mode = Some(x))
+    val b = Child(Echo(), mode = Some(y))
+    override def modes = Vector(x, y)
+    override def children = Vector(a, b)
+    override def connections = Vector(a(_.out) ~> b(_.in), b(_.out) ~> a(_.in))
+
+  final class Work(idx: Int) extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>
+        (s, out := (1 to 1000).foldLeft(v.get(in) + idx)((a, b) => (a * 31 + b) % 1000003))
+      }
+    )
+
+  /** A bank of `n` workers fed by a 1 ms timer; their outputs are summed. */
+  final class Fan(n: Int) extends Reactor:
+    type S <: Shapes.Count[S]
+    def initial: S = Rec.of[S](count = 0)
+    val t = Timer(Duration.Zero, 1.ms)
+    val ws = Bank(n)(Work(_))
+    val sum = Output[Int]
+    override def timers = Vector(t)
+    override def children = Vector(ws)
+    override def outputs = Vector(sum)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(ws.ports(_.in))) { (s, _) =>
+        val c = s.count + 1
+        (s.withCount(c), Effects.all(ws.members.map(_.in := c)))
+      },
+      Reaction[S](on = Vector(ws.ports(_.out)), effects = Vector(sum)) { (s, v) =>
+        (s, sum := ws.members.map(w => v.get(w.out)).sum)
+      }
+    )
 
   val timeout: Duration = 40.ms
   val fast: RunConfig = RunConfig(fast = true, timeout = Some(timeout))
@@ -28,38 +256,17 @@ object PrecedenceSteps:
     NetSpec(Vector.tabulate(n)(_ => ringNode), edges)
 
   def edgeNames(asm: Assembly): Vector[String] =
-    def fqn(rid: Int) = asm.reactions(rid).reaction.fqn
-    asm.priorityOrder.map((a, b) => s"${fqn(a)} -> ${fqn(b)}")
+    def fqn(rid: Int) = asm.reactions(rid).fqn
+    asm.precedence.map((a, b) => s"${fqn(a)} -> ${fqn(b)}")
 
   def checkProp(name: String, p: Prop, n: Int = PropertyCheck.DefaultMinSuccessfulTests): Unit =
     PropertyCheck.run(name, p, n).orThrow
-
-  /** Priority edges that the assembly relaxed: in [[Assembly.priorityOrder]], not in
-    * [[Assembly.precedence]].
-    */
-  def relaxedNames(asm: Assembly): Vector[String] =
-    def fqn(rid: Int) = asm.reactions(rid).reaction.fqn
-    val kept = asm.precedence.toSet
-    asm.priorityOrder.filterNot(kept).map((a, b) => s"${fqn(a)} -> ${fqn(b)}")
-
-  /** Pairs of reactions on one level whose footprints interfere (other than different modes of one
-    * reactor); empty if every level is separate.
-    */
-  def interferingPairs(asm: Assembly): Vector[String] =
-    def exclusive(a: ReactionInfo, b: ReactionInfo): Boolean =
-      a.chain.exists(ma => b.chain.exists(mb => (ma.owner eq mb.owner) && (ma ne mb)))
-    for
-      a <- asm.reactions
-      b <- asm.reactions
-      if a.rid < b.rid && a.level == b.level && !exclusive(a, b)
-      if !Footprint.of(a.reaction).separate(Footprint.of(b.reaction))
-    yield s"${a.reaction.fqn} / ${b.reaction.fqn}"
 
 /** Steps of `features/004-precedence-and-levels`. */
 trait PrecedenceSteps extends World:
   import PrecedenceSteps.*
 
-  private def assembly: Assembly = Assembly.of(mainReactor())
+  private def assembly: Assembly = Assembly.of(program.get())
 
   Given("""a reactor with three reactions on startup""") { () =>
     program = Some(() => ThreeOnStartup())
@@ -133,68 +340,6 @@ trait PrecedenceSteps extends World:
     program = Some(() => Fan(n))
   }
 
-  Given("""a reactor with two reactions on startup that write separate states and outputs""") {
-    () =>
-      program = Some(() => TwoSeparate())
-  }
-
-  Given("""a reactor with two reactions on startup where {string}""") { (kind: String) =>
-    program = Some(() => KeptEdge(kind))
-  }
-
-  Given(
-    """the causality loop of the LF handbook, with the input reaction of b declared before its startup reaction"""
-  ) { () =>
-    program = Some(() => HandbookCycle(startupFirst = false))
-  }
-
-  Given(
-    """the causality loop of the LF handbook, with the startup reaction of b declared before its input reaction"""
-  ) { () =>
-    program = Some(() => HandbookCycle(startupFirst = true))
-  }
-
-  Given(
-    """a reactor with par of two reactions that write one port, compiled without separation checking"""
-  ) { () =>
-    program = Some(() => ParOverlap())
-  }
-
-  Given("""a reactor with par of two separate reactions that have deadlines""") { () =>
-    program = Some(() => ParDeadlines())
-  }
-
-  Given("""a reactor with four independent reactions on a 1 ms timer""") { () =>
-    program = Some(() => Quad())
-  }
-
-  Then("""the relaxed priority edges are {string}""") { (s: String) =>
-    Steps.equal(relaxedNames(assembly), s.split(", ").toVector, "relaxed priority edges")
-  }
-
-  Then("""the reactions are on {int} levels""") { (n: Int) =>
-    Steps.equal(assembly.reactions.map(_.level).distinct.size, n, "levels")
-  }
-
-  Then("""there are no relaxed priority edges""") { () =>
-    Steps.equal(relaxedNames(assembly), Vector.empty, "relaxed priority edges")
-  }
-
-  Then("""the reactions of each level have separate footprints""") { () =>
-    Steps.equal(interferingPairs(assembly), Vector.empty, "interfering reactions on one level")
-  }
-
-  Then("""for any random network, the reactions of each level have separate footprints""") { () =>
-    checkProp(
-      "LevelsAreSeparate",
-      Prop.forAll(nets()) { spec =>
-        val bad = interferingPairs(Assembly.of(net(spec)))
-        bad.isEmpty :| s"$bad\n$spec"
-      },
-      150
-    )
-  }
-
   Then("""the precedence edges are {string}""") { (s: String) =>
     Steps.equal(edgeNames(assembly), s.split(", ").toVector, "precedence edges")
   }
@@ -210,14 +355,14 @@ trait PrecedenceSteps extends World:
   }
 
   Then("""the levels are {string}""") { (s: String) =>
-    val got = assembly.reactions.map(r => s"${r.reaction.fqn}: ${r.level}")
+    val got = assembly.reactions.map(r => s"${r.fqn}: ${r.level}")
     Steps.equal(got, s.split(", ").toVector, "levels")
   }
 
   private def sameTrace(timeout: Duration, workers: Vector[Int]): Unit =
     val cfg = RunConfig(fast = true, timeout = Some(timeout))
     workers.foreach { w =>
-      val par = family.runSync(mainReactor(), cfg.copy(workers = w))
+      val par = family.runSync(program.get(), cfg.copy(workers = w))
       Steps.equal(par.trace, run.trace, s"trace with $w workers")
     }
 
@@ -239,7 +384,7 @@ trait PrecedenceSteps extends World:
     checkProp(
       "AssemblyEqualsGraphOracle",
       Prop.forAll(nets(loops = true)) { spec =>
-        val got = Try(Assembly.of(net(spec)))
+        val got = Try(Assembly.of(RNet(spec)))
         expectedLevels(spec) match
           case None =>
             val msg = got.failed.map(_.getMessage).getOrElse("no error")
@@ -249,7 +394,7 @@ trait PrecedenceSteps extends World:
               e => false :| s"${e.getMessage}\n$spec",
               asm =>
                 val id =
-                  asm.reactions.map(r => r.reaction.owner.name.drop(1).toInt -> r.reaction.index)
+                  asm.reactions.map(r => asm.reactors(r.owner).name.drop(1).toInt -> r.index)
                 ((asm.reactions.map(_.level) == id.map(lv)) :| s"levels\n$spec") &&
                 ((asm.precedence.map((a, b) => id(a) -> id(b)).toSet == precedence(spec)) :|
                   s"edges\n$spec")
@@ -264,7 +409,7 @@ trait PrecedenceSteps extends World:
       checkProp(
         "UndelayedRingIsLoop",
         Prop.forAllNoShrink(Gen.choose(1, 6)) { n =>
-          val msg = Try(Assembly.of(net(ring(n, None)))).failed.map(_.getMessage).getOrElse("")
+          val msg = Try(Assembly.of(RNet(ring(n, None)))).failed.map(_.getMessage).getOrElse("")
           msg.contains("causality loop") :| s"ring of $n: '$msg'"
         },
         150
@@ -276,7 +421,7 @@ trait PrecedenceSteps extends World:
       checkProp(
         "DelayedRingAssembles",
         Prop.forAllNoShrink(Gen.choose(1, 6), Gen.choose(0L, 5L)) { (n, d) =>
-          Assembly.of(net(ring(n, Some(d)))).reactions.size == n: Boolean
+          Assembly.of(RNet(ring(n, Some(d)))).reactions.size == n: Boolean
         },
         150
       )
@@ -288,7 +433,7 @@ trait PrecedenceSteps extends World:
     checkProp(
       "LevelsRespectPrecedence",
       Prop.forAll(nets()) { spec =>
-        val asm = Assembly.of(net(spec))
+        val asm = Assembly.of(RNet(spec))
         val lv = asm.reactions.map(_.level)
         (asm.precedence.forall((a, b) => lv(a) < lv(b)) :| s"edges\n$spec") &&
         ((lv == lv.sorted) :| s"sorted\n$spec") &&
@@ -305,8 +450,8 @@ trait PrecedenceSteps extends World:
       "WorkersDoNotChangeTheTrace",
       Prop.forAll(nets()) { spec =>
         Prop.forAllNoShrink(Gen.oneOf(2, 4, 8)) { w =>
-          val seq = family.runSync(net(spec), fast)
-          val par = family.runSync(net(spec), fast.copy(workers = w))
+          val seq = family.runSync(RNet(spec), fast)
+          val par = family.runSync(RNet(spec), fast.copy(workers = w))
           (par.trace == seq.trace) :| s"$w workers\n$spec"
         }
       },
@@ -318,7 +463,7 @@ trait PrecedenceSteps extends World:
     checkProp(
       "RuntimeEqualsReferenceSimulator",
       Prop.forAll(nets()) { spec =>
-        val r = family.runSync(net(spec), fast)
+        val r = family.runSync(RNet(spec), fast)
         val (got, exp) = (fired(r.trace, "main", spec), expected(spec, timeout.toNanos))
         exp.keys.toVector.sorted.forall(j => got.get(j) == exp.get(j)) :| spec.toString
       },
@@ -334,7 +479,7 @@ trait PrecedenceSteps extends World:
       Prop.forAllNoShrink(gen) { (loops, spec) =>
         (valid(spec, loops) :| s"$spec") && (Shrink.shrink(spec).take(40).forall { s =>
           val ok = valid(s, loops) && s != spec && size(s) <= size(spec)
-          if ok && !loops then Assembly.of(net(s)): Unit
+          if ok && !loops then Assembly.of(RNet(s)): Unit
           ok
         } :| s"shrinks of $spec")
       },

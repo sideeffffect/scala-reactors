@@ -3,19 +3,74 @@ package reactors.features.steps
 import examples.{Examples, ResilientDsl}
 import reactors.*
 import reactors.InterplayPrograms.*
-import reactors.InterplayDynamic.*
-import reactors.cap.Strategy
 import reactors.features.Steps
 
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import FederationSupport.*
-import reactors.features.steps.InterplayStepsPrograms.*
 
 object InterplaySteps:
 
+  /** Sends one value at 50 ms from the reaction `send`, whose body takes [[SlowOnce.cost]]. `sent`
+    * is the physical time (ns since the start) at which the value leaves: the end of the body.
+    */
+  final class SlowOnce extends Stateless:
+    val t = Timer(50.ms)
+    val out = Output[Int]
+    val sent = Output[Long]
+    override def timers = Vector(t)
+    override def outputs = Vector(out, sent)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out, sent)) { (s, v) =>
+        (s, (sent := v.physicalNow - v.startTime) ++ (out := 5))
+      }.named("send")
+    )
+
+  object SlowOnce:
+    /** The body of `main.src.send` at 50 ms takes `d`. */
+    def cost(d: Duration): BodyTime = BodyTime.Virtual((f, t) =>
+      if f.endsWith(".src.send") && t == Tag(50.ms.toNanos, 0) then d else Duration.Zero
+    )
+
+  /** `GuardedSink` that records the physical time (ns since the start) at which it begins its 60 ms
+    * tick on `began` (maxwait 0 lets it run its ticks without the link).
+    */
+  final class MarkedGuardedSink extends Stateless:
+    val in = Input[Int]
+    val s = Child(FedPrograms.FedSink(10.ms))
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), s)
+    val log = Output[Vector[Fault]]
+    val tick = Timer(Duration.Zero, 10.ms)
+    val began = Output[Long]
+    override def inputs = Vector(in)
+    override def outputs = Vector(log, began)
+    override def timers = Vector(tick)
+    override def children = Vector(s)
+    override def supervisors = Vector(sup)
+    override def connections = Vector(in ~> s(_.in))
+    override def reactions = Vector(
+      Reaction[S](on = Vector(sup.faults), effects = Vector(log))((st, v) =>
+        (st, log := v.get(sup.faults))
+      ),
+      Reaction[S](on = Vector(tick), effects = Vector(began)) { (st, v) =>
+        (st, Effects.when(v.elapsed == 60.ms)(began := v.physicalTime - v.startTime))
+      }
+    )
+
+  /** The guarded pipeline with one value, for 50 ms, whose sender body takes [[SlowCost]]: the
+    * value leaves 400 ms after its tag, so it is tardy unless the sink lags its clock by 340 ms.
+    */
+  final class SlowGuardedPipeline extends Federation(Coordination.Decentralized):
+    val src = Federate(SlowOnce())
+    val sink = Federate(MarkedGuardedSink(), maxwait = Some(Duration.Zero))
+    override def children = Vector(src, sink)
+    override def connections = Vector(Federation.link(src.out(_.out), sink.in(_.in)))
+
+  /** The body cost of the sender of [[SlowGuardedPipeline]]. */
+  val SlowCost: Duration = 400.ms
+
   /** The programs of the interplay scenarios, by the name the scenarios use. */
-  val programs: Map[String, () => Any] = Map(
+  val programs: Map[String, () => Reactor] = Map(
     "watchdog nursery" -> (() => WdNursery()),
     "enclave bank" -> (() => EnclaveBank(true)),
     "bank without enclaves" -> (() => EnclaveBank(false)),
@@ -40,9 +95,7 @@ object InterplaySteps:
   )
 
   def program(name: String): Reactor =
-    cap.Program.coreOf(
-      programs.getOrElse(name, throw AssertionError(s"no interplay program $name"))()
-    )
+    programs.getOrElse(name, throw AssertionError(s"no interplay program $name"))()
 
   /** A fault as the scenarios write it: `Crashed(r, reaction, error)`. */
   def showFault(v: Any): String = v match
@@ -158,17 +211,17 @@ trait InterplaySteps extends FederationSteps:
 
   // Federation
 
-  private def runInterplayFed(mk: () => cap.Federation, c: RunConfig, how: String): Unit =
-    customFederation = Some(mk)
-    def make(): Federation = coreFed(mk())
+  private def runInterplayFed(make: () => Federation, c: RunConfig, how: String): Unit =
+    customFederation = Some(make)
     fedConfig = Some(c)
     val n = Assembly.of(make()).federates.size
     val began = System.nanoTime()
     try
       fedResults = how match
-        case "in memory" => limited(30)(family.runFederation(make(), c, transport()))
-        case "over TCP"  => limited(30)(family.runFederationTcp(make(), c, loopback(n)))
-        case other       => throw AssertionError(s"no transport $other")
+        case "in memory" =>
+          limited(30)(family.runFederation(make(), c, transport(), bodyTime = customBodyTime))
+        case "over TCP" => limited(30)(family.runFederationTcp(make(), c, loopback(n)))
+        case other      => throw AssertionError(s"no transport $other")
     catch case e: Exception => fedError = Some(e)
     fedElapsed = System.nanoTime() - began
 
@@ -208,15 +261,27 @@ trait InterplaySteps extends FederationSteps:
   }
 
   When(
-    """the gated guarded pipeline runs in memory in real time with timeout {duration}"""
+    """the slow guarded pipeline runs in memory in real time with timeout {duration}"""
   ) { (d: Duration) =>
-    runInterplayFed(() => GatedGuardedPipeline(), RunConfig(timeout = Some(d)), "in memory")
+    val make = () => SlowGuardedPipeline()
+    customFederation = Some(make)
+    fedConfig = Some(RunConfig(timeout = Some(d)))
+    customBodyTime = SlowOnce.cost(SlowCost)
+    try
+      fedResults = limited(30)(
+        family.runFederation(make(), cfg, transport(), bodyTime = customBodyTime)
+      )
+    catch case e: Exception => fedError = Some(e)
   }
 
-  Then("""the sender of the gated guarded pipeline sent after the sink opened the gate""") { () =>
+  Then("""the sender of the slow guarded pipeline sent after the sink had begun 60 ms""") { () =>
     val f = fedMerged
-    Steps.equal(showValues(f.valuesOf("main.src.gated")), "50 ms: true", "gate opened")
-    Steps.equal(showValues(f.valuesOf("main.sink.waited")), "100 ms: true", "value posted")
+    val sent = f.valuesOf("main.src.sent").map(_._2.asInstanceOf[Long])
+    val began = f.valuesOf("main.sink.began").map(_._2.asInstanceOf[Long])
+    Steps.check(
+      sent.size == 1 && began.size == 1 && sent.head > began.head,
+      s"the value did not leave after the sink began 60 ms: sent $sent, began $began"
+    )
   }
 
   ParameterType("interplayTransport", "in memory|over TCP") { (s: String) => s }
@@ -291,6 +356,47 @@ trait InterplaySteps extends FederationSteps:
       Steps.check(Ordering[Tag].lt(tags.head, Tag(d.toNanos, 0)), s"final tag ${tags.head}")
   }
 
+  /** Body costs of the scenario: (federate, relative tag time, cost). */
+  private var fedCosts = Vector.empty[(String, Duration, Duration)]
+
+  Given("""the body of federate {string} at {duration} takes {int} ms""") {
+    (f: String, at: Duration, d: Int) =>
+      fedCosts = fedCosts :+ ((f, at, d.ms))
+      val costs = fedCosts
+      customBodyTime = BodyTime.Virtual((fqn, t) =>
+        costs
+          .collectFirst {
+            case (g, a, c) if fqn.startsWith(s"main.$g.") && t == Tag(a.toNanos, 0) => c
+          }
+          .getOrElse(Duration.Zero)
+      )
+  }
+
+  Then("""federates {string} and {string} end at {duration} microstep {int}""") {
+    (a: String, b: String, d: Duration, m: Int) =>
+      val _ = fedMerged
+      val asm = Assembly.of(federation())
+      val tags = Vector(a, b).map { n =>
+        val i = asm.federates.indexWhere(_.name == n)
+        Steps.check(i >= 0, s"no federate $n")
+        fedResults(i).finalTag
+      }
+      Steps.equal(tags, Vector.fill(2)(Tag(d.toNanos, m.toLong)), "final tags")
+  }
+
+  Then("""federates {string} and {string} end at one tag no later than {duration}""") {
+    (a: String, b: String, d: Duration) =>
+      val _ = fedMerged
+      val asm = Assembly.of(federation())
+      val tags = Vector(a, b).map { n =>
+        val i = asm.federates.indexWhere(_.name == n)
+        Steps.check(i >= 0, s"no federate $n")
+        fedResults(i).finalTag
+      }
+      Steps.equal(tags.distinct.size, 1, s"final tags $tags")
+      Steps.check(tags.head.time <= d.toNanos, s"final tag ${tags.head}")
+  }
+
   Then("""the other federates end at \({duration}, {int})""") { (d: Duration, m: Int) =>
     val _ = fedMerged
     Steps.equal(
@@ -350,10 +456,10 @@ trait InterplaySteps extends FederationSteps:
     """the Scala DSL twin of ResilientFederation gives the same trace, with the federates {string}"""
   ) { (names: String) =>
     val c = example.getOrElse(sys.error("the example has not run"))._2
-    val dsl = limited(30)(family.runFederationSync(ResilientDsl.program(), c))
+    val dsl = limited(30)(family.runFederationSync(ResilientDsl.ResilientFederation(), c))
     Steps.equal(norm(dsl), norm(ex), "DSL twin trace vs the example")
     Steps.equal(
-      Assembly.of(ResilientDsl.program()).federates.map(_.name).mkString(", "),
+      Assembly.of(ResilientDsl.ResilientFederation()).federates.map(_.name).mkString(", "),
       names,
       "federates"
     )

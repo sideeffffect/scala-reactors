@@ -33,9 +33,10 @@ trait ExampleSteps extends World:
   /** Runs an example: a federation through the in-memory federated runner. */
   private def runExample(name: String): RunResult =
     val (make, cfg) = Examples.example(name)
+    val bodyTime = Examples.bodyTime(name)
     make() match
-      case f: Federation => family.runFederationSync(f, cfg)
-      case r             => family.runSync(r, cfg)
+      case f: Federation => family.runFederationSync(f, cfg, bodyTime(f))
+      case r             => family.runSync(r, cfg, bodyTime(r))
 
   private def valuesOf(port: String): Vector[(Tag, Any)] = run.valuesOf(port)
 
@@ -182,14 +183,14 @@ trait ExampleSteps extends World:
     r.trace.sortBy(e => (e.tag.time, e.tag.microstep, e.reaction))
 
   Then("""the Scala DSL twin of ResilientFederation has the federates {string}""") { (fs: String) =>
-    val asm = Assembly.of(ResilientDsl.program())
+    val asm = Assembly.of(ResilientDsl.ResilientFederation())
     Steps.equal(asm.federates.map(_.name), fs.split(", ").toVector, "federates of the twin")
   }
 
   Then("""the Scala DSL twin of ResilientFederation gives the trace of the generated program""") {
     () =>
       val (_, cfg) = Examples.example("ResilientFederation")
-      val twin = family.runFederationSync(ResilientDsl.program(), cfg)
+      val twin = family.runFederationSync(ResilientDsl.ResilientFederation(), cfg)
       Steps.equal(norm(twin), norm(runExample("ResilientFederation")), "trace of the twin")
   }
 
@@ -270,7 +271,7 @@ trait ExampleSteps extends World:
         case Some(m) =>
           val (make, cfg) = Examples.mainOf(f, m)
           try
-            family.runSync(make(), cfg.copy(fast = true))
+            val _ = family.runSync(make(), cfg.copy(fast = true))
             Vector.empty
           catch case e: Exception => Vector(s"${f.getFileName}: $e")
     }

@@ -11,17 +11,6 @@ import FederationSupport.*
 /** Steps of `features/016-federation-decentralized`; also the federation programs and runs that
   * `017-federation-centralized`, `018-transports` and `019-feature-interplay` share.
   */
-/** Types with derived codecs, for the codec round-trip scenario. */
-object DerivedCodecs:
-  final case class Point(x: Int, y: Double, label: String) derives Codec, CanEqual
-  enum Shape derives Codec, CanEqual:
-    case Circle(r: Double)
-    case Box(p: Point, q: Point)
-    case Empty
-  final case class Bag(items: Vector[Shape], tag: Option[String], pair: (Int, Long))
-      derives Codec,
-        CanEqual
-
 trait FederationSteps extends World:
 
   /** The program under test and the same program without federates. */
@@ -57,10 +46,15 @@ trait FederationSteps extends World:
       case other              => sys.error(s"not a loop: $other")
 
   /** A federation of another feature's steps; overrides [[fedProgram]] when set. */
-  protected var customFederation: Option[() => cap.Federation] = None
+  protected var customFederation: Option[() => Federation] = None
 
   /** The program without federates of [[customFederation]]. */
-  protected var customTwin: Option[() => Any] = None
+  protected var customTwin: Option[() => Reactor] = None
+
+  /** The execution time of the bodies of [[customFederation]] and [[customTwin]] (a cost of the
+    * platform, by fqn; a pure body cannot sleep).
+    */
+  protected var customBodyTime: BodyTime = BodyTime.Real
 
   /** The coordination of [[customFederation]]. */
   protected var fedCoordination: Option[Coordination] = None
@@ -69,20 +63,15 @@ trait FederationSteps extends World:
     case p: FedProgram.Pipeline => p.c
     case l: FedProgram.Loop     => l.c)
 
-  /** The engine federation of `f`. */
-  protected def coreFed(f: cap.Federation): Federation =
-    cap.Program.coreOf(f).asInstanceOf[Federation]
+  protected def federation(): Federation = customFederation.fold(build(fedProg))(_())
 
-  protected def federation(): Federation =
-    coreFed(customFederation.fold(build(fedProg))(_()))
-
-  private def build(p: FedProgram): cap.Federation = p match
+  private def build(p: FedProgram): Federation = p match
     case FedProgram.Pipeline(c, a, mw, s, aa) => FedPrograms.Pipeline(c, a, mw, s, aa)
     case FedProgram.Loop(c, mw, aa)           => FedPrograms.Loop(c, mw, aa)
 
-  protected def twin(): Reactor = cap.Program.coreOf(customTwin.fold(fedTwin())(_()))
+  protected def twin(): Reactor = customTwin.fold(fedTwin())(_())
 
-  private def fedTwin(): Any = fedProg match
+  private def fedTwin(): Reactor = fedProg match
     case FedProgram.Pipeline(_, a, _, s, _) => FedPrograms.PipelineTwin(a, s)
     case FedProgram.Loop(_, _, _)           => FedPrograms.LoopTwin()
 
@@ -92,13 +81,13 @@ trait FederationSteps extends World:
     fedError.foreach(e => throw AssertionError(s"the federation failed: $e", e))
     merged(fedResults)
 
-  protected def twinResult: RunResult = family.runSync(twin(), cfg)
+  protected def twinResult: RunResult = family.runSync(twin(), cfg, customBodyTime)
 
   protected def runFed(c: RunConfig, startDelay: Duration = Duration.Zero): Unit =
     fedConfig = Some(c)
     val main = federation()
     val t = transport()
-    try fedResults = limited(20)(family.runFederation(main, c, t, startDelay))
+    try fedResults = limited(20)(family.runFederation(main, c, t, startDelay, customBodyTime))
     catch case e: Exception => fedError = Some(e)
 
   Given("""the federated pipeline with {word} coordination""") { (c: String) =>
@@ -306,15 +295,13 @@ trait FederationSteps extends World:
   }
 
   When("""the federation is assembled""") { () =>
-    final class Bad extends cap.Federation():
-      private val ra = FedPrograms.Relay()
-      private val rb = FedPrograms.Relay()
-      val a: cap.Federate[FedPrograms.Relay] = federate[FedPrograms.Relay](ra)
-      val b: cap.Federate[FedPrograms.Relay] = federate[FedPrograms.Relay](rb)
-      // A plain connection between the federates' reactors: the assembly rejects it.
-      connect(ra.out, rb.in)
+    final class Bad extends Federation():
+      val a = Federate(FedPrograms.Relay())
+      val b = Federate(FedPrograms.Relay())
+      override def children = Vector(a, b)
+      override def connections = Vector(a.reactor.out ~> b.reactor.in)
     asmResult =
-      try Right(Assembly.of(if badFederation then coreFed(Bad()) else federation()))
+      try Right(Assembly.of(if badFederation then Bad() else federation()))
       catch case e: Exception => Left(e)
   }
 
@@ -379,30 +366,6 @@ trait FederationSteps extends World:
     )
     val prop = Prop.forAll(Gen.listOf(Arbitrary.arbitrary[Int]).map(_.toVector))(roundTrips(_))
     PropertyCheck.run("CodecVia", prop, minSuccessfulTests = 100).orThrow
-  }
-
-  Then(
-    """for any value of a case class, an enum and a container of them with derived codecs, the codec decodes the encoded value to the value"""
-  ) { () =>
-    import DerivedCodecs.*
-    val doubles = Arbitrary.arbitrary[Double].suchThat(!_.isNaN)
-    val point =
-      for x <- Arbitrary.arbitrary[Int]; y <- doubles; l <- Arbitrary.arbitrary[String]
-      yield Point(x, y, l)
-    val shape = Gen.oneOf(
-      doubles.map(Shape.Circle(_)),
-      for p <- point; q <- point yield Shape.Box(p, q),
-      Gen.const(Shape.Empty)
-    )
-    val bag =
-      for
-        items <- Gen.listOf(shape)
-        tag <- Gen.option(Arbitrary.arbitrary[String])
-        pair <- Arbitrary.arbitrary[(Int, Long)]
-      yield Bag(items.toVector, tag, pair)
-    val prop = Prop.forAll(point)(roundTrips(_)) && Prop.forAll(shape)(roundTrips(_)) &&
-      Prop.forAll(bag)(roundTrips(_))
-    PropertyCheck.run("CodecDerived", prop, minSuccessfulTests = 100).orThrow
   }
 
   // Process roles

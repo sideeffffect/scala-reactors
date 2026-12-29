@@ -9,14 +9,14 @@ target Scala {
 reactor Node(bank_index: Int = 0) {
   output out: Int
 
-  reaction(startup) -> out {= out.set(bank_index) =}
+  reaction(startup) -> out {= (s, _) => (s, out := bank_index) =}
 }
 
 reactor Sink(n: Int = 1) {
   input[n] in: Int
   output sum: Int
 
-  reaction(in) -> sum {= sum.set((0 until in.width).map(i => in(i).get).sum) =}
+  reaction(in) -> sum {= (s, v) => (s, sum := (0 until in.width).map(i => v.get(in(i))).sum) =}
 }
 
 main reactor WidthParameter(width: Int = 3, label: String = "sum", weights: {= Vector[Int] =} = {1, 1, 1}) {

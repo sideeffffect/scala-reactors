@@ -5,6 +5,8 @@
 
 ## Overview
 
+> **Superseded 2026-12-29.** Phases 1–5 below were done, then replaced: `main`'s functional DSL (PR #10) became the only DSL, and capture checking is re-applied as its typed layer ([Functional DSL with a Capability Layer](functional-capability-layer.md)). Still valid: the pinned nightly (phase 1) and the compiler findings.
+
 Owner decision (2026-12-19): go all in on capture checking, separation checking (System
 Capybara) and safe mode. The [ports-as-capabilities prototype](../scala/ports-as-capabilities.md)
 becomes the core DSL. The `Ctx[E]` phantom-type DSL of the

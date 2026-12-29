@@ -55,46 +55,37 @@ Feature: Watchdogs
     Then the watchdog fires at "3 ms"
 
   @obligation:rule-success.UndeclaredWatchdogUseFailsRun @obligation:rule-failure.WatchdogStarts.1
-  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStarts — a dynamic reaction cannot start a watchdog it does not declare
+  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStarts — a reaction cannot start a watchdog it does not declare
     Given a reaction that starts a watchdog it does not declare as an effect
     When the watchdog program runs in fast mode until it stops
     Then the run fails with an error that the watchdog "is not among its effects"
 
   @obligation:rule-success.UndeclaredWatchdogUseFailsRun @obligation:rule-failure.WatchdogStops.1
-  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStops — a dynamic reaction cannot stop a watchdog it does not declare
+  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStops — a reaction cannot stop a watchdog it does not declare
     Given a reaction that stops a watchdog it does not declare as an effect
     When the watchdog program runs in fast mode until it stops
     Then the run fails with an error that the watchdog "is not among its effects"
 
   @obligation:invariant.HandlerEffectsAreOwnActions
   Scenario: invariant HandlerEffectsAreOwnActions — handler effects must be actions of the same reactor
-    Given a watchdog whose handler declares an action of a child as its effect
+    Given a watchdog whose handler declares an output port as its effect
     When the watchdog program runs in fast mode until it stops
     Then assembly fails because the watchdog handler effect "is not an action of"
 
-  @obligation:invariant.HandlerEffectsAreOwnActions
-  Scenario: invariant HandlerEffectsAreOwnActions — a port as a handler effect does not compile
-    Given the safe source:
-      """
-      class Dog extends Reactor:
-        val out = output[Int]
-        val w = watchdog(3.ms).effects(out)(())
-      """
-    When the source is compiled
-    Then compilation fails with an error that mentions "Required: reactors.cap.Action"
-
   @obligation:rule-failure.WatchdogExpires.1
   Scenario: rule WatchdogExpires — in real time a watchdog restarted in time never expires
-    # Physical by nature: each restart must take effect less than 300 - 20 = 280 ms late.
-    Given a watcher that restarts a 300 ms watchdog every 20 ms for 100 ticks
-    When the watchdog program runs in real time with timeout 400 ms
+    # Physical by nature: each restart must take effect less than 1000 - 20 = 980 ms late (a 300 ms
+    # watchdog left 280 ms: a loaded cold JVM fired it at 320 ms, 1 of 50 loop runs, 2026-12-29).
+    Given a watcher that restarts a 1000 ms watchdog every 20 ms for 100 ticks
+    When the watchdog program runs in real time with timeout 1100 ms
     Then the watchdog never fires
 
   @obligation:invariant.ExpiryAtLogicalExpiration
   Scenario: invariant ExpiryAtLogicalExpiration — a slow reaction elsewhere delays the restart; the expiry tag is logical
-    # The reaction elsewhere waits for the handler, so the restart at 100 ms is late on any machine
-    # (a 400 ms sleep at 250 ms needed timely restarts at 100 and 200 ms: 50 ms of slack).
-    Given a watcher that restarts a 150 ms watchdog every 100 ms, and a reaction elsewhere that blocks at 50 ms until the watchdog handler has run
+    # The body of the reaction elsewhere takes 300 ms (a cost of the platform), so the restart at
+    # 100 ms comes after the expiration at 150 ms on any machine; the loop claims a passed expiry
+    # before it begins a later tag (a 400 ms sleep at 250 ms needed timely restarts: 50 ms of slack).
+    Given a watcher that restarts a 150 ms watchdog every 100 ms, and a reaction elsewhere whose body at 50 ms takes 300 ms
     When the watchdog program runs in real time with timeout 400 ms
     Then the nested watcher first fires at 150 ms, after 1 or 2 handler runs
 
@@ -124,39 +115,3 @@ Feature: Watchdogs
     Given a 1 ms watchdog started by a startup reaction that then blocks 100 ms
     When the watchdog program runs in real time with keepalive and timeout 300 ms
     Then the expiry reaction sees the state the handler wrote after the startup reaction
-
-  @obligation:rule-success.StaticWatchdogUseChecked @obligation:rule-entity-creation.StaticWatchdogUseChecked.1
-  Scenario: rule StaticWatchdogUseChecked — a static reaction that starts an undeclared watchdog does not compile
-    Given the capture-checked source:
-      """
-      final class UndeclaredUse extends Reactor:
-        val w: Watchdog^ = watchdog(3.ms)(())
-        reaction(startup)(w.start())
-      """
-    When the source is compiled
-    Then compilation fails with an error that mentions "Reference `UndeclaredUse.this.w` is not included in the allowed capture set"
-
-  @obligation:rule-success.StaticWatchdogUseChecked @obligation:rule-entity-creation.StaticWatchdogUseChecked.1
-  Scenario: rule StaticWatchdogUseChecked — a static reaction that stops an undeclared watchdog does not compile
-    Given the capture-checked source:
-      """
-      final class UndeclaredUse extends Reactor:
-        val w: Watchdog^ = watchdog(3.ms)(())
-        reaction(startup)(w.stop())
-      """
-    When the source is compiled
-    Then compilation fails with an error that mentions "Reference `UndeclaredUse.this.w` is not included in the allowed capture set"
-
-  @obligation:rule-failure.StaticWatchdogUseChecked.1
-  Scenario: rule StaticWatchdogUseChecked — a static reaction that declares its watchdog compiles
-    Given the capture-checked source:
-      """
-      final class Declared extends Reactor:
-        val t: Timer^ = timer(Duration.Zero, 10.ms)
-        val handled: State.Of[Int, this.type]^ = state(0)
-        val w: Watchdog^ = watchdog(25.ms).writes(handled)(handled.update(_ + 1))
-        reaction(t).effects(w)(w.start())
-        reaction(startup).effects(w)(w.stop())
-      """
-    When the source is compiled
-    Then it compiles without errors

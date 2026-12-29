@@ -36,7 +36,7 @@ flowchart LR
       cR["reaction: open = true"]
     end
     subgraph v ["v: Camera"]
-      vR["reaction: sleep 50 ms, rampPresent = true"]
+      vR["reaction vision (50 ms): rampPresent = true"]
     end
     subgraph d ["d: Door (maxwait)"]
       dDis["reaction 1: disarm (tardy)"]
@@ -94,10 +94,11 @@ than the intended tag of the message.
 
 - `Federation(Coordination.Decentralized)`: `maxwait` is a decentralized feature. With centralized
   coordination the RTI gives the assurance, and the door always waits.
-- `federate(Door(), maxwait = maxwait)` is LF `@maxwait(...) d = new Door()`. `None` is `forever`.
-- The camera calls `sleep(visionTime)` in its reaction. This uses physical time, as the vision
-  algorithm does. So the reaction declares `.withPhysicalTime` (LF `@physical`), and the run must be
-  real time: `Run.federation`, not fast mode.
+- `Federate(Door(), maxwait = maxwait)` is LF `@maxwait(...) d = new Door()`. `None` is `forever`.
+- The body of the camera's reaction `vision` is pure. Its execution time is a cost of the platform,
+  given with the run: `AircraftDoor.vision(50.ms)` is `BodyTime.Virtual` with 50 ms for
+  `main.v.vision`. The driver waits that long after the body, as the vision algorithm takes. The DSL
+  has no `sleep`. The run must be real time: `Run.federation`, not fast mode.
 - `.tardy(...)` is the LF `tardy {= ... =}` handler of a reaction.
 - The door writes to a `log` output port, not to `println`. The test reads the trace with
   `RunResult.valuesOf("main.d.log")` and checks values and tags.

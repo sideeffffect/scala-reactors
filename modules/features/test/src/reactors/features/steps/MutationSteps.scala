@@ -11,6 +11,151 @@ import reactors.features.{Steps, World}
 import scala.jdk.CollectionConverters.*
 import scala.util.{Failure, Success, Try}
 
+/** Sends `requests`, one per ms, to a dynamic bank of `capacity` doubling responders. */
+final class BankOf(capacity: Int, requests: Vector[Int]) extends Stateless:
+  val reqs = Child(Requests(requests))
+  val bank = Child(DynamicBank[Int, Int](capacity, Doubling(_)))
+  override def children = Vector(reqs, bank)
+  override def connections = Vector(reqs(_.out) ~> bank(_.in))
+
+/** At startup, creates two children with the same name. */
+final class MutTwiceNamed extends Stateless:
+  override def reactions = Vector(
+    Reaction.mutation[S](on = Vector(startup)) { (s, _) =>
+      (s, Mutation.create("w", Worker(1)) *> Mutation.create("w", Worker(2)).map(_ => ()))
+    }
+  )
+
+/** A static child that contains a worker; at startup, the mutation deletes that grandchild. */
+final class MutHolder extends Stateless:
+  val w = Child(Worker(1))
+  override def children = Vector(w)
+
+final class MutDeleteGrandchild extends Stateless:
+  val h = Child(MutHolder())
+  override def children = Vector(h)
+  override def reactions = Vector(
+    Reaction.mutation[S](on = Vector(startup))((s, _) => (s, Mutation.delete(h(_.w.reactor))))
+  )
+
+/** A child with a child of its own (a [[Worker]]) and a shutdown reaction. */
+final class MutDeepHolder extends Stateless:
+  val w = Child(Worker(7))
+  override def children = Vector(w)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(shutdown))((s, _) => (s, Effects.none)).named("on_shutdown")
+  )
+
+/** At 10 ms, the mutation deletes `h`, which contains `h.w`; a timer keeps the program to 30 ms. */
+final class MutDeleteSubtree extends Stateless:
+  val h = Child(MutDeepHolder())
+  private val t = Timer(10.ms)
+  private val k = Timer(30.ms)
+  override def children = Vector(h)
+  override def timers = Vector(t, k)
+  override def reactions = Vector(
+    Reaction.mutation[S](on = Vector(t))((s, _) => (s, Mutation.delete(h.reactor))),
+    Reaction[S](on = Vector(k))((s, _) => (s, Effects.none))
+  )
+
+/** At startup, the mutation deletes a member of a static bank. */
+final class MutDeleteBankMember extends Stateless:
+  val b = Bank(2)(Worker(_))
+  override def children = Vector(b)
+  override def reactions = Vector(
+    Reaction.mutation[S](on = Vector(startup))((s, _) => (s, Mutation.delete(b(0))))
+  )
+
+/** A ticker feeds worker `s`; at startup a new worker is connected to `s.in` too. */
+final class MutSecondSource extends Stateless:
+  val g = Child(Ticker(10.ms))
+  val s = Child(Worker(1))
+  override def children = Vector(g, s)
+  override def connections = Vector(g(_.out) ~> s(_.in))
+  override def reactions = Vector(
+    Reaction.mutation[S](on = Vector(startup)) { (st, _) =>
+      (st, Mutation.create("w", Worker(2)).flatMap(w => Mutation.connect(w.out, s(_.in))))
+    }
+  )
+
+/** At startup, disconnects a connection that does not exist. */
+final class MutDisconnectMissing extends Stateless:
+  val g = Child(Ticker(10.ms))
+  val s = Child(Worker(1))
+  override def children = Vector(g, s)
+  override def reactions = Vector(
+    Reaction.mutation[S](on = Vector(startup)) { (st, _) =>
+      (st, Mutation.disconnect(g(_.out), s(_.in)))
+    }
+  )
+
+/** A container whose structure the "for any" property changes from outside. */
+final class MutContainer extends Stateless:
+  override def reactions = Vector(
+    Reaction.mutation[S](on = Vector(startup))((s, _) => (s, Mutation.unit))
+  )
+
+/** Runs one random structural change per tick (every 5 ms): [[MutationSteps.Op]]s on workers that a
+  * ticker feeds. Undelayed connections go only from older to newer workers (no causality loop); a
+  * worker input takes one source.
+  */
+final class MutScript(ops: Vector[MutationSteps.Op]) extends Reactor:
+  import MutationSteps.Op
+  type S <: Rec {
+    val step: Int; def withStep(v: Int): S
+    val live: Vector[Worker]; def withLive(v: Vector[Worker]): S
+    val fed: Vector[(PortSet[Int], Worker)]; def withFed(v: Vector[(PortSet[Int], Worker)]): S
+  }
+  def initial: S = Rec.of[S](
+    step = 0,
+    live = Vector.empty[Worker],
+    fed = Vector.empty[(PortSet[Int], Worker)]
+  )
+  val g = Child(Ticker(5.ms))
+  private val t = Timer(Duration.Zero, 5.ms)
+  override def children = Vector(g)
+  override def timers = Vector(t)
+  override def reactions = Vector(
+    Reaction.mutation[S](on = Vector(t)) { (s, _) =>
+      val k = s.step
+      val ws = s.live
+      val cs = s.fed
+      def free(w: Worker) = !cs.exists(_._2 eq w)
+      val next = s.withStep(k + 1)
+      if k >= ops.size then (s, Mutation.unit)
+      else
+        ops(k) match
+          case Op.Create =>
+            val w = Worker(k)
+            val feed = k % 3 == 0
+            val m = Mutation.create(s"w$k", w) *>
+              (if feed then Mutation.connect(g(_.out), w.in) else Mutation.unit)
+            (next.withLive(ws :+ w).withFed(if feed then cs :+ (g(_.out) -> w) else cs), m)
+          case Op.Connect(i, j, delayed) if ws.nonEmpty =>
+            val (a, b) = (ws(i % ws.size), ws(j % ws.size))
+            val forward = ws.indexWhere(_ eq a) < ws.indexWhere(_ eq b)
+            if !free(b) then (next, Mutation.unit)
+            else if delayed || !forward then
+              (next.withFed(cs :+ (a.out -> b)), Mutation.connect(a.out, b.in, 1.ms))
+            else (next.withFed(cs :+ (a.out -> b)), Mutation.connect(a.out, b.in))
+          case Op.Disconnect(c) if cs.nonEmpty =>
+            val (from, to) = cs(c % cs.size)
+            (
+              next.withFed(cs.filterNot((f, w) => (f eq from) && (w eq to))),
+              Mutation.disconnect(from, to.in)
+            )
+          case Op.Delete(c) if ws.nonEmpty =>
+            val w = ws(c % ws.size)
+            (
+              next
+                .withLive(ws.filterNot(_ eq w))
+                .withFed(cs.filterNot((f, x) => (x eq w) || (f eq w.out))),
+              Mutation.delete(w)
+            )
+          case _ => (next, Mutation.unit)
+    }
+  )
+
 object MutationSteps:
 
   /** Operations of a random structural change sequence. */
@@ -30,9 +175,9 @@ object MutationSteps:
   )
 
   def summary(a: Assembly): (Map[String, Int], Set[(String, String)]) =
-    val name = a.reactions.map(_.reaction.fqn)
+    val name = a.reactions.map(_.fqn)
     (
-      a.reactions.map(ri => ri.reaction.fqn -> ri.level).toMap,
+      a.reactions.map(ri => ri.fqn -> ri.level).toMap,
       a.precedence.map((x, y) => name(x) -> name(y)).toSet
     )
 
@@ -84,20 +229,20 @@ object MutationSteps:
       (e -- d.removeEdges ++ d.addEdges).filter((a, b) => nodes.contains(a) && nodes.contains(b))
     Dag.build(nodes, edges)
 
-  /** Port `n` of the worker `r`. */
-  def port(r: Reactor, n: String): Port[Int] =
-    r.decls.collectFirst {
-      case Decl.PortDecl(p: Port[?]) if p.name == n => p.asInstanceOf[Port[Int]]
-    }.get
-
   /** True if `r` is `m` or inside it. */
-  def within(r: Reactor, m: Reactor): Boolean = (r eq m) || r.parent.exists(within(_, m))
+  def within(r: Path, m: Path): Boolean = m.contains(r)
+
+  /** [[Assembly.of]] of an elaborated tree: the checked assembly. */
+  def assembleChecked(root: Instance): Assembly =
+    val a = Assembly.ofInstance(root)
+    if a.problems.nonEmpty then throw AssemblyError(a.problems)
+    a
 
 /** Steps of `features/012-mutations`. */
 trait MutationSteps extends World:
   import MutationSteps.*
 
-  private val programs: Map[String, () => Any] = Map(
+  private val programs: Map[String, () => Reactor] = Map(
     "a spawner that creates a worker every 10 ms" -> (() => Spawner(None)),
     "a spawner that creates a worker every 10 ms and deletes the previous one" ->
       (() => Spawner(Some(1))),
@@ -126,7 +271,14 @@ trait MutationSteps extends World:
   }
 
   Given("""a mutation triggered by an output of a contained reactor""") { () =>
-    program = Some(() => MutOnChildOutput())
+    program = Some { () =>
+      new Stateless:
+        val g = Child.named("g", Ticker(10.ms))
+        override def children = Vector(g)
+        override def reactions = Vector(
+          Reaction.mutation[S](on = Vector(g(_.out)))((s, _) => (s, Mutation.unit))
+        )
+    }
   }
 
   private def ms(t: Tag): Long = t.time / 1_000_000
@@ -179,20 +331,21 @@ trait MutationSteps extends World:
   Then(
     """every mutation has a lower level than each reaction of its reactor and of the reactors inside it"""
   ) { () =>
-    val asm = Assembly.of(mainReactor())
-    val muts = asm.reactions.filter(_.reaction.body.isInstanceOf[Body.Mutate])
+    val asm = Assembly.of(program.get())
+    val muts = asm.reactions.filter(_.reaction.isMutation)
     Steps.check(muts.nonEmpty, "no mutation")
     for
       m <- muts
       r <- asm.reactions
-      if !r.reaction.body.isInstanceOf[Body.Mutate] && within(r.reaction.owner, m.reaction.owner)
+      if !r.reaction.isMutation &&
+        within(asm.reactors(r.owner), asm.reactors(m.owner))
     do Steps.check(m.level < r.level, s"${m.reaction} (${m.level}) vs ${r.reaction} (${r.level})")
   }
 
   Then("""a fast run with timeout {duration} and {int} workers gives the same trace""") {
     (d: Duration, w: Int) =>
       val par =
-        family.runSync(mainReactor(), RunConfig(fast = true, timeout = Some(d), workers = w))
+        family.runSync(program.get(), RunConfig(fast = true, timeout = Some(d), workers = w))
       Steps.equal(par.trace, run.trace, s"trace with $w workers")
   }
 
@@ -301,70 +454,73 @@ trait MutationSteps extends World:
     """for any sequence of creates, connects, disconnects and deletes, reassembly equals a full assembly"""
   ) { () =>
     val prop = Prop.forAllNoShrink(Gen.listOf(genOp)) { ops =>
-      val top = cap.Program.coreOf(MutContainer())
-      var cur = Assembly.of(top)
-      var workers = Vector.empty[Reactor]
+      // The structure changes as an immutable instance tree, as mutations change it.
+      var cur = Assembly.of(MutContainer())
+      var root = cur.root
+      var workers = Vector.empty[Worker]
       var conns = Vector.empty[Connection]
       var next = 0
       var ok = true
       var why = ""
+      def withConns(r: Instance, cs: Vector[Connection]) = r.copy(connections = cs)
       ops.foreach { op =>
-        val undo: () => Unit = op match
+        // The tree after `op`, and the bookkeeping to keep if assembly accepts it.
+        val step: (Instance, () => Unit) = op match
           case Op.Create =>
-            val w = cap.Program.coreOf(Worker(next))
-            top.adoptDynamic(w, s"w$next", None)
+            val w = Worker(next)
+            val used = root.all.map(_.definition).toSet
+            val i = Elaborate
+              .tree(w, Path.main / s"w$next", Placement(), used)
+              .fold(e => throw e, identity)
             next += 1
-            workers :+= w
-            () => ()
+            (root.copy(children = root.children :+ i), () => workers :+= w)
           case Op.Connect(i, j, delayed) if workers.nonEmpty =>
             val (a, b) = (workers(i % workers.size), workers(j % workers.size))
-            if conns.exists(_.right.head eq port(b, "in")) then () => ()
+            if conns.exists(_.right.head eq b.in) then (root, () => ())
             else
-              val c =
-                Connection(
-                  top,
-                  None,
-                  Vector(port(a, "out")),
-                  Vector(port(b, "in")),
-                  false,
-                  Option.when(delayed)(1.ms),
-                  false
-                )
-              top.addConnectionDynamic(c)
-              conns :+= c
-              () =>
-                val _ = top.removeConnections(_ eq c)
-                conns = conns.filterNot(_ eq c)
+              val c = Connection(Vector(a.out), Vector(b.in), Option.when(delayed)(1.ms))
+              (withConns(root, root.connections :+ c), () => conns :+= c)
           case Op.Disconnect(k) if conns.nonEmpty =>
             val c = conns(k % conns.size)
-            val _ = top.removeConnections(_ eq c)
-            conns = conns.filterNot(_ eq c)
-            () => ()
+            (
+              withConns(root, root.connections.filterNot(_ eq c)),
+              () => conns = conns.filterNot(_ eq c)
+            )
           case Op.Delete(k) if workers.nonEmpty =>
             val w = workers(k % workers.size)
-            top.removeChild(w)
-            val gone = top.removeConnections(c =>
-              (c.left.head.channels.head.owner eq w) || (c.right.head.channels.head.owner eq w)
+            val gone =
+              root.connections.filter(c => (c.left.head eq w.out) || (c.right.head eq w.in))
+            (
+              root.copy(
+                children = root.children.filterNot(_.definition eq w),
+                connections = root.connections.filterNot(c => gone.exists(_ eq c))
+              ),
+              () =>
+                conns = conns.filterNot(c => gone.exists(_ eq c))
+                workers = workers.filterNot(_ eq w)
             )
-            conns = conns.filterNot(c => gone.exists(_ eq c))
-            workers = workers.filterNot(_ eq w)
-            () => ()
-          case _ => () => ()
+          case _ => (root, () => ())
+        val (changed, keep) = step
         if ok then
-          (Try(Assembly.reassemble(cur, Set(top))), Try(Assembly.of(top))) match
+          (
+            Try(Assembly.reassemble(cur, changed, Set(Path.main))),
+            Try(assembleChecked(changed))
+          ) match
             case (Success(a), Success(b)) =>
               if summary(a) != summary(b) then
                 ok = false
                 why = s"after $op: ${summary(a)} vs ${summary(b)}"
               cur = a
+              root = changed
+              keep()
             case (Failure(x), Failure(y)) =>
+              // Rejected: the old tree stays.
               if !x.getMessage.contains("causality loop") || !y.getMessage.contains(
                   "causality loop"
                 )
               then
                 ok = false
                 why = s"after $op: ${x.getMessage} / ${y.getMessage}"
-              undo()
             case (a, b) =>
               ok = false
               why = s"after $op: incremental $a, full $b"

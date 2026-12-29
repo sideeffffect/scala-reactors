@@ -34,21 +34,9 @@ linearization order, which for `A.Body extends Reactor, B.Body, C.Body` is `Reac
 the LF chain. A trait that two bases mix in (`D.Body`) is initialised once.
 
 ```scala
-object D:
-  trait Body extends Reactor:
-    val d: Input[Int]^ = input[Int]
-    val s: State.Of[Int, this.type]^ = state(0)
-object B:
-  trait Body extends Reactor, D.Body:
-    val b: Input[Int]^ = input[Int]
-object C:
-  trait Body extends Reactor, D.Body:
-    val c: Input[Int]^ = input[Int]
 object A:
   trait Body extends Reactor, B.Body, C.Body:
-    val a: Input[Int]^ = input[Int]
-    val out: Output[Int]^ = output[Int]
-class A() extends Reactor, A.Body // ports d, b, c, a, out; one state s
+    val a = inputNamed[Int]("a", "Int")
 ```
 
 A preamble in a reactor body is emitted into the trait, so the subclasses see its definitions.
@@ -69,7 +57,8 @@ Parameters become class parameters of every class in the chain; a trait declares
 - **RepeatedBaseOnce**: in a diamond the base's members and reactions exist once
   (`DiamondOrder.lf` gives `DBCA`; `RepeatedInheritance.lf`).
 - **InheritedDeadlineHolds**: a base reaction's deadline and handler apply to the subclass
-  (`InheritedDeadline.lf`: 1 ms deadline after 5 ms of work runs the handler; 10 s runs the body).
+  (`InheritedDeadline.lf`: 1 ms deadline after 5 ms of work, `@wcet(5 ms)` on the base's first
+  reaction, runs the handler; 10 s runs the body).
 - **NameConflictRejected**: a port, state variable, timer, action or instance of a base that the
   subclass declares again is an error: `Cannot extend A due to the following conflicts: x.`
   (upstream message).

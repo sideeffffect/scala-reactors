@@ -5,13 +5,15 @@ reactor Hello<T>(zero: T = {= ??? =}) {
   state count: T = zero
   output out: T
 
-  reaction(startup) -> out {= out.set(count.get) =}
+  reaction(startup) -> out {= (s, _) => (s, out := s.count) =}
 }
 
 main reactor GenericTemplate {
   hello = new Hello<Double>(zero = 0.5)
 
-  reaction(hello.out) {=
-    if hello.out.get != 0.5 then throw ReactorError(s"Expected 0.5, got ${hello.out.get}.")
+  reaction(hello.out) {= (s, v) =>
+    if v.get(hello.reactor.out) != 0.5 then
+      throw AssertionError(s"Expected 0.5, got ${v.get(hello.reactor.out)}.")
+    (s, Effects.none)
   =}
 }

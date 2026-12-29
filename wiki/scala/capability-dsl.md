@@ -5,6 +5,8 @@
 
 ## Overview
 
+> **Historical since 2026-12-29.** `reactors.cap` was deleted when `main` (functional DSL, PR #10) was merged into PR #8. Its imperative bodies broke the rule "functional core, no magic". The capture-set idea (declaration = capture set of the body) lives on in the functional DSL: see [Functional DSL with a Capability Layer](../project/functional-capability-layer.md). The code is in git history at 74d3e2c.
+
 `reactors.cap` is the reactor DSL of the [capability redesign](../project/capability-redesign.md).
 Since phase 3 (2026-12-19) it is the only DSL: the LF generator emits it, every example, test and
 feature step uses it, and the old `Ctx[E]` DSL and the `capports` prototype are deleted. Features

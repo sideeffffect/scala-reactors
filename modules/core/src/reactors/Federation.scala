@@ -1,11 +1,12 @@
 package reactors
 
+import java.nio.ByteBuffer
+import java.nio.charset.StandardCharsets.UTF_8
+
 /** Network address of a federate or of the RTI. Port 0 lets the transport choose. */
-@caps.assumeSafe
-final case class Host(address: String, port: Int = Host.DefaultPort) derives CanEqual:
+final case class Host(address: String, port: Int = Host.DefaultPort):
   override def toString: String = s"$address:$port"
 
-@caps.assumeSafe
 object Host:
   /** Default RTI port of reactor-c. */
   val DefaultPort: Int = 15045
@@ -14,17 +15,41 @@ object Host:
   val local: Host = Host("localhost", 0)
 
 /** LF target property `coordination`. */
-@caps.assumeSafe
-enum Coordination derives CanEqual:
+enum Coordination:
   /** Federates talk directly; `maxwait` and `absent_after` bound the waits (PTIDES style). */
   case Decentralized
 
   /** An RTI grants tag advances (TAG / PTAG) and forwards all messages. */
   case Centralized
 
+/** Serialization of values that cross a federate boundary. A link needs one at compile time. */
+trait Codec[T]:
+  def encode(v: T): Array[Byte]
+  def decode(bytes: Array[Byte]): T
+
+object Codec:
+  def apply[T](using c: Codec[T]): Codec[T] = c
+
+  def instance[T](enc: T => Array[Byte], dec: Array[Byte] => T): Codec[T] = new Codec[T]:
+    def encode(v: T): Array[Byte] = enc(v)
+    def decode(bytes: Array[Byte]): T = dec(bytes)
+
+  /** A codec through another type, for example a case class through a String. */
+  def via[A, T](to: T => A, from: A => T)(using c: Codec[A]): Codec[T] =
+    instance(v => c.encode(to(v)), b => from(c.decode(b)))
+
+  given Codec[Int] =
+    instance(v => ByteBuffer.allocate(4).putInt(v).array, ByteBuffer.wrap(_).getInt)
+  given Codec[Long] =
+    instance(v => ByteBuffer.allocate(8).putLong(v).array, ByteBuffer.wrap(_).getLong)
+  given Codec[Double] =
+    instance(v => ByteBuffer.allocate(8).putDouble(v).array, ByteBuffer.wrap(_).getDouble)
+  given Codec[Boolean] = instance(v => Array(if v then 1.toByte else 0.toByte), _(0) != 0)
+  given Codec[String] = instance(_.getBytes(UTF_8), String(_, UTF_8))
+  given Codec[Unit] = instance(_ => Array.emptyByteArray, _ => ())
+
 /** What a fault that no supervisor handles does in a federate. */
-@caps.assumeSafe
-enum OnUnhandledFault derives CanEqual:
+enum OnUnhandledFault:
   /** The whole federation stops at one tag (stop consensus; feature 019, this project's default).
     */
   case StopFederation
@@ -38,7 +63,6 @@ enum OnUnhandledFault derives CanEqual:
 /** Placement and coordination contract of one federate. `maxwait = None`: wait forever for inputs
   * (the meaning of `@maxwait` on an enclave).
   */
-@caps.assumeSafe
 final case class FederateSpec(
     host: Host,
     maxwait: Option[Duration],
@@ -48,7 +72,6 @@ final case class FederateSpec(
 /** Some federates of a run failed (sent `Failed`, or their run threw); the others ran to their end.
   * reactor-c's RTI then exits with an error. Indexed by federate.
   */
-@caps.assumeSafe
 final case class FederationFailed(failed: Map[Int, Throwable], results: Map[Int, RunResult])
     extends RuntimeException(
       failed.toVector
@@ -57,7 +80,6 @@ final case class FederationFailed(failed: Map[Int, Throwable], results: Map[Int,
         .mkString("; ")
     )
 
-@caps.assumeSafe
 object FederationFailed:
   /** The results of a run, or [[FederationFailed]] if a federate failed. */
   def collect(
@@ -76,30 +98,47 @@ object FederationFailed:
 /** Contract of a connection between federates: how values travel and how long a receiver waits for
   * one at a tag it has already started.
   */
-@caps.assumeSafe
 final case class LinkSpec(codec: Codec[Any], absentAfter: Duration)
 
-/** A federate: a top-level instance of a [[Federation]] that runs in its own program. Its ports are
-  * reachable only through [[out]] and [[in]], which [[Federation.link]] requires.
+/** LF `federated reactor`: location is explicit. Each federate ([[Federate]], listed in
+  * [[Reactor.children]]) runs as its own program at its host; values cross only through links
+  * ([[Federation.link]], listed in [[Reactor.connections]]), which carry a [[Codec]] and a timing
+  * contract (`after`, `absentAfter`; the receiver's `maxwait`). A federation has no reactions,
+  * ports or state of its own. Run it with a runtime's `runFederation` (all federates in one JVM) or
+  * `runFederate` (one). Coordination is centralized by default, as LF.
   */
-/** The engine side of an LF `federated reactor` ([[reactors.cap.Federation]] declares it): its
-  * children are the federates, its links carry a [[Codec]] and a timing contract. Coordination is
-  * centralized by default, as LF.
-  */
-@caps.assumeSafe
 abstract class Federation(
     val coordination: Coordination = Coordination.Centralized,
     val rti: Host = Host("localhost", Host.DefaultPort)
-) extends Reactor
+) extends Stateless
 
-// Companions, so that safe code may call the synthetic `apply`.
-@caps.assumeSafe
-object FederateSpec
-@caps.assumeSafe
-object LinkSpec
-@caps.assumeSafe
-object Coordination
-@caps.assumeSafe
-object OnUnhandledFault
-@caps.assumeSafe
-object Federation
+object Federation:
+
+  /** LF `@absent_after(a) from -> to after d` between two federates. `after = None` keeps the tag.
+    */
+  def link[T](
+      from: Federate.Out[T],
+      to: Federate.In[T],
+      after: Option[Duration] = None,
+      absentAfter: Duration = Duration.Zero
+  )(using c: Codec[T]): Connection =
+    Connection(Vector(from.port), Vector(to.port), after, link = Some(spec(c, absentAfter)))
+
+  /** LF `from ~> to after d` between federates: the receiver tags the value with its physical clock
+    * at arrival plus `after`. It adds no coordination (no maxwait, no grants).
+    */
+  def linkPhysical[T](
+      from: Federate.Out[T],
+      to: Federate.In[T],
+      after: Option[Duration] = None
+  )(using c: Codec[T]): Connection =
+    Connection(
+      Vector(from.port),
+      Vector(to.port),
+      after,
+      physical = true,
+      link = Some(spec(c, Duration.Zero))
+    )
+
+  private def spec[T](c: Codec[T], absentAfter: Duration): LinkSpec =
+    LinkSpec(c.asInstanceOf[Codec[Any]], absentAfter)

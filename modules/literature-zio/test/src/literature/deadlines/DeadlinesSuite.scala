@@ -9,17 +9,30 @@ import reactors.*
 class DeadlinesSuite extends munit.FunSuite:
 
   // Tag (0, 0) of the first run races with JVM startup: when all suites start at once, it was
-  // handled more than 100 ms late (12 cold JVMs on 16 cores). A first run takes that cost.
+  // handled more than 100 ms late (12 cold JVMs on 16 cores). A first run takes that cost. Each
+  // program warms up on its own path: the first PeriodicDeadline run (3 workers, LevelPool) began
+  // tag (0, 0) 74 ms late on an idle machine and 247 ms late under load, after DeadlineTest ran.
   override def beforeAll(): Unit =
-    val _ = Run.realTime(DeadlineTest(), 1.sec)
+    val _ = Run.realTime(DeadlineTest(), 1.sec, bodyTime = DeadlineTest.work())
+    val _ = Run.realTime(
+      PeriodicDeadline(period.ms, startup.ms, 100.ms),
+      1600.ms,
+      workers = 3,
+      bodyTime = PeriodicDeadline.startup(startup.ms)
+    )
+
+  // PeriodicDeadline: period 200 ms, startup 600 ms, deadline 100 ms, timeout 1.6 s.
+  private val period = 200
+  private val startup = 600
 
   // Handbook times ×10: deadline 100 ms, work 200 ms.
-  private def handbook() = DeadlineTest(deadline = 100.ms, work = 200.ms)
+  private def handbook() = DeadlineTest(deadline = 100.ms)
+  private val work = DeadlineTest.work(200.ms)
 
-  test("handbook: the first input meets the deadline, the second is late by the sleep") {
+  test("handbook: the first input meets the deadline, the second is late by the work") {
     // First input: met if tag (0, 0) starts less than 100 ms late. Second input: its value is
-    // known only after the 200 ms sleep, so it is late by at least 100 ms.
-    val r = Run.realTime(handbook(), 5.sec)
+    // known only after the 200 ms of work, so it is late by at least 100 ms.
+    val r = Run.realTime(handbook(), 5.sec, bodyTime = work)
     assertEquals(
       r.valuesOf("main.d.log"),
       Vector(Tag(0, 0) -> "Normal reaction.", Tag(0, 1) -> "Deadline violation detected.")
@@ -30,13 +43,14 @@ class DeadlinesSuite extends munit.FunSuite:
     )
   }
 
-  // PeriodicDeadline: period 200 ms, startup 600 ms, deadline 100 ms, timeout 1.6 s.
-  private val period = 200
-  private val startup = 600
-
   test("PeriodicDeadline: only the naive chain misses, and only for tags before startup ends") {
     val r =
-      Run.realTime(PeriodicDeadline(period.ms, startup.ms, 100.ms), 1600.ms, workers = 3)
+      Run.realTime(
+        PeriodicDeadline(period.ms, startup.ms, 100.ms),
+        1600.ms,
+        workers = 3,
+        bodyTime = PeriodicDeadline.startup(startup.ms)
+      )
     def met(a: String) = r.valuesOf(s"main.$a.log").map((t, ok) => t.time / 1000000 -> ok)
     // Tags 0, 200, 400 are handled at about 600 ms: lag 600, 400, 200 ms > 100 ms (slack 100 ms).
     // From 600 ms on the chain keeps up: lag < 100 ms (slack 100 ms).

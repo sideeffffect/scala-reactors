@@ -41,7 +41,7 @@ trait CentralizedSteps extends FederationSteps:
         case "loop" => fedProgram = Some(FedProgram.Loop(coordination(c), None, Duration.Zero))
         case "sourced-loop" =>
           val coord = coordination(c)
-          customFederation = Some(() => FedPortsPrograms.SourcedLoop(coord))
+          customFederation = Some(() => FedPorts.SourcedLoop(coord))
           fedCoordination = Some(coord)
         case other => throw AssertionError(s"no federated program $other")
       val a = Assembly.of(federation())
@@ -67,7 +67,7 @@ trait CentralizedSteps extends FederationSteps:
   }
 
   When("""the source sends a message for {duration} to the relay""") { (d: Duration) =>
-    val edge = asm.links.find(e => asm.federateOf(asm.ports(e.dst).owner) == 1).get.id
+    val edge = asm.links.find(e => asm.federateOf(asm.portOwner(e.dst)) == 1).get.id
     capture.deliver(0, Frame.Msg(edge, Some(at(d)), Codec[Int].encode(1)))
   }
 
@@ -275,7 +275,7 @@ trait CentralizedSteps extends FederationSteps:
     val t = transport()
     val ended =
       try
-        limitedMillis(wait.toNanos / 1000000L)(family.runFederation(main, cfg, t))
+        val _ = limitedMillis(wait.toNanos / 1000000L)(family.runFederation(main, cfg, t))
         true
       catch case _: java.util.concurrent.TimeoutException => false
     Steps.check(!ended, s"the federation ended within $wait")

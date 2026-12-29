@@ -6,16 +6,49 @@ import reactors.features.Steps
 import reactors.tools.*
 
 import scala.jdk.CollectionConverters.*
-import reactors.features.steps.WarningStepsPrograms.*
+
+object WarningSteps:
+
+  final class Narrow extends Stateless:
+    val out = MultiPort.output[Int](2)
+    override def outputs = Vector(out)
+
+  final class Wide extends Stateless:
+    val in = MultiPort.input[Int](3)
+    override def inputs = Vector(in)
+
+  final class Sized(width: Int) extends Stateless:
+    val in = MultiPort.input[Int](width)
+    override def inputs = Vector(in)
+
+  /** Widths 2 and 3: a width mismatch. */
+  final class Mismatch extends Stateless:
+    val n = Child(Narrow())
+    val w = Child(Wide())
+    override def children = Vector(n, w)
+    override def connections = Vector(n(_.out) ~> w(_.in))
+
+  /** Widths 2 and `width`, the connection allowing `allow`. */
+  final class Pair(width: Int, allow: Set[Warning]) extends Stateless:
+    val n = Child(Narrow())
+    val w = Child(Sized(width))
+    override def children = Vector(n, w)
+    override def connections = Vector((n(_.out) ~> w(_.in)).allowing(allow.toSeq*))
+
+  /** Two instances of [[Pair]]: widths 2 and 2 (no warning), 2 and 3 (a width mismatch). */
+  final class Pairs extends Stateless:
+    val fits = Child(Pair(2, Set(Warning.WidthMismatch)))
+    val wide = Child(Pair(3, Set(Warning.WidthMismatch)))
+    override def children = Vector(fits, wide)
 
 /** Steps of `features/033-warnings`. */
 trait WarningSteps extends LfToolsWorld:
+  import WarningSteps.*
 
-  private var warnProgram = Option.empty[() => Any]
+  private var warnProgram = Option.empty[() => Reactor]
   private var warnFound = Vector.empty[Diagnostic]
 
-  private def warnMain: Reactor =
-    cap.Program.coreOf(warnProgram.getOrElse(sys.error("no DSL program"))())
+  private def warnMain: Reactor = warnProgram.getOrElse(sys.error("no DSL program"))()
 
   private def warnAssembly: Vector[String] = Assembly.lenient(warnMain).warnings.map(_.toString)
 
@@ -46,7 +79,7 @@ trait WarningSteps extends LfToolsWorld:
 
   Then("""Assembly.of fails with {string}""") { (s: String) =>
     try
-      Assembly.of(warnMain)
+      val _ = Assembly.of(warnMain)
       throw AssertionError("Assembly.of succeeded")
     catch
       case e: AssemblyError =>

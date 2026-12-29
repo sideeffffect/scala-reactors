@@ -1,8 +1,6 @@
 package examples
 
-import language.experimental.captureChecking
-
-import reactors.cap.*
+import reactors.*
 
 /** `ResilientFederation.lf` written with the Scala DSL and the library [[DynamicBank]]. Same
   * instance names and reaction order as the LF file, so the traces are equal.
@@ -10,84 +8,126 @@ import reactors.cap.*
 object ResilientDsl:
 
   final class Requests extends Reactor:
-    val out: Output[Int]^ = output[Int]
-    val t: Timer^ = timer(Duration.Zero, 5.ms)
-    val i: State.Of[Int, this.type]^ = state(0)
-    reaction(t).effects(out).writes(i) {
-      val reqs = Vector(3, 13, 2, 1, 0, 4, 5, 6)
-      if i.get < reqs.size then out.set(reqs(i.get))
-      i.update(_ + 1)
-    }
+    type S <: Rec { val i: Int; def withI(v: Int): S }
+    def initial: S = Rec.of[S](i = 0)
+    val out = Output[Int]
+    val t = Timer(Duration.Zero, 5.ms)
+    override def outputs = Vector(out)
+    override def timers = Vector(t)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out)) { (s, _) =>
+        val reqs = Vector(3, 13, 2, 1, 0, 4, 5, 6)
+        (s.withI(s.i + 1), Effects.when(s.i < reqs.size)(out := reqs(s.i)))
+      }
+    )
 
-  final class Job(req: Int) extends Responder[Int]:
-    val response: Output[Int]^ = output[Int]
-    val done: Timer^ = timer(5.ms)
-    reaction(startup) {
-      if req == 13 then throw IllegalArgumentException(s"bad request $req")
-    }
-    reaction(done).effects(response)(response.set(2 * req))
+  final class Job(req: Int) extends Responder[Int], Stateless:
+    val response = Output[Int]
+    val done = Timer(5.ms)
+    override def outputs = Vector(response)
+    override def timers = Vector(done)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup)) { (s, _) =>
+        if req == 13 then throw IllegalArgumentException(s"bad request $req")
+        (s, Effects.none)
+      },
+      Reaction[S](on = Vector(done), effects = Vector(response)) { (s, _) =>
+        (s, response := 2 * req)
+      }
+    )
 
-  final class Pool extends Reactor:
-    val in: Input[Int]^ = input[Int]
-    val out: Output[Int]^ = output[Int]
-    val log: Output[String]^ = output[String]
-    val bank: DynamicBank[Int, Int]^ = child(DynamicBank[Int, Int](2, Job(_)))
-    val sup: Supervisor^ = supervise(Strategy.oneForOne.intensity(5, 1.sec), bank)
-    connect(in, bank.in)
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get.mkString("; ")))
-    reaction(bank.out).effects(out)(out.set(bank.out.get.sum))
+  final class Pool extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    val log = Output[String]
+    val bank = Child(DynamicBank[Int, Int](2, Job(_)))
+    val sup = Supervisor(Strategy.oneForOne.intensity(5, 1.sec), bank)
+    override def inputs = Vector(in)
+    override def outputs = Vector(out, log)
+    override def children = Vector(bank)
+    override def supervisors = Vector(sup)
+    override def connections = Vector(in ~> bank(_.in))
+    override def reactions = Vector(
+      Reaction[S](on = Vector(sup.faults), effects = Vector(log)) { (s, v) =>
+        (s, log := v.get(sup.faults).mkString("; "))
+      },
+      Reaction[S](on = Vector(bank(_.out)), effects = Vector(out)) { (s, v) =>
+        (s, out := v.get(bank(_.out)).sum)
+      }
+    )
 
   final class Primary(hangAt: Duration = 40.ms) extends Reactor:
-    val value: Input[Int]^ = input[Int]
-    val command: Output[Int]^ = output[Int]
-    val t: Timer^ = timer(Duration.Zero, 10.ms)
-    val last: State.Of[Int, this.type]^ = state(0)
-    val alive: Watchdog^ = watchdog(25.ms)(())
-    reaction(value).writes(last)(last.set(value.get))
-    reaction(t).effects(command, alive).reads(last) {
-      if elapsed < hangAt then
-        alive.start()
-        command.set(last.get * 2)
-    }
+    type S <: Rec { val last: Int; def withLast(v: Int): S }
+    def initial: S = Rec.of[S](last = 0)
+    val value = Input[Int]
+    val command = Output[Int]
+    val t = Timer(Duration.Zero, 10.ms)
+    val alive = Watchdog(25.ms)
+    override def inputs = Vector(value)
+    override def outputs = Vector(command)
+    override def timers = Vector(t)
+    override def watchdogs = Vector(alive)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(value)) { (s, v) => (s.withLast(v.get(value)), Effects.none) },
+      Reaction[S](on = Vector(t), effects = Vector(command, alive)) { (s, v) =>
+        (s, Effects.when(v.elapsed < hangAt)(alive.started() ++ (command := s.last * 2)))
+      }
+    )
 
   final class Backup extends Reactor:
-    val value: Input[Int]^ = input[Int]
-    val command: Output[Int]^ = output[Int]
-    val t: Timer^ = timer(Duration.Zero, 10.ms)
-    val last: State.Of[Int, this.type]^ = state(0)
-    reaction(value).writes(last)(last.set(value.get))
-    reaction(t).effects(command).reads(last)(command.set(last.get))
+    type S <: Rec { val last: Int; def withLast(v: Int): S }
+    def initial: S = Rec.of[S](last = 0)
+    val value = Input[Int]
+    val command = Output[Int]
+    val t = Timer(Duration.Zero, 10.ms)
+    override def inputs = Vector(value)
+    override def outputs = Vector(command)
+    override def timers = Vector(t)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(value)) { (s, v) => (s.withLast(v.get(value)), Effects.none) },
+      Reaction[S](on = Vector(t), effects = Vector(command)) { (s, _) =>
+        (s, command := s.last)
+      }
+    )
 
-  final class Controller extends Reactor:
-    val value: Input[Int]^ = input[Int]
-    val applied: Output[Int]^ = output[Int]
-    val log: Output[String]^ = output[String]
-    val p: Primary^ = child(Primary())
-    val b: Backup^ = child(Backup())
-    val Normal: Mode^ = initialMode
-    val Degraded: Mode^ = mode
-    val sup: Supervisor^ = supervise(
+  final class Controller extends Stateless:
+    val value = Input[Int]
+    val applied = Output[Int]
+    val log = Output[String]
+    val p = Child(Primary())
+    val b = Child(Backup())
+    val Normal = Mode[S](initial = true)
+    val Degraded = Mode[S]()
+    val sup = Supervisor(
       Strategy.oneForOne
-        .watch(p.alive)
+        .watching(p.reactor.alive)
         .on(FaultKind.WatchdogExpired, Directive.Switch(Degraded.reset)),
       p
     )
-    connect(value, p.value)
-    connect(value, b.value)
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get.mkString("; ")))
-    inMode(Normal)
-    reaction(p.command).effects(applied)(applied.set(p.command.get))
-    inMode(Degraded)
-    reaction(b.command).effects(applied)(applied.set(b.command.get))
-    noMode()
+    override def inputs = Vector(value)
+    override def outputs = Vector(applied, log)
+    override def children = Vector(p, b)
+    override def modes = Vector(Normal, Degraded)
+    override def supervisors = Vector(sup)
+    override def connections = Vector(value ~> p(_.value), value ~> b(_.value))
+    override def reactions = Vector(
+      Reaction[S](on = Vector(sup.faults), effects = Vector(log)) { (s, v) =>
+        (s, log := v.get(sup.faults).mkString("; "))
+      },
+      Reaction[S](on = Vector(p(_.command)), effects = Vector(applied), mode = Some(Normal)) {
+        (s, v) => (s, applied := v.get(p(_.command)))
+      },
+      Reaction[S](on = Vector(b(_.command)), effects = Vector(applied), mode = Some(Degraded)) {
+        (s, v) => (s, applied := v.get(b(_.command)))
+      }
+    )
 
   final class ResilientFederation extends Federation(Coordination.Decentralized):
-    val src: Federate[Requests] = federate[Requests](Requests())
-    val pool: Federate[Pool] = federate[Pool](Pool(), maxwait = Some(10.ms))
-    val ctl: Federate[Controller] = federate[Controller](Controller()) // LF `@maxwait(forever)` = no maxwait
-    link(src.out(_.out), pool.in(_.in))
-    link(pool.out(_.out), ctl.in(_.value))
-
-  /** The federation, as the engine model (for the runtimes and `Assembly.of`). */
-  def program(): reactors.Federation =
-    Program.root(ResilientFederation()).asInstanceOf[reactors.Federation]
+    val src = Federate(Requests())
+    val pool = Federate(Pool(), maxwait = Some(10.ms))
+    val ctl = Federate(Controller()) // LF `@maxwait(forever)` = no maxwait
+    override def children = Vector(src, pool, ctl)
+    override def connections = Vector(
+      Federation.link(src.out(_.out), pool.in(_.in)),
+      Federation.link(pool.out(_.out), ctl.in(_.value))
+    )

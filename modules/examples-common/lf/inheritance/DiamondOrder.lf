@@ -9,19 +9,19 @@ reactor D {
   output order: String
   state log: String = ""
 
-  reaction(startup) {= log.set(log.get + "D") =}
+  reaction(startup) {= (s, _) => (s.withLog(s.log + "D"), Effects.none) =}
 }
 
 reactor B extends D {
-  reaction(startup) {= log.set(log.get + "B") =}
+  reaction(startup) {= (s, _) => (s.withLog(s.log + "B"), Effects.none) =}
 }
 
 reactor C extends D {
-  reaction(startup) {= log.set(log.get + "C") =}
+  reaction(startup) {= (s, _) => (s.withLog(s.log + "C"), Effects.none) =}
 }
 
 reactor A extends B, C {
-  reaction(startup) -> order {= order.set(log.get + "A") =}
+  reaction(startup) -> order {= (s, _) => (s, order := s.log + "A") =}
 }
 
 main reactor DiamondOrder {

@@ -2,9 +2,9 @@
 target Scala
 
 reactor E(id: Int = 0) {
-  reaction(startup) {=  =}
+  reaction(startup) {= (s, _) => (s, Effects.none) =}
 
-  reaction(shutdown) {=  =}
+  reaction(shutdown) {= (s, _) => (s, Effects.none) =}
 }
 
 main reactor {

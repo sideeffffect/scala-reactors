@@ -15,7 +15,7 @@ Seed sources (talks):
 The repository has two parts:
 
 1. **Scala 3 code**: Mill build (`build.mill`), modules under `modules/`. Shared, no third-party
-   dependencies: `core` (DSL, effect-free engine), `library` (reactors written in the DSL), `lfsyntax` (LF AST, formatter, `LfParser`),
+   dependencies: `core` (DSL, effect-free engine), `lfsyntax` (LF AST, formatter, `LfParser`),
    `lf` (validator, generators, diagrams), `lfs-common` (`lfs` commands), `examples-common` (LF
    example programs). Typelevel family: `runtime-typelevel`, `lfparser-typelevel`,
    `lfs-typelevel`, `examples-typelevel`. ZIO family (zio-blocks only): `runtime-zio`,
@@ -115,6 +115,16 @@ Each article that has an implementation links to the Scala code, as
   Do not commit generated code: `examples-*` generate Scala from `modules/examples-common/lf/` at
   build time (`generatedSources`, with their `lfs-*` tool).
 - Follow <https://nrinaudo.github.io/scala-best-practices/>. Pure functional style is preferred.
+- **Functional core, no magic (STRICT).** Build the model and the DSL from plain Scala building
+  blocks: immutable values (case classes, enums, `Vector`, `Map`), pattern matching, classes,
+  traits, objects, aggregation, inheritance, abstract members and their overrides. A declaration
+  is a value that code returns, not a call whose side effect registers it. Do not use
+  statement-position calls that register something, builders that mutate and return `this`, or
+  dynamic scopes kept in a `var` (like `inMode { ... }`). `var`, mutable collections, `null` and
+  other side effects are allowed only in a small, well-scoped place, for example the
+  performance-critical scheduler kernel. Such a place states its reason in a comment (with a
+  benchmark if the reason is speed), and no mutable state escapes its API. The DSL follows this
+  rule since 2026-12-29; see `wiki/project/functional-dsl-proposal.md`.
 - Compiler flags include `-Werror`: warnings fail the build.
 - Make small changes. After each change run, in this order: format, compile, test.
   Do not continue with a red build.

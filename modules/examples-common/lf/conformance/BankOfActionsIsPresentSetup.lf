@@ -6,17 +6,15 @@ reactor R1 {
   logical action a2
   state seen: Int = 0
 
-  reaction(startup) -> a1, a2 {=
-    a1.schedule((), 10.ms)
-    a2.schedule((), 10.ms)
-  =}
+  reaction(startup) -> a1, a2 {= (s, _) => (s, a1.scheduled((), 10.ms) ++ a2.scheduled((), 10.ms)) =}
 
-  reaction(a1) {= seen.set(seen.get + 1) =}
+  reaction(a1) {= (s, _) => (s.withSeen(s.seen + 1), Effects.none) =}
 
-  reaction(a2) {= seen.set(seen.get + 1) =}
+  reaction(a2) {= (s, _) => (s.withSeen(s.seen + 1), Effects.none) =}
 
-  reaction(shutdown) {=
-    if seen.get != 2 then throw ReactorError(s"Expected 2 actions, got ${seen.get}.")
+  reaction(shutdown) {= (s, _) =>
+    if s.seen != 2 then throw AssertionError(s"Expected 2 actions, got ${s.seen}.")
+    (s, Effects.none)
   =}
 }
 

@@ -53,8 +53,7 @@ trait LfParserSteps extends World:
   When("""the LF text is parsed""") { () => lfOutcome = Some(lfParse(lfSource)) }
 
   Then("""the parser gives an AST""") { () =>
-    lfModel
-    ()
+    val _ = lfModel
   }
 
   Then("""the parser gives no AST""") { () =>
@@ -466,7 +465,7 @@ object LfParserSteps:
       val lines = all.toVector
         .sortBy(_._1)
         .map((k, rs) => (k +: Families.map(f => rs.getOrElse(f, "-"))).mkString("\t"))
-      Files.writeString(file, (header +: lines).mkString("", "\n", "\n"))
+      Files.writeString(file, (header +: lines).mkString("", "\n", "\n")): Unit
     }
 
     def hash(s: String): String =

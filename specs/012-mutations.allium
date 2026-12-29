@@ -1,29 +1,18 @@
 -- allium: 3
--- Mutations: reactions that change the structure of the program at run time. A mutation body is
--- direct style, like a reaction body: it gets a context and a `Mut` capability and calls
--- `Mut.create`, `Mut.delete`, `Mut.deleteChild`, `Mut.connect`, `Mut.disconnect`,
--- `Mut.supervise`. `Mut` records the changes in call order; the runtime applies them at the tag of
--- the mutation, after the mutation's level, and then reassembles the program.
+-- Mutations: reactions that change the structure of the program at run time. A mutation returns
+-- a pure description of changes (create, delete, connect, disconnect). The runtime applies them at
+-- the tag of the mutation, after the mutation's level, and then reassembles the program.
 -- Sources: Lohstroh 2020 thesis, Remark 4, Algorithms 7 and 9 (raw/papers/2020-12-21-lohstroh-phd-thesis-reactors.md);
 -- reactor-ts MutationSandbox (raw/runtimes/2026-12-06-reactor-ts-mutation-sandbox-canconnect-source.md);
 -- reactor-cpp mutations branch (raw/runtimes/2026-12-06-reactor-cpp-mutations-branch-source.md).
--- Sources (static checks): raw/scala/2026-12-19-phase2b-cap-dsl.md (F3, F7), raw/scala/2026-12-19-
--- phase3-port.md.
--- Implementation: modules/core/src/reactors/cap/Contexts.scala `Mut`; cap/Reactor.scala
--- `Reactor.mutation`; cap/Builders.scala `MutationBuilder`; Mutation.scala `Change`; Engine.scala
--- `restructure`, `applyChanges`, `finishMutations`; Assembly.scala `reassemble`; Dag.scala
--- `Dag.update`; modules/library/src/reactors/cap/DynamicBank.scala `DynamicBank`.
+-- Implementation: modules/core/src/reactors/Mutation.scala `Mutation`, `Change`; Model.scala
+-- `Reaction.mutation`; Engine.scala `restructure`, `applyChanges`, `finishMutations`;
+-- Assembly.scala `reassemble`; Dag.scala `Dag.update`; DynamicBank.scala `DynamicBank`.
 --
 -- Upstream: LF has mutations only in the TypeScript target (imperative sandbox) and on a
 -- reactor-cpp branch. Deviations, with their arguments (wiki/reactors/mutations.md):
--- * Changes are recorded, not applied in the body (reactor-ts applies them in its sandbox): with
---   parallel workers, the order of applied changes would depend on thread timing. The recorded
---   list is applied at one deterministic point (after the level, mutations in priority order).
--- * Static mutations are checked at compile time (capability DSL): the body changes only what its
---   builder declares (`changes`, `effects`) and the reactors it creates (StaticMutationChanges-
---   Declared); a deleted local reactor is consumed (DeletedReactorConsumed). A dynamic mutation
---   (`dynamicReaction(...).mutation`) is checked at run time (ConnectionAdded). The thesis states
---   the declaration rule as a run-time check.
+-- * A mutation is a pure value, not an imperative sandbox: with parallel workers, the order of
+--   imperative changes would depend on thread timing. A value is applied at one deterministic point.
 -- * Declaration rule: the thesis lets a mutation connect only ports among its sources/effects or of
 --   reactors it created. Here only an own output as a destination must be a declared effect: by
 --   the priority rule every contained reaction already runs after the mutation, so declaring a
@@ -45,13 +34,6 @@
 -- A running reactor program (see 008-startup-shutdown-stop).
 external entity Program {
     workers: Integer
-}
-
--- A Scala source with reactors (see 034-safe-dsl). `separation_checked`: it has
--- `import language.experimental.separationChecking`.
-external entity Source {
-    name: String
-    separation_checked: Boolean
 }
 
 ------------------------------------------------------------
@@ -126,13 +108,6 @@ entity Run {
     trace_with_one_worker: String
 }
 
--- The result of compiling a source: accepted, or rejected with an error.
-entity Compilation {
-    source: Source
-    accepted: Boolean
-    error: String
-}
-
 -- A dynamic bank: spawn per request, at most `capacity` responders at once.
 entity DynamicBank {
     capacity: Integer
@@ -157,9 +132,7 @@ rule CreatedReactorStartsAtTag {
 -- A deleted reactor runs its shutdown reactions at the deletion tag, and so does every reactor
 -- inside it (thesis Algorithm 6, recursive). At the end of the tag they are gone, with every
 -- connection that touches them and their pending events. Only a child outside a bank can be
--- deleted. `Mut.delete(r)` deletes a reactor that the body holds in a local (it consumes it:
--- DeletedReactorConsumed); `Mut.deleteChild(r)` deletes a child held in a field (a field cannot be
--- consumed in a class body, compiler finding F3) or in state (a dynamic mutation).
+-- deleted.
 rule DeletedReactorShutsDown {
     when: MutationDeletes(mutation, reactor, time, microstep)
     requires: reactor.parent = mutation.reactor
@@ -175,9 +148,7 @@ rule DeletedReactorShutsDown {
 }
 
 -- A new connection is local to the mutation's reactor. An own output as its destination must be a
--- declared effect of the mutation: a static mutation cannot even name an undeclared one
--- (StaticMutationChangesDeclared), so the first condition is the run-time check of dynamic
--- mutations. It must not close a causality loop, and a port takes one
+-- declared effect of the mutation. It must not close a causality loop, and a port takes one
 -- source. It carries a value that its source already has at this tag (thesis Algorithm 7).
 rule ConnectionAdded {
     when: MutationConnects(mutation, connection, time, microstep)
@@ -221,28 +192,6 @@ rule ResponderReleasesSlot {
     requires: bank.waiting > 0
     ensures: bank.waiting = bank.waiting - 1
     ensures: ResponderCreated(bank, time, microstep + 1)
-}
-
--- The static form of the declaration rule. A static mutation body has the capture set that its
--- builder declares: triggers and sources read-only, `effects` and `writes` in full, and `changes(x)`
--- for each child or port that it connects, disconnects or deletes. `Mut.create` returns a fresh
--- reactor, which the body may wire without a declaration. Naming any other element is a
--- capture-checking error. This is stricter than the run-time rule (only an own output needs a
--- declaration): every structural change is visible in the declaration.
-rule StaticMutationChangesDeclared {
-    when: Compiled(source)
-    requires: static_mutation_changes_undeclared(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "is not included in the allowed capture set")
-}
-
--- `Mut.delete(r)` takes `r` as a `consume` parameter: with separation checking a use of `r` (or of
--- its ports) after the delete does not compile. So a mutation cannot connect a port of a reactor
--- that it deleted in the same body.
-rule DeletedReactorConsumed {
-    when: Compiled(source)
-    requires: source.separation_checked
-    requires: uses_reactor_after_delete(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "which was passed as a consume parameter to method delete")
 }
 
 ------------------------------------------------------------

@@ -48,7 +48,7 @@ flowchart LR
     uR -- "out to userResponse" --> gU
     gU -- "another to another" --> pN
   end
-  stdin(["stdin thread or test"]) -. "key.handle or run.schedule" .-> uK
+  stdin(["stdin thread or test"]) -. "keyboard source or run.schedule" .-> uK
   gP --> glog(["g.log"])
   gU --> glog
   gD --> glog
@@ -77,23 +77,22 @@ The test reads `main.g.log` with `RunResult.valuesOf`.
 | three rounds | prompts 100 to 200 ms after startup or response, a key every 400 ms, then EOF | 3 prompts and 3 responses |
 | three rounds | each response | `Response time in milliseconds: d`, d = key tag - prompt tag, d > 0 |
 | three rounds | last entry | `Average response time: (sum of d) / 3` |
-| reproducible | `Run.interactive(..., seed = 7)`, two runs | same tag of the first prompt |
+| reproducible | seed 7, two runs | same tag of the first prompt |
 
 ## Why it is implemented this way
 
-- The delays come from `Rng` (the reactions declare `uses[Rng]`). `Rng` depends only on the run's seed (`RunConfig.seed`), the tag and the reaction, so the same seed gives the same prompts. The test checks this. A `scala.util.Random` in a body is a compile error (`BodyCheck`).
-- With `stdin = true`, `physicalSource(key)` starts a daemon thread that reads the keyboard. The thread calls `h.schedule(...)`. A `PhysicalHandle` is safe to use from other threads.
-- `GetUserInput` declares `uses[Io]` and echoes with `Io.println`: a plain `println` in a body is a compile error.
+- The random generator is SplitMix64, a pure function; its seed is a field of the reactor state. The prompt tags are logical, so the same seed gives the same prompts. The test checks this.
+- With `stdin = true`, the source of `key` is `keyboard`, a value. The engine starts it with the reactor: a daemon thread reads the keyboard and calls `schedule` on its `PhysicalHandle`, which is safe to use from other threads.
 - With `stdin = false`, the test schedules `g.u.key` from outside with `Running.schedule`.
 - `Run.interactive` runs in real time with `keepalive`. An empty event queue does not end the program, because a key can still come.
-- `GetUserInput` writes each message to a `log` output port. The test reads the trace. With `echo`, it also prints, for a human player.
+- `GetUserInput` writes each message to a `log` output port; its bodies are pure. The test reads the trace. For a human player, `reflexMain` prints each `main.g.log` value when its tag commits, through the `watch` of `Run.interactive` (`reactors.zio.Runtime.Watch`): console output is the driver's job.
 - The test timing margins are wide (a key every 400 ms, prompts at most 200 ms later). Under parallel test load, a key from the test thread arrived up to 100 ms late, and tighter margins were flaky.
 
 ## Deviations from the source
 
-- The source seeds `rand()` with the current time. Here the seed is the run's seed (`Run.interactive(..., seed)`). `reflexMain` uses `System.nanoTime`.
+- The source seeds `rand()` with the current time. Here the seed is a parameter. `reflexMain` uses `System.nanoTime`.
 - The source uses millisecond steps for the random delay. Here the delay has nanosecond steps.
-- The source `User` reads the keyboard with `lf_async` inside a reaction. Here a thread from `physicalSource` reads it, as the README of the playground and the TECS paper describe.
+- The source `User` reads the keyboard with `lf_async` inside a reaction. Here the thread of the `keyboard` source reads it, as the README of the playground and the TECS paper describe.
 - The source prints the prompt in `RandomSource`. Here `GetUserInput` logs it, so all messages are on one port.
 - The source checks `prompt_time == 0`. Here `promptTime` is an `Option`.
 

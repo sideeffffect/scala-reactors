@@ -6,25 +6,13 @@
 -- (raw/runtimes/2026-12-02-reactor-c-watchdog.md); starvation rule
 -- (raw/runtimes/2026-12-03-reactor-c-watchdog-starvation.md); Asch et al. 2025, software-defined
 -- watchdog timers (raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md).
--- Implementation: modules/core/src/reactors/Model.scala `Watchdog`, `Reactor.watchdog`;
--- Context.scala `ClockCtx` (the handler's context);
--- Engine.scala `watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `HandlerCtx`,
+-- Implementation: modules/core/src/reactors/Model.scala `Watchdog`, `Watchdog.onExpiry`;
+-- Engine.scala `watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`,
 -- `armedOnly`; Assembly.scala (handler effects).
--- Deviations from upstream (see docs/features/014-watchdogs.md):
--- * Static watchdog use is checked at compile time (capability DSL): a static reaction that starts
---   or stops a watchdog it does not declare as an effect does not compile
---   (StaticWatchdogUseChecked). reactor-c checks this in the code generator. The run-time rule
---   UndeclaredWatchdogUseFailsRun stays for dynamic reactions and LF programs elaborated at run
---   time.
 
 ------------------------------------------------------------
 -- External Entities
 ------------------------------------------------------------
-
--- Scala source that a test compiles (see 034-safe-dsl).
-external entity Source {
-    name: String
-}
 
 -- A running program (see 008-startup-shutdown-stop).
 external entity Program {
@@ -100,8 +88,6 @@ rule WatchdogStops {
 }
 
 -- A reaction that starts or stops a watchdog it does not declare as an effect fails the run.
--- The run-time form: for dynamic reactions and run-time elaborated programs. A static reaction
--- cannot even name an undeclared watchdog (StaticWatchdogUseChecked).
 rule UndeclaredWatchdogUseFailsRun {
     when: ReactionUsesWatchdog(reaction, watchdog)
     requires: watchdog not in reaction.watchdog_effects
@@ -136,10 +122,7 @@ invariant ExpiryAtLogicalExpiration {
         e.time = e.expiration
 }
 
--- A handler may only schedule actions of its own reactor (no ports, no modes). The kind is a
--- compile-time check (handler effects are typed `Action[?]`, 033
--- WatchdogHandlerEffectNotActionRejected); the owner is checked at assembly. reactor-c also accepts
--- modes as handler effects (deviation, see docs/features/014-watchdogs.md).
+-- A handler may only schedule actions of its own reactor (no ports, no modes).
 invariant HandlerEffectsAreOwnActions {
     for w in Watchdogs:
         w.handler_effects.all(e => e.is_action and e.owner = w.owner)
@@ -150,20 +133,4 @@ invariant HandlerEffectsAreOwnActions {
 invariant HandlerExcludesOwnerReactions {
     for w in Watchdogs:
         not (w.handler_running and w.owner.reaction_running)
-}
-
--- The result of compiling a source.
-entity Compilation {
-    source: Source
-    accepted: Boolean
-    error: String
-}
-
--- The compile-time form of UndeclaredWatchdogUseFailsRun: `w.start()` and `w.stop()` need `w` in
--- the capture set of the reaction body, which its builder's `effects` gives. Naming an undeclared
--- watchdog is a capture-checking error.
-rule StaticWatchdogUseChecked {
-    when: Compiled(source)
-    requires: static_reaction_uses_undeclared_watchdog(source)
-    ensures: Compilation.created(source: source, accepted: false, error: "is not included in the allowed capture set")
 }

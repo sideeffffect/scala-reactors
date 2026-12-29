@@ -40,7 +40,6 @@ Feature: Federation and decentralized coordination
   Scenario: invariant CodecRoundTrip — for any value, the receiver reads what the sender wrote
     Then for any Int, Long, Double, Boolean, String or Unit value, the link codec decodes the encoded value to the value
     And for any list of Int values, a codec made with Codec.via through a String decodes the encoded list to the list
-    And for any value of a case class, an enum and a container of them with derived codecs, the codec decodes the encoded value to the value
 
   @obligation:rule-success.UnknownInputAssumedAbsent @obligation:rule-success.TardyMessageDeliveredLate @obligation:invariant.TardyNotBeforeIntended
   Scenario: rule UnknownInputAssumedAbsent — maxwait 0 with 100 ms latency makes messages tardy (the CAL trade-off)
@@ -397,7 +396,7 @@ Feature: Federation and decentralized coordination
     Given the federation DeadlinePriorityFederation with decentralized coordination
     And every link message takes 20 ms on the in-memory transport
     When the federation runs in memory in <mode> with timeout 300 ms
-    Then federated port "main.r.b.seen" has the values "0: 0, 100 ms: 0, 200 ms: 0, 300 ms: 0"
+    Then federated reaction "main.r.b.r" runs before "main.r.a.r" at the tags "0, 100 ms, 200 ms, 300 ms"
     And federated port "main.r.b.got" has the values "0: 1, 100 ms: 2, 200 ms: 3, 300 ms: 4"
     And the federation trace equals the trace of the program without federates
 

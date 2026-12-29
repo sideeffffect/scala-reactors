@@ -9,16 +9,16 @@ reactor Base<{= T: Numeric =}> {
 reactor Adder<{= T: Numeric =}> extends Base {
   output sum: T
 
-  reaction(a, b) -> sum {= sum.set(summon[Numeric[T]].plus(a.get, b.get)) =}
+  reaction(a, b) -> sum {= (s, v) => (s, sum := summon[Numeric[T]].plus(v.get(a), v.get(b))) =}
 }
 
 main reactor {
   add = new Adder<Long>()
 
-  reaction(startup) -> add.a, add.b {=
-    add.a.set(40L)
-    add.b.set(2L)
-  =}
+  reaction(startup) -> add.a, add.b {= (s, _) => (s, (add.reactor.a := 40L) ++ (add.reactor.b := 2L)) =}
 
-  reaction(add.sum) {= if add.sum.get != 42L then throw ReactorError(s"Got ${add.sum.get}.") =}
+  reaction(add.sum) {= (s, v) =>
+    if v.get(add.reactor.sum) != 42L then throw AssertionError(s"Got ${v.get(add.reactor.sum)}.")
+    (s, Effects.none)
+  =}
 }

@@ -75,7 +75,7 @@ Feature: Parameters
   Scenario: rule CommandLineOverride — time overrides of an action and of a deadline (upstream CCliTest)
     When the LF program "parameters/CommandLineAction" runs with the arguments "--min_delay 10 us --min_spacing 100 us"
     Then the first 3 values of the example port "main.s.elapsed_ns" are "10000, 110000, 210000"
-    When the LF program "parameters/CommandLineDeadline" runs with the arguments "--execution_time 10 msec --deadline_time 5000 msec --expect_violation 0"
+    When the LF program "parameters/CommandLineDeadline" runs with the arguments "--execution_time 10 msec --deadline_time 500 msec --expect_violation 0"
     Then the example port "main.p.violated" carries the values:
       | 0 |
 

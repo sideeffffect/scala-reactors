@@ -14,27 +14,35 @@ object Zio extends Family:
   def lfs: Lfs = reactors.cli.zio.Main.lfs
   def runtimePackage = "reactors.zio"
 
-  def runSync(main: Reactor, cfg: RunConfig): RunResult = Runtime.run(main, cfg).block
+  def runSync(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): RunResult =
+    Runtime.run(main, cfg, bodyTime).block
 
-  def startSync(main: Reactor, cfg: RunConfig)(
+  def startSync(main: Reactor, cfg: RunConfig, watch: (Tag, String, Any) => Unit)(
       drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
   ): RunResult =
-    Runtime.start(main, cfg).use { run =>
+    Runtime.start(main, cfg, BodyTime.Real, watch).use { run =>
       drive((a, v) => run.schedule(a, v), () => run.stop())
       run.join.block
     }
 
   /** zio-blocks has no virtual time: the shared engine under [[VirtualClock]]. */
-  def runVirtual(main: Reactor, cfg: RunConfig, seed: Long, outside: Vector[Outside]): VirtualRun =
-    VirtualClock.run(main, cfg, seed, outside)
+  def runVirtual(
+      main: Reactor,
+      cfg: RunConfig,
+      seed: Long,
+      outside: Vector[Outside],
+      cost: (String, Tag) => Duration
+  ): VirtualRun =
+    VirtualClock.run(main, cfg, seed, outside, cost)
 
   def runFederation(
       main: Federation,
       cfg: RunConfig,
       transport: Transport,
-      startDelay: Duration
+      startDelay: Duration,
+      bodyTime: BodyTime
   ): Vector[RunResult] =
-    Runtime.federationResults(main, cfg, transport, startDelay).block
+    Runtime.federationResults(main, cfg, transport, startDelay, bodyTime).block
 
   def runFederationTcp(
       main: Federation,
@@ -71,8 +79,8 @@ object Zio extends Family:
       finally ender.interrupt()
     addresses.fold(go(transport))(a => TcpTransport.resource(a, a.keySet).use(go))
 
-  def runFederationSync(main: Federation, cfg: RunConfig): RunResult =
-    Runtime.runFederation(main, cfg).block
+  def runFederationSync(main: Federation, cfg: RunConfig, bodyTime: BodyTime): RunResult =
+    Runtime.runFederation(main, cfg, bodyTime = bodyTime).block
 
 /** The glue class Cucumber instantiates: every step, on the ZIO family. */
 class Glue extends AllSteps:
@@ -80,6 +88,3 @@ class Glue extends AllSteps:
 
 class ZioFeaturesSuite extends FeatureRunner:
   def gluePackage = "reactors.features.zio"
-
-class ZioDocGeneratedExamplesSuite
-    extends reactors.features.DocGeneratedExamplesSuite(using Zio.parser)

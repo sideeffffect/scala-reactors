@@ -33,7 +33,7 @@ flowchart LR
     t2(("timer 0, period")) --> s2R["count"]
   end
   subgraph c1["federate c1: Process"]
-    cR["sleep latency, pass on"]
+    cR["process (latency): pass on"]
   end
   subgraph a["federate a: Actuate"]
     aR1["reaction 1: in1"]
@@ -57,7 +57,7 @@ sequenceDiagram
   Note over S,A: tolerance None: one tag for in1 and in2
   S->>C: tag 0: s1 value 1
   S->>A: tag 0: s2 value 1 on in2
-  Note over C: sleeps 140 ms
+  Note over C: takes 140 ms
   C->>A: tag 0: in1 = 1, about 140 ms late
   Note over A: in1 reaction, then in2 reaction with lag 140 ms or more
   Note over A: 140 ms > 120 ms deadline: PANIC
@@ -86,11 +86,11 @@ L = 140 ms <= C + A = 800 ms + 120 ms, so the first run never misses. Without to
 - `Cal` is a `Federation`. Each `federate` is a real federate with its own scheduler. `link` connects their ports through the RTI.
 - `Run.federation` runs all federates and the RTI in one JVM, connected in memory. It starts 1 s after the last federate is ready, like reactor-c's `DELAY_START`. Without it, the first tag is late because of startup and JIT, and deadlines at tag 0 fail.
 - The run is in real time. A deadline compares logical time with physical time, so fast mode cannot show it.
-- `Process` sleeps, so its reaction declares `.withPhysicalTime` (LF `@physical`).
 - The test multiplies all times by 4. On a cold JVM, the first real-time tag was measured about 31 ms late (3 ms warm). That is more than the original 30 ms deadline. With 120 ms, there is margin for jitter.
 - `beforeAll` runs one short federation first. It takes the cost of class loading and JIT.
 - `Actuate` writes to a `log` output port, also from the deadline handler. The test reads the trace with `RunResult.valuesOf("main.a.log")`.
-- `latency`, `deadline` and `tolerance` are parameters. The test changes them. `calMain` uses the source values.
+- The body of `c1`'s reaction `process` is pure. Its latency is a cost of the platform, given with the run: `Cal.latency(140.ms)` (`BodyTime.Virtual`). The driver waits that long after the body.
+- `deadline` and `tolerance` are parameters, and the latency is a cost of the run. The test changes them. `calMain` uses the source values.
 
 ## Deviations from the source
 

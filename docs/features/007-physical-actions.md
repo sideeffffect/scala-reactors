@@ -16,22 +16,20 @@ when the call happens. Everything after it is deterministic again.
 ## Scheduling from outside
 
 ```scala
-final class Sensor extends Reactor:
-  val a: PhysicalAction[Int]^ = physicalAction[Int](5.ms) // min_delay 5 ms
-  val out: Output[Int]^ = output[Int]
-  reaction(a).effects(out)(out.set(a.get))
-```
+final class Sensor extends Stateless:
+  val a = PhysicalAction[Int](5.ms) // min_delay 5 ms; or `source = Some(Source.callback(...))`
+  val out = Output[Int]
+  override def actions = Vector(a)
+  override def outputs = Vector(out)
+  override def reactions = Vector(
+    Reaction(on = Vector(a), effects = Vector(out))((s, v) => (s, out := v.get(a)))
+  )
 
-The program outside schedules through the engine action (`Program.actionOf`):
-
-```scala
 // Typelevel
-val sensor = Sensor()
-val a = Program.actionOf(sensor.a)
-Runtime.start(Program.of(sensor).root, RunConfig(keepalive = true)).use { run =>
-  run.schedule(a, 42) *> IO.sleep(1.second) *> run.stop *> run.join
+Runtime.start(Sensor(), RunConfig(keepalive = true)).use { run =>
+  run.schedule(sensor.a, 42) *> IO.sleep(1.second) *> run.stop *> run.join
 }
-// ZIO family: run.schedule(a, 42); run.stop(); run.join.block
+// ZIO family: run.schedule(sensor.a, 42); run.stop(); run.join.block
 ```
 
 ```lf
@@ -41,11 +39,13 @@ reaction(a) -> out {= lf_set(out, a->value); =}
 // another thread: lf_schedule_int(a, 0, 42);
 ```
 
-A reaction can also get a thread-safe handle (`a.handle`, `PhysicalHandle`) for a callback, or
-schedule the physical action itself. The tag then comes from the physical time **of the call**
+An event source can feed the action from its own thread: `PhysicalAction[T](source =
+Some(Source.callback(...)))` gets a thread-safe `PhysicalHandle` when its reactor starts. A
+reaction can also schedule the physical action itself. The tag then comes from the physical time **of the call**
 (as reactor-c, which reads `lf_time_physical()` in `lf_schedule_trigger`), not from the end of
-the reaction: a reaction that sleeps 10 ms (`sleep`, LF `lf_sleep`), schedules, then sleeps
-20 ms more gives the tag (10 ms, 0).
+the reaction. A pure body makes its call when it returns (the effect `a.scheduled(v)`), so the
+call time is the start of the body plus its run time: a startup reaction that takes 10 ms and
+schedules, followed by a second startup reaction that takes 20 ms, gives the tag (10 ms, 0).
 
 ```mermaid
 sequenceDiagram
@@ -95,25 +95,6 @@ microstep, where shutdown reactions run (as `lf_request_stop`). If the program w
 physical event at physical time 60 ms and the last tag was (30 ms, 0), the run ends at
 (30 ms, 1).
 
-## Start time for source threads
-
-A source thread (`physicalSource(a) { h => ... }`) reads the program's start time from its
-handle: `h.startTime`, in ns since the epoch, as `lf_time_start()` in reactor-c. Every tag is
-relative to this instant. So the thread can time its calls against logical time, for example
-"schedule 40 ms after the start". An offset from the moment its own thread starts is not enough,
-because the startup reaction that starts the thread can run late (in a federation, about 60 ms
-after the start time).
-
-```mermaid
-sequenceDiagram
-    participant P as Program
-    participant S as Source thread
-    P->>P: start time T (tag 0, 0)
-    P->>S: startup reaction starts the thread (late)
-    S->>S: h.startTime = T, sleep until T + 40 ms
-    S->>P: h.schedule(1) → tag (≥ 40 ms, 0)
-```
-
 ## Keepalive
 
 A program that waits for physical events needs `keepalive = true`. Without it, an empty event
@@ -141,10 +122,11 @@ outside world is a script of steps (`Outside.Sleep`, `Outside.Schedule`, `Outsid
   clock). `VirtualClock` (features tests) drives the shared engine on one thread with the same
   rules; the seed permutes ready tasks, enclaves and the reactions of a batch.
 
-Reaction bodies run under `BodyTime.Virtual` there: body code takes no virtual time, and
-`sleep(d)` (LF `lf_sleep`) adds d to the body's clock (`physicalNow`); the driver then waits d of
-virtual time after the body (Typelevel: `IO.sleep`; `VirtualClock`: the clock moves on). So a
-slow reaction is exact under a virtual clock.
+Reaction bodies run under `BodyTime.Virtual(cost)` there: body code takes no virtual time
+except its cost, which the scenario gives by reaction name and tag (this replaces LF `lf_sleep`,
+which a pure body cannot call). The cost adds to the body's clock (`physicalNow`); the driver
+then waits that long of virtual time after the body (Typelevel: `IO.sleep`; `VirtualClock`: the
+clock moves on). So a slow reaction is exact under a virtual clock.
 
 One scenario also feeds the action from a real thread with the real clock, then stops the run.
 
@@ -162,9 +144,8 @@ One scenario also feeds the action from a real thread with the real clock, then 
 - **OutsideRequestsStop**: the final tag is one microstep after the current tag. So a stop
   from another thread drops events that the loop has not reached yet; the real-time scenario
   waits until each payload was handled before it stops (a loop lagging under CPU load once
-  dropped both payloads).
-- **OutsideReadsStartTime**: a source thread reads the start time of the program from its
-  handle; it is the instant that every tag is relative to.
+  dropped both payloads). The thread learns it from the driver's watch of port writes
+  (`Runtime.start(main, cfg, bodyTime, watch)`), not from the body, which stays pure.
 - **TagNotBeforeCall** (invariant): an event is never before call time + min_delay.
 - **SameInstantKeepsCallOrder** (invariant): calls at one instant keep their order in superdense
   time.
@@ -174,11 +155,6 @@ spacing, policy and scheduler seed (200 cases each per family).
 
 ## Deviations from upstream
 
-- **Physical time is opt-in** (034). A reaction triggered by a physical action
-  (`physicalReaction`) may read physical time; a logical reaction needs `withPhysicalTime` (LF
-  `@physical`). A physical source starts with `physicalSource(a)(start)`: the library runs `start`
-  on its own thread, so no reaction body starts a thread. The thread reads the start time from
-  its handle (`h.startTime`, LF `lf_time_start()`, which any thread may call in reactor-c).
 - **Pile-up with min_spacing**: as for [logical actions](006-logical-actions.md) (thesis
   Algorithm 2, not reactor-c's merge).
 - **Keepalive in the Scala DSL is explicit.** The handbook says that a program with physical

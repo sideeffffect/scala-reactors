@@ -8,24 +8,23 @@ reactor SparseSource(width: Int = 20) {
   state count: Int = 0
   timer t(0, 1 msec)
 
-  reaction(t) -> out {=
-    val next = if count.get + 1 >= width then 0 else count.get + 1
-    out(count.get).set(count.get)
-    out(next).set(next)
-    count.set(next)
+  reaction(t) -> out {= (s, _) =>
+    val next = if s.count + 1 >= width then 0 else s.count + 1
+    (s.withCount(next), (out(s.count) := s.count) ++ (out(next) := next))
   =}
 }
 
 reactor SparseSink(width: Int = 20) {
   input[width] in: Int
 
-  reaction(in) {=
-    val present = in.presentChannels
-    if present != present.sorted then throw ReactorError("Input channels not read in order.")
+  reaction(in) {= (s, v) =>
+    val present = v.presentChannels(in)
+    if present != present.sorted then throw AssertionError("Input channels not read in order.")
     present.foreach { c =>
-      if in(c).get != c then throw ReactorError(s"Expected $c on channel $c, got ${in(c).get}.")
+      if v.get(in(c)) != c then throw AssertionError(s"Expected $c on channel $c, got ${v.get(in(c))}.")
     }
-    if present.isEmpty then throw ReactorError("No present channel.")
+    if present.isEmpty then throw AssertionError("No present channel.")
+    (s, Effects.none)
   =}
 }
 

@@ -5,14 +5,18 @@ reactor WithWatchdog {
   state cnt: Int = 0
   watchdog watch(10 msec) {= =}
 
-  reaction(startup) -> watch {= watch.start() =}
+  reaction(startup) -> watch {= (s, _) => (s, watch.started()) =}
 
-  reaction(watch) {=
-    cnt.set(cnt.get + 1)
-    if elapsed != 10.ms then throw ReactorError(s"Watchdog triggered at $elapsed, expected 10 ms.")
+  reaction(watch) {= (s, v) =>
+    if v.elapsed != 10.ms then
+      throw AssertionError(s"Watchdog triggered at ${v.elapsed}, expected 10 ms.")
+    (s.withCnt(s.cnt + 1), Effects.none)
   =}
 
-  reaction(shutdown) {= if cnt.get != 1 then throw ReactorError("Watchdog did not time out.") =}
+  reaction(shutdown) {= (s, _) =>
+    if s.cnt != 1 then throw AssertionError("Watchdog did not time out.")
+    (s, Effects.none)
+  =}
 }
 
 main reactor {
@@ -20,5 +24,5 @@ main reactor {
   w2 = new WithWatchdog()
   timer t(2 sec)
 
-  reaction(t) {= =}
+  reaction(t) {= (s, _) => (s, Effects.none) =}
 }

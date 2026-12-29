@@ -1,13 +1,14 @@
 # Runtime Implementation
 
-> Sources: First-hand implementation, tests and benchmarks, 2026-12-02 and 2026-12-06
+> Sources: First-hand implementation, tests and benchmarks, 2026-12-02 and 2026-12-06; functional DSL migration, 2026-12-29
 > Raw: [reactor-c and reactor-cpp worker dispatch](../../raw/runtimes/2026-12-06-reactor-c-cpp-worker-dispatch.md)
 
 ## Overview
 
 The Scala 3 Reactor runtime is an embedded DSL with run-time graph analysis (option A of
-[Design Options](scala-design-options.md)), with the pure reaction form (option C) as the primary
-API. A program is a tree of `Reactor` objects. `Assembly.of(main)` checks it and computes levels.
+[Design Options](scala-design-options.md)). Since 2026-12-29 every reaction body is pure (option
+C); the imperative form is removed. A program is a tree of immutable `Reactor` definitions.
+`Assembly.of(main)` elaborates it into an immutable `Instance` tree, checks it and computes levels.
 Module `core` (package `reactors`, no dependencies) holds the DSL, assembly and the effect-free
 **engine**; two runtime modules drive the engine (see Engine and drivers below):
 `runtime-typelevel` (`reactors.typelevel.Runtime`, cats-effect + fs2) and `runtime-zio`
@@ -43,7 +44,7 @@ are ported and deleted.
   workers. Since 2026-12-06; it replaced `IO.blocking` per body (see Benchmarks). A level in real
   time is one `IO` step: `LevelPool.run` on that thread, with up to `workers - 1` helper threads
   (see Parallel levels). `BodyTime.Virtual` (`TestControl`) keeps `IO.parTraverseN(workers)`
-  per level, so bodies that sleep overlap in virtual time. API: `Runtime.run: IO[RunResult]`, `Runtime.start: Resource[IO, Running]`,
+  per level, so bodies with a virtual cost overlap in virtual time. API: `Runtime.run: IO[RunResult]`, `Runtime.start: Resource[IO, Running]`,
   `Running.schedule: IO[Unit]`, `Running.feed(fs2.Stream)`.
 - **zio-blocks driver** (`modules/runtime-zio/src/reactors/zio/Runtime.scala`): one
   `Async.async` direct-style `while` loop per enclave, started with
@@ -80,20 +81,33 @@ are ported and deleted.
 
 ## DSL (`modules/core/src/reactors/Model.scala`)
 
-- `abstract class Reactor`. Members are created by protected builders in the class body:
-  `input/output/multiInput/multiOutput`, `timer`, `logicalAction/physicalAction`, `state`,
-  `param`, `child/bank`, `connect` (optional `after` delay), `connectPhysical`, `broadcast`,
-  `connectAll`, `mode/initialMode`, `inMode(m){...}`, `reaction(triggers*)`, `method`,
-  `preamble`. Names come from the enclosing `val` (macro `ValName`).
-- Reaction forms:
-  - imperative: `reaction(t).effects(out) { out.set(1) }`; the body is a pure context function
-    `Ctx[out.Key] ?-> Unit`: an undeclared write does not compile, and the runtime still checks
-    (see [Safe Scala](safe-scala-for-reactors.md#core-is-the-safe-dsl-2026-12-08));
-  - pure: `reaction(in).effects(out).pure { v => out := v(in).get * 2 }`; gets a read-only
-    `View`, returns `Effects` (set port, schedule, set state, set mode, stop).
-- Each reaction body keeps its **source text** (macro `SourceText.of`) for Scala→LF export.
+Since 2026-12-29 the DSL follows [Functional DSL and Model](functional-dsl-proposal.md) (decisions
+D1–D9); the step-by-step mapping from the old API is in the
+[Migration Guide](functional-dsl-migration.md).
+
+- `trait Reactor` is an **immutable definition**. Elements are values (`val out = Output[Int]`,
+  `Timer(...)`, `LogicalAction[T](...)`, `PhysicalAction[T](source = ...)`, `Watchdog(...)`,
+  `Mode[S](...)`, `Child(...)`, `Bank(n)(...)`, `Supervisor(...)`), listed in overridden members:
+  `inputs`, `outputs`, `timers`, `actions`, `watchdogs`, `modes`, `children`, `connections`
+  (`a ~> b`, `.after(d)`, `.asPhysical`, `.asBroadcast`), `reactions`, `supervisors`. Names come
+  from the enclosing `val` (macro `ValName`, a naming device, not a registration); `X.named(...)`
+  gives an explicit name (generated code).
+- State: one record per reactor, the abstract type member
+  `type S <: Rec { val n: Int; def withN(n: Int): S }`, built by `def initial: S = Rec.of[S](n = 0)`
+  (`modules/core/src/reactors/Rec.scala`). `Stateless` fixes `S = Rec` with no fields.
+- A reaction body is pure: `Reaction(on = ..., uses = ..., effects = ...) { (s, v) => (s1, effects) }`
+  takes the state and a read-only `View` and returns the new state and `Effects` (`out := x`,
+  `a.scheduled(v)`, `w.started()`, `m.reset.effect`, `Effects.stop`). A body does not see its own
+  writes. A mutation body returns `(state, Mutation[Any])`. Deadline and tardy handlers and
+  watchdog handlers are pure bodies too.
+- `sleep` is removed: execution time is a property of the test platform (`BodyTime.Virtual(cost)`),
+  not of the body. Physical inputs are data: a `Source` on a `PhysicalAction`.
+- Output to the outside (console, a test thread that follows the run) is the driver's job: both
+  runtimes have `Runtime.start(main, cfg, bodyTime, watch)` (since 2026-12-29 also
+  runtime-typelevel), whose `watch` sees each port write (relative tag, port fqn, value) when its
+  level commits, on a driver thread (`Driver(s, seen)`). Not for programs with mutations.
+- Each body keeps its **source text** (macro `SourceText.of`) for Scala→LF export.
 - `Duration` is an opaque `Long` (ns) with `10.ms`, `1.sec`, ...; `Tag(time, microstep)`.
-- After construction the reactor is **sealed**; builders then throw `ReactorError`.
 
 ## Assembly (`modules/core/src/reactors/Assembly.scala`)
 
@@ -176,25 +190,28 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
 - Deadlines: checked lazily against physical time before a reaction runs; the handler runs
   instead of the body on a violation. A deadline of 0 is always violated (reactor-c).
   `Scheduler.deadlineOf` reads `updatedDeadlines` (set by `updateDeadline`) before
-  `Reaction.deadline`. `Ctx.checkDeadline` runs the handler inside the body.
+  `Reaction.deadline`. `View.deadlineMissed` (implemented by `Engine.Ctx`) reports a violation
+  inside the body (LF `lf_check_deadline`); for LF `invoke = true` the body calls the handler
+  itself.
 - Deadline priority (2026-12-06, `Scheduler.Priority`): `nextBatch` sorts the triggered
   reactions by (inferred deadline, rid), no deadline last, and returns the run with the head's
   level; `commit` uses the same order. Without deadlines nothing changes (one whole level per
   batch, rid order). With mutations it orders only inside a level. `ready` (federates) flushes
   links below the lowest triggered level and waits for links read up to the head's level.
-- Body time (2026-12-06): `Platform.bodyTime` is `BodyTime.Real` (body code takes real time,
-  `sleep` blocks) or `BodyTime.Virtual` (body code takes no time; `sleep(d)` adds to
-  `Buffer.slept`; the driver sleeps that long after the reaction: `IO.sleep` under
-  `TestControl`, `now += slept` in the virtual clock, the maximum of a parallel batch).
-  `physicalNow` is the start physical time plus the elapsed real time, or plus `slept`.
+- Body time (2026-12-06; `sleep` removed 2026-12-29): `Platform.bodyTime` is `BodyTime.Real`
+  (body code takes real time) or `BodyTime.Virtual(cost)` (body code takes no time except
+  `cost(fqn, tag)`, stored in `Buffer.cost`; the driver waits that long after the reaction:
+  `IO.sleep` under `TestControl`, `now += cost` in the virtual clock, the maximum of a parallel
+  batch). `physicalNow` is the start physical time plus the elapsed real time, or plus the cost.
   So scenarios can make an exact lag (deadline boundaries 9/10/11 ms against 10 ms).
 - A physical action scheduled in a reaction reads `physicalNow()` at the call.
 - Timers: a first event after the timeout is not queued (`afterStop`, as reactor-c), so a timer
   with an offset after the timeout lets the run starve at (0, 1).
-- **Watchdogs** (2026-12-02, `Watchdog` in `Model.scala`, `watch`/`HandlerCtx` in
-  `Engine.scala`): `watchdog(timeout, actions*) { handler }`; reactions start it with
-  `w.start(extra)` (expiration = current logical time + timeout + extra) and stop it with
-  `w.stop()`, both declared as effects; `reaction(w)` reacts to the expiry.
+- **Watchdogs** (2026-12-02, `Watchdog` in `Model.scala`, `watch` in `Engine.scala`):
+  `Watchdog(timeout, effects).onExpiry { (s, v) => (s1, effects) }` (a pure handler); reactions
+  start it with the effect `w.started(extra)` (expiration = current logical time + timeout +
+  extra) and stop it with `w.stopped`, both declared as effects; a reaction triggered by `w`
+  reacts to the expiry.
   - Real-time mode, as reactor-c ([raw](../../raw/runtimes/2026-12-02-reactor-c-watchdog.md)):
     `start` bumps a generation counter and starts a fiber that sleeps until physical time passes
     the expiration. If the generation is unchanged, the handler runs under the owner's lock
@@ -236,7 +253,8 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
 
 ## Enclaves (2026-12-02)
 
-- DSL: `enclave(r)`, `enclaveBankNamed(name, width)(make)`. Assembly gives each reactor an
+- DSL: `Child(r, enclave = true, maxwait = ...)`, `Bank(n, enclave = true)(make)` (generated:
+  `Child.named`, `Bank.named`). Assembly gives each reactor an
   enclave id (0 = main, then enclave roots in instance order) and lists `crossEdges`. Errors:
   an enclave inside a mode, a reaction that uses a port of another enclave, a cross-enclave
   connection inside a mode, and a cycle between enclaves without delay (`after 0`, one microstep,
@@ -322,7 +340,7 @@ the task; a `--` makes JMH find no benchmark).
 - `ReactionBench`: fast mode, `trace = false`, 10 000 tags of a 1 ns timer, so 110 000 trivial
   reactions per op. `chain`: source + 10 levels of 1 reaction. `fan`: source + 1 level of 10.
   `fanW4`: `fan` with `workers = 4`. `typelevelReal` = `BodyTime.Real`; `typelevelVirtual` =
-  `BodyTime.Virtual`, which runs bodies as plain `IO` (the pre-`818d291` path when no body sleeps).
+  `BodyTime.Virtual()` (zero cost), which runs bodies as plain `IO` (the pre-`818d291` path).
 - `BodyBench`: 100 000 trivial bodies in sequence as `IO.delay` (compute pool), `IO.blocking`, or
   `IO.delay` on an own thread (`evalOn`).
 
@@ -423,7 +441,7 @@ shape=chainW4,fan,fanW4,heavy,heavyW4 'ReactionBench.(zio|typelevelReal)'`; mean
 - Effects are boxed (`Any` values in maps). First numbers in Benchmarks; no profile yet.
 - Resolved 2026-12-06: `workers > 1` was much slower than `workers = 1` for trivial bodies; now
   +0.06 µs per reaction (`LevelPool`, see Parallel levels and Benchmarks). Still open: the
-  `TestControl` path (`BodyTime.Virtual`) keeps a fiber per reaction (virtual sleeps must overlap),
+  `TestControl` path (`BodyTime.Virtual`) keeps a fiber per reaction (virtual costs must overlap),
   so `typelevelVirtual` fanW4 stays ~4× slower than fan; it serves tests only. Heavy levels:
   resolved 2026-12-07, 2.8× on 4 workers with spin-then-park; the bound for this benchmark is
   3.3× (10 reactions, 4 threads).
