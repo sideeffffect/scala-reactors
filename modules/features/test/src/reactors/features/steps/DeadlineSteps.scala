@@ -21,27 +21,22 @@ object DeadlineCosts:
 
 /** A reaction to a timer at `offset` that writes "on time" to `out`. `deadline`: its deadline and
   * kind ("handler": the handler writes "late"; "hint": no handler). `slow`: an earlier reaction to
-  * the same timer, `main.slow`, that takes this long first: blocks on the real clock (`real`, a
-  * test device), or takes it as its virtual cost ([[DeadlineProbe.cost]], exact under a virtual
-  * clock).
+  * the same timer, `main.slow`, that takes this long first: its virtual cost
+  * ([[DeadlineProbe.cost]], exact under a virtual clock).
   */
 final class DeadlineProbe(
     offset: Duration,
     deadline: Option[(Duration, String)],
-    slow: Option[Duration],
-    real: Boolean = true
+    slow: Boolean
 ) extends Stateless:
   val out: Output[String] = Output[String]
   val t: Timer = Timer.named("t", offset, None)
   override def outputs = Vector(out)
   override def timers = Vector(t)
   override def reactions =
-    val slowR = slow.map { d =>
-      Reaction[S](on = Vector(t)) { (s, _) =>
-        if real then Thread.sleep(d.toNanos / 1000000L)
-        (s, Effects.none)
-      }.named("slow")
-    }
+    val slowR = Option.when(slow)(
+      Reaction[S](on = Vector(t))((s, _) => (s, Effects.none)).named("slow")
+    )
     val r = Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := "on time"))
       .named("r")
     val withDeadline = deadline match
@@ -225,81 +220,53 @@ final class InferenceProbe(a: Option[Duration], b: Option[Duration], delay: Opti
     val c = src(_.out) ~> dst(_.in)
     Vector(delay.fold(c)(c.after))
 
-/** A counter shared by the reactors of one probe, as the C global `global_cnt` of the LF tests: a
-  * test probe of the order in which independent reactions run, which no state of the model can show
-  * (the spec: "side effects outside the model show it").
-  */
-final class SharedCounter:
-  private val n = java.util.concurrent.atomic.AtomicInteger(0)
-  def get: Int = n.get
-  def set(v: Int): Unit = n.set(v)
-  def add(d: Int): Unit = { val _ = n.addAndGet(d) }
-
 /** LF tests DeadlinePriority.lf (`inherited = false`) and DeadlineInherited.lf (`inherited`): `a`
-  * (declared first) increments a counter shared by both reactors, as the C global `global_cnt`, at
-  * each tag of `timer t(0, 100 ms)`. The reaction of `b`, with `deadline(100 sec)` unless
-  * `deadline` is false, writes the counter it sees to `b.seen` and decrements it. With `inherited`,
-  * `b` first has a reaction without a deadline (it inherits the deadline, level 0; the deadline
-  * reaction is at level 1). `b` sees 0 only if it runs before `a`.
+  * (declared first) and `b` react to `timer t(0, 100 ms)`. The reaction of `b` has
+  * `deadline(100 sec)` unless `deadline` is false. With `inherited`, `b` first has a reaction
+  * without a deadline (it inherits the deadline, level 0; the deadline reaction is at level 1). The
+  * LF tests show the order with a C global counter; here the trace shows it: with one worker it
+  * lists the reactions of a tag in the order they ran.
   */
 final class DeadlinePriorityProbe(inherited: Boolean, deadline: Boolean = true) extends Stateless:
-  private val globalCnt = SharedCounter()
   final class NoDeadline extends Stateless:
     val t: Timer = Timer(Duration.Zero, 100.ms)
     override def timers = Vector(t)
     override def reactions = Vector(
-      Reaction[S](on = Vector(t)) { (s, _) =>
-        globalCnt.add(1)
-        (s, Effects.none)
-      }.named("r")
+      Reaction[S](on = Vector(t))((s, _) => (s, Effects.none)).named("r")
     )
   final class WithDeadline extends Stateless:
     val t: Timer = Timer(Duration.Zero, 100.ms)
-    val seen: Output[Int] = Output[Int]
     override def timers = Vector(t)
-    override def outputs = Vector(seen)
     override def reactions =
       val first = Option.when(inherited)(
         Reaction[S](on = Vector(t))((s, _) => (s, Effects.none)).named("first")
       )
-      val r = Reaction[S](on = Vector(t), effects = Vector(seen)) { (s, _) =>
-        val c = globalCnt.get
-        globalCnt.add(-1)
-        (s, seen := c)
-      }.named("r")
+      val r = Reaction[S](on = Vector(t))((s, _) => (s, Effects.none)).named("r")
       first.toVector :+ (if deadline then r.deadline(100.sec)((s, _) => (s, Effects.none)) else r)
   val a = Child(NoDeadline())
   val b = Child(WithDeadline())
   override def children = Vector(a, b)
 
-/** LF test DeadlineWithAfterDelay.lf: `a` sends 1 every 100 ms `after 100 ms` to `b` and increments
-  * the shared counter; `b` (`deadline(100 sec)`) decrements it and writes it to `b.seen`. The delay
-  * stops inference: `a` has no inferred deadline, so at each tag from 100 ms `b` runs first and
-  * sees 0.
+/** LF test DeadlineWithAfterDelay.lf: `a` sends 1 every 100 ms `after 100 ms` to `b` (`deadline(100
+  * sec)`). The delay stops inference: `a` has no inferred deadline, so at each tag from 100 ms
+  * `b.r` runs before `a.r`.
   */
 final class DeadlineAfterDelayProbe extends Stateless:
-  private val globalCnt = SharedCounter()
   final class Source extends Stateless:
     val out: Output[Int] = Output[Int]
     val t: Timer = Timer(Duration.Zero, 100.ms)
     override def outputs = Vector(out)
     override def timers = Vector(t)
     override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out)) { (s, _) =>
-        globalCnt.add(1)
-        (s, out := 1)
-      }.named("r")
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := 1)).named("r")
     )
   final class SinkWithDeadline extends Stateless:
     val in: Input[Int] = Input[Int]
-    val seen: Output[Int] = Output[Int]
     override def inputs = Vector(in)
-    override def outputs = Vector(seen)
     override def reactions = Vector(
-      Reaction[S](on = Vector(in), effects = Vector(seen)) { (s, _) =>
-        globalCnt.add(-1)
-        (s, seen := globalCnt.get)
-      }.named("r").deadline(100.sec)((s, _) => (s, Effects.none))
+      Reaction[S](on = Vector(in))((s, _) => (s, Effects.none))
+        .named("r")
+        .deadline(100.sec)((s, _) => (s, Effects.none))
     )
   val a = Child(new Source())
   val b = Child(SinkWithDeadline())
@@ -308,24 +275,17 @@ final class DeadlineAfterDelayProbe extends Stateless:
 
 /** LF test DeadlineWithBanks.lf: a bank `rp` of 4 reactors, each with `timer t(0, 100 ms)` and a
   * reaction that sends to its own sink: `rp.out -> s1.in, s2.in, s3.in, s4.in`, with sink deadlines
-  * 14, 12, 11 and 13 ms. Each member writes the shared counter it sees to `rp[i].seen` and
-  * increments it; member 0 resets it. The members inherit the deadlines of their sinks, so they run
-  * in the order 2, 1, 3, 0 and see 3, 1, 0, 2.
+  * 14, 12, 11 and 13 ms. The members inherit the deadlines of their sinks, so they run in the order
+  * 2, 1, 3, 0 (the LF test shows it with a C global counter; here the trace shows it).
   */
 final class DeadlineBanksProbe extends Stateless:
-  private val globalCnt = SharedCounter()
   final class Member(idx: Int) extends Stateless:
     val t: Timer = Timer(Duration.Zero, 100.ms)
     val out: Output[Int] = Output[Int]
-    val seen: Output[Int] = Output[Int]
     override def timers = Vector(t)
-    override def outputs = Vector(out, seen)
+    override def outputs = Vector(out)
     override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out, seen)) { (s, _) =>
-        val c = globalCnt.get
-        globalCnt.set(if idx == 0 then 0 else c + 1)
-        (s, (seen := c) ++ (out := idx))
-      }.named("r")
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := idx)).named("r")
     )
   final class Sink(dead: Duration) extends Stateless:
     val in: Input[Int] = Input[Int]
@@ -342,20 +302,17 @@ final class DeadlineBanksProbe extends Stateless:
   override def connections = Vector(Connection(Vector(rp.ports(_.out)), sinks.map(_(_.in))))
 
 /** Equal deadlines: `a` (declared first) has a reaction to the timer without a deadline (level 0)
-  * and then one with a deadline of 10 ms (level 1) that writes the shared counter it sees to
-  * `a.seen`; `b` has one reaction with a deadline of 10 ms (level 0) that increments it. All three
-  * have the inferred deadline 10 ms, so the level decides: `a`'s second reaction sees 1.
+  * and then one with a deadline of 10 ms (level 1); `b` has one reaction with a deadline of 10 ms
+  * (level 0). All three have the inferred deadline 10 ms, so the level decides: `b.r` runs before
+  * `a.r`.
   */
 final class EqualDeadlineProbe extends Stateless:
-  private val globalCnt = SharedCounter()
   final class A extends Stateless:
     val t: Timer = Timer.named("t", Duration.Zero, None)
-    val seen: Output[Int] = Output[Int]
     override def timers = Vector(t)
-    override def outputs = Vector(seen)
     override def reactions = Vector(
       Reaction[S](on = Vector(t))((s, _) => (s, Effects.none)).named("first"),
-      Reaction[S](on = Vector(t), effects = Vector(seen))((s, _) => (s, seen := globalCnt.get))
+      Reaction[S](on = Vector(t))((s, _) => (s, Effects.none))
         .named("r")
         .deadline(10.ms)((s, _) => (s, Effects.none))
     )
@@ -363,10 +320,9 @@ final class EqualDeadlineProbe extends Stateless:
     val t: Timer = Timer.named("t", Duration.Zero, None)
     override def timers = Vector(t)
     override def reactions = Vector(
-      Reaction[S](on = Vector(t)) { (s, _) =>
-        globalCnt.add(1)
-        (s, Effects.none)
-      }.named("r").deadline(10.ms)((s, _) => (s, Effects.none))
+      Reaction[S](on = Vector(t))((s, _) => (s, Effects.none))
+        .named("r")
+        .deadline(10.ms)((s, _) => (s, Effects.none))
     )
   val a = Child(A())
   val b = Child(B())
@@ -378,14 +334,13 @@ trait DeadlineSteps extends VirtualClockSteps:
   private var dlOffset = Duration.Zero
   private var dl = Option.empty[(Duration, String)]
   private var dlSlow = Option.empty[Duration]
-  private var dlReal = true
   private var infA = Option.empty[Duration]
   private var infB = Option.empty[Duration]
   private var infDelay = Option.empty[Duration]
 
   private def useDeadline(): Unit =
-    val p = (dlOffset, dl, dlSlow, dlReal)
-    program = Some(() => DeadlineProbe(p._1, p._2, p._3, p._4))
+    val p = (dlOffset, dl, dlSlow.nonEmpty)
+    program = Some(() => DeadlineProbe(p._1, p._2, p._3))
 
   private def useInference(): Unit =
     val p = (infA, infB, infDelay)
@@ -410,15 +365,8 @@ trait DeadlineSteps extends VirtualClockSteps:
     useDeadline()
   }
 
-  Given("""before it, a reaction to the same timer blocks for {duration} of real time""") {
-    (d: Duration) =>
-      dlSlow = Some(d)
-      useDeadline()
-  }
-
   Given("""before it, a reaction to the same timer takes {duration}""") { (d: Duration) =>
     dlSlow = Some(d)
-    dlReal = false
     bodyCost = DeadlineProbe.cost(dlSlow)
     useDeadline()
   }
@@ -473,24 +421,32 @@ trait DeadlineSteps extends VirtualClockSteps:
     program = Some(() => EqualDeadlineProbe())
   }
 
-  Then("""{string} sees the shared counter {int} at each of the {int} tags""") {
-    (port: String, n: Int, k: Int) =>
-      Steps.equal(
-        run.valuesOf(s"main.$port").map(_._2),
-        Vector.fill(k)(n),
-        s"counter seen by $port"
-      )
+  /** Per tag at which they ran, the reactions of `names` (relative to `main`) in trace order. With
+    * one worker the trace lists the reactions of a tag in the order they ran.
+    */
+  private def runOrder(names: Vector[String]): Vector[Vector[String]] =
+    val fqns = names.map("main." + _)
+    run.trace
+      .filter(e => fqns.contains(e.reaction))
+      .groupBy(_.tag)
+      .toVector
+      .sortBy(_._1)
+      .map((_, es) => es.map(_.reaction.stripPrefix("main.")))
+      .filter(_.size == names.size)
+
+  Then("""at each of the {int} tags, {string} runs before {string}""") {
+    (k: Int, first: String, second: String) =>
+      Steps.equal(runOrder(Vector(first, second)), Vector.fill(k)(Vector(first, second)), "order")
   }
 
-  Then("""{string} sees the shared counter {int} once""") { (port: String, n: Int) =>
-    Steps.equal(run.valuesOf(s"main.$port").map(_._2), Vector(n), s"counter seen by $port")
+  Then("""at the one tag, {string} runs before {string}""") { (first: String, second: String) =>
+    Steps.equal(runOrder(Vector(first, second)), Vector(Vector(first, second)), "order")
   }
 
-  Then("""the bank members see the shared counter {string} at each of the {int} tags""") {
-    (seen: String, k: Int) =>
-      val want = seen.split(", ").toVector.map(_.toInt)
-      val got = (0 until 4).map(i => run.valuesOf(s"main.rp[$i].seen").map(_._2)).toVector
-      Steps.equal(got, want.map(Vector.fill(k)(_)), "counter seen by rp[0..3]")
+  Then("""at each of the {int} tags, the bank members run in the order {string}""") {
+    (k: Int, order: String) =>
+      val names = order.split(", ").toVector.map(i => s"rp[$i].r")
+      Steps.equal(runOrder(names.sorted), Vector.fill(k)(names), "order of rp[0..3].r")
   }
 
   Given("""the DeadlineZero program: a generator every 100 ms feeds a reaction with deadline 0""") {
@@ -628,7 +584,7 @@ trait DeadlineSteps extends VirtualClockSteps:
       seed <- Gen.long
     yield (lag, d, seed)
     val prop = Prop.forAll(gen) { (lag, d, seed) =>
-      val p = DeadlineProbe(Duration.Zero, Some(d.ms -> "handler"), Some(lag.ms), real = false)
+      val p = DeadlineProbe(Duration.Zero, Some(d.ms -> "handler"), slow = true)
       val got = family
         .runVirtual(p, cfg, seed, cost = DeadlineProbe.cost(Some(lag.ms)))
         .result

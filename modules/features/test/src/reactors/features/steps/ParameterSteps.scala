@@ -12,6 +12,10 @@ import java.nio.file.Path
 
 /** The generated `<Main>Main` object of an LF program, by reflection. */
 final class GeneratedMain(f: Path, main: String):
+  /** The execution time of the bodies of `program` (LF `@wcet`), as the generated `main` runs it.
+    */
+  val bodyTime: Reactor => BodyTime = Examples.bodyTimeOf(f, main)
+
   private val cls = Class.forName(s"${Examples.packageOf(f)}.${main}Main$$")
   private val obj = cls.getField("MODULE$").get(null)
 
@@ -55,7 +59,10 @@ trait ParameterSteps extends LfToolsWorld:
     val g = GeneratedMain.of(rel)
     LfOptions
       .configure(g.params, g.config, GeneratedMain.args(args))
-      .map((o, cfg) => family.runSync(g.program(o), cfg))
+      .map { (o, cfg) =>
+        val p = g.program(o)
+        family.runSync(p, cfg, g.bodyTime(p))
+      }
 
   When("""the LF program {string} runs with the arguments {string}""") {
     (rel: String, args: String) =>
@@ -92,8 +99,7 @@ trait ParameterSteps extends LfToolsWorld:
   Then("""the run of {string} with the arguments {string} has the trace of {string}""") {
     (rel: String, args: String, other: String) =>
       val a = runWith(rel, args).fold(m => throw AssertionError(m), identity)
-      val (make, cfg) = LfPrograms.mainOf(other)
-      val b = family.runSync(make(), cfg)
+      val b = LfPrograms.run(family, other)
       Steps.equal(a.trace.map(_.toString), b.trace.map(_.toString), s"trace of $rel $args")
       Steps.equal(a.finalTag, b.finalTag, "final tag")
   }
@@ -105,7 +111,7 @@ trait ParameterSteps extends LfToolsWorld:
       f <- Examples.lfFiles(Examples.lfDir)
       prog = LfPrograms.load(f)
       main <- prog.mainClass.toVector
-      chain = Elaborator(prog).linearize(main, main.file)
+      chain = Elaborator.linearize(prog, main)._1
       expected = chain
         .flatMap(_.cls.params)
         .distinctBy(_.name)

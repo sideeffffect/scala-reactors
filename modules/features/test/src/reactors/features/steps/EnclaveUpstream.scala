@@ -9,17 +9,15 @@ object EnclaveUpstream:
 
   // PhysicalEnclavedConnection.lf
 
-  /** Its body blocks its thread for 100 ms on purpose (LF: a busy reaction). */
+  /** `busy` takes 100 ms, its virtual cost in [[costs]] (LF: a busy reaction, `lf_sleep`). */
   final class PhysSrc extends Stateless:
     val t = Timer(Duration.Zero)
     val out = Output[Long]
     override def timers = Vector(t)
     override def outputs = Vector(out)
     override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out)) { (s, v) =>
-        Thread.sleep(100)
-        (s, out := v.elapsed.toNanos)
-      }
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, v) => (s, out := v.elapsed.toNanos))
+        .named("busy")
     )
 
   /** `checked`: whether the 1 ms timer ran before the input came (LF: else "stalled"). */
@@ -45,17 +43,14 @@ object EnclaveUpstream:
 
   // EnclaveBlockingReaction.lf
 
-  /** Its body blocks its thread for 500 ms on purpose (LF: a blocking reaction). */
+  /** `busy` takes 500 ms, its virtual cost in [[costs]] (LF: a blocking reaction, `lf_sleep`). */
   final class BlockingReactor extends Stateless:
     val out = Output[Int]
     val t = Timer(Duration.Zero, 500.ms)
     override def outputs = Vector(out)
     override def timers = Vector(t)
     override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out)) { (s, _) =>
-        Thread.sleep(500)
-        (s, out := 42)
-      }
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := 42)).named("busy")
     )
 
   final class Print extends Stateless:
@@ -201,5 +196,17 @@ object EnclaveUpstream:
     "ContainedEnclaveToParent" -> (
       () => ContainedEnclaveToParent(),
       RunConfig(fast = true, timeout = Some(1.sec))
+    )
+  )
+
+  /** Programs whose LF bodies sleep (`lf_sleep`). A pure body cannot sleep: they run under a
+    * virtual clock, and a body takes its virtual cost (by reaction fqn) instead.
+    */
+  val costs: Map[String, (String, Tag) => Duration] = Map(
+    "PhysicalEnclavedConnection" -> ((f, _) =>
+      if f == "main.src.busy" then 100.ms else Duration.Zero
+    ),
+    "EnclaveBlockingReaction" -> ((f, _) =>
+      if f == "main.blocking.busy" then 500.ms else Duration.Zero
     )
   )

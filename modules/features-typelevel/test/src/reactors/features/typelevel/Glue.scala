@@ -20,7 +20,8 @@ object Typelevel extends Family:
   def lfs: Lfs = reactors.cli.typelevel.Main.lfs
   def runtimePackage = "reactors.typelevel"
 
-  def runSync(main: Reactor, cfg: RunConfig): RunResult = Runtime.run(main, cfg).unsafeRunSync()
+  def runSync(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): RunResult =
+    Runtime.start(main, cfg, bodyTime).use(_.join).unsafeRunSync()
 
   def startSync(main: Reactor, cfg: RunConfig)(
       drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
@@ -59,9 +60,10 @@ object Typelevel extends Family:
       main: Federation,
       cfg: RunConfig,
       transport: Transport,
-      startDelay: Duration
+      startDelay: Duration,
+      bodyTime: BodyTime
   ): Vector[RunResult] =
-    Runtime.federationResults(main, cfg, transport, startDelay).unsafeRunSync()
+    Runtime.federationResults(main, cfg, transport, startDelay, bodyTime).unsafeRunSync()
 
   def runFederationTcp(
       main: Federation,
@@ -99,8 +101,8 @@ object Typelevel extends Family:
       .fold(go(transport))(a => TcpTransport.resource(a, a.keySet).use(go))
       .unsafeRunSync()
 
-  def runFederationSync(main: Federation, cfg: RunConfig): RunResult =
-    Runtime.runFederation(main, cfg).unsafeRunSync()
+  def runFederationSync(main: Federation, cfg: RunConfig, bodyTime: BodyTime): RunResult =
+    Runtime.runFederation(main, cfg, bodyTime = bodyTime).unsafeRunSync()
 
 /** The glue class Cucumber instantiates: every step, on the Typelevel family. */
 class Glue extends AllSteps:

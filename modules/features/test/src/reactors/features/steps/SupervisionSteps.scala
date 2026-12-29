@@ -2,7 +2,7 @@ package reactors.features.steps
 
 import reactors.*
 import reactors.SupervisionPrograms.*
-import reactors.features.{Steps, World}
+import reactors.features.Steps
 
 import java.util.concurrent.{CountDownLatch, TimeUnit}
 
@@ -65,8 +65,8 @@ object SupervisionSteps:
     )
 
   /** `DeadlineHost` with a plain deadline; the receiver is supervised (resume). */
-  final class PlainDeadlineHost(block: Long) extends Stateless:
-    val s = Child(Slow(block))
+  final class PlainDeadlineHost extends Stateless:
+    val s = Child(Slow())
     val r = Child(PlainReceiver())
     val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), r)
     val log = Output[Vector[Fault]]
@@ -88,8 +88,8 @@ object SupervisionSteps:
     override def reactions = Vector(idle[S](t))
 
   /** `TardyHost` whose receiver has no supervisor. */
-  final class BareTardyHost(block: Long, maxwait: Duration) extends Stateless:
-    val s = Child(Slow(block), enclave = true)
+  final class BareTardyHost(maxwait: Duration) extends Stateless:
+    val s = Child(Slow(), enclave = true)
     val r = Child(BareReceiver(), enclave = true, maxwait = Some(maxwait))
     override def children = Vector(s, r)
     override def connections = Vector(s(_.out) ~> r(_.in))
@@ -243,7 +243,7 @@ object SupervisionSteps:
     Iterator.iterate(t)(_.getCause).takeWhile(_ != null).map(_.toString).mkString(" / ")
 
 /** Steps of `features/013-supervision`. */
-trait SupervisionSteps extends World:
+trait SupervisionSteps extends VirtualClockSteps:
   import SupervisionSteps.*
 
   private var teamStrategy = Strategy()
@@ -323,11 +323,17 @@ trait SupervisionSteps extends World:
 
   Given(
     """a sender that blocks {int} ms at 50 ms and a supervised receiver with a 10 ms deadline fault"""
-  ) { (block: Int) => program = Some(() => DeadlineHost(block.toLong)) }
+  ) { (block: Int) =>
+    bodyCost = Slow.cost(block.ms)
+    program = Some(() => DeadlineHost())
+  }
 
   Given(
     """a sender that blocks {int} ms at 50 ms and a supervised receiver with a plain 10 ms deadline"""
-  ) { (block: Int) => program = Some(() => PlainDeadlineHost(block.toLong)) }
+  ) { (block: Int) =>
+    bodyCost = Slow.cost(block.ms)
+    program = Some(() => PlainDeadlineHost())
+  }
 
   Given(
     """a sender enclave that holds its only message, at 50 ms, until the receiver enclave, with maxwait {duration}, has shut down; the sink is supervised"""
@@ -339,7 +345,10 @@ trait SupervisionSteps extends World:
 
   Given(
     """a sender enclave that blocks {int} ms at 50 ms and a receiver enclave with maxwait {duration} whose sink is not supervised"""
-  ) { (block: Int, mw: Duration) => program = Some(() => BareTardyHost(block.toLong, mw)) }
+  ) { (block: Int, mw: Duration) =>
+    bodyCost = Slow.cost(block.ms)
+    program = Some(() => BareTardyHost(mw))
+  }
 
   Given(
     """a pool that creates a worker every 10 ms, deletes its declared child at 10 ms and throws at {duration}"""
@@ -457,7 +466,7 @@ trait SupervisionSteps extends World:
   Then(
     """the miss at 50 ms is a deadline fault at 50 ms microstep 1, the body did not run then, and each tick either ran or missed"""
   ) { () =>
-    // Real time: the tick at 50 ms is 25 ms late. Under CPU load other ticks may miss too.
+    // The tick at 50 ms is 25 ms late (the cost of the sender at 50 ms).
     val log = faultsOf("main.log")
     val faults = log.flatMap(_._2)
     Steps.check(log.map(_._1).contains(Tag(50000000L, 1)), s"log: $log")

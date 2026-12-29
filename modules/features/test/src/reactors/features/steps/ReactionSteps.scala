@@ -211,18 +211,6 @@ object ReactionSteps:
       Reaction[S](on = Vector(repeat), effects = Vector(d(_.w)))((s, _) => (s, d(_.w) := 10))
     )
 
-  final class PureTop extends Stateless:
-    val c = Child(Counter())
-    val d = Child(PureDoubler())
-    override def children = Vector(c, d)
-    override def connections = Vector(c(_.out) ~> d(_.in))
-
-  final class StatelessTop extends Stateless:
-    val c = Child(Counter())
-    val d = Child(Doubler())
-    override def children = Vector(c, d)
-    override def connections = Vector(c(_.out) ~> d(_.in))
-
   def reactionOf(r: Reactor): Reaction[?] = r.reactions.head
 
   /** `"(10 ms, 0), (1 s, 2)"` as relative tags. */
@@ -291,6 +279,22 @@ trait ReactionSteps extends World:
   Then("""the initial state of the counter has the field {string} with the value {string}""") {
     (n: String, init: String) =>
       Steps.equal(Counter().initial.toMap.map((k, v) => k -> v.toString), Map(n -> init), "state")
+  }
+
+  // LF keeps the type and the initial source of a state variable: the generator records them as
+  // `LfExtra.State`, and the initial record holds the evaluated source.
+  Then(
+    """the child {string} of the LF program {string} declares the state {string} with type {string}, initial source {string} and value {string}"""
+  ) { (child: String, rel: String, n: String, tn: String, src: String, value: String) =>
+    given reactors.lf.LfParser = family.parser
+    val (make, _) = LfPrograms.mainOf(rel)
+    val r = make().children
+      .find(_.name == child)
+      .flatMap(_.members.headOption)
+      .getOrElse(throw AssertionError(s"$rel has no child $child"))
+    val states = r.lfExtras.collect { case LfExtra.State(None, `n`, t, i, _) => (t, i) }
+    Steps.equal(states, Vector((tn, src)), s"LF state $n of $child")
+    Steps.equal(r.initial.toMap.get(n).map(_.toString), Some(value), s"initial $n of $child")
   }
 
   Given(
@@ -400,14 +404,4 @@ trait ReactionSteps extends World:
 
   Then("""the reaction {string} runs once at each of the tags {tagList}""") {
     (n: String, ts: Vector[Tag]) => Steps.equal(tagsOf(n), ts, s"runs of $n")
-  }
-
-  Given("""a counter connected to a pure doubler""") { () =>
-    program = Some(() => PureTop())
-  }
-
-  Then("""a counter connected to a stateless doubler writes the same values at the same tags""") {
-    () =>
-      val other = family.runSync(StatelessTop(), RunConfig(fast = true, timeout = Some(3.sec)))
-      Steps.equal(run.valuesOf("main.d.out"), other.valuesOf("main.d.out"), "stateful vs stateless")
   }

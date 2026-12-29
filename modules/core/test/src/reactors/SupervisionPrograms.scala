@@ -142,21 +142,26 @@ object SupervisionPrograms:
       Reaction[S](on = Vector(t))((s, _) => (s, Effects.none))
     )
 
-  /** A sender that blocks once for `block` ms; a receiver with a 10 ms `deadlineFault`. */
-  final class Slow(block: Long) extends Stateless:
+  /** A sender every 50 ms. Its reaction `send` is slow once, at 50 ms: under a virtual clock it
+    * takes the cost [[Slow.cost]] gives it (a pure body cannot sleep).
+    */
+  final class Slow extends Stateless:
     val t = Timer(Duration.Zero, 50.ms)
     val out = Output[Int]
-    // Physical time (ns since start) at which `out` is sent (real-time tests).
+    // Physical time (ns since start) at which `out` is sent: the end of the body.
     val sent = Output[Long]
     override def timers = Vector(t)
     override def outputs = Vector(out, sent)
     override def reactions = Vector(
       Reaction[S](on = Vector(t), effects = Vector(out, sent)) { (s, v) =>
-        // Test only: a long real computation (it blocks the thread).
-        if v.elapsed == 50.ms then Thread.sleep(block)
-        (s, (sent := Engine.wallNanos() - v.tag.time + v.elapsed.toNanos) ++ (out := 1))
-      }
+        (s, (sent := v.physicalNow - v.startTime) ++ (out := 1))
+      }.named("send")
     )
+
+  object Slow:
+    /** The body cost of the [[Slow]] child `main.s`: `block` at 50 ms, else nothing. */
+    def cost(block: Duration): (String, Tag) => Duration =
+      (f, t) => if f == "main.s.send" && t == Tag(50.ms.toNanos, 0) then block else Duration.Zero
 
   final class Receiver extends Reactor:
     type S <: Shapes.N[S]
@@ -172,8 +177,9 @@ object SupervisionPrograms:
         .deadlineFault(10.ms)
     )
 
-  final class DeadlineHost(block: Long) extends Stateless:
-    val s = Child(Slow(block))
+  /** A [[Slow]] sender and a receiver with a 10 ms `deadlineFault`, supervised (resume). */
+  final class DeadlineHost extends Stateless:
+    val s = Child(Slow())
     val r = Child(Receiver())
     val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), r)
     val log = Output[Vector[Fault]]
@@ -218,9 +224,9 @@ object SupervisionPrograms:
       }
     )
 
-  /** A sender enclave that blocks at 50 ms; the receiver enclave may wait at most `maxwait`. */
-  final class TardyHost(block: Long, maxwait: Option[Duration]) extends Stateless:
-    val s = Child(Slow(block), enclave = true)
+  /** A [[Slow]] sender enclave; the receiver enclave may wait at most `maxwait`. */
+  final class TardyHost(maxwait: Option[Duration]) extends Stateless:
+    val s = Child(Slow(), enclave = true)
     val r = Child(TardyReceiver(), enclave = true, maxwait = maxwait)
     override def children = Vector(s, r)
     override def connections = Vector(s(_.out) ~> r(_.in))

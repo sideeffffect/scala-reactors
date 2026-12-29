@@ -15,12 +15,15 @@ trait World extends ScalaDsl with EN:
   var result: Option[RunResult] = None
   var failure: Option[Throwable] = None
 
+  /** The execution time of the bodies of `program` (a cost of the platform, by fqn). */
+  var programBodyTime: BodyTime = BodyTime.Real
+
   def run: RunResult = result.getOrElse(sys.error(s"no run: ${failure.getOrElse("not run")}"))
 
   /** Runs `program` with `cfg`; keeps the result or the error. */
   def runProgram(cfg: RunConfig): Unit =
     val main = program.getOrElse(sys.error("no program: a Given step must build one"))()
-    try result = Some(family.runSync(main, cfg))
+    try result = Some(family.runSync(main, cfg, programBodyTime))
     catch case e: Exception => failure = Some(e)
 
   /** The relative tags at which the reaction named `name` ran. */

@@ -24,7 +24,7 @@ trait InheritanceSteps extends LfToolsWorld:
     val c = prog
       .classesOf(prog.file)
       .getOrElse(cls, throw AssertionError(s"no class $cls"))
-    Elaborator(prog).linearize(c, c.file).map(_.name)
+    Elaborator.linearize(prog, c)._1.map(_.name)
 
   /** State variables of an elaborated reactor: those of its class chain (state is not part of the
     * assembled structure; a repeated base counts once, as in the chain).
@@ -42,7 +42,7 @@ trait InheritanceSteps extends LfToolsWorld:
       case m: reactors.lf.Mode     => states(m.members)
       case _                       => 0
     }.sum
-    Elaborator(prog).linearize(c, c.file).map(k => states(k.cls.members)).sum
+    Elaborator.linearize(prog, c)._1.map(k => states(k.cls.members)).sum
 
   Then("""the chain of class {string} is {string}""") { (cls: String, chain: String) =>
     Steps.equal(chainOf(lfProgram(toolsLfSource), cls).mkString(", "), chain, s"chain of $cls")
@@ -80,7 +80,7 @@ trait InheritanceSteps extends LfToolsWorld:
       f <- files
       prog = LfPrograms.load(f)
       c <- prog.classesOf(prog.file).values.toVector.filter(_.file == prog.file)
-      chain = Elaborator(prog).linearize(c, c.file).map(k => (k.file, k.name))
+      chain = Elaborator.linearize(prog, c)._1.map(k => (k.file, k.name))
       if chain.lastOption != Some((c.file, c.name)) || chain.distinct.size != chain.size
     yield s"${Examples.lfDir.relativize(f)}: ${c.name}: $chain"
     Steps.check(files.size > 100, s"only ${files.size} LF files")

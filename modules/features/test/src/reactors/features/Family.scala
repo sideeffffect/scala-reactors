@@ -19,8 +19,11 @@ trait Family:
   /** The package of the family's runtime (`reactors.typelevel`, `reactors.zio`). */
   def runtimePackage: String
 
-  /** Runs `main` to the end and returns the result, or throws the run's error. */
-  def runSync(main: Reactor, cfg: RunConfig): RunResult
+  /** Runs `main` to the end and returns the result, or throws the run's error. `bodyTime`: the
+    * execution time of the bodies (`BodyTime.Virtual`: a cost the driver waits after each body, in
+    * real time; LF `@wcet`).
+    */
+  def runSync(main: Reactor, cfg: RunConfig, bodyTime: BodyTime = BodyTime.Real): RunResult
 
   /** Starts `main`, calls `drive(schedule, stop)` on this thread, then waits for the result. */
   def startSync(main: Reactor, cfg: RunConfig)(
@@ -43,13 +46,15 @@ trait Family:
   ): VirtualRun
 
   /** Runs every federate of `main` over `transport`; one result per federate. The RTI fixes the
-    * start time `startDelay` after the last hello (reactor-c `DELAY_START`).
+    * start time `startDelay` after the last hello (reactor-c `DELAY_START`). `bodyTime` as in
+    * [[runSync]].
     */
   def runFederation(
       main: Federation,
       cfg: RunConfig,
       transport: Transport,
-      startDelay: Duration = Duration.Zero
+      startDelay: Duration = Duration.Zero,
+      bodyTime: BodyTime = BodyTime.Real
   ): Vector[RunResult]
 
   /** Runs every federate of `main` over TCP on `addresses` (seen through `wrap`); one result per
@@ -76,7 +81,11 @@ trait Family:
   ): Vector[RunResult]
 
   /** Runs `main` in memory and merges the federates' results, as a generated `main` does. */
-  def runFederationSync(main: Federation, cfg: RunConfig): RunResult
+  def runFederationSync(
+      main: Federation,
+      cfg: RunConfig,
+      bodyTime: BodyTime = BodyTime.Real
+  ): RunResult
 
 object Family:
   /** Bodies take no virtual time. */

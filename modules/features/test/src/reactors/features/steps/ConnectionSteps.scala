@@ -1,7 +1,7 @@
 package reactors.features.steps
 
 import reactors.*
-import reactors.features.{Steps, World}
+import reactors.features.Steps
 
 /** Reactors of `features/003-connections`. */
 object ConnectionSteps:
@@ -42,28 +42,28 @@ object ConnectionSteps:
     override def children = Vector(e, r)
     override def connections = Vector(link(e(_.out), r(_.in), delay, physical))
 
-  /** Busy for `busy` (real time) at startup; then a second reaction records the physical time of
-    * sending (since the start) in `sentAt` and sends 42. The busy body blocks its thread on
-    * purpose: a test device for a body that takes real time.
+  /** `busy` at startup takes the time [[BusyEmit.cost]] gives it under a virtual clock; then a
+    * second reaction records the physical time of sending (since the start) in `sentAt` and sends 42.
     */
-  final class BusyEmit(busy: Duration) extends Stateless:
+  final class BusyEmit extends Stateless:
     val out = Output[Int]
     val sentAt = Output[Long]
     override def outputs = Vector(out, sentAt)
     override def reactions = Vector(
-      Reaction[S](on = Vector(startup)) { (s, _) =>
-        Thread.sleep(busy.toNanos / 1000000L)
-        (s, Effects.none)
-      }.named("busy"),
+      Reaction[S](on = Vector(startup))((s, _) => (s, Effects.none)).named("busy"),
       Reaction[S](on = Vector(startup), effects = Vector(out, sentAt)) { (s, v) =>
         (s, (sentAt := v.physicalTime - v.startTime) ++ (out := 42))
       }.named("send")
     )
 
+  object BusyEmit:
+    /** `busy` of the sender `main.e` takes `d`. */
+    def cost(d: Duration): (String, Tag) => Duration =
+      (f, _) => if f == "main.e.busy" then d else Duration.Zero
+
   /** A busy sender linked to `r.in`: direct, after `delay`, or physical. */
-  final class BusyLink(busy: Duration, delay: Option[Duration], physical: Boolean)
-      extends Stateless:
-    val e = Child(BusyEmit(busy))
+  final class BusyLink(delay: Option[Duration], physical: Boolean) extends Stateless:
+    val e = Child(BusyEmit())
     val r = Child(Recv())
     override def children = Vector(e, r)
     override def connections = Vector(link(e(_.out), r(_.in), delay, physical))
@@ -217,7 +217,7 @@ object ConnectionSteps:
     catch case e: AssemblyError => e.getMessage
 
 /** Steps of `features/003-connections`. */
-trait ConnectionSteps extends World:
+trait ConnectionSteps extends VirtualClockSteps:
   import ConnectionSteps.*
 
   private def received: Vector[(Tag, Any)] = run.valuesOf("main.r.got")
@@ -293,19 +293,22 @@ trait ConnectionSteps extends World:
   Given(
     """a source that is busy for {duration} at startup, then sends 42 over a physical connection"""
   ) { (b: Duration) =>
-    program = Some(() => BusyLink(b, None, physical = true))
+    bodyCost = BusyEmit.cost(b)
+    program = Some(() => BusyLink(None, physical = true))
   }
 
   Given(
     """a source that is busy for {duration} at startup, then sends 42 over a physical connection after {duration}"""
   ) { (b: Duration, d: Duration) =>
-    program = Some(() => BusyLink(b, Some(d), physical = true))
+    bodyCost = BusyEmit.cost(b)
+    program = Some(() => BusyLink(Some(d), physical = true))
   }
 
   Given(
     """a source that is busy for {duration} at startup, then sends 42 over a direct connection"""
   ) { (b: Duration) =>
-    program = Some(() => BusyLink(b, None, physical = false))
+    bodyCost = BusyEmit.cost(b)
+    program = Some(() => BusyLink(None, physical = false))
   }
 
   Given("""a timer at {duration} that sends 42 over a physical connection after {duration}""") {

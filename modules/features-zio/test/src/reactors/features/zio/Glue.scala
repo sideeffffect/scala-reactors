@@ -14,7 +14,8 @@ object Zio extends Family:
   def lfs: Lfs = reactors.cli.zio.Main.lfs
   def runtimePackage = "reactors.zio"
 
-  def runSync(main: Reactor, cfg: RunConfig): RunResult = Runtime.run(main, cfg).block
+  def runSync(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): RunResult =
+    Runtime.run(main, cfg, bodyTime).block
 
   def startSync(main: Reactor, cfg: RunConfig)(
       drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
@@ -38,9 +39,10 @@ object Zio extends Family:
       main: Federation,
       cfg: RunConfig,
       transport: Transport,
-      startDelay: Duration
+      startDelay: Duration,
+      bodyTime: BodyTime
   ): Vector[RunResult] =
-    Runtime.federationResults(main, cfg, transport, startDelay).block
+    Runtime.federationResults(main, cfg, transport, startDelay, bodyTime).block
 
   def runFederationTcp(
       main: Federation,
@@ -77,8 +79,8 @@ object Zio extends Family:
       finally ender.interrupt()
     addresses.fold(go(transport))(a => TcpTransport.resource(a, a.keySet).use(go))
 
-  def runFederationSync(main: Federation, cfg: RunConfig): RunResult =
-    Runtime.runFederation(main, cfg).block
+  def runFederationSync(main: Federation, cfg: RunConfig, bodyTime: BodyTime): RunResult =
+    Runtime.runFederation(main, cfg, bodyTime = bodyTime).block
 
 /** The glue class Cucumber instantiates: every step, on the ZIO family. */
 class Glue extends AllSteps:

@@ -1,7 +1,7 @@
 package reactors.features.steps
 
 import reactors.*
-import reactors.features.{Steps, World}
+import reactors.features.Steps
 
 import java.util.concurrent.{Callable, Executors, TimeUnit}
 
@@ -182,7 +182,7 @@ object EnclaveSteps:
       .toMap
 
 /** Steps of `features/015-enclaves`. */
-trait EnclaveSteps extends World:
+trait EnclaveSteps extends VirtualClockSteps:
   import EnclaveSteps.*
 
   private val fast = RunConfig(fast = true, timeout = Some(1.sec))
@@ -349,7 +349,8 @@ trait EnclaveSteps extends World:
     val maxwait = mw match
       case "no maxwait" => None
       case s            => Some(Steps.duration(s.stripPrefix("maxwait ")))
-    program = Some(() => SupervisionPrograms.TardyHost(80, maxwait))
+    bodyCost = SupervisionPrograms.Slow.cost(80.ms)
+    program = Some(() => SupervisionPrograms.TardyHost(maxwait))
   }
 
   Then("""the receiver gets every message at its own tag: 0 ms, 50 ms, 100 ms and 150 ms""") { () =>
@@ -369,7 +370,7 @@ trait EnclaveSteps extends World:
       val got = run.valuesOf("main.sink.checked")
       Steps.check(got.size == 1, s"inputs of the sink: $got")
       val (t, checked) = got.head
-      // `~>`: the tag comes from physical time at delivery, after the 100 ms sleep of the sender.
+      // `~>`: the tag comes from physical time at delivery, after the 100 ms cost of the sender.
       Steps.check(t.time >= 100.ms.toNanos && t.time < 1.sec.toNanos, s"tag $t")
       Steps.equal(checked, true, "the 1 ms timer ran before the input (else LF: stalled)")
   }

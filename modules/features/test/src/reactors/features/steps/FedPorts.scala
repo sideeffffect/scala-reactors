@@ -16,10 +16,25 @@ object FedPorts:
   final case class Knobs(maxwait: Option[Duration] = None)
 
   /** A ported federation and the same reactors without federates (None: no twin). */
-  final case class Port(fed: (Coordination, Knobs) => Federation, twin: Option[() => Reactor])
+  /** A ported federation, its program without federates, and the execution time of its bodies (a
+    * cost of the platform: a pure body cannot sleep).
+    */
+  final case class Port(
+      fed: (Coordination, Knobs) => Federation,
+      twin: Option[() => Reactor],
+      bodyTime: BodyTime = BodyTime.Real
+  )
 
-  private def plain(f: Coordination => Federation, twin: () => Reactor): Port =
-    Port((c, _) => f(c), Some(twin))
+  private def plain(
+      f: Coordination => Federation,
+      twin: () => Reactor,
+      bodyTime: BodyTime = BodyTime.Real
+  ): Port =
+    Port((c, _) => f(c), Some(twin), bodyTime)
+
+  /** Body time where the element with fqn suffix `suffix` takes `d` at the tags `when` accepts. */
+  private def costOf(suffix: String, d: Duration, when: Tag => Boolean = _ => true): BodyTime =
+    BodyTime.Virtual((f, t) => if f.endsWith(suffix) && when(t) then d else Duration.Zero)
 
   /** A reaction that does nothing (LF `reaction(t) {= =}`). */
   private def idle[S](on: TriggerRef*): Reaction[S] =
@@ -60,10 +75,10 @@ object FedPorts:
       }
     )
 
-  /** As [[StopSender]], but at 1 us, microstep `slowAt`, it blocks its thread for 50 ms before it
-    * sends (a test device for a slow body); it requests stop at 1 us only when `stop`.
+  /** As [[StopSender]]; its reaction `send` takes 50 ms at one microstep of 1 us (the cost
+    * [[slowSend]] gives it) before it sends; it requests stop at 1 us only when `stop`.
     */
-  final class SlowStopSender(slowAt: Long, stop: Boolean) extends Stateless:
+  final class SlowStopSender(stop: Boolean) extends Stateless:
     val out = Output[Int]
     val t = Timer(Duration.Zero, 1.us)
     val act = LogicalAction[Unit]()
@@ -72,14 +87,17 @@ object FedPorts:
     override def actions = Vector(act)
     override def reactions = Vector(
       Reaction[S](on = Vector(t, act), effects = Vector(out, act)) { (s, v) =>
-        if v.elapsed == 1.us && v.tag.microstep == slowAt then Thread.sleep(50)
         (
           s,
           (out := 42) ++ Effects.when(v.tag.microstep == 0)(act.scheduled(())) ++
             Effects.when(stop && v.elapsed == 1.us)(Effects.stop)
         )
-      }
+      }.named("send")
     )
+
+  /** `sender.send` of [[SlowStopSender]] takes 50 ms at (1 us, `slowAt`). */
+  def slowSend(slowAt: Long): BodyTime =
+    costOf(".sender.send", 50.ms, _ == Tag(1.us.toNanos, slowAt))
 
   final class GotReceiver extends Stateless:
     val in = Input[Int]
@@ -93,14 +111,14 @@ object FedPorts:
   /** reactor-c waits 0 for unknown inputs at a stop tag from a stop request (microstep > 0): the
     * value sent 50 ms late at (1 us, 1) is lost there. A stop tag from the timeout keeps the wait.
     */
-  final class SlowStop(c: Coordination, slowAt: Long, stop: Boolean) extends Federation(c):
-    val sender = Federate(SlowStopSender(slowAt, stop))
+  final class SlowStop(c: Coordination, stop: Boolean) extends Federation(c):
+    val sender = Federate(SlowStopSender(stop))
     val receiver = Federate(GotReceiver())
     override def children = Vector(sender, receiver)
     override def connections = Vector(Federation.link(sender.out(_.out), receiver.in(_.in)))
 
-  final class SlowStopTwin(slowAt: Long, stop: Boolean) extends Stateless:
-    val sender = Child(SlowStopSender(slowAt, stop))
+  final class SlowStopTwin(stop: Boolean) extends Stateless:
+    val sender = Child(SlowStopSender(stop))
     val receiver = Child(GotReceiver())
     override def children = Vector(sender, receiver)
     override def connections = Vector(sender(_.out) ~> receiver(_.in))
@@ -337,8 +355,8 @@ object FedPorts:
       Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := 7))
     )
 
-  /** At 10 ms: three microsteps of 100 ms of work each (the body blocks its thread on purpose, a
-    * test device for a slow body); records tardy inputs.
+  /** At 10 ms: three microsteps of 100 ms of work each (`work`, the cost [[busyWork]] gives it);
+    * records tardy inputs.
     */
   final class BusySink extends Stateless:
     val in = Input[Int]
@@ -352,12 +370,14 @@ object FedPorts:
     override def outputs = Vector(got, late)
     override def reactions = Vector(
       Reaction[S](on = Vector(t, act), effects = Vector(act)) { (s, v) =>
-        Thread.sleep(100)
         (s, Effects.when(v.tag.microstep < 2)(act.scheduled(())))
-      },
+      }.named("work"),
       Reaction[S](on = Vector(in), effects = Vector(got, late))((s, v) => (s, got := v.get(in)))
         .tardy((s, v) => (s, late := s"${v.get(in)} intended ${intended(v, in)}"))
     )
+
+  /** `sink.work` of [[BusySink]] takes 100 ms. */
+  val busyWork: BodyTime = costOf(".sink.work", 100.ms)
 
   final class BusyMicrosteps(c: Coordination, k: Knobs) extends Federation(c):
     val src = Federate(OneShot())
@@ -751,25 +771,25 @@ object FedPorts:
       ).tardy((s, v) => (check(s, v.get(in)), late := s"${v.get(in)} intended ${intended(v, in)}"))
     )
 
-  /** Forwards its input after blocking its thread for `sleep` (a test device for a slow body). */
-  final class Delay(sleep: Duration) extends Stateless:
+  /** Forwards its input; `forward` (body and tardy handler) takes the time [[delayCost]] gives it.
+    */
+  final class Delay extends Stateless:
     val in = Input[Int]
     val out = Output[Int]
     override def inputs = Vector(in)
     override def outputs = Vector(out)
     override def reactions = Vector(
-      Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>
-        Thread.sleep(sleep.toNanos / 1000000L)
-        (s, out := v.get(in))
-      }.tardy { (s, v) =>
-        Thread.sleep(sleep.toNanos / 1000000L)
-        (s, out := v.get(in))
-      }
+      Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in)))
+        .tardy((s, v) => (s, out := v.get(in)))
+        .named("forward")
     )
+
+  /** `d.forward` of [[Delay]] takes 20 ms. */
+  val delayCost: BodyTime = costOf(".d.forward", 20.ms)
 
   final class DecentralizedP2PSTPViolation(c: Coordination) extends Federation(c):
     val a = Federate(Platform(100.ms), maxwait = Some(Duration.Zero))
-    val d = Federate(Delay(20.ms))
+    val d = Federate(Delay())
     override def children = Vector(a, d)
     override def connections = Vector(
       Federation.link(a.out(_.out), d.in(_.in)),
@@ -932,34 +952,29 @@ object FedPorts:
       )
     )
 
+  /** `b.r` (deadline 100 sec, level 1) and the independent `a.r` (no deadline, level 0) react to
+    * the same timer; the trace shows that `b.r` runs first (bodies are pure: no shared counter).
+    */
   final class PrioReceiver extends Stateless:
     val in = Input[Int]
-    // Test probe of the execution order of two independent reactions in two reactors: no state
-    // of the model can observe it. Shared by the two children only.
-    private val shared = java.util.concurrent.atomic.AtomicInteger(0)
     final class NoDeadline extends Stateless:
       val t = Timer(Duration.Zero, 100.ms)
       override def timers = Vector(t)
       override def reactions = Vector(
-        Reaction[S](on = Vector(t)) { (s, _) =>
-          val _ = shared.incrementAndGet()
-          (s, Effects.none)
-        }
+        Reaction[S](on = Vector(t))((s, _) => (s, Effects.none)).named("r")
       )
     final class WithDeadline extends Stateless:
       val in = Input[Int]
       val t = Timer(Duration.Zero, 100.ms)
-      val seen = Output[Int]
       val got = Output[Int]
       override def inputs = Vector(in)
       override def timers = Vector(t)
-      override def outputs = Vector(seen, got)
+      override def outputs = Vector(got)
       override def reactions = Vector(
         idle[S](t),
-        Reaction[S](on = Vector(t, in), effects = Vector(seen, got)) { (s, v) =>
-          val before = shared.getAndDecrement()
-          (s, (seen := before) ++ (got := v.get(in)))
-        }.deadline(100.sec)((s, _) => (s, Effects.none))
+        Reaction[S](on = Vector(t, in), effects = Vector(got))((s, v) => (s, got := v.get(in)))
+          .named("r")
+          .deadline(100.sec)((s, _) => (s, Effects.none))
       )
     val a = Child(NoDeadline())
     val b = Child(WithDeadline())
@@ -1051,16 +1066,13 @@ object FedPorts:
     override def children = Vector(p, s)
     override def connections = Vector(Federation.link(p.out(_.out), s.in(_.in)))
 
-  // A watchdog of 5 ms, restarted every 10 ms; its handler takes 8 ms (it blocks its thread on
-  // purpose, a test device for a slow handler); its expiry reaction writes the linked output.
+  // A watchdog of 5 ms, restarted every 10 ms; its handler takes 8 ms (the cost `slowHandler`
+  // gives it); its expiry reaction writes the linked output.
   // While the handler runs, the federate's NET must not pass the expiry.
   final class SlowWatchdog extends Stateless:
     val out = Output[Int]
     val t = Timer(Duration.Zero, 10.ms)
-    val wd = Watchdog(5.ms).onExpiry[Rec] { (s, _) =>
-      Thread.sleep(8)
-      (s, Effects.none)
-    }
+    val wd = Watchdog(5.ms).onExpiry[Rec]((s, _) => (s, Effects.none))
     override def outputs = Vector(out)
     override def timers = Vector(t)
     override def watchdogs = Vector(wd)
@@ -1068,6 +1080,9 @@ object FedPorts:
       Reaction[S](on = Vector(t), effects = Vector(wd))((s, _) => (s, wd.started())),
       Reaction[S](on = Vector(wd), effects = Vector(out))((s, _) => (s, out := 1))
     )
+
+  /** The handler of `w.wd` of [[SlowWatchdog]] takes 8 ms. */
+  val slowHandler: BodyTime = costOf(".w.wd", 8.ms)
 
   final class WatchdogNet(c: Coordination) extends Federation(c):
     val w = Federate(SlowWatchdog())
@@ -1109,22 +1124,24 @@ object FedPorts:
     ),
     "DecentralizedMicrosteps" ->
       Port(DecentralizedMicrosteps(_, _), Some(() => DecentralizedMicrostepsTwin())),
-    "BusyMicrosteps" -> Port(BusyMicrosteps(_, _), None),
+    "BusyMicrosteps" -> Port(BusyMicrosteps(_, _), None, busyWork),
     "PhysicalActionToOutput" -> Port((c, _) => PhysicalNet(c, toOutput = true), None),
     "PhysicalActionWithoutOutput" -> Port((c, _) => PhysicalNet(c, toOutput = false), None),
-    "WatchdogNet" -> Port((c, _) => WatchdogNet(c), None),
+    "WatchdogNet" -> Port((c, _) => WatchdogNet(c), None, slowHandler),
     "IdlePhysicalSender" -> Port((c, _) => IdlePhysicalTicking(c), None),
     "IdlePhysicalSenderQuietReceiver" -> Port((c, _) => IdlePhysicalQuiet(c), None),
     "DeadlinePriorityFederation" ->
       plain(DeadlinePriorityFederation(_), () => DeadlinePriorityFederationTwin()),
     "SlowAtRequestedStop" ->
-      plain(SlowStop(_, 1L, stop = true), () => SlowStopTwin(1L, stop = true)),
-    "SlowAtTimeout" -> plain(SlowStop(_, 0L, stop = false), () => SlowStopTwin(0L, stop = false)),
+      plain(SlowStop(_, stop = true), () => SlowStopTwin(stop = true), slowSend(1L)),
+    "SlowAtTimeout" ->
+      plain(SlowStop(_, stop = false), () => SlowStopTwin(stop = false), slowSend(0L)),
     "DecentralizedLagging" ->
       plain(DecentralizedLagging(_), () => DecentralizedLaggingTwin()),
     "MultipleSTP" -> Port((c, _) => MultipleSTP(c), None),
     "STPParameter" -> Port((c, _) => STPParameter(c), None),
-    "DecentralizedP2PSTPViolation" -> Port((c, _) => DecentralizedP2PSTPViolation(c), None),
+    "DecentralizedP2PSTPViolation" ->
+      Port((c, _) => DecentralizedP2PSTPViolation(c), None, delayCost),
     "StpViolation" -> Port((c, _) => StpViolation(c), None),
     "StopAtShutdown" -> plain(StopAtShutdown(_), () => StopAtShutdownTwin()),
     "PingPongDistributed" -> plain(PingPongDistributed(_), () => PingPongDistributedTwin()),

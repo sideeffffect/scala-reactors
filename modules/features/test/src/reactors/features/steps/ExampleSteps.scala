@@ -33,9 +33,10 @@ trait ExampleSteps extends World:
   /** Runs an example: a federation through the in-memory federated runner. */
   private def runExample(name: String): RunResult =
     val (make, cfg) = Examples.example(name)
+    val bodyTime = Examples.bodyTime(name)
     make() match
-      case f: Federation => family.runFederationSync(f, cfg)
-      case r             => family.runSync(r, cfg)
+      case f: Federation => family.runFederationSync(f, cfg, bodyTime(f))
+      case r             => family.runSync(r, cfg, bodyTime(r))
 
   private def valuesOf(port: String): Vector[(Tag, Any)] = run.valuesOf(port)
 

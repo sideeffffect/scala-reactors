@@ -27,9 +27,20 @@ object Reference:
   def updating(family: String): Boolean =
     family == "typelevel" && sys.env.get("CONFORMANCE_REFERENCE_UPDATE").contains("1")
 
-  /** A program of the cross-family check. */
-  final case class Program(group: String, name: String, make: () => Reactor, cfg: RunConfig):
+  /** A program of the cross-family check. `bodyTime`: its LF `@wcet` body times. */
+  final case class Program(
+      group: String,
+      name: String,
+      make: () => Reactor,
+      cfg: RunConfig,
+      bodyTime: Reactor => BodyTime = _ => BodyTime.Real
+  ):
     def file: Path = traces.resolve(group).resolve(s"$name.trace")
+
+    /** Runs a fresh program with `cfg`. */
+    def run(family: reactors.features.Family, cfg: RunConfig): RunResult =
+      val p = make()
+      family.runSync(p, cfg, bodyTime(p))
 
   /** The trace as text: one line per executed reaction, then the final tag. */
   def show(r: RunResult): String =
@@ -90,7 +101,8 @@ object Reference:
     val prog = LfProgram.load(f).fold(ds => throw AssertionError(ds.mkString("\n")), identity)
     val main = prog.mainClass.getOrElse(throw AssertionError(s"$f: no main reactor")).name
     val (make, cfg) = Examples.mainOf(f, main)
-    Program("conformance", f.getFileName.toString.stripSuffix(".lf"), make, cfg)
+    val name = f.getFileName.toString.stripSuffix(".lf")
+    Program("conformance", name, make, cfg, Examples.bodyTimeOf(f, main))
 
   def conformance(using LfParser): Vector[Program] = Examples.conformance.map(mainOf)
 
@@ -142,7 +154,7 @@ trait ConformanceSteps extends World:
         try
           compare(
             p.file,
-            show(family.runSync(p.make(), p.cfg.copy(fast = true, workers = w))),
+            show(p.run(family, p.cfg.copy(fast = true, workers = w))),
             updating(family.name)
           )
         catch case e: Exception => Some(s"${p.group}/${p.name}: $e")
@@ -197,7 +209,7 @@ trait ConformanceSteps extends World:
     val problems = timingDependentConformance.flatMap { p =>
       val run =
         try
-          family.runSync(p.make(), p.cfg.copy(fast = true))
+          p.run(family, p.cfg.copy(fast = true))
           None
         catch case e: Exception => Some(s"${p.name}: $e")
       run ++ Option.when(Files.exists(p.file))(s"${p.name} has a reference trace")

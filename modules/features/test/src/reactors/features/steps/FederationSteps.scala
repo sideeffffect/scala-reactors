@@ -51,6 +51,11 @@ trait FederationSteps extends World:
   /** The program without federates of [[customFederation]]. */
   protected var customTwin: Option[() => Reactor] = None
 
+  /** The execution time of the bodies of [[customFederation]] and [[customTwin]] (a cost of the
+    * platform, by fqn; a pure body cannot sleep).
+    */
+  protected var customBodyTime: BodyTime = BodyTime.Real
+
   /** The coordination of [[customFederation]]. */
   protected var fedCoordination: Option[Coordination] = None
 
@@ -76,13 +81,13 @@ trait FederationSteps extends World:
     fedError.foreach(e => throw AssertionError(s"the federation failed: $e", e))
     merged(fedResults)
 
-  protected def twinResult: RunResult = family.runSync(twin(), cfg)
+  protected def twinResult: RunResult = family.runSync(twin(), cfg, customBodyTime)
 
   protected def runFed(c: RunConfig, startDelay: Duration = Duration.Zero): Unit =
     fedConfig = Some(c)
     val main = federation()
     val t = transport()
-    try fedResults = limited(20)(family.runFederation(main, c, t, startDelay))
+    try fedResults = limited(20)(family.runFederation(main, c, t, startDelay, customBodyTime))
     catch case e: Exception => fedError = Some(e)
 
   Given("""the federated pipeline with {word} coordination""") { (c: String) =>

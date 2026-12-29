@@ -125,8 +125,8 @@ object WatchdogSteps:
     val s = Child(Slow(ran))
     override def children = Vector(w, s)
 
-  /** The handler checks that the startup reaction (which blocks 100 ms, a test device) has
-    * finished: the handler and the reactions of its reactor exclude each other.
+  /** The handler checks that the startup reaction `begin` (100 ms, the cost [[Exclusive.cost]]
+    * gives it) has finished: the handler and the reactions of its reactor exclude each other.
     */
   final class Exclusive extends Reactor:
     type S <: Rec { val phase: String; def withPhase(v: String): S }
@@ -140,11 +140,15 @@ object WatchdogSteps:
     override def watchdogs = Vector(w)
     override def reactions = Vector(
       Reaction[S](on = Vector(startup), effects = Vector(w)) { (s, _) =>
-        Thread.sleep(100)
         (s.withPhase("startup done"), w.started())
-      },
+      }.named("begin"),
       Reaction[S](on = Vector(w), effects = Vector(out))((s, _) => (s, out := s.phase))
     )
+
+  object Exclusive:
+    /** `main.begin` takes 100 ms. */
+    val cost: BodyTime =
+      BodyTime.Virtual((f, _) => if f == "main.begin" then 100.ms else Duration.Zero)
 
   /** Starts a 15 ms watchdog at startup and again at 30 ms, after it expired at 15 ms. */
   final class Again extends Stateless:
@@ -210,6 +214,7 @@ trait WatchdogSteps extends World:
 
   Given("""a 1 ms watchdog started by a startup reaction that then blocks 100 ms""") { () =>
     program = Some(() => Exclusive())
+    programBodyTime = Exclusive.cost
   }
 
   Given("""a 15 ms watchdog started at startup and started again at 30 ms""") { () =>
