@@ -191,6 +191,10 @@ Ported LF tests (`test/C/src/enclave`): `EnclaveRequestStop`, `PhysicalEnclavedC
 `ContainedEnclaveToParent` (`modules/features/test/src/reactors/features/steps/EnclaveUpstream.scala`).
 Variants (not in LF): `ShutdownStarvation1` with a 1 s timeout, with and without enclaves, and
 `ShutdownStarvation2` with keepalive and a stop request at 1 s.
+The C bodies of `PhysicalEnclavedConnection` (100 ms) and `EnclaveBlockingReaction` (500 ms) call
+`lf_sleep`. A pure body cannot sleep, so these two ports run under a virtual clock, where the body
+has that virtual cost (`BodyTime.Virtual`). The scenarios with a blocked sender enclave do the
+same (an 80 ms cost at 50 ms).
 
 ## Deviations from upstream
 

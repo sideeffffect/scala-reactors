@@ -149,3 +149,12 @@ Invariants:
 - **Handler errors.** A handler that throws in a supervised reactor is a `Crashed` fault and its
   writes are lost ([Supervision](013-supervision.md)). Unsupervised, the run fails. reactor-c has
   no exceptions.
+- **Slow bodies are a cost of the platform.** Bodies and handlers are pure: they cannot sleep
+  (LF `lf_sleep`). A slow body is a cost of the platform (`BodyTime.Virtual`, by fqn): in real
+  time the driver waits the cost after the body, and a watchdog handler thread waits its cost
+  under the owner's lock. The startup reaction that "blocks 100 ms" while a 1 ms watchdog expires
+  is such a cost.
+- **A latch in the nested watcher (test device).** The scenario where a reaction elsewhere
+  "blocks until the watchdog handler has run" waits on a latch that the handler opens. A cost has
+  a fixed length, so it cannot wait for the handler; the latch stays until the scenario is
+  restated.

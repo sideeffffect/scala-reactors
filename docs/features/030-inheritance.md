@@ -57,7 +57,8 @@ Parameters become class parameters of every class in the chain; a trait declares
 - **RepeatedBaseOnce**: in a diamond the base's members and reactions exist once
   (`DiamondOrder.lf` gives `DBCA`; `RepeatedInheritance.lf`).
 - **InheritedDeadlineHolds**: a base reaction's deadline and handler apply to the subclass
-  (`InheritedDeadline.lf`: 1 ms deadline after 5 ms of work runs the handler; 10 s runs the body).
+  (`InheritedDeadline.lf`: 1 ms deadline after 5 ms of work, `@wcet(5 ms)` on the base's first
+  reaction, runs the handler; 10 s runs the body).
 - **NameConflictRejected**: a port, state variable, timer, action or instance of a base that the
   subclass declares again is an error: `Cannot extend A due to the following conflicts: x.`
   (upstream message).

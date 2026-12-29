@@ -106,7 +106,8 @@ flowchart LR
   without outer braces and common indentation, for the LF exporter and the diagrams.
 - **StateDeclared**: the state of a reactor is one record (`Rec`) whose fields have names and
   initial values (`count = 0`). An LF program keeps the type and the initial source of each state
-  variable in its AST; the Scala DSL keeps only the record.
+  variable in its AST, and the generated reactor records them as `LfExtra.State` (`state count:
+  Int = 0` in `HelloWorld.lf`); the Scala DSL keeps only the record.
 
 ## Order at one tag
 
@@ -157,8 +158,8 @@ Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>   // counts in i
 }
 ```
 
-- **PureReactionsEqualImperativeOnes**: two reactions with the same behaviour give the same
-  writes. The scenario compares a doubler that counts in its state with a stateless one.
+There is no invariant that compares pure and imperative reactions: since the functional DSL
+(decision D6), every body is pure.
 
 ## Deviations from upstream
 

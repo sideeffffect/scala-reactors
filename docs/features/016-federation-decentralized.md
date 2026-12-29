@@ -386,3 +386,9 @@ Invariants:
   `pileUp` (the scenario with two tardy messages in one tag).
 - **Codec at compile time.** LF serializes by the target type (C structs, protobufs); here a
   link needs a `Codec[T]` given, so a missing codec is a compile error.
+- **Slow bodies are a cost of the platform.** Bodies are pure: a body cannot sleep (LF
+  `lf_sleep`). A slow body is a cost of the platform (`BodyTime.Virtual`, by fqn), which the
+  federate's driver waits in real time after the body. The federations `SlowAtRequestedStop` and
+  `SlowAtTimeout` (50 ms at 1 us), `BusyMicrosteps` (100 ms per microstep) and
+  `DecentralizedP2PSTPViolation` (20 ms in the body and in the tardy handler, LF 250 ms) run with
+  such costs.

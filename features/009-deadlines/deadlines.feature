@@ -12,10 +12,10 @@ Feature: Deadlines
     Then the reaction with the deadline writes "late"
 
   @obligation:rule-success.DeadlineHandlerRuns
-  Scenario: rule DeadlineHandlerRuns — a slow reaction before it makes the reaction late (real clock)
+  Scenario: rule DeadlineHandlerRuns — a slow reaction before it makes the reaction late (virtual clock)
     Given a reaction to a timer at 0 ms with a deadline of 10 ms and a handler
-    And before it, a reaction to the same timer blocks for 20 ms of real time
-    When the program runs in real time with timeout 100 ms
+    And before it, a reaction to the same timer takes 20 ms
+    When the program runs under a virtual clock in real time with timeout 100 ms
     Then the reaction with the deadline writes "late"
 
   # "Takes d": the virtual clock gives the body a cost of d (BodyTime.Virtual); a pure body cannot
@@ -52,8 +52,8 @@ Feature: Deadlines
   @obligation:rule-failure.DeadlineHandlerRuns.1
   Scenario: rule DeadlineHandlerRuns — without a deadline the body runs, however late
     Given a reaction to a timer at 0 ms without a deadline
-    And before it, a reaction to the same timer blocks for 20 ms of real time
-    When the program runs in real time with timeout 100 ms
+    And before it, a reaction to the same timer takes 20 ms
+    When the program runs under a virtual clock in real time with timeout 100 ms
     Then the reaction with the deadline writes "on time"
 
   @obligation:rule-failure.DeadlineHandlerRuns.2 @obligation:rule-success.ReactionBodyRuns
@@ -71,8 +71,8 @@ Feature: Deadlines
   @obligation:rule-failure.DeadlineHandlerRuns.3
   Scenario: rule ReactionBodyRuns, DeadlineHandlerRuns — a deadline without a handler is only a hint: the body runs when late
     Given a reaction to a timer at 0 ms with a deadline of 10 ms and no handler
-    And before it, a reaction to the same timer blocks for 20 ms of real time
-    When the program runs in real time with timeout 100 ms
+    And before it, a reaction to the same timer takes 20 ms
+    When the program runs under a virtual clock in real time with timeout 100 ms
     Then the reaction with the deadline writes "on time"
 
   @obligation:rule-success.DeadlineCheckedInBody
@@ -128,25 +128,25 @@ Feature: Deadlines
   Scenario: rule DeadlinePriority — DeadlinePriority.lf: a reaction with a deadline runs before an independent one without
     Given the DeadlinePriority program: a reaction with a deadline and an independent one without
     When the program runs in fast mode with timeout 1 sec
-    Then "b.seen" sees the shared counter 0 at each of the 11 tags
+    Then at each of the 11 tags, "b.r" runs before "a.r"
 
   @obligation:rule-success.DeadlinePriority @obligation:rule-failure.LevelBreaksTie.1
   Scenario: rule DeadlinePriority, LevelBreaksTie — DeadlineInherited.lf: the priority passes upstream; a reaction of a later level runs before one of an earlier level
     Given the DeadlineInherited program: the deadline reaction is at level 1, after a reaction of its reactor without a deadline
     When the program runs in fast mode with timeout 1 sec
-    Then "b.seen" sees the shared counter 0 at each of the 11 tags
+    Then at each of the 11 tags, "b.r" runs before "a.r"
 
   @obligation:rule-success.DeadlinePriority
   Scenario: rule DeadlinePriority — DeadlineWithAfterDelay.lf: the reaction with a deadline behind a logical delay runs before its source's next reaction
     Given the DeadlineWithAfterDelay program: a source sends after 100 ms to a reaction with a deadline
     When the program runs in fast mode with timeout 1 sec
-    Then "b.seen" sees the shared counter 0 at each of the 10 tags
+    Then at each of the 10 tags, "b.r" runs before "a.r"
 
   @obligation:rule-failure.DeadlinePriority.2
   Scenario: rule DeadlinePriority — DeadlineWithBanks.lf: bank members inherit the deadlines of their sinks and run shortest first
     Given the DeadlineWithBanks program: a bank of 4 reactors sends to sinks with deadlines 14, 12, 11 and 13 ms
     When the program runs in fast mode with timeout 300 ms
-    Then the bank members see the shared counter "3, 1, 0, 2" at each of the 4 tags
+    Then at each of the 4 tags, the bank members run in the order "2, 1, 3, 0"
 
   @obligation:rule-success.DeadlinePriority
   Scenario: rule DeadlinePriority — a reaction with a deadline runs before an independent slow reaction without one, so it is on time (virtual clock)
@@ -158,13 +158,13 @@ Feature: Deadlines
   Scenario: rule LevelBreaksTie, DeadlinePriority — without deadlines, independent reactions of one level run in reaction order
     Given the DeadlinePriority program without the deadline: two independent reactions without deadlines
     When the program runs in fast mode with timeout 1 sec
-    Then "b.seen" sees the shared counter 1 at each of the 11 tags
+    Then at each of the 11 tags, "a.r" runs before "b.r"
 
   @obligation:rule-failure.LevelBreaksTie.2
   Scenario: rule LevelBreaksTie — with equal deadlines, a reaction of a higher level runs later, although its reactor is declared first
     Given a reactor declared first whose reaction with a deadline of 10 ms is at level 1, and another whose reaction with a deadline of 10 ms is at level 0
     When the program runs in fast mode with timeout 100 ms
-    Then "a.seen" sees the shared counter 1 once
+    Then at the one tag, "b.r" runs before "a.r"
 
   @obligation:invariant.PriorityKeepsPrecedence
   Scenario: invariant PriorityKeepsPrecedence — priority changes only the order of independent reactions

@@ -191,14 +191,16 @@ Feature: Supervision
 
   @obligation:rule-success.DeadlineMissIsFault
   Scenario: rule DeadlineMissIsFault — a missed deadline fault is a fault and the body does not run
+    # "Blocks d": under a virtual clock the sender's reaction at 50 ms has a cost of d; a pure body
+    # cannot sleep.
     Given a sender that blocks 25 ms at 50 ms and a supervised receiver with a 10 ms deadline fault
-    When the program runs in real time with timeout 160 ms
+    When the program runs under a virtual clock in real time with timeout 160 ms
     Then the miss at 50 ms is a deadline fault at 50 ms microstep 1, the body did not run then, and each tick either ran or missed
 
   @obligation:rule-failure.DeadlineMissIsFault.1
   Scenario: rule DeadlineMissIsFault — a plain deadline runs its handler; no fault
     Given a sender that blocks 25 ms at 50 ms and a supervised receiver with a plain 10 ms deadline
-    When the program runs in real time with timeout 160 ms
+    When the program runs under a virtual clock in real time with timeout 160 ms
     Then the deadline handler ran at 50 ms and no fault is reported
 
   @obligation:rule-success.TardyMessageIsFault
@@ -213,7 +215,7 @@ Feature: Supervision
   @obligation:rule-failure.TardyMessageIsFault.1
   Scenario: rule TardyMessageIsFault — a late message to an unsupervised sink is no fault and no error
     Given a sender enclave that blocks 80 ms at 50 ms and a receiver enclave with maxwait 20 ms whose sink is not supervised
-    When the program runs in real time with timeout 200 ms
+    When the program runs under a virtual clock in real time with timeout 200 ms
     Then the unsupervised sink counts every value it gets, in order, and nothing fails
 
   @obligation:rule-success.ChildStartsFresh

@@ -23,6 +23,12 @@
 --   of upstream `SupportedSerializers`. `proto` and `ros2` are errors: the runtime has no such
 --   codec. A serializer on a connection inside a federate is a warning; upstream ignores it.
 -- * The keepalive notice of lfc (a warning) is an info here (033-warnings).
+-- * `@wcet(t)` on a reaction is the execution time of its body on the platform: the generated
+--   main runs with `BodyTime.Virtual`, whose cost is `t` for that reaction (the driver waits `t`
+--   after the pure body). Upstream `@wcet` is a worst-case execution time for timing analysis and
+--   does not change a run; there the body itself takes the time (`lf_sleep`). The functional DSL has
+--   no sleep (wiki/project/functional-dsl-proposal.md, D6). `@wcet(p)` with a time parameter `p` is
+--   an own extension (upstream takes a string literal).
 -- * `@absent_after` on a physical link is an error. A physical link does not hold back the
 --   receiver (the value takes the receiver's physical time), so upstream ignores the attribute
 --   there.
@@ -158,6 +164,14 @@ entity SuperviseAction {
     file: LfFile
     name: String
     problems: Set<String>
+}
+
+-- A reaction with a `@wcet(...)` attribute.
+entity WcetReaction {
+    file: LfFile
+    -- The attribute holds one time (`@wcet(5 ms)`) or the name of a time parameter of the
+    -- reaction's class (`@wcet(work)`).
+    valid: Boolean
 }
 
 ------------------------------------------------------------
@@ -328,6 +342,21 @@ rule SuperviseIsGenerated {
     when: action: SuperviseAction.created
     requires: action.problems.count = 0
     ensures: SupervisorDeclared(action.file, action.name)
+}
+
+-- `@wcet(t)` / `@wcet(p)`: the main object gets `cost(main)` (by reaction fqn: `t`, or the value of
+-- `p` in the instance), and the generated `main` runs with `BodyTime.Virtual(cost(program))`.
+rule WcetIsBodyCost {
+    when: reaction: WcetReaction.created
+    requires: reaction.valid
+    ensures: BodyCostGenerated(reaction.file)
+}
+
+-- `@wcet` without one time or time parameter is an error.
+rule BadWcetIsError {
+    when: reaction: WcetReaction.created
+    requires: not reaction.valid
+    ensures: Diagnostic.created(file: reaction.file, severity: error, subject: "@wcet")
 }
 
 ------------------------------------------------------------

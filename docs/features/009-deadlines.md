@@ -74,7 +74,7 @@ sequenceDiagram
   participant C as Physical clock
   participant R as Runtime
   Note over R: tag t = 0 ms
-  R->>R: reaction "slow" blocks 20 ms
+  R->>R: reaction "slow" takes 20 ms (its cost)
   C-->>R: T = 20 ms
   R->>R: reaction "r", deadline 10 ms: T - t = 20 ms > 10 ms
   R->>R: handler of "r" runs ("late")
@@ -139,9 +139,8 @@ flowchart LR
   subgraph tag["one tag (timer t every 100 ms)"]
     b["b.r<br/>deadline 100 sec<br/>level 0"] -->|"1st"| a["a.r<br/>no deadline<br/>level 0"]
   end
-  cnt[("shared counter")]
-  b -. "sees 0, then -1" .-> cnt
-  a -. "+1 = 0" .-> cnt
+  trace[("trace at the tag:<br/>b.r, a.r")]
+  a -.-> trace
 ```
 
 Priority goes **across levels**. In `DeadlineInherited.lf` the deadline reaction of `b` is at
@@ -153,8 +152,9 @@ sequenceDiagram
   participant E as engine (one worker)
   Note over E: triggered: a.r (∞, level 0), b.first (100 s, level 0), b.r (100 s, level 1)
   E->>E: batch b.first (100 s, level 0)
-  E->>E: batch b.r (100 s, level 1): sees counter 0
-  E->>E: batch a.r (∞, level 0): counter + 1
+  E->>E: batch b.r (100 s, level 1)
+  E->>E: batch a.r (∞, level 0)
+  Note over E: trace at the tag: b.first, b.r, a.r
 ```
 
 - **Precedence is kept.** Inference gives a reaction a deadline no longer than the reactions
@@ -162,11 +162,11 @@ sequenceDiagram
   priority changes only the order of **independent** reactions. Every reaction sees the same inputs
   and writes the same values; a property checks this on random networks with random deadline
   hints (150 cases per family).
-- **How it shows.** Priority changes the order in which bodies run, so it shows through side
-  effects outside the model: a variable shared by two reactors (the C global `global_cnt` of the
-  LF tests) or physical time. A slow reaction without a deadline no longer makes an independent
-  reaction with a deadline late: the reaction with the deadline runs first. The trace lists the
-  commits in the order of execution; it is deterministic, since the priority is fixed at assembly.
+- **How it shows.** Priority changes the order in which bodies run. The trace lists the reactions
+  of a tag in the order of execution; it is deterministic, since the priority is fixed at
+  assembly. The scenarios check this order in the trace. It also shows through physical time: a
+  slow reaction without a deadline no longer makes an independent reaction with a deadline late,
+  because the reaction with the deadline runs first.
 - **Batches.** The engine takes the triggered reactions in priority order and runs, as one batch,
   the run of that order that has the level of its head. A batch holds only reactions of one level,
   so they are independent and `workers > 1` may run them in parallel (as GEDF_NP runs only heads of
@@ -199,10 +199,9 @@ sequenceDiagram
 - **InferredNotLonger** (invariant): an inferred deadline is never longer than the reaction's own.
 - **NeverLateWithoutLag** (invariant): with zero lag no handler of a positive deadline runs.
 
-Some scenarios use the real clock with a large margin (a 1 ns deadline, or a reaction that
-blocks 20 ms before a 10 ms deadline). The others make the lag with the cost of a reaction under
-a virtual clock (the step "a reaction ... takes d"), so the boundary (9, 10, 11 ms against 10 ms)
-is exact.
+Some scenarios use the real clock with a large margin (a 1 ns or a 1 s deadline, where no reaction
+is slow). The others make the lag with the cost of a reaction under a virtual clock (the step
+"a reaction ... takes d"), so the boundary (9, 10, 11 ms against 10 ms) is exact.
 
 ## Deviations from upstream
 
@@ -219,6 +218,10 @@ is exact.
   updates and then checks compares with the new value itself. In the port of
   `DeadlineUpdateDecrease.lf`, the time the invoked handler takes is the cost of a second
   reaction to the same timer.
+- **No shared counter.** The LF tests `DeadlinePriority.lf`, `DeadlineInherited.lf`,
+  `DeadlineWithAfterDelay.lf` and `DeadlineWithBanks.lf` show the order of independent reactions
+  with a C global `global_cnt` that the bodies read and write. A pure body has no global state, so
+  the scenarios check the order of the reactions in the trace instead.
 - **Other runtimes.** reactor-cpp, reactor-rs, reactor-ts and reactor-uc have no deadline priority
   (level or topological order only). This project follows reactor-c, the reference target, whose
   tests check it.

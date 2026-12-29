@@ -53,15 +53,17 @@ Feature: Enclaves
 
   @obligation:rule-failure.EnclaveStartsTag.1 @obligation:invariant.NoLateMessageWithoutMaxwait
   Scenario: rule EnclaveStartsTag — without maxwait a receiver waits for a blocked sender; nothing is late
+    # "Blocks d": under a virtual clock the sender's reaction at 50 ms has a cost of d; a pure body
+    # cannot sleep.
     Given a sender enclave that blocks 80 ms at 50 ms and a supervised receiver enclave with "no maxwait"
-    When the program runs in real time with timeout 160 ms
+    When the program runs under a virtual clock in real time with timeout 160 ms
     Then the receiver gets every message at its own tag: 0 ms, 50 ms, 100 ms and 150 ms
     And no message is late
 
   @obligation:rule-success.EnclaveStartsTag
   Scenario: rule EnclaveStartsTag — fast mode ignores maxwait: a receiver starts a tag only when its upstream allows
     Given a sender enclave that blocks 80 ms at 50 ms and a supervised receiver enclave with "maxwait 5 ms"
-    When the program runs in fast mode with timeout 160 ms
+    When the program runs under a virtual clock in fast mode with timeout 160 ms
     Then no message is late
 
   @obligation:invariant.WaitingEnclaveDoesNotSpin
@@ -83,15 +85,17 @@ Feature: Enclaves
   @obligation:rule-success.PhysicalMessageCrosses @obligation:invariant.PhysicalConnectionIsNoUpstream
   @obligation:rule-failure.EnclaveStarves.2
   Scenario: rule PhysicalMessageCrosses, EnclaveStarves — a physical connection between enclaves does not stall the receiver (LF PhysicalEnclavedConnection)
-    # No keepalive, as in C: with a timeout the sink does not starve after its 1 ms timer.
+    # No keepalive, as in C: with a timeout the sink does not starve after its 1 ms timer. The
+    # sender takes 100 ms (LF `lf_sleep`; here its virtual cost under a virtual clock).
     Given the LF test program "PhysicalEnclavedConnection"
     When the program runs with the options of its LF target
     Then the sink gets the value 0 at a tag of 100 ms or later, after its 1 ms timer ran
 
   @obligation:invariant.PhysicalConnectionIsNoUpstream
   Scenario: invariant PhysicalConnectionIsNoUpstream — a blocking enclave does not delay an independent enclave (LF EnclaveBlockingReaction)
-    # The blocking enclave sleeps 500 ms in each reaction; it sends with `~>`. The main enclave
-    # ticks every 100 ms with a 300 ms deadline, as in LF.
+    # Each reaction of the blocking enclave takes 500 ms (LF `lf_sleep`; here its virtual cost under
+    # a virtual clock); it sends with `~>`. The main enclave ticks every 100 ms with a 300 ms
+    # deadline, as in LF.
     Given the LF test program "EnclaveBlockingReaction"
     When the program runs with the options of its LF target
     Then every tick of the main enclave from 0 ms to 1000 ms meets its deadline, and the print reactor gets 42 at 500 ms or later

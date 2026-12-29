@@ -112,6 +112,34 @@ in reactor-cpp and reactor-rs (see [Physical Actions](007-physical-actions.md)).
 
 Invariant **SourceUsesRequestedPackage**: the source declares the package of the request.
 
+### Execution time: `@wcet`
+
+A body is pure: it cannot sleep (the functional DSL has no `sleep`,
+[proposal](../../wiki/project/functional-dsl-proposal.md) D6). Execution time is a cost of the
+platform. In LF it is the reaction attribute `@wcet`:
+
+- **WcetIsBodyCost**: `@wcet(5 ms)` or `@wcet(work)` (`work` a time parameter of the class)
+  records its source on the reaction (`.withLfSource("wcet", "work")`). The main object gets
+  `cost(main)`: for each reaction with `@wcet`, by fully qualified name, the time, or the value of
+  the parameter in that instance (so a command-line override reaches it). The generated `main`
+  runs with `BodyTime.Virtual(cost(program))`: the driver waits the cost after the body, in real
+  time, and `physicalNow` in the body is its start plus the cost. Programs without `@wcet` get no
+  `cost` and run with `BodyTime.Real`.
+- **BadWcetIsError**: `@wcet` without one time or the name of a time parameter is an error.
+
+```mermaid
+flowchart LR
+  lf["@wcet(execution_time)<br/>reaction(startup) -> out"] --> r["Reaction ... .withLfSource(&quot;wcet&quot;, &quot;execution_time&quot;)"]
+  lf --> c["Main.cost(main):<br/>main.s.reaction_1 → s.execution_time"]
+  c --> m["LfMain.run(p, config, args,<br/>BodyTime.Virtual(cost(p)))"]
+  m --> d["driver: body, then waits the cost"]
+```
+
+The feature steps run LF programs as their generated `main` does (`Examples.bodyTimeOf`).
+Examples: `LogicalExecutionTime.lf` (`@wcet(work)`), `inheritance/InheritedDeadline.lf`,
+`parameters/CommandLineDeadline.lf` (`@wcet(execution_time)`), `generator/StpFallback.lf`
+(`@wcet(300 ms)`), the two enclave conformance programs (`@wcet(10 ms)`).
+
 ## Warnings and `@allow`
 
 A warning fails generation (exit code 1, no source): the generator's own warnings and the
@@ -209,5 +237,10 @@ The generated `main` calls `LfMain.runFederation`: without flags all federates r
   [Warnings](033-warnings.md)).
 - `@absent_after` on a physical link is an error. Upstream ignores it: a physical link does not
   hold back the receiver.
+- `@wcet(t)` is the execution time of the body on the platform: the generated main waits `t`
+  after the pure body. Upstream `@wcet` is a worst-case execution time for timing analysis and does
+  not change a run; there the body itself takes the time (`lf_sleep`). The functional DSL has no
+  sleep (D6), so the time moves to the platform. `@wcet(p)` with a time parameter is an own
+  extension (upstream takes a string literal).
 - In-memory programs without a file name (`LfProgram.fromString` with its default name) give an
   unnamed main reactor the class name `<input>`, which is not valid Scala. Real files have a name.

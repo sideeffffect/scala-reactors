@@ -215,13 +215,5 @@ invariant ReactionRunsAtMostOncePerTag {
             a.reaction = b.reaction and a.tag = b.tag implies a = b
 }
 
--- A pure reaction (a function of a snapshot to effects) has the same results as an imperative
--- reaction with the same behaviour (this project only: LF reactions are imperative). The Scala DSL
--- now has pure bodies only: the scenario compares two pure reactions with the same behaviour.
-invariant PureReactionsEqualImperativeOnes {
-    for a in ReactionExecutions:
-        for b in ReactionExecutions:
-            a.reaction.behaviour = b.reaction.behaviour and a.inputs = b.inputs
-                and a.state_before = b.state_before
-                implies a.writes = b.writes and a.state_after = b.state_after
-}
+-- No invariant PureReactionsEqualImperativeOnes: since the functional DSL (D6) every body is pure,
+-- so there is no imperative reaction to compare with.

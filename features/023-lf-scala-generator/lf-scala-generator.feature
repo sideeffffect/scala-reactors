@@ -250,6 +250,52 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the Scala generator fails with an error that mentions "unknown scope"
 
+  @obligation:rule-success.WcetIsBodyCost @obligation:rule-failure.BadWcetIsError.1
+  Scenario: rule WcetIsBodyCost, BadWcetIsError — @wcet(t) and @wcet(param) give the pure bodies their execution time in the generated main
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Work(work: time = 7 ms) {
+        output a: int
+        output b: int
+        @wcet(work)
+        reaction(startup) -> a {= (s, _) => (s, a := 1) =}
+        @wcet(3 ms)
+        reaction(startup) -> b {= (s, _) => (s, b := 2) =}
+      }
+      main reactor { w = new Work() }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator reports no errors
+    And the generated Scala contains these lines:
+      """
+      .withLfSource("wcet", "work")
+      .withLfSource("wcet", "3 ms")
+      def cost(main: Reactor): (String, Tag) => Duration =
+      case (x: Work.Body, "work") => x.work
+      case (_: Work.Body, "3 ms") => 3.ms
+      LfMain.run(p, config, args, BodyTime.Virtual(cost(p)))
+      """
+    # 300 ms of work against a 200 ms deadline: missed. With the default 100 ms it would be met, and
+    # the program's own check (expect_violation = 1) would fail: the parameter reaches the cost.
+    When the LF program "parameters/CommandLineDeadline" runs with the arguments "--execution_time 300 msec --deadline_time 200 msec"
+    Then the example port "main.p.violated" carries the values:
+      | 1 |
+
+  @obligation:rule-failure.WcetIsBodyCost.1 @obligation:rule-success.BadWcetIsError @obligation:rule-entity-creation.BadWcetIsError.1
+  Scenario: rule BadWcetIsError, WcetIsBodyCost — @wcet with a parameter that is not a time is an error
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Work(n: int = 3) {
+        @wcet(n)
+        reaction(startup) {= (s, _) => (s, Effects.none) =}
+      }
+      main reactor { w = new Work() }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator fails with an error that mentions "@wcet(n): n is not a time parameter"
+
   @obligation:rule-success.PhysicalActionImpliesKeepalive @obligation:rule-entity-creation.PhysicalActionImpliesKeepalive.1 @obligation:rule-failure.KeepaliveFromTarget.1
   Scenario: rule PhysicalActionImpliesKeepalive, KeepaliveFromTarget — a physical action without the keepalive property sets keepalive, with a notice (as lfc; info here)
     Given the LF program for the tools:

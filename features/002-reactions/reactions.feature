@@ -17,10 +17,11 @@ Feature: Reactions
 
   @obligation:rule-success.StateDeclared @obligation:rule-entity-creation.StateDeclared.1
   Scenario: rule StateDeclared — names and types of ports, and the fields of the initial state
-    # The Scala DSL keeps state as one record (`Rec`): field names and values, no type names or
-    # initial sources. LF programs keep those in their AST (see the document).
+    # The Scala DSL keeps state as one record (`Rec`): field names and values. An LF program keeps
+    # the type and the initial source of each state variable too (see the document).
     Then the input of the doubler is named "in" with type "Int"
     And the initial state of the counter has the field "count" with the value "0"
+    And the child "g" of the LF program "HelloWorld" declares the state "count" with type "Int", initial source "0" and value "0"
 
   @obligation:rule-success.ReactionTriggered @obligation:rule-entity-creation.ReactionTriggered.1
   Scenario: rule ReactionTriggered — a reaction runs at a tag where its trigger is present
@@ -123,10 +124,3 @@ Feature: Reactions
     When the program runs in fast mode with timeout 1 s
     Then the reaction "sum" runs once at each of the tags (0 s, 0), (0 s, 1)
     And the run writes 1, 10 to port "main.d.out" at the tags (0 s, 0), (0 s, 1)
-
-  @obligation:invariant.PureReactionsEqualImperativeOnes
-  Scenario: invariant PureReactionsEqualImperativeOnes — a doubler that counts in its state gives the values of a stateless one
-    Given a counter connected to a pure doubler
-    When the program runs in fast mode with timeout 3 s
-    Then the run writes 2, 4, 6, 8 to port "main.d.out" at the tags (0 s, 0), (1 s, 0), (2 s, 0), (3 s, 0)
-    And a counter connected to a stateless doubler writes the same values at the same tags

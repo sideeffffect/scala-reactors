@@ -270,3 +270,7 @@ Invariants:
 - **Stop cap.** While a stop is pending, a federate caps its horizons and NET at the stop bound so
   that zero-delay paths cannot run past it. reactor-c has no such cap; it reduces how far past the
   twin's stop tag a decentralized federation may end.
+- **A slow watchdog handler is a cost of the platform.** Handlers are pure: a handler cannot
+  sleep (LF `lf_sleep`). The 8 ms of the handler of `WatchdogNet` is a cost of the platform
+  (`BodyTime.Virtual`, by the watchdog's fqn): the handler thread waits it out under the owner's
+  lock, so the owner's reactions stay excluded as for a handler that computes.

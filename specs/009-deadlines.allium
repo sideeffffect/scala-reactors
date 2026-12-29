@@ -125,7 +125,8 @@ rule DeadlinePassesUpstream {
 
 -- Deadline priority: of two reactions triggered at one tag, the one with the shorter inferred
 -- deadline starts first; no deadline counts as infinite. With one worker the bodies run in this
--- order; side effects outside the model (a shared counter, physical time) show it.
+-- order, and the trace lists the reactions of a tag in this order (bodies are pure: the C global
+-- counter of the LF tests has no equivalent).
 rule DeadlinePriority {
     when: ReactionsTriggered(first, second, tag_time)
     requires: first.inferred_deadline != null

@@ -431,7 +431,7 @@ Feature: Centralized coordination, the RTI and stop consensus
     Given the federation DeadlinePriorityFederation with centralized coordination
     And every link message takes 20 ms on the in-memory transport
     When the federation runs in memory in <mode> with timeout 300 ms
-    Then federated port "main.r.b.seen" has the values "0: 0, 100 ms: 0, 200 ms: 0, 300 ms: 0"
+    Then federated reaction "main.r.b.r" runs before "main.r.a.r" at the tags "0, 100 ms, 200 ms, 300 ms"
     And federated port "main.r.b.got" has the values "0: 1, 100 ms: 2, 200 ms: 3, 300 ms: 4"
     And the federation trace equals the trace of the program without federates
 

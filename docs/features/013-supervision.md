@@ -191,7 +191,9 @@ Invariants:
 
 Whether a deadline miss, a tardy message or a real-time watchdog expiry happens depends on
 physical time, as in LF. Its tag does not. The scenarios for these cases use wide margins (80 ms
-watchdog with 10 ms kicks, 25 ms block for a 10 ms deadline) or force the outcome. The
+watchdog with 10 ms kicks), run under a virtual clock (a 25 ms body cost for a 10 ms deadline, an
+80 ms cost for a late message: a pure body cannot sleep, so a slow body is a cost of the test
+platform, `BodyTime.Virtual`), or force the outcome. The
 TardyMessageIsFault scenario forces it: the sender enclave sends only one message, at 50 ms. It
 waits on a latch, and the receiver enclave opens the latch when `maxwait` lets it begin 50 ms. So
 the message is late on any machine. The receiver then waits at 100 ms on a second latch, which the

@@ -82,7 +82,9 @@ sequenceDiagram
   network and seed; on two independent writers, some seed gives another raw trace. An order that
   breaks the graph can read an absent value.
 - **LetOutputAtFixedDelay**: logical execution time needs no construct. In
-  `LogicalExecutionTime.lf` a task takes 3 ms of real time per 10 ms period; its output goes through
+  `LogicalExecutionTime.lf` a task takes 3 ms of real time per 10 ms period (`@wcet(work)`: a cost
+  the platform waits after the pure body, see [LF to Scala Generator](023-lf-scala-generator.md));
+  its output goes through
   `after 10 ms`, so the actuator sees it at exactly 10, 20, 30, 40 ms (real-time run).
 
 ## Invariants

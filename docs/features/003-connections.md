@@ -125,8 +125,9 @@ sequenceDiagram
 - **PhysicalConnectionDelivers**: `~>` delivers at the physical time of sending plus the delay, at
   microstep 0. The tag is not deterministic. If that tag is not after the sending tag (fast mode
   runs ahead of the clock), the value comes one microstep later. The scenarios prove that the
-  physical clock is used: a sender that is busy for 30 ms at startup (logical tag `(0, 0)`)
-  records the physical time of sending, and the value arrives no earlier than that time plus the
+  physical clock is used: a sender that is busy for 30 ms at startup (logical tag `(0, 0)`; under
+  a virtual clock its first reaction has a cost of 30 ms, as a pure body cannot sleep) records the
+  physical time of sending, and the value arrives no earlier than that time plus the
   delay; a direct connection from the same sender still delivers at `(0, 0)`. In fast mode, a
   value sent at 10 s arrives at `(10 s, 1)`, not at `(10 s + d, 0)`.
 - **PortsAreAbsentAtTheNextTag**: a port is present only at the tag of its value. A value that no
