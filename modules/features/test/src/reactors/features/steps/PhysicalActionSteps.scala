@@ -11,9 +11,7 @@ import scala.collection.mutable
 /** A main reactor with a physical action `a` (payload `Int`) and a logical action `l`. The reaction
   * to `a` writes the payload to `out`. With `atStartup = Some(v)`, a startup reaction `schedule`
   * schedules `a` with payload v (at the physical time when its body returns); with `second`, a
-  * second startup reaction `rest` follows it (for a body cost after the call). Each run of the
-  * reaction to `a` releases `handled` (a test device for a driver thread that must not outrun the
-  * loop).
+  * second startup reaction `rest` follows it (for a body cost after the call).
   */
 final class PhysicalProbe(
     minDelay: Duration,
@@ -25,7 +23,6 @@ final class PhysicalProbe(
   val a: Action[Int] = Action.named[Int]("a", true, minDelay, spacing, policy, "Int")
   val l: Action[Int] = Action.named[Int]("l", false, Duration.Zero, None, Policy.Defer, "Int")
   val out = Output[Int]
-  val handled: java.util.concurrent.Semaphore = java.util.concurrent.Semaphore(0)
   override def actions = Vector(a, l)
   override def outputs = Vector(out)
   override def reactions =
@@ -37,10 +34,7 @@ final class PhysicalProbe(
         Reaction[S](on = Vector(startup))((s, _) => (s, Effects.none)).named("rest")
       ).filter(_ => second)
     } ++ Vector(
-      Reaction[S](on = Vector(a), effects = Vector(out)) { (s, v) =>
-        handled.release()
-        (s, out := v.get(a))
-      },
+      Reaction[S](on = Vector(a), effects = Vector(out))((s, v) => (s, out := v.get(a))),
       Reaction[S](on = Vector(l))((s, _) => (s, Effects.none))
     )
 
@@ -197,16 +191,19 @@ trait PhysicalActionSteps extends VirtualClockSteps:
   ) { (timeout: Duration, payloads: String, gap: Duration) =>
     val main = probe(program.getOrElse(sys.error("no program"))())
     stopBefore = Some(timeout)
+    // The driver's watch (not the body) tells this thread that the reaction wrote `main.out`.
+    val handled = java.util.concurrent.Semaphore(0)
+    val watch = (_: Tag, port: String, _: Any) => if port == "main.out" then handled.release()
     try
       result = Some(
-        family.startSync(main, RunConfig(keepalive = true, timeout = Some(timeout))) {
+        family.startSync(main, RunConfig(keepalive = true, timeout = Some(timeout)), watch) {
           (schedule, stop) =>
             // An outside stop ends one microstep after the loop's current tag: wait until the loop
             // handled each payload, else a loop lagging more than the gaps drops them.
             payloads.split(", ").foreach { v =>
               Thread.sleep(gap.toNanos / 1000000L)
               schedule(main.a.asInstanceOf[Action[Any]], v.toInt)
-              val _ = main.handled.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)
+              val _ = handled.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)
             }
             stop()
         }

@@ -255,8 +255,8 @@ rule FederateKeepsHostAndMaxwait {
     ensures: federate.generated_maxwait = federate.maxwait
 }
 
--- `@on_unhandled_fault("fail_federate") a = new A();` → `federateNamed(..., onUnhandledFault =
--- OnUnhandledFault.FailFederate)`. No attribute or `"stop_federation"` gives the default.
+-- `@on_unhandled_fault("fail_federate") a = new A();` → `reactors.Federate.named(...,
+-- onUnhandledFault = OnUnhandledFault.FailFederate)`. No attribute or `"stop_federation"` gives the default.
 rule FederateKeepsUnhandledFaultPolicy {
     when: federate: Federate.created
     requires: federate.on_unhandled_fault = "fail_federate"
@@ -330,7 +330,7 @@ rule BankOfFederatesIsError {
     ensures: Diagnostic.created(file: member.reactor.file, severity: error, subject: "bank of federates")
 }
 
--- `@enclave @maxwait(d)` → `enclaveNamed(name, R(), Some(d))`.
+-- `@enclave @maxwait(d)` → `reactors.Child.named(name, R(), enclave = true, maxwait = Some(d))`.
 rule EnclaveMaxwaitIsGenerated {
     when: enclave: EnclaveInstance.created
     requires: enclave.maxwait != null

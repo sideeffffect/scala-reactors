@@ -51,7 +51,7 @@ entity ExportedWatchdog {
     written: Boolean
 }
 
--- A child created with `enclave(...)`.
+-- A child created with `Child(..., enclave = true)`.
 entity ExportedEnclave {
     program: ScalaProgram
     maxwait: Duration?
@@ -134,7 +134,7 @@ rule WatchdogIsExported {
     ensures: watchdog.written = true
 }
 
--- `federate(r, onUnhandledFault = FailFederate)` exports as `@on_unhandled_fault("fail_federate")`
+-- `Federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)` exports as `@on_unhandled_fault("fail_federate")`
 -- and generates back with the same policy.
 rule FailingFederatePolicyIsExported {
     when: federate: ExportedFederate.created
@@ -151,7 +151,7 @@ rule DefaultFederatePolicyIsNotExported {
     ensures: federate.generated_fails_alone = false
 }
 
--- `enclave(r)` exports as `@enclave`; a maxwait adds `@maxwait(d)`.
+-- `Child(r, enclave = true)` exports as `@enclave`; `maxwait = Some(d)` adds `@maxwait(d)`.
 rule EnclaveIsExported {
     when: enclave: ExportedEnclave.created
     ensures: enclave.enclave_attribute = true

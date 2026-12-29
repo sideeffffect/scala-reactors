@@ -12,14 +12,9 @@ object WatchdogSteps:
     Reaction[S](on = Vector(t))((s, _) => (s, Effects.none))
 
   /** Restarts its watchdog on every tick until `ticks` ticks; `fired` reports each expiry with the
-    * number of handler runs so far. Each handler run opens `ran` (a test device).
+    * number of handler runs so far.
     */
-  final class Watcher(
-      period: Duration,
-      timeout: Duration,
-      ticks: Int,
-      ran: CountDownLatch = CountDownLatch(0)
-  ) extends Reactor:
+  final class Watcher(period: Duration, timeout: Duration, ticks: Int) extends Reactor:
     type S <: Rec {
       val n: Int; def withN(v: Int): S
       val handled: Int; def withHandled(v: Int): S
@@ -27,10 +22,7 @@ object WatchdogSteps:
     def initial: S = Rec.of[S](n = 0, handled = 0)
     val t = Timer(Duration.Zero, period)
     val fired = Output[Int]
-    val w = Watchdog(timeout).onExpiry[S] { (s, _) =>
-      ran.countDown()
-      (s.withHandled(s.handled + 1), Effects.none)
-    }
+    val w = Watchdog(timeout).onExpiry[S]((s, _) => (s.withHandled(s.handled + 1), Effects.none))
     override def timers = Vector(t)
     override def outputs = Vector(fired)
     override def watchdogs = Vector(w)
@@ -102,28 +94,33 @@ object WatchdogSteps:
     override def outputs = Vector(out)
     override def watchdogs = Vector(w)
 
-  /** A reaction elsewhere that blocks at 50 ms until `ran` opens (at most 5 s; `waited` tells
-    * whether it opened). The latch is a test device that blocks the thread.
+  /** A reaction `work` elsewhere at 50 ms, whose body takes [[SlowElsewhere.cost]]; `done` is the
+    * physical time (ns since the start) at which it ends.
     */
-  final class Slow(ran: CountDownLatch) extends Stateless:
+  final class Slow extends Stateless:
     val t = Timer(50.ms)
-    val waited = Output[Boolean]
+    val done = Output[Long]
     override def timers = Vector(t)
-    override def outputs = Vector(waited)
+    override def outputs = Vector(done)
     override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(waited)) { (s, _) =>
-        (s, waited := ran.await(5, TimeUnit.SECONDS))
-      }
+      Reaction[S](on = Vector(t), effects = Vector(done)) { (s, v) =>
+        (s, done := v.physicalNow - v.startTime)
+      }.named("work")
     )
 
-  /** The watcher's restart at 100 ms waits behind `Slow`, which waits for the watcher's handler:
-    * the start at 0 ms expires at 150 ms whatever the load of the machine.
+  /** The watcher's restart at 100 ms waits behind `Slow`, whose body takes 300 ms: the restart
+    * comes after physical time passed the expiration of the start at 0 ms (150 ms) whatever the
+    * load.
     */
   final class SlowElsewhere extends Stateless:
-    private val ran = CountDownLatch(1)
-    val w = Child(Watcher(100.ms, 150.ms, 100, ran))
-    val s = Child(Slow(ran))
+    val w = Child(Watcher(100.ms, 150.ms, 100))
+    val s = Child(Slow())
     override def children = Vector(w, s)
+
+  object SlowElsewhere:
+    /** `main.s.work` takes 300 ms. */
+    val cost: BodyTime =
+      BodyTime.Virtual((f, _) => if f == "main.s.work" then 300.ms else Duration.Zero)
 
   /** The handler checks that the startup reaction `begin` (100 ms, the cost [[Exclusive.cost]]
     * gives it) has finished: the handler and the reactions of its reactor exclude each other.
@@ -209,8 +206,11 @@ trait WatchdogSteps extends World:
   }
 
   Given(
-    """a watcher that restarts a 150 ms watchdog every 100 ms, and a reaction elsewhere that blocks at 50 ms until the watchdog handler has run"""
-  ) { () => program = Some(() => SlowElsewhere()) }
+    """a watcher that restarts a 150 ms watchdog every 100 ms, and a reaction elsewhere whose body at 50 ms takes 300 ms"""
+  ) { () =>
+    program = Some(() => SlowElsewhere())
+    programBodyTime = SlowElsewhere.cost
+  }
 
   Given("""a 1 ms watchdog started by a startup reaction that then blocks 100 ms""") { () =>
     program = Some(() => Exclusive())
@@ -287,10 +287,14 @@ trait WatchdogSteps extends World:
   }
 
   Then("""the nested watcher first fires at 150 ms, after 1 or 2 handler runs""") { () =>
-    // The start at 0 ms is the only one before Slow blocks; its handler runs when physical time
-    // passes 150 ms and so lets Slow go on. The late restart at 100 ms expires at 250 ms; its
-    // handler runs before the reaction at 150 ms reads the count if the loop lags 100 ms: 1 or 2.
-    Steps.equal(run.valuesOf("main.s.waited"), Vector(ms(50) -> true), "the handler ran")
+    // The start at 0 ms is the only one before Slow; its handler runs when physical time passes
+    // 150 ms, while Slow's body takes until 350 ms. The late restart at 100 ms expires at 250 ms,
+    // already passed: its handler may run before the reaction at 150 ms reads the count: 1 or 2.
+    val done = run.valuesOf("main.s.done").map(_._2.asInstanceOf[Long])
+    Steps.check(
+      done.size == 1 && done.head > 150.ms.toNanos,
+      s"the reaction elsewhere did not hold the loop past 150 ms: $done"
+    )
     val fired = run.valuesOf("main.w.fired")
     Steps.check(fired.nonEmpty, run.trace.mkString("\n"))
     Steps.equal(fired.head._1, ms(150), "first expiry tag")

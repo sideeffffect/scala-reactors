@@ -18,7 +18,7 @@ reactions. Each reaction shows its level. Arrows show connections, triggers and 
 target Scala
 reactor Src { output out: int  timer t(0, 10 ms)  reaction(t) -> out {= (s, _) => (s, out := 1) =} }
 reactor Echo { input in: int  output out: int  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =} }
-reactor Dst { input in: int  reaction(in) {= () =} }
+reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
 main reactor {
   s = new Src()
   e = new[2] Echo()

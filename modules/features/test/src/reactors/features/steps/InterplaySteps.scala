@@ -11,42 +11,39 @@ import FederationSupport.*
 
 object InterplaySteps:
 
-  /** Sends one value at 50 ms, after the sink opened `gate`; opens `posted` at (50 ms, 1), when the
-    * value has been sent (remote outputs leave at the end of the tag). The latches are a test
-    * device that orders two federates on the real clock; the bodies block on them on purpose.
+  /** Sends one value at 50 ms from the reaction `send`, whose body takes [[SlowOnce.cost]]. `sent`
+    * is the physical time (ns since the start) at which the value leaves: the end of the body.
     */
-  final class GatedOnce(gate: CountDownLatch, posted: CountDownLatch) extends Stateless:
+  final class SlowOnce extends Stateless:
     val t = Timer(50.ms)
-    val sent = LogicalAction[Unit]()
     val out = Output[Int]
-    val gated = Output[Boolean]
+    val sent = Output[Long]
     override def timers = Vector(t)
-    override def actions = Vector(sent)
-    override def outputs = Vector(out, gated)
+    override def outputs = Vector(out, sent)
     override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out, gated, sent)) { (s, _) =>
-        val opened = gate.await(5, TimeUnit.SECONDS)
-        (s, (gated := opened) ++ (out := 5) ++ sent.scheduled(()))
-      },
-      Reaction[S](on = Vector(sent)) { (s, _) =>
-        posted.countDown()
-        (s, Effects.none)
-      }
+      Reaction[S](on = Vector(t), effects = Vector(out, sent)) { (s, v) =>
+        (s, (sent := v.physicalNow - v.startTime) ++ (out := 5))
+      }.named("send")
     )
 
-  /** `GuardedSink` that opens `gate` at its 60 ms tick, when it has left 50 ms (maxwait 0 lets it
-    * run its ticks without the link), and at 100 ms waits for `posted` (`waited` tells whether it
-    * opened).
+  object SlowOnce:
+    /** The body of `main.src.send` at 50 ms takes `d`. */
+    def cost(d: Duration): BodyTime = BodyTime.Virtual((f, t) =>
+      if f.endsWith(".src.send") && t == Tag(50.ms.toNanos, 0) then d else Duration.Zero
+    )
+
+  /** `GuardedSink` that records the physical time (ns since the start) at which it begins its 60 ms
+    * tick on `began` (maxwait 0 lets it run its ticks without the link).
     */
-  final class GatedGuardedSink(gate: CountDownLatch, posted: CountDownLatch) extends Stateless:
+  final class MarkedGuardedSink extends Stateless:
     val in = Input[Int]
     val s = Child(FedPrograms.FedSink(10.ms))
     val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), s)
     val log = Output[Vector[Fault]]
     val tick = Timer(Duration.Zero, 10.ms)
-    val waited = Output[Boolean]
+    val began = Output[Long]
     override def inputs = Vector(in)
-    override def outputs = Vector(log, waited)
+    override def outputs = Vector(log, began)
     override def timers = Vector(tick)
     override def children = Vector(s)
     override def supervisors = Vector(sup)
@@ -55,23 +52,22 @@ object InterplaySteps:
       Reaction[S](on = Vector(sup.faults), effects = Vector(log))((st, v) =>
         (st, log := v.get(sup.faults))
       ),
-      Reaction[S](on = Vector(tick), effects = Vector(waited)) { (st, v) =>
-        if v.elapsed == 60.ms then gate.countDown()
-        val w = Effects.when(v.elapsed == 100.ms)(waited := posted.await(5, TimeUnit.SECONDS))
-        (st, w)
+      Reaction[S](on = Vector(tick), effects = Vector(began)) { (st, v) =>
+        (st, Effects.when(v.elapsed == 60.ms)(began := v.physicalTime - v.startTime))
       }
     )
 
-  /** The guarded pipeline with one value, for 50 ms, that the sender holds until the sink has left
-    * 50 ms: the value is tardy however loaded the machine is.
+  /** The guarded pipeline with one value, for 50 ms, whose sender body takes [[SlowCost]]: the
+    * value leaves 400 ms after its tag, so it is tardy unless the sink lags its clock by 340 ms.
     */
-  final class GatedGuardedPipeline extends Federation(Coordination.Decentralized):
-    private val gate = CountDownLatch(1)
-    private val posted = CountDownLatch(1)
-    val src = Federate(GatedOnce(gate, posted))
-    val sink = Federate(GatedGuardedSink(gate, posted), maxwait = Some(Duration.Zero))
+  final class SlowGuardedPipeline extends Federation(Coordination.Decentralized):
+    val src = Federate(SlowOnce())
+    val sink = Federate(MarkedGuardedSink(), maxwait = Some(Duration.Zero))
     override def children = Vector(src, sink)
     override def connections = Vector(Federation.link(src.out(_.out), sink.in(_.in)))
+
+  /** The body cost of the sender of [[SlowGuardedPipeline]]. */
+  val SlowCost: Duration = 400.ms
 
   /** The programs of the interplay scenarios, by the name the scenarios use. */
   val programs: Map[String, () => Reactor] = Map(
@@ -264,15 +260,27 @@ trait InterplaySteps extends FederationSteps:
   }
 
   When(
-    """the gated guarded pipeline runs in memory in real time with timeout {duration}"""
+    """the slow guarded pipeline runs in memory in real time with timeout {duration}"""
   ) { (d: Duration) =>
-    runInterplayFed(() => GatedGuardedPipeline(), RunConfig(timeout = Some(d)), "in memory")
+    val make = () => SlowGuardedPipeline()
+    customFederation = Some(make)
+    fedConfig = Some(RunConfig(timeout = Some(d)))
+    customBodyTime = SlowOnce.cost(SlowCost)
+    try
+      fedResults = limited(30)(
+        family.runFederation(make(), cfg, transport(), bodyTime = customBodyTime)
+      )
+    catch case e: Exception => fedError = Some(e)
   }
 
-  Then("""the sender of the gated guarded pipeline sent after the sink opened the gate""") { () =>
+  Then("""the sender of the slow guarded pipeline sent after the sink had begun 60 ms""") { () =>
     val f = fedMerged
-    Steps.equal(showValues(f.valuesOf("main.src.gated")), "50 ms: true", "gate opened")
-    Steps.equal(showValues(f.valuesOf("main.sink.waited")), "100 ms: true", "value posted")
+    val sent = f.valuesOf("main.src.sent").map(_._2.asInstanceOf[Long])
+    val began = f.valuesOf("main.sink.began").map(_._2.asInstanceOf[Long])
+    Steps.check(
+      sent.size == 1 && began.size == 1 && sent.head > began.head,
+      s"the value did not leave after the sink began 60 ms: sent $sent, began $began"
+    )
   }
 
   ParameterType("interplayTransport", "in memory|over TCP") { (s: String) => s }
@@ -345,6 +353,19 @@ trait InterplaySteps extends FederationSteps:
       }
       Steps.equal(tags.distinct.size, 1, s"final tags $tags")
       Steps.check(Ordering[Tag].lt(tags.head, Tag(d.toNanos, 0)), s"final tag ${tags.head}")
+  }
+
+  Then("""federates {string} and {string} end at one tag no later than {duration}""") {
+    (a: String, b: String, d: Duration) =>
+      val _ = fedMerged
+      val asm = Assembly.of(federation())
+      val tags = Vector(a, b).map { n =>
+        val i = asm.federates.indexWhere(_.name == n)
+        Steps.check(i >= 0, s"no federate $n")
+        fedResults(i).finalTag
+      }
+      Steps.equal(tags.distinct.size, 1, s"final tags $tags")
+      Steps.check(tags.head.time <= d.toNanos, s"final tag ${tags.head}")
   }
 
   Then("""the other federates end at \({duration}, {int})""") { (d: Duration, m: Int) =>

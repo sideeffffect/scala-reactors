@@ -267,16 +267,15 @@ object RandomNetworks:
   // ------------------------------------------------------------------ reactors
 
   /** `deadline`: every reaction gets this deadline; its handler writes [[RNode.Late]]. `hints`:
-    * deadline hints by (node, reaction), for deadline priority. `delay` runs first in every body:
-    * test-only jitter of real body durations (it may park the thread), to vary parallel schedules.
+    * deadline hints by (node, reaction), for deadline priority. Bodies are pure: jitter of body
+    * durations is a cost of the platform (`BodyTime.Virtual`), given with the run.
     */
   final class RNode(
       idx: Int,
       spec: NodeSpec,
       width: Int,
       deadline: Option[Duration] = None,
-      hints: Map[(Int, Int), Duration] = Map.empty,
-      delay: () => Unit = () => ()
+      hints: Map[(Int, Int), Duration] = Map.empty
   ) extends Reactor:
     type S <: RNode.Shape[S]
     def initial: S = Rec.of[S](count = 0)
@@ -301,7 +300,6 @@ object RandomNetworks:
       val sched = a.filter(_ => rs.schedules)
       def due(c: Int) = c % NetSpec.ScheduleEvery == 0
       val rx = Reaction[S](on = trig, uses = uses, effects = effs) { (s, v) =>
-        delay()
         val c = s.count + 1
         val act = a.filter(_ => rs.action).flatMap(x => v(x))
         val x =
@@ -324,8 +322,7 @@ object RandomNetworks:
       spec: NetSpec,
       scope: Int,
       deadline: Option[Duration],
-      hints: Map[(Int, Int), Duration],
-      delay: () => Unit
+      hints: Map[(Int, Int), Duration]
   ) extends Stateless:
     private val routes = spec.edges.indices.map(spec.route).toVector
     private val order = spec.edgeOrder
@@ -346,12 +343,12 @@ object RandomNetworks:
       .map(j =>
         j -> Child.named(
           s"n$j",
-          RNode(j, spec.nodes(j), spec.inEdges(j).size, deadline, hints, delay)
+          RNode(j, spec.nodes(j), spec.inEdges(j).size, deadline, hints)
         )
       )
     private val subChildren: Vector[(Int, Child.One[RGroup])] = spec.groupParent.indices.toVector
       .filter(spec.groupParent(_) == scope)
-      .map(g => g -> Child.named(s"g$g", RGroup(spec, g, deadline, hints, delay)))
+      .map(g => g -> Child.named(s"g$g", RGroup(spec, g, deadline, hints)))
 
     val nodes: Map[Int, RNode] = nodeChildren.map((j, c) => j -> c.reactor).toMap
     val subs: Map[Int, RGroup] = subChildren.map((g, c) => g -> c.reactor).toMap
@@ -388,17 +385,15 @@ object RandomNetworks:
       spec: NetSpec,
       id: Int,
       deadline: Option[Duration],
-      hints: Map[(Int, Int), Duration],
-      delay: () => Unit
-  ) extends RScope(spec, id, deadline, hints, delay):
+      hints: Map[(Int, Int), Duration]
+  ) extends RScope(spec, id, deadline, hints):
     override def className: String = s"G$id"
 
   final class RNet(
       spec: NetSpec,
       deadline: Option[Duration] = None,
-      hints: Map[(Int, Int), Duration] = Map.empty,
-      delay: () => Unit = () => ()
-  ) extends RScope(spec, -1, deadline, hints, delay)
+      hints: Map[(Int, Int), Duration] = Map.empty
+  ) extends RScope(spec, -1, deadline, hints)
 
   // ------------------------------------------------------------------ graph oracle
 

@@ -198,12 +198,11 @@ object ScheduleExplorer:
     prog.merge(results.toVector.sortBy(_._1).map(_._2))
 
 /** A random network as a federation: one federate per node, one link per edge. */
-final class RandomFederation(spec: NetSpec, coord: Coordination, delay: () => Unit = () => ())
-    extends Federation(coord):
+final class RandomFederation(spec: NetSpec, coord: Coordination) extends Federation(coord):
   val nodes: Vector[Federate[RNode]] = spec.nodes.zipWithIndex.map { (s, j) =>
     Federate.named(
       s"n$j",
-      RNode(j, s, spec.inEdges(j).size, None, delay = delay),
+      RNode(j, s, spec.inEdges(j).size, None),
       Host.local,
       None
     )
@@ -216,9 +215,9 @@ final class RandomFederation(spec: NetSpec, coord: Coordination, delay: () => Un
   }
 
 /** A random network with each node in its own enclave. */
-final class RandomEnclaves(spec: NetSpec, delay: () => Unit = () => ()) extends Stateless:
+final class RandomEnclaves(spec: NetSpec) extends Stateless:
   val nodes: Vector[Child.One[RNode]] = spec.nodes.zipWithIndex.map { (s, j) =>
-    Child.named(s"n$j", RNode(j, s, spec.inEdges(j).size, None, delay = delay), enclave = true)
+    Child.named(s"n$j", RNode(j, s, spec.inEdges(j).size, None), enclave = true)
   }
   override def children = nodes
   override def connections = spec.nodes.indices.toVector.flatMap { j =>

@@ -168,12 +168,26 @@ Feature: Feature interplay
 
   @obligation:rule-success.UnhandledFederateFaultStopsFederation @obligation:rule-failure.UnhandledFaultFailsOnlyItsFederate.1
   # Real time: relay fails at 30 ms and the stop round ends long before 100 ms; relay and sink stop
-  # at the consensus tag. In fast mode src runs free: when it is at the timeout tag (not yet
-  # resigned) at the stop query, it answers (100 ms, 1), so the consensus tag is the timeout (about
-  # 1 run in 20 failed, 2026-12-29).
-  Scenario Template: rule UnhandledFederateFaultStopsFederation, UnhandledFaultFailsOnlyItsFederate — the same fault with the default policy stops the federation; no federate fails (<coordination>)
+  # at the consensus tag, before the timeout.
+  Scenario Template: rule UnhandledFederateFaultStopsFederation, UnhandledFaultFailsOnlyItsFederate — the same fault with the default policy stops the federation; no federate fails (<coordination>, real time)
     When the failing-relay federation with policy StopFederation runs with <coordination> coordination in memory in real time with timeout 100 ms
     Then federates "relay" and "sink" end at one tag before 100 ms
+    And the federation reports one unhandled fault containing "flaky at 3"
+    And checking the federation result fails with "unsupervised fault at (30000000, 0)"
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:rule-success.UnhandledFederateFaultStopsFederation @obligation:rule-failure.UnhandledFaultFailsOnlyItsFederate.1
+  # Fast mode: src runs free. If it is still live at the timeout tag when the stop query reaches it,
+  # it answers the timeout plus one microstep and the consensus tag is the timeout (spec 019: in
+  # fast mode the stop tag depends on how far the free-running federates have run). Relay and sink
+  # still stop at one tag, at the latest the timeout.
+  Scenario Template: rule UnhandledFederateFaultStopsFederation, UnhandledFaultFailsOnlyItsFederate — in fast mode the federation stops at one tag no later than the timeout (<coordination>)
+    When the failing-relay federation with policy StopFederation runs with <coordination> coordination in memory in fast mode with timeout 100 ms
+    Then federates "relay" and "sink" end at one tag no later than 100 ms
     And the federation reports one unhandled fault containing "flaky at 3"
     And checking the federation result fails with "unsupervised fault at (30000000, 0)"
 
@@ -188,15 +202,15 @@ Feature: Feature interplay
     Then every federate ends at one tag (t, 1) with t a multiple of 10 ms from 0 ms up to the physical time the run took
     And the federation reports one unhandled fault containing "crosses federates (main.src, main.thief)"
 
-  # The sender holds its only value, for 50 ms, until the sink (maxwait 0) has reached its 60 ms
-  # tick, so the value is tardy whatever the load; the sink waits at 100 ms until it was sent, and
-  # the in-memory transport delivers it long before the timeout (400 ms of slack). With 60 ms of
-  # latency and six values a sink that lagged 60 ms behind its clock got every value on time
-  # (2026-12-07).
+  # The sender's body for its only value (50 ms) takes 400 ms (a cost of the platform), so the value
+  # leaves at 450 ms, when the sink (maxwait 0) has long passed 60 ms: tardy unless the sink lags its
+  # clock by 340 ms; the step checks both physical times. The in-memory transport delivers it long
+  # before the timeout (550 ms of slack). With 60 ms of latency and six values a sink that lagged
+  # 60 ms behind its clock got every value on time (2026-12-07).
   @obligation:rule-success.TardyMessageIsFault
   Scenario: rule TardyMessageIsFault — a tardy link message is a Tardy fault of the supervised receiver
-    When the gated guarded pipeline runs in memory in real time with timeout 500 ms
-    Then the sender of the gated guarded pipeline sent after the sink opened the gate
+    When the slow guarded pipeline runs in memory in real time with timeout 1 sec
+    Then the sender of the slow guarded pipeline sent after the sink had begun 60 ms
     And each tardy message at the guarded sink is one Tardy fault of "main.sink.s" at port "main.sink.s.in" with its intended tag
 
   @obligation:rule-failure.TardyMessageIsFault.1

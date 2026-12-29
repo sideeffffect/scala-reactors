@@ -4,9 +4,9 @@
 -- Sources: LF handbook "Reactions", "Inputs and Outputs", "Parameters and State Variables",
 -- "Composing Reactors" (raw/lingua-franca/lf-handbook-reactions.md, ...); Lohstroh 2020 thesis
 -- ch. 2 (reactions, the nine principles); Lohstroh et al. CyPhy 2019 §3.
--- Implementation: modules/core/src/reactors/Model.scala `Reactor`, `Reaction`, `ReactionBuilder`,
--- `State`, `Body`; Context.scala `ReactionContext`, `View`, `Effects`; Engine.scala `Ctx`
--- (access checks), `commit`; Meta.scala `SourceText`, `Code`.
+-- Implementation: modules/core/src/reactors/Model.scala `Reactor`, `Reaction`, `Body`;
+-- Rec.scala `Rec` (the state record); Context.scala `View`, `Effects`; Instance.scala
+-- `Elaborate`; Engine.scala `Ctx` (access checks), `commit`; Meta.scala `SourceText`, `Code`.
 
 ------------------------------------------------------------
 -- External Entities

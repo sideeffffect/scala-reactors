@@ -193,14 +193,16 @@ Whether a deadline miss, a tardy message or a real-time watchdog expiry happens 
 physical time, as in LF. Its tag does not. The scenarios for these cases use wide margins (80 ms
 watchdog with 10 ms kicks), run under a virtual clock (a 25 ms body cost for a 10 ms deadline, an
 80 ms cost for a late message: a pure body cannot sleep, so a slow body is a cost of the test
-platform, `BodyTime.Virtual`), or force the outcome. The
-TardyMessageIsFault scenario forces it: the sender enclave sends only one message, at 50 ms. It
-waits on a latch, and the receiver enclave opens the latch when `maxwait` lets it begin 50 ms. So
-the message is late on any machine. The receiver then waits at 100 ms on a second latch, which the
-sender opens at (50 ms, 1), after the end of its tag 50 ms put the message in the receiver's
-queue. So the late message is delivered before the receiver leaves 100 ms, never dropped after
-the last tag. An earlier version sent at every tick: under CPU load the sender's 0 ms and 100 ms
-messages were also late (two or three `Tardy` faults), 2 of 20 runs.
+platform, `BodyTime.Virtual`). In the TardyMessageIsFault scenario the sender enclave sends only
+one message, at 50 ms, from a body that costs 300 ms on the real clock. So the message leaves at
+350 ms, after `maxwait` (20 ms) let the receiver enclave begin 50 ms at about 70 ms, unless the
+receiver lags 280 ms; it is delivered long before the last tag (1 s). The scenario checks both
+times (the sender's `physicalNow` at the end of the body and the receiver's physical time at
+50 ms), so a machine too loaded for the margin fails with that message. It runs in real time: the
+virtual clock of the tests does not see the maxwait wake, which `Engine.watchdogTimer` schedules
+on the real clock. An earlier version held the message with latches in the bodies; bodies are pure
+now (D6). A version that sent at every tick had the 0 ms and 100 ms messages late too under CPU
+load (two or three `Tardy` faults), 2 of 20 runs.
 
 ## Deviations from upstream
 

@@ -9,7 +9,6 @@ import reactors.RandomNetworks.{*, given}
 import reactors.features.*
 
 import java.util.concurrent.ThreadLocalRandom
-import java.util.concurrent.locks.LockSupport
 
 /** Programs and properties of `features/029-determinism`. */
 object DeterminismSteps:
@@ -25,10 +24,16 @@ object DeterminismSteps:
     */
   def flatNets(n: Int): Gen[NetSpec] = Gen.resize(n, genNet(maxNodes = n, nested = false))
 
-  /** Real body delays: a quarter of the bodies park for up to 200 µs. */
-  val realDelay: () => Unit = () =>
-    val r = ThreadLocalRandom.current()
-    if r.nextInt(4) == 0 then LockSupport.parkNanos(r.nextLong(200_000L))
+  /** Random body costs, new for each call: a quarter of the bodies (by fqn and tag) take up to 200
+    * µs, which the driver waits on the real clock after the body (`BodyTime.Virtual`), so parallel
+    * bodies end in a random order. The bodies stay pure.
+    */
+  def jitter(): BodyTime =
+    val seed = ThreadLocalRandom.current().nextLong()
+    BodyTime.Virtual { (fqn, tag) =>
+      val h = (seed, fqn, tag).##
+      if (h & 3) == 0 then Duration.nanos(((h >>> 2) % 200000).toLong) else Duration.Zero
+    }
 
   /** Per-node firings of a run against the reference simulator; empty when they agree. */
   def againstReference(r: RunResult, spec: NetSpec): Vector[String] =
@@ -242,7 +247,7 @@ trait DeterminismSteps extends World:
       "RepeatedRunsAgree",
       Prop.forAll(nets(30)) { spec =>
         val par =
-          (1 to 3).map(_ => family.runSync(RNet(spec, delay = realDelay), fast.copy(workers = 4)))
+          (1 to 3).map(_ => family.runSync(RNet(spec), fast.copy(workers = 4), jitter()))
         val seq = (1 to 3).map(_ => family.runSync(RNet(spec), fast))
         (par.map(Observer.canonical).distinct.size == 1) :| s"4 workers\n$spec" &&
         (seq.map(Observer.raw).distinct.size == 1) :| s"1 worker\n$spec"
@@ -252,14 +257,14 @@ trait DeterminismSteps extends World:
   }
 
   Then(
-    """for any network of up to 30 nodes and 1 to 8 workers, with random real body delays, the observation equals that of one worker"""
+    """for any network of up to 30 nodes and 1 to 8 workers, with random body costs, the observation equals that of one worker"""
   ) { () =>
     check(
       "WorkerCountIrrelevant",
       Prop.forAll(nets(30)) { spec =>
         Prop.forAllNoShrink(Gen.choose(1, 8)) { w =>
           val one = family.runSync(RNet(spec), fast)
-          val par = family.runSync(RNet(spec, delay = realDelay), fast.copy(workers = w))
+          val par = family.runSync(RNet(spec), fast.copy(workers = w), jitter())
           val (a, b) = (Observer.canonical(par), Observer.canonical(one))
           (a == b) :| s"$w workers: ${Observer.diff(a, b)}\n$spec"
         }
@@ -318,13 +323,13 @@ trait DeterminismSteps extends World:
   }
 
   Then(
-    """for any network of up to {int} nodes with each node in its own enclave, 1 to 4 workers and random real body delays, every node fires as in the reference simulator"""
+    """for any network of up to {int} nodes with each node in its own enclave, 1 to 4 workers and random body costs, every node fires as in the reference simulator"""
   ) { (n: Int) =>
     check(
       "PlacementIrrelevant(enclaves)",
       Prop.forAll(flatNets(n)) { spec =>
         Prop.forAllNoShrink(Gen.choose(1, 4)) { w =>
-          val r = family.runSync(RandomEnclaves(spec, realDelay), fast.copy(workers = w))
+          val r = family.runSync(RandomEnclaves(spec), fast.copy(workers = w), jitter())
           val bad = againstReference(r, spec)
           bad.isEmpty :| s"$w workers\n$spec\n${bad.mkString("\n")}"
         }

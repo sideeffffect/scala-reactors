@@ -9,7 +9,7 @@ Feature: LF to Scala generator
       """
       target C
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       main reactor { s = new Src()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program
@@ -31,7 +31,7 @@ Feature: LF to Scala generator
       """
       target Scala
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program in package "my.pkg"
@@ -51,7 +51,7 @@ Feature: LF to Scala generator
       """
       target Scala
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} tardy {= println(intendedTag(in)) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} tardy {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed at 10.0.0.1:15100 {
         @maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;
         @maxwait(forever) d = new Dst() at [::1]:15102;
@@ -73,7 +73,7 @@ Feature: LF to Scala generator
       """
       target Scala
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} tardy {= println(intendedTag(in)) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} tardy {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed at 10.0.0.1:15100 {
         @maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;
         @maxwait(forever) d = new Dst() at [::1]:15102;
@@ -93,7 +93,7 @@ Feature: LF to Scala generator
       """
       target Scala
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} tardy {= println(intendedTag(in)) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} tardy {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed at 10.0.0.1:15100 {
         @maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;
         @maxwait(forever) d = new Dst() at [::1]:15102;
@@ -109,7 +109,7 @@ Feature: LF to Scala generator
       """
       target Scala { coordination: decentralized }
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Src()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program
@@ -159,7 +159,7 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      federated reactor { reaction(startup) {= () =} }
+      federated reactor { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     When the Scala generator generates the program
     Then the Scala generator fails with an error that mentions "only federates"
@@ -192,7 +192,7 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor A { timer t(0, 10 ms)  reaction(t) {= () =} }
+      reactor A { timer t(0, 10 ms)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       main reactor { @enclave @maxwait(20 ms) a = new A()  @enclave @maxwait(5 ms) b = new[2] A() }
       """
     When the Scala generator generates the program
@@ -207,7 +207,7 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor A { timer t(0, 10 ms)  reaction(t) {= () =} }
+      reactor A { timer t(0, 10 ms)  reaction(t) {= (s, _) => (s, Effects.none) =} }
       main reactor { @enclave a = new A() }
       """
     When the Scala generator generates the program
@@ -218,7 +218,7 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor W { timer t(0, 10 ms)  watchdog wd(20 ms) {= =}  reaction(t) -> wd {= wd.start() =} }
+      reactor W { timer t(0, 10 ms)  watchdog wd(20 ms) {= =}  reaction(t) -> wd {= (s, _) => (s, wd.started()) =} }
       main reactor {
         a = new W()
         b = new[2] W()
@@ -227,7 +227,7 @@ Feature: LF to Scala generator
         @supervise(children = "a, b", scope = "rest_for_one", restart_after = 5 ms, max_restarts = 3,
           within = 1 sec, watch = "a.wd, b.wd", on_watchdog_expired = "reset(Down)", on_crashed = "resume")
         logical action sup: Vector<Fault>
-        reaction(sup) {= () =}
+        reaction(sup) {= (s, _) => (s, Effects.none) =}
       }
       """
     When the Scala generator generates the program
@@ -303,7 +303,7 @@ Feature: LF to Scala generator
       target Scala
       reactor Sensor {
         physical action a: Int
-        reaction(a) {= () =}
+        reaction(a) {= (s, _) => (s, Effects.none) =}
       }
       main reactor Main { s = new Sensor() }
       """
@@ -317,8 +317,8 @@ Feature: LF to Scala generator
     Given the LF program for the tools:
       """
       target Scala
-      reactor Sensor { physical action a: int  output out: int  reaction(a) -> out {= () =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Sensor { physical action a: int  output out: int  reaction(a) -> out {= (s, _) => (s, Effects.none) =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Sensor()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program
@@ -332,7 +332,7 @@ Feature: LF to Scala generator
       """
       target Scala { keepalive: false, timeout: 1 sec }
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Src()  d = new Dst()  s.out -> d.in }
       """
     When the Scala generator generates the program
@@ -345,7 +345,7 @@ Feature: LF to Scala generator
       target Scala { keepalive: false }
       main reactor Main {
         physical action a: Int
-        reaction(a) {= () =}
+        reaction(a) {= (s, _) => (s, Effects.none) =}
       }
       """
     When the Scala generator generates the program
@@ -359,8 +359,8 @@ Feature: LF to Scala generator
       target Scala
       main reactor Main {
         logical action a: Int
-        reaction(startup) -> a {= a.schedule(1) =}
-        reaction(a) {= () =}
+        reaction(startup) -> a {= (s, _) => (s, a.scheduled(1)) =}
+        reaction(a) {= (s, _) => (s, Effects.none) =}
       }
       """
     When the Scala generator generates the program
@@ -379,7 +379,7 @@ Feature: LF to Scala generator
       }
       reactor Snk {
         input in: Int
-        reaction(in) {= () =}
+        reaction(in) {= (s, _) => (s, Effects.none) =}
       }
       main reactor Main {
         @enclave src = new Src()
@@ -402,11 +402,11 @@ Feature: LF to Scala generator
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
       reactor Waits(stp: time = 500 ms) {
         input in: int
-        reaction(in) {= () =} STP(stp) {= println("late") =}
-        reaction(in) {= () =} STP(20 ms) {= () =}
+        reaction(in) {= (s, _) => (s, Effects.none) =} STP(stp) {= (s, _) => (s, Effects.stop) =}
+        reaction(in) {= (s, _) => (s, Effects.none) =} STP(20 ms) {= (s, _) => (s, Effects.none) =}
       }
-      reactor Reader { input in: int  reaction(startup) in {= () =} STP(60 ms) {= () =} }
-      reactor Inner { input in: int  reaction(in) {= () =} STAA(30 ms) {= () =} }
+      reactor Reader { input in: int  reaction(startup) in {= (s, _) => (s, Effects.none) =} STP(60 ms) {= (s, _) => (s, Effects.none) =} }
+      reactor Inner { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} STAA(30 ms) {= (s, _) => (s, Effects.none) =} }
       reactor Box { input in: int  k = new Inner()  in -> k.in }
       federated reactor Fed {
         s = new Src()  w = new Waits(stp = 200 ms)  r = new Reader()  b = new Box()
@@ -419,7 +419,7 @@ Feature: LF to Scala generator
     Then the generated Scala contains these lines:
       """
       .withTardy(reactors.Body.Pure[S]({
-      println("late")
+      (s, _) => (s, Effects.stop)
       reactors.Federation.link(s.out(_.out), w.in(_.in), None, absentAfter = Duration.nanos(200000000L))
       reactors.Federation.link(s.out(_.out), r.in(_.in), None, absentAfter = Duration.nanos(60000000L))
       reactors.Federation.link(s.out(_.out), b.in(_.in), None, absentAfter = Duration.nanos(30000000L))
@@ -431,7 +431,7 @@ Feature: LF to Scala generator
       """
       target Scala { coordination: decentralized }
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Waits { input in: int  reaction(in) {= () =} STP(500 ms) {= () =} }
+      reactor Waits { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} STP(500 ms) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed {
         s = new Src()  a = new Waits()  z = new Waits()
         @absent_after(7 ms) s.out -> a.in
@@ -451,7 +451,7 @@ Feature: LF to Scala generator
       """
       target Scala { coordination: centralized }
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Waits { input in: int  reaction(in) {= () =} STP(500 ms) {= () =} }
+      reactor Waits { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} STP(500 ms) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Src()  w = new Waits()  s.out -> w.in after 5 ms }
       """
     When the Scala generator generates the program
@@ -465,7 +465,7 @@ Feature: LF to Scala generator
       """
       target Scala
       reactor Src { output out: int  output out2: int  reaction(startup) -> out, out2 {= (s, _) => (s, out := 1) =} }
-      reactor Dst { input in: int  input in2: int  reaction(in, in2) {= () =} }
+      reactor Dst { input in: int  input in2: int  reaction(in, in2) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed {
         s = new Src()  d = new Dst()
         s.out ~> d.in after 100 ms
@@ -486,7 +486,7 @@ Feature: LF to Scala generator
       """
       target Scala
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Src()  d = new Dst()  @absent_after(5 ms) s.out ~> d.in }
       """
     When the Scala generator generates the program
@@ -498,7 +498,7 @@ Feature: LF to Scala generator
       """
       target Scala
       reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-      reactor Dst { input in: int  reaction(in) {= () =} }
+      reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
       federated reactor Fed { s = new Src()  d = new Dst()  s.out -> d.in serializer "<s>" }
       """
     When the Scala generator generates the program

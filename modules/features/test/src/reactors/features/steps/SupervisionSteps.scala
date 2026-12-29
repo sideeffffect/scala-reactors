@@ -4,8 +4,6 @@ import reactors.*
 import reactors.SupervisionPrograms.*
 import reactors.features.Steps
 
-import java.util.concurrent.{CountDownLatch, TimeUnit}
-
 /** Programs of `features/013-supervision` that `SupervisionPrograms` does not have. */
 object SupervisionSteps:
 
@@ -94,97 +92,56 @@ object SupervisionSteps:
     override def children = Vector(s, r)
     override def connections = Vector(s(_.out) ~> r(_.in))
 
-  /** Sends one message, at 50 ms: it first waits for `gate` (at most 5 s) and writes whether the
-    * gate opened on `gated`. At (50 ms, 1), after the end of 50 ms put the message in the
-    * receiver's queue, it opens `posted`. The latches are test devices that block the thread.
+  /** Sends one message, at 50 ms, from the reaction `send` (its cost: [[Slow.cost]]). `sent` is the
+    * physical time (ns since start) at which the message leaves: the end of the body.
     */
-  final class GatedSender(gate: CountDownLatch, posted: CountDownLatch) extends Stateless:
+  final class OnceSender extends Stateless:
     val t = Timer(50.ms)
-    val after = LogicalAction[Unit]()
     val out = Output[Int]
-    val gated = Output[Boolean]
+    val sent = Output[Long]
     override def timers = Vector(t)
-    override def actions = Vector(after)
-    override def outputs = Vector(out, gated)
+    override def outputs = Vector(out, sent)
     override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out, gated, after)) { (s, _) =>
-        val opened = gate.await(5, TimeUnit.SECONDS)
-        (s, (gated := opened) ++ (out := 1) ++ after.scheduled(()))
+      Reaction[S](on = Vector(t), effects = Vector(out, sent)) { (s, v) =>
+        (s, (sent := v.physicalNow - v.startTime) ++ (out := 1))
+      }.named("send")
+    )
+
+  /** `TardyReceiver` that records physical times (ns since start): `began` when it begins 50 ms,
+    * `ended` in its shutdown reaction, at its last tag.
+    */
+  final class MarkedReceiver extends Stateless:
+    val in = Input[Int]
+    val t = Timer(Duration.Zero, 50.ms)
+    val k = Child(TardySink())
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), k)
+    val log = Output[Vector[Fault]]
+    val began = Output[Long]
+    val ended = Output[Long]
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def children = Vector(k)
+    override def connections = Vector(in ~> k(_.in))
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log, began, ended)
+    override def reactions = Vector(
+      logFaults[S](sup, log),
+      Reaction[S](on = Vector(t), effects = Vector(began)) { (s, v) =>
+        (s, Effects.when(v.elapsed == 50.ms)(began := v.physicalTime - v.startTime))
       },
-      Reaction[S](on = Vector(after)) { (s, _) =>
-        posted.countDown()
-        (s, Effects.none)
+      Reaction[S](on = Vector(shutdown), effects = Vector(ended)) { (s, v) =>
+        (s, ended := v.physicalTime - v.startTime)
       }
     )
 
-  /** `TardyReceiver` that opens `gate` when it has begun 50 ms, and at 100 ms waits for `posted`
-    * (at most 5 s; `waited` tells whether it opened). So the late message is in its queue before it
-    * leaves 100 ms.
+  /** A sender enclave with one message (50 ms) and a receiver enclave with `maxwait`. The cost of
+    * `main.s.send` ([[Slow.cost]], waited on the real clock) fixes when the message leaves: after
+    * the receiver began 50 ms (late) or after its last tag (dropped), with a wide margin. Not under
+    * the virtual clock: it does not see the maxwait wake (`Engine.watchdogTimer`).
     */
-  final class GatedReceiver(gate: CountDownLatch, posted: CountDownLatch) extends Stateless:
-    val in = Input[Int]
-    val t = Timer(Duration.Zero, 50.ms)
-    val k = Child(TardySink())
-    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), k)
-    val log = Output[Vector[Fault]]
-    val waited = Output[Boolean]
-    override def inputs = Vector(in)
-    override def timers = Vector(t)
-    override def children = Vector(k)
-    override def connections = Vector(in ~> k(_.in))
-    override def supervisors = Vector(sup)
-    override def outputs = Vector(log, waited)
-    override def reactions = Vector(
-      logFaults[S](sup, log),
-      Reaction[S](on = Vector(t), effects = Vector(waited)) { (s, v) =>
-        if v.elapsed == 50.ms then gate.countDown()
-        val w = Option.when(v.elapsed == 100.ms)(posted.await(5, TimeUnit.SECONDS))
-        (s, w.fold(Effects.none)(waited := _))
-      }
-    )
-
-  /** `TardyReceiver` that opens `ended` in its shutdown reaction, at its last tag. */
-  final class ShutdownGatedReceiver(ended: CountDownLatch) extends Stateless:
-    val in = Input[Int]
-    val t = Timer(Duration.Zero, 50.ms)
-    val k = Child(TardySink())
-    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), k)
-    val log = Output[Vector[Fault]]
-    override def inputs = Vector(in)
-    override def timers = Vector(t)
-    override def children = Vector(k)
-    override def connections = Vector(in ~> k(_.in))
-    override def supervisors = Vector(sup)
-    override def outputs = Vector(log)
-    override def reactions = Vector(
-      logFaults[S](sup, log),
-      idle[S](t),
-      Reaction[S](on = Vector(shutdown)) { (s, _) =>
-        ended.countDown()
-        (s, Effects.none)
-      }
-    )
-
-  /** The sender enclave holds its only message (50 ms) until the receiver enclave has shut down:
-    * the message comes after the receiver's last tag whatever the load of the machine.
-    */
-  final class ShutdownGatedHost(maxwait: Duration) extends Stateless:
-    private val ended = CountDownLatch(1)
-    val s = Child(GatedSender(ended, CountDownLatch(1)), enclave = true)
-    val r = Child(ShutdownGatedReceiver(ended), enclave = true, maxwait = Some(maxwait))
-    override def children = Vector(s, r)
-    override def connections = Vector(s(_.out) ~> r(_.in))
-
-  /** The sender enclave holds its only message (50 ms) until the receiver enclave has begun 50 ms
-    * (which `maxwait` allows): the message is late whatever the load of the machine. The receiver
-    * does not leave 100 ms before the message is in its queue: it is delivered by then, not after
-    * the last tag. No other message exists that load could make late.
-    */
-  final class GatedTardyHost(maxwait: Duration) extends Stateless:
-    private val gate = CountDownLatch(1)
-    private val posted = CountDownLatch(1)
-    val s = Child(GatedSender(gate, posted), enclave = true)
-    val r = Child(GatedReceiver(gate, posted), enclave = true, maxwait = Some(maxwait))
+  final class OnceHost(maxwait: Duration) extends Stateless:
+    val s = Child(OnceSender(), enclave = true)
+    val r = Child(MarkedReceiver(), enclave = true, maxwait = Some(maxwait))
     override def children = Vector(s, r)
     override def connections = Vector(s(_.out) ~> r(_.in))
 
@@ -266,6 +223,9 @@ trait SupervisionSteps extends VirtualClockSteps:
   private def ints(port: String): Vector[(Tag, Int)] =
     run.valuesOf(port).map((t, v) => t -> v.asInstanceOf[Int])
 
+  private def longs(port: String): Vector[Long] =
+    run.valuesOf(port).map(_._2.asInstanceOf[Long])
+
   private def faultsOf(port: String): Vector[(Tag, Vector[Fault])] =
     run.valuesOf(port).map((t, v) => t -> v.asInstanceOf[Vector[Fault]])
 
@@ -336,12 +296,11 @@ trait SupervisionSteps extends VirtualClockSteps:
   }
 
   Given(
-    """a sender enclave that holds its only message, at 50 ms, until the receiver enclave, with maxwait {duration}, has shut down; the sink is supervised"""
-  ) { (mw: Duration) => program = Some(() => ShutdownGatedHost(mw)) }
-
-  Given(
-    """a sender enclave that holds its only message, at 50 ms, until the receiver enclave, with maxwait {duration}, has begun 50 ms; the sink is supervised"""
-  ) { (mw: Duration) => program = Some(() => GatedTardyHost(mw)) }
+    """a sender enclave that sends only at 50 ms, in a body that takes {int} ms, and a receiver enclave with maxwait {duration}; the sink is supervised"""
+  ) { (block: Int, mw: Duration) =>
+    programBodyTime = BodyTime.Virtual(Slow.cost(block.ms))
+    program = Some(() => OnceHost(mw))
+  }
 
   Given(
     """a sender enclave that blocks {int} ms at 50 ms and a receiver enclave with maxwait {duration} whose sink is not supervised"""
@@ -492,11 +451,12 @@ trait SupervisionSteps extends VirtualClockSteps:
     """the message of 50 ms is a tardy fault of the sink at the tag of its late delivery, where the sink processes it"""
   ) { () =>
     val at50 = Tag(50000000L, 0)
-    Steps.equal(run.valuesOf("main.s.gated"), Vector(at50 -> true), "the gate opened")
-    Steps.equal(
-      run.valuesOf("main.r.waited"),
-      Vector(Tag(100000000L, 0) -> true),
-      "the message was posted"
+    failure.foreach(e => throw AssertionError(s"the run failed: $e", e))
+    val sent = longs("main.s.sent")
+    val began = longs("main.r.began")
+    Steps.check(
+      sent.size == 1 && began.size == 1 && sent.head > began.head,
+      s"the message did not leave after the receiver began 50 ms: sent $sent, began $began"
     )
     val log = faultsOf("main.r.log")
     val faults = log.flatMap(_._2)
@@ -519,8 +479,13 @@ trait SupervisionSteps extends VirtualClockSteps:
   Then(
     """the message of 50 ms was sent after the receiver's last tag and is dropped without a fault"""
   ) { () =>
-    val at50 = Tag(50000000L, 0)
-    Steps.equal(run.valuesOf("main.s.gated"), Vector(at50 -> true), "the receiver shut down first")
+    failure.foreach(e => throw AssertionError(s"the run failed: $e", e))
+    val sent = longs("main.s.sent")
+    val ended = longs("main.r.ended")
+    Steps.check(
+      sent.size == 1 && ended.size == 1 && sent.head > ended.head,
+      s"the message did not leave after the receiver's last tag: sent $sent, ended $ended"
+    )
     Steps.equal(run.valuesOf("main.r.k.out"), Vector.empty, "sink outputs")
     Steps.equal(faultsOf("main.r.log"), Vector.empty, "faults of the receiver")
   }

@@ -25,7 +25,7 @@ flowchart LR
 ```lf
 target Scala
 reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
-reactor Dst { input in: int  reaction(in) {= () =} }
+reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
 main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
 ```
 

@@ -17,10 +17,10 @@ object Zio extends Family:
   def runSync(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): RunResult =
     Runtime.run(main, cfg, bodyTime).block
 
-  def startSync(main: Reactor, cfg: RunConfig)(
+  def startSync(main: Reactor, cfg: RunConfig, watch: (Tag, String, Any) => Unit)(
       drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
   ): RunResult =
-    Runtime.start(main, cfg).use { run =>
+    Runtime.start(main, cfg, BodyTime.Real, watch).use { run =>
       drive((a, v) => run.schedule(a, v), () => run.stop())
       run.join.block
     }

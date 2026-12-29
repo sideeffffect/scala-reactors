@@ -139,7 +139,13 @@ rule RestForOneFollowsStartOrder {
 -- cross-federate connection) stops the whole federation by stop consensus; the run reports it as
 -- unhandled. The stop tag is the largest of the request and each federate's begun tag plus one
 -- microstep when the query reached it (016/017 stop rules): a free-running federate may be any
--- number of periods past the fault in real time, bounded only by physical time.
+-- number of periods past the fault in real time, bounded only by physical time. In fast mode it is
+-- bounded only by the timeout: a federate that is live at the timeout tag when the query reaches it
+-- answers the timeout tag plus one microstep, so the stop tag is then the timeout (the federates
+-- that stop end at it). A federate that already ended (resigned) is not asked. So in fast mode the
+-- stop tag is any tag from the fault up to the timeout, decided by how far the free-running
+-- federates have run; this follows the stop consensus of reactor-c (the RTI takes the largest
+-- reply), and it is the one place where a fast-mode federation depends on thread timing.
 -- This is a project extension (deterministic supervision: a run stops on an unhandled fault, and
 -- a federation stops as one program); it is the default policy.
 rule UnhandledFederateFaultStopsFederation {

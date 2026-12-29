@@ -143,7 +143,8 @@ One scenario also feeds the action from a real thread with the real clock, then 
 - **OutsideRequestsStop**: the final tag is one microstep after the current tag. So a stop
   from another thread drops events that the loop has not reached yet; the real-time scenario
   waits until each payload was handled before it stops (a loop lagging under CPU load once
-  dropped both payloads).
+  dropped both payloads). The thread learns it from the driver's watch of port writes
+  (`Runtime.start(main, cfg, bodyTime, watch)`), not from the body, which stays pure.
 - **TagNotBeforeCall** (invariant): an event is never before call time + min_delay.
 - **SameInstantKeepsCallOrder** (invariant): calls at one instant keep their order in superdense
   time.

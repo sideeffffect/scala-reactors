@@ -57,7 +57,7 @@ external entity Reaction {
 -- Entities
 ------------------------------------------------------------
 
--- `enclave(r)` / LF `@enclave`: a reactor subtree with its own event queue, logical clock and
+-- `Child(r, enclave = true)` / LF `@enclave`: a reactor subtree with its own event queue, logical clock and
 -- scheduler, run on its own thread or fiber. The main enclave holds everything else.
 entity Enclave {
     program: Program

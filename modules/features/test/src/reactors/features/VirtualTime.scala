@@ -26,8 +26,8 @@ final case class VirtualRun(result: RunResult, end: Duration)
   * what is ready at one instant: submitted tasks, enclaves, and the reactions of a batch when
   * `workers > 1`. Bodies take no virtual time except their `cost` (`BodyTime.Virtual`); an enclave
   * in a body with a cost does not hold up the other enclaves, as each has its own thread. Not
-  * supported: federates (links) and real-time watchdogs (their timer thread follows the real
-  * clock).
+  * supported: federates (links), real-time watchdogs and maxwait wakes (both are scheduled on
+  * `Engine.watchdogTimer`, which follows the real clock).
   */
 object VirtualClock:
 

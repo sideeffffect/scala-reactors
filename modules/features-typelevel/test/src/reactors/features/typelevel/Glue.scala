@@ -23,11 +23,11 @@ object Typelevel extends Family:
   def runSync(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): RunResult =
     Runtime.start(main, cfg, bodyTime).use(_.join).unsafeRunSync()
 
-  def startSync(main: Reactor, cfg: RunConfig)(
+  def startSync(main: Reactor, cfg: RunConfig, watch: (Tag, String, Any) => Unit)(
       drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
   ): RunResult =
     Runtime
-      .start(main, cfg)
+      .start(main, cfg, BodyTime.Real, watch)
       .use { run =>
         IO.blocking(
           drive((a, v) => run.schedule(a, v).unsafeRunSync(), () => run.stop.unsafeRunSync())

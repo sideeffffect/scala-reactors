@@ -62,7 +62,7 @@ entity ToolRun {
 -- An LF connection with `@allow` of assembly kinds, given to `gen-scala`.
 entity GeneratedConnection {
     assembly_allows: Set<String>
-    -- Result: the generated `connect(...)` call.
+    -- Result: the generated connection, `(a.o ~> b.i).allowing(...)`.
     code: String
 }
 

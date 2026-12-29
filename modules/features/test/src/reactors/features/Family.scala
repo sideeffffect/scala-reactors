@@ -25,8 +25,12 @@ trait Family:
     */
   def runSync(main: Reactor, cfg: RunConfig, bodyTime: BodyTime = BodyTime.Real): RunResult
 
-  /** Starts `main`, calls `drive(schedule, stop)` on this thread, then waits for the result. */
-  def startSync(main: Reactor, cfg: RunConfig)(
+  /** Starts `main`, calls `drive(schedule, stop)` on this thread, then waits for the result.
+    * `watch` sees each port write (relative tag, port fqn, value) when its level commits, on a
+    * driver thread: a test driver follows the run there, not in a body. Not for programs with
+    * mutations.
+    */
+  def startSync(main: Reactor, cfg: RunConfig, watch: (Tag, String, Any) => Unit)(
       drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
   ): RunResult
 

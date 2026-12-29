@@ -140,17 +140,21 @@ sequenceDiagram
 
 ## maxwait
 
-`enclave(r, maxwait)` (LF `@enclave @maxwait(d)`) gives decentralized coordination in real time:
+`Child(r, enclave = true, maxwait = Some(d))` (LF `@enclave @maxwait(d)`) gives decentralized coordination in real time:
 the enclave may start tag t once physical time passes t + maxwait, even if an upstream enclave
 can still send for t. A message that then comes for a passed tag is delivered one microstep
 after the receiver's current tag. For a supervised receiver it is a `Tardy` fault
 ([Supervision](013-supervision.md)). A message for a tag after the receiver's last tag is
 dropped. Fast mode ignores maxwait. Without maxwait no message is ever late.
 
-The real-time scenarios force these outcomes with latches, not with time margins: in the
-MessageCrosses scenario the sender holds its only message until the receiver's shutdown reaction
-opens a latch, so the message comes after the receiver's last tag on any machine. (An earlier
-version slept 200 ms and needed the receiver to lag less than 110 ms.)
+The real-time scenarios fix these outcomes with wide margins from a platform cost: in the
+MessageCrosses scenario the sender's body at 50 ms costs 500 ms (`BodyTime.Virtual` on the real
+clock), so its only message leaves at 550 ms, after the receiver's shutdown reaction (its last
+tag, 120 ms, reached through maxwait) unless the receiver lags 400 ms; the scenario compares both
+physical times. The virtual clock of the tests cannot run it: it does not see the maxwait wake,
+which `Engine.watchdogTimer` schedules on the real clock. (Earlier versions slept 200 ms and needed
+the receiver to lag less than 110 ms, then held the message with a latch in the bodies; bodies are
+pure now.)
 
 ## Rules
 

@@ -80,8 +80,8 @@ Recorded LF expressions (`lfSource`) win over values.
 - **DefaultFederatePolicyIsNotExported**: a federate with the default policy (`StopFederation`)
   writes no attribute and generates back with the default.
 - **WatchdogIsExported**: `Watchdog(5.ms, Vector(a)).onExpiry(...)` exports as `watchdog w(5 ms) -> a {= ... =}`.
-- **EnclaveIsExported**: `enclave(Leaf())` exports as `@enclave`; with a maxwait also
-  `@maxwait(20 ms)`.
+- **EnclaveIsExported**: `Child(Leaf(), enclave = true)` exports as `@enclave`; with
+  `maxwait = Some(20.ms)` also `@maxwait(20 ms)`.
 - **DeadlineFaultIsExported**: `.deadlineFault(3.ms)` exports as `@deadline_fault` on the
   reaction; a plain deadline has no attribute.
 - **SupervisorIsExported**: `Supervisor(r)` exports as `@supervise(children = "r")` on the fault

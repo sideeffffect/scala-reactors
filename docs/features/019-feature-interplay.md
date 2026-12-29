@@ -42,7 +42,7 @@ stateDiagram-v2
   Declared --> Mutated: mutations create / delete / connect
   Mutated --> Mutated: more mutations
   Mutated --> Stopped: fault, supervisor restarts the subtree
-  Stopped --> Declared: restoreDeclared + reassemble + start fresh\n(dynamic children dropped without shutdown,\ndeleted declared children back)
+  Stopped --> Declared: re-elaborate the definition + reassemble + start fresh\n(dynamic children dropped without shutdown,\ndeleted declared children back)
 ```
 
 Example (`pool host`): `Pool` declares `fixed`, creates `w0`, `w1`, … every 10 ms, and deletes
@@ -114,8 +114,10 @@ A federate that has already ended (reached its timeout and resigned) is not aske
 only for live federates. In fast mode a free-running source can so end at the timeout while the
 others stop at the consensus tag. But a source that is still live at the timeout tag answers the
 stop query with its next tag, so the consensus tag is then the timeout: in fast mode the stop tag
-depends on how far the source has run. The scenario with the default policy therefore runs in
-real time.
+depends on how far the source has run (spec 019, comment of UnhandledFederateFaultStopsFederation;
+reactor-c's RTI also takes the largest reply). So the scenarios check, in real time, that relay
+and sink stop at one tag before the timeout, and in fast mode, that they stop at one tag no later
+than the timeout (an earlier fast-mode check "before the timeout" failed about 1 run in 20).
 
 ### A federate that fails alone
 
@@ -155,8 +157,8 @@ sequenceDiagram
 ```
 
 Scenarios: the failing-relay federation, in memory and over TCP, fast mode and real time, both
-coordinations; the same program with the default policy stops the federation instead (in real
-time, see above).
+coordinations; the same program with the default policy stops the federation instead (real time
+and fast mode, see above).
 
 ## ResilientFederation
 
@@ -191,9 +193,12 @@ The Scala DSL twin (library `DynamicBank`) gives the same trace.
   with the intended tag; the supervisor decides, and may escalate beyond the federate. A message
   on time is no fault; nor is a tardy message to an unsupervised receiver (its `tardy` handler or
   body runs, [016](016-federation-decentralized.md)). The scenario makes the message tardy with
-  latches, not with latency: the sender holds its only value (50 ms) until the sink (maxwait 0) has
-  reached 60 ms. With 60 ms of latency, a sink that lagged its clock by 60 ms on a loaded machine
-  got every value on time (2026-12-07).
+  a body cost, not with latency: the sender's body for its only value (50 ms) takes 400 ms
+  (`BodyTime.Virtual` on the real clock), so the value leaves at 450 ms, when the sink (maxwait 0)
+  has passed 60 ms unless it lags its clock by 340 ms; the scenario checks both physical times. With
+  60 ms of latency, a sink that lagged its clock by 60 ms on a loaded machine got every value on
+  time (2026-12-07). An earlier version held the value with latches in the bodies; bodies are pure
+  now.
 
 Invariant **CompositionEqualsTwin**: mutations in an enclave or in federates give the trace of the
 program without enclaves or federates, for 1 and 4 workers and over any transport.

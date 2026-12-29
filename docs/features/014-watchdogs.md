@@ -109,9 +109,11 @@ thread, without the timer thread. So whether a real-time watchdog that is restar
 expires early depends on the lag of the restarts; the real-time scenarios give the restarts
 190 ms of slack (200 ms watchdog, 10 ms period), also the one with the blocked timer thread.
 
-The scenario "a slow reaction elsewhere delays the restart" forces that hang without a time
-margin: a reaction at 50 ms blocks until the watchdog handler has run (a latch), so the restart at
-100 ms comes after physical time passed the expiration at 150 ms on any machine. An earlier version
+The scenario "a slow reaction elsewhere delays the restart" forces that hang without a tight time
+margin: the body of a reaction at 50 ms takes 300 ms (a platform cost, `BodyTime.Virtual`), so the
+restart at 100 ms comes after physical time passed the expiration at 150 ms on any machine. If the
+handler thread lags too, the loop claims the passed expiry before it begins tag 100, at the same
+tag. The scenario checks that the reaction ended after 150 ms. An earlier version
 slept 400 ms at 250 ms and needed the restarts at 100 and 200 ms to be less than 50 ms late; under
 CPU load the first expiry came at 150 ms instead of 350 ms (1 of 30 runs with 64 busy processes).
 
@@ -154,7 +156,3 @@ Invariants:
   time the driver waits the cost after the body, and a watchdog handler thread waits its cost
   under the owner's lock. The startup reaction that "blocks 100 ms" while a 1 ms watchdog expires
   is such a cost.
-- **A latch in the nested watcher (test device).** The scenario where a reaction elsewhere
-  "blocks until the watchdog handler has run" waits on a latch that the handler opens. A cost has
-  a fixed length, so it cannot wait for the handler; the latch stays until the scenario is
-  restated.
