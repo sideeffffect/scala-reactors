@@ -8,6 +8,7 @@ package build
 import mill.*
 import mill.api.{BuildCtx, ModuleRef}
 import mill.scalalib.*
+import mill.javalib.PublishModule
 import mill.scalalib.scalafmt.ScalafmtModule
 import mill.contrib.jmh.JmhModule
 import org.typelevel.scalacoptions.ScalacOptions
@@ -25,7 +26,12 @@ object Versions:
   val cucumberScala = "9.3.0"
   val allium = "0.1.0"
 
-/** Modules live under `modules/<name>`. Scalac options: tpolecat's (`tpolecat.mill`). */
+/** Version of the published libraries, from git (`Dynver` in `publish.mill`). */
+def publishVersion: T[String] = Task.Input(Dynver.version(BuildCtx.workspaceRoot))
+
+/** Modules live under `modules/<name>`. Scalac options: tpolecat's (`tpolecat.mill`). Libraries
+  * also extend `ReactorsPublish` (`publish.mill`).
+  */
 trait Common extends TpolecatModule with ScalafmtModule:
   override def moduleDir = BuildCtx.workspaceRoot / "modules" / moduleSegments.parts.last
   def scalaVersion = Versions.scala
@@ -45,11 +51,11 @@ trait Common extends TpolecatModule with ScalafmtModule:
 /** Shared reactor core: DSL, assembly, time, effect-free engine. No dependencies. Its tests hold
   * the test programs and generators that the feature steps use.
   */
-object core extends Common:
+object core extends Common with ReactorsPublish:
   object test extends CommonTests
 
 /** Reactor runtime on cats-effect and fs2: drives the engine with one fiber per enclave. */
-object `runtime-typelevel` extends Common:
+object `runtime-typelevel` extends Common with ReactorsPublish:
   def moduleDeps = Seq(core)
   def mvnDeps = Seq(
     mvn"org.typelevel::cats-effect:${Versions.catsEffect}",
@@ -60,7 +66,7 @@ object `runtime-typelevel` extends Common:
 /** Reactor runtime on zio-blocks (`async`, `scope`, `streams`): no effect system, no cats. On
   * Scala 3.10 zio-blocks publishes `zio-blocks-next-*`, compiled with `-experimental`.
   */
-object `runtime-zio` extends Common:
+object `runtime-zio` extends Common with ReactorsPublish:
   def moduleDeps = Seq(core)
   def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
   def mvnDeps = Seq("async", "scope", "streams").map(m =>
@@ -71,30 +77,30 @@ object `runtime-zio` extends Common:
   * shared helpers (`AstGen`, the vendored corpus); the scenarios of `features/020-lf-parser` and
   * `features/021-lf-formatter` test both parsers and the formatter.
   */
-object lfsyntax extends Common:
+object lfsyntax extends Common with ReactorsPublish:
   object test extends CommonTests
 
 /** LF parser on cats-parse. */
-object `lfparser-typelevel` extends Common:
+object `lfparser-typelevel` extends Common with ReactorsPublish:
   def moduleDeps = Seq(lfsyntax)
   def mvnDeps = Seq(mvn"org.typelevel::cats-parse:${Versions.catsParse}")
 
 /** LF parser, hand-written recursive descent; no dependencies. */
-object `lfparser-zio` extends Common:
+object `lfparser-zio` extends Common with ReactorsPublish:
   def moduleDeps = Seq(lfsyntax)
 
 /** Lingua Franca tools on top of the runtime: elaboration, validator, diagrams, generators. */
-object lf extends Common:
+object lf extends Common with ReactorsPublish:
   def moduleDeps = Seq(core, lfsyntax)
 
 /** The `lfs` commands, for any LF parser and runtime. */
-object `lfs-common` extends Common:
+object `lfs-common` extends Common with ReactorsPublish:
   def moduleDeps = Seq(lf)
 
 /** An `lfs-*` tool: `lfs-common` with the parser and runtime of one library family. */
-trait LfsModule extends Common:
-  def parser: ModuleRef[Common]
-  def moduleDeps = Seq(`lfs-common`, parser())
+trait LfsModule extends Common with ReactorsPublish:
+  def parser: ModuleRef[Common & ReactorsPublish]
+  def moduleDeps = Seq[PublishModule](`lfs-common`, parser())
 
 /** Command-line tool `lfs-typelevel`. */
 object `lfs-typelevel` extends LfsModule:
@@ -106,8 +112,8 @@ object `lfs-zio` extends LfsModule:
   def parser = ModuleRef(`lfparser-zio`)
   def mainClass = Some("reactors.cli.zio.Main")
 
-/** The LF example and conformance programs (`lf/`); its tests hold the helpers that load them.
-  * No generated code: each `examples-*` module generates its own.
+/** The LF example and conformance programs (`lf/`); its tests hold the helpers that load them. No
+  * generated code: each `examples-*` module generates its own.
   */
 object `examples-common` extends Common:
   def lfSources = Task.Source(moduleDir / "lf")
@@ -126,9 +132,19 @@ trait ExamplesModule extends Common:
   def scalacOptions = super.scalacOptions() ++ Seq("-Wconf:msg=unused implicit parameter:s")
   def generatedSources = Task {
     val dir = `examples-common`.lfSources().path
-    lfs().runner().run(
-      args = Seq("gen-scala", "--tree", dir.toString, "--package", "examples", "--out", Task.dest.toString)
-    )
+    lfs()
+      .runner()
+      .run(
+        args = Seq(
+          "gen-scala",
+          "--tree",
+          dir.toString,
+          "--package",
+          "examples",
+          "--out",
+          Task.dest.toString
+        )
+      )
     super.generatedSources() :+ PathRef(Task.dest)
   }
 
@@ -152,8 +168,8 @@ object `literature-zio` extends Common:
   object test extends CommonTests
 
 /** Feature tests: Gherkin scenarios under `features/`, one directory per Allium spec in `specs/`.
-  * Test-only. The step definitions are traits over `Family`; each `features-*` module mixes them into
-  * one glue class with its family and runs every scenario. The Allium coverage gate is here.
+  * Test-only. The step definitions are traits over `Family`; each `features-*` module mixes them
+  * into one glue class with its family and runs every scenario. The Allium coverage gate is here.
   */
 object features extends Common:
   object test extends CommonTests:

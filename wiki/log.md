@@ -1168,3 +1168,9 @@
 
 ## [2026-12-29] lint | tpolecat
 - `python3 scripts/wiki-lint.py`. Heuristic: grep of wiki/ for `-Wunused:all -Werror` flag lists: project-setup updated; implementation-gotchas keeps it as the historical flag set of its findings.
+
+## [2026-12-29] learn | Publishing to Maven Central
+- Owner decision: publish libraries to Central as `com.github.sideeffffect`, set up like dapr4s; 0.1.0 waits for a zio-blocks release. New article [Publishing to Maven Central](project/publishing.md); See Also in [Build Tool Decision](project/build-tool-decision.md).
+
+## [2026-12-29] lint | publishing
+- `python3 scripts/wiki-lint.py`. Heuristic: grep of wiki/ for `publish`: build-tool-decision now links the new article; no contradictions.

@@ -1,0 +1,55 @@
+package build
+
+import mill.*
+import mill.scalalib.*
+import mill.javalib.publish.*
+
+/** The version of every published artifact, from git, as sbt-dynver does: `X.Y.Z` on a clean
+  * checkout of tag `vX.Y.Z`, else `X.Y.Z+<distance>-<sha>[+<stamp>]-SNAPSHOT`.
+  */
+object Dynver:
+  def version(root: os.Path): String =
+    def git(args: String*): Option[String] =
+      val r = os.proc("git" +: args).call(cwd = root, check = false, stderr = os.Pipe)
+      Option.when(r.exitCode == 0)(r.out.trim()).filter(_.nonEmpty)
+    val dirty = git("status", "--porcelain", "--untracked-files=no").nonEmpty
+    val sha = git("rev-parse", "--short=8", "HEAD").getOrElse("00000000")
+    val described = git("describe", "--long", "--tags", "--abbrev=8", "--match", "v[0-9]*", "HEAD")
+    val Described = """v(.+)-(\d+)-g([0-9a-f]+)""".r
+    val (tag, distance) = described match
+      case Some(Described(t, d, _)) => (t, d.toInt)
+      case _ => ("0.0.0", git("rev-list", "--count", "HEAD").map(_.toInt).getOrElse(0))
+    if distance == 0 && !dirty then tag
+    else
+      val stamp =
+        if !dirty then ""
+        else
+          "+" + java.time.LocalDateTime
+            .now()
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
+      s"$tag+$distance-$sha$stamp-SNAPSHOT"
+
+/** A library published to Maven Central as `com.github.sideeffffect::reactors-<module>`. */
+trait ReactorsPublish extends PublishModule:
+  def publishVersion: T[String] = build.publishVersion()
+  override def artifactName = Task(s"reactors-${super.artifactName()}")
+  def pomSettings: T[PomSettings] = PomSettings(
+    description = "Deterministic concurrency with the Reactor model, in Scala 3",
+    organization = "com.github.sideeffffect",
+    url = "https://github.com/sideeffffect/scala-reactors",
+    licenses = Seq(License.`Apache-2.0`),
+    versionControl = VersionControl.github("sideeffffect", "scala-reactors"),
+    developers = Seq(Developer("sideeffffect", "Ondra Pelech", "https://github.com/sideeffffect/"))
+  )
+
+  /** A release must not depend on a snapshot: it could not be resolved, or rebuilt, later. */
+  override def publishArtifacts = Task {
+    val version = publishVersion()
+    val snapshots = publishXmlDeps().map(_.artifact).filter(_.version.endsWith("-SNAPSHOT"))
+    if !version.endsWith("-SNAPSHOT") && snapshots.nonEmpty then
+      Task.fail(
+        s"release $version depends on snapshots: " +
+          snapshots.map(a => s"${a.group}:${a.id}:${a.version}").mkString(", ")
+      )
+    super.publishArtifacts()
+  }
