@@ -147,14 +147,13 @@ after the receiver's current tag. For a supervised receiver it is a `Tardy` faul
 ([Supervision](013-supervision.md)). A message for a tag after the receiver's last tag is
 dropped. Fast mode ignores maxwait. Without maxwait no message is ever late.
 
-The real-time scenarios fix these outcomes with wide margins from a platform cost: in the
-MessageCrosses scenario the sender's body at 50 ms costs 500 ms (`BodyTime.Virtual` on the real
-clock), so its only message leaves at 550 ms, after the receiver's shutdown reaction (its last
-tag, 120 ms, reached through maxwait) unless the receiver lags 400 ms; the scenario compares both
-physical times. The virtual clock of the tests cannot run it: it does not see the maxwait wake,
-which `Engine.watchdogTimer` schedules on the real clock. (Earlier versions slept 200 ms and needed
-the receiver to lag less than 110 ms, then held the message with a latch in the bodies; bodies are
-pure now.)
+The maxwait scenarios run under the virtual clock of the tests, so their outcome is exact: in the
+MessageCrosses scenario the sender's body at 50 ms costs 500 ms of virtual time
+(`BodyTime.Virtual`), so its only message leaves at 550 ms, after the receiver's shutdown reaction
+(its last tag, 120 ms, reached through maxwait); the scenario compares both physical times. The
+engine schedules the maxwait wake through the platform (`Platform.wakeAfter`), so the virtual
+clock sees it. (Earlier versions slept 200 ms and needed the receiver to lag less than 110 ms, then
+held the message with a latch in the bodies, then ran on the real clock with a 400 ms margin.)
 
 ## Rules
 

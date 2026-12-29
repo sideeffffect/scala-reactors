@@ -153,10 +153,9 @@ Feature: Enclaves
 
   @obligation:rule-success.MessageCrosses
   Scenario: rule MessageCrosses — a message after the receiver's last tag is dropped, without a Tardy fault for a supervised sink
-    # The sender's body at 50 ms takes 500 ms (a platform cost on the real clock): the message
-    # leaves at 550 ms, after the receiver's last tag (120 ms, reached through maxwait) unless the
-    # receiver lags 400 ms; the step checks both physical times. Real time: the virtual
-    # clock does not see the maxwait wake.
+    # The sender's body at 50 ms takes 500 ms of virtual time: the message leaves at 550 ms, after
+    # the receiver's last tag (120 ms, reached through maxwait; the virtual clock sees the maxwait
+    # wake). The step checks both physical times.
     Given a sender enclave that sends only at 50 ms, in a body that takes 500 ms, and a receiver enclave with maxwait 20 ms; the sink is supervised
-    When the program runs in real time with timeout 120 ms
+    When the program runs under a virtual clock in real time with timeout 120 ms
     Then the message of 50 ms was sent after the receiver's last tag and is dropped without a fault

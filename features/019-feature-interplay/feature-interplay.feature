@@ -167,11 +167,12 @@ Feature: Feature interplay
       | centralized   | in memory | real time |
 
   @obligation:rule-success.UnhandledFederateFaultStopsFederation @obligation:rule-failure.UnhandledFaultFailsOnlyItsFederate.1
-  # Real time: relay fails at 30 ms and the stop round ends long before 100 ms; relay and sink stop
-  # at the consensus tag, before the timeout.
-  Scenario Template: rule UnhandledFederateFaultStopsFederation, UnhandledFaultFailsOnlyItsFederate — the same fault with the default policy stops the federation; no federate fails (<coordination>, real time)
-    When the failing-relay federation with policy StopFederation runs with <coordination> coordination in memory in real time with timeout 100 ms
-    Then federates "relay" and "sink" end at one tag before 100 ms
+  @obligation:rule-failure.StopTagFollowsSourceProgress.1
+  # Real time, physical by nature: relay fails at 30 ms; the stop round must end within 1 s - 30 ms (a 100 ms
+  # timeout left 70 ms: a loaded cold JVM gave the timeout tag, 2026-12-29). Then relay and sink stop before it.
+  Scenario Template: rule UnhandledFederateFaultStopsFederation, UnhandledFaultFailsOnlyItsFederate, StopTagFollowsSourceProgress — the same fault with the default policy stops the federation; no federate fails (<coordination>, real time)
+    When the failing-relay federation with policy StopFederation runs with <coordination> coordination in memory in real time with timeout 1 sec
+    Then federates "relay" and "sink" end at one tag before 1 sec
     And the federation reports one unhandled fault containing "flaky at 3"
     And checking the federation result fails with "unsupervised fault at (30000000, 0)"
 
@@ -182,12 +183,46 @@ Feature: Feature interplay
 
   @obligation:rule-success.UnhandledFederateFaultStopsFederation @obligation:rule-failure.UnhandledFaultFailsOnlyItsFederate.1
   # Fast mode: src runs free. If it is still live at the timeout tag when the stop query reaches it,
-  # it answers the timeout plus one microstep and the consensus tag is the timeout (spec 019: in
-  # fast mode the stop tag depends on how far the free-running federates have run). Relay and sink
-  # still stop at one tag, at the latest the timeout.
+  # it answers the timeout plus one microstep and the consensus tag is the timeout (spec 019
+  # StopTagFollowsSourceProgress; the two scenarios below fix each case). Relay and sink still stop
+  # at one tag, at the latest the timeout.
   Scenario Template: rule UnhandledFederateFaultStopsFederation, UnhandledFaultFailsOnlyItsFederate — in fast mode the federation stops at one tag no later than the timeout (<coordination>)
     When the failing-relay federation with policy StopFederation runs with <coordination> coordination in memory in fast mode with timeout 100 ms
     Then federates "relay" and "sink" end at one tag no later than 100 ms
+    And the federation reports one unhandled fault containing "flaky at 3"
+    And checking the federation result fails with "unsupervised fault at (30000000, 0)"
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:rule-success.StopTagFollowsSourceProgress
+  # Costs of the platform: the body of relay at 20 ms takes 300 ms, so src (free in fast mode) has
+  # begun its last tag (100 ms) before relay fails at 30 ms, unless src lags 300 ms; the body of src
+  # at 100 ms takes 600 ms, so src is still live at the timeout tag when the stop query comes,
+  # unless relay lags 300 ms. src answers (100 ms, 1), so relay and sink run to the timeout.
+  Scenario Template: rule StopTagFollowsSourceProgress — in fast mode a source live at the timeout tag moves the stop tag to the timeout (<coordination>)
+    Given the body of federate "relay" at 20 ms takes 300 ms
+    And the body of federate "src" at 100 ms takes 600 ms
+    When the failing-relay federation with policy StopFederation runs with <coordination> coordination in memory in fast mode with timeout 100 ms
+    Then federates "relay" and "sink" end at 100 ms microstep 0
+    And the federation reports one unhandled fault containing "flaky at 3"
+    And checking the federation result fails with "unsupervised fault at (30000000, 0)"
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:rule-failure.StopTagFollowsSourceProgress.2
+  # The body of relay at 20 ms takes 300 ms: src runs to the timeout and resigns before relay fails
+  # at 30 ms, unless src lags 300 ms. The RTI does not ask src; relay and sink stop at one tag
+  # before the timeout (the strict check of real time, in fast mode).
+  Scenario Template: rule StopTagFollowsSourceProgress — in fast mode a source that has ended does not move the stop tag (<coordination>)
+    Given the body of federate "relay" at 20 ms takes 300 ms
+    When the failing-relay federation with policy StopFederation runs with <coordination> coordination in memory in fast mode with timeout 100 ms
+    Then federates "relay" and "sink" end at one tag before 100 ms
     And the federation reports one unhandled fault containing "flaky at 3"
     And checking the federation result fails with "unsupervised fault at (30000000, 0)"
 
@@ -223,8 +258,8 @@ Feature: Feature interplay
     Given the federated pipeline with decentralized coordination
     And the relay-to-sink link has no after delay
     And the sink federate has maxwait 0 ms
-    And every link message takes 100 ms on the in-memory transport
-    When the federation runs in memory in real time with timeout 300 ms
+    And every link message takes 300 ms on the in-memory transport
+    When the federation runs in memory in real time with timeout 1 sec
     Then some messages are tardy at the sink, each delivered one microstep after a tag of the sink, intended for microstep 0 of a multiple of 10 ms
     And the federation reports no unhandled fault
 

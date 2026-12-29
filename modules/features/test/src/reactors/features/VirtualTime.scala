@@ -25,9 +25,9 @@ final case class VirtualRun(result: RunResult, end: Duration)
   * the earliest tag a driver waits for or the next step of the `outside` script. `seed` permutes
   * what is ready at one instant: submitted tasks, enclaves, and the reactions of a batch when
   * `workers > 1`. Bodies take no virtual time except their `cost` (`BodyTime.Virtual`); an enclave
-  * in a body with a cost does not hold up the other enclaves, as each has its own thread. Not
-  * supported: federates (links), real-time watchdogs and maxwait wakes (both are scheduled on
-  * `Engine.watchdogTimer`, which follows the real clock).
+  * in a body with a cost does not hold up the other enclaves, as each has its own thread. Maxwait
+  * wakes ([[Platform.wakeAfter]]) follow the virtual clock. Not supported: federates (links) and
+  * real-time watchdogs (scheduled on `Engine.watchdogTimer`, which follows the real clock).
   */
 object VirtualClock:
 
@@ -42,10 +42,28 @@ object VirtualClock:
     val rnd = scala.util.Random(seed)
     var now = 0L
     val tasks = ConcurrentLinkedQueue[Long => Unit]()
+    // Maxwait wakes, by virtual due time; a sequence number keeps equal times in call order.
+    val timed = mutable.TreeMap.empty[(Long, Long), () => Unit]
+    var timedSeq = 0L
     val platform = new Platform:
       def submit(f: Long => Unit): Unit = { val _ = tasks.add(f) }
       def submitBlocking(f: Long => Unit): Unit = submit(f)
       override def bodyTime: BodyTime = BodyTime.Virtual(cost)
+      override def wakeAfter(ns: Long)(f: () => Unit): Unit = timed.synchronized {
+        timedSeq += 1
+        timed((now + math.max(0L, ns), timedSeq)) = f
+      }
+
+    /** Moves the timed wakes that are due to `tasks`. */
+    def dueTimed(): Unit =
+      val due = timed.synchronized {
+        val d = timed.rangeTo((now, Long.MaxValue)).values.toVector
+        timed.filterInPlace((k, _) => k._1 > now)
+        d
+      }
+      due.foreach(f => tasks.add(_ => f()))
+
+    def nextTimed(): Option[Long] = timed.synchronized(timed.headOption.map(_._1._1))
     val prog = Engine.program(asm, cfg, 0L, platform)
     val active = mutable.ArrayBuffer.from(prog.schedulers)
     val results = mutable.Map.empty[Int, RunResult]
@@ -156,6 +174,7 @@ object VirtualClock:
     var turnsAtThisTime = 0
     try
       while active.nonEmpty do
+        dueTimed()
         var progress = runTasks()
         progress = runScript() || progress
         val waits = rnd.shuffle(active.toVector).map(step)
@@ -167,7 +186,7 @@ object VirtualClock:
         else
           turnsAtThisTime = 0
           val due = waits.collect { case Left(Some(t)) => t } ++
-            Option.when(script.nonEmpty)(scriptWake)
+            Option.when(script.nonEmpty)(scriptWake) ++ nextTimed()
           if due.isEmpty then
             throw ReactorError(
               s"virtual clock: the program waits forever at ${Duration.nanos(now).show}"

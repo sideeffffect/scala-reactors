@@ -13,8 +13,8 @@ property is about physical time by nature; then derive it in a comment.
 
 Since the functional DSL (2026-12-29, D6) a latch must not be in a reaction or handler body:
 bodies are pure. Use instead (a) the virtual clock (`... under a virtual clock ...`), where a body
-cost (`BodyTime.Virtual`) fixes the order exactly, but it does not see maxwait wakes or real-time
-watchdogs; (b) on the real clock, a large body cost plus a recorded-time oracle: the bodies write
+cost (`BodyTime.Virtual`) fixes the order exactly; it sees maxwait wakes (since 2026-12-29,
+`Platform.wakeAfter`) but not real-time watchdogs or federates; (b) on the real clock, a large body cost plus a recorded-time oracle: the bodies write
 their physical times (`v.physicalNow - v.startTime`, `v.physicalTime - v.startTime`) to output
 ports and the step checks the order it needs, so a too-loaded machine fails with that message;
 (c) for a test thread outside the program, the driver's watch of port writes
@@ -137,7 +137,25 @@ named). Fix: the scenario runs in real time (relay fails at 30 ms, 70 ms of slac
 runs passed. Doc 019 explains the fast-mode race. Review round 2 (2026-12-29): the fast-mode
 example is back with the assertion that holds in both cases (relay and sink end at one tag no
 later than the timeout), and spec 019 states that the fast-mode stop tag follows the free-running
-federates.
+federates. Review round 3 (2026-12-29): root cause confirmed in reactor-c
+(`handle_stop_request_message` counteroffers `current_tag` + 1 microstep; the RTI takes the
+largest reply), so the race is upstream semantics, not an engine bug. Recorded as rule
+`StopTagFollowsSourceProgress` (spec 019) with two fast-mode scenarios that fix each case by
+platform costs (300 ms margins): src live at the timeout tag (end at (100 ms, 0)) and src ended
+before the fault (end at one tag before 100 ms, the old strict check).
+
+## Loaded loop 2026-12-29 (013, 014, 015, 019 after the maxwait wake fix)
+
+See [Log](../log.md) 2026-12-29 "deflake loop" for the command, the load and the counts. 013
+Tardy (both) and 015 MessageCrosses run under the virtual clock now (exact tags); the loop
+covered the real-clock ones: 014 restarted in time and slow reaction elsewhere, 019 real-time
+stop, the four StopTagFollowsSourceProgress examples, 019 tardy (slow guarded pipeline, 100 ms
+latency).
+
+Loop without a test file: the Cucumber CLI on `./mill show features-<family>.test.runClasspath`
+(strip the `ref:<hash>:` prefixes, expand `$WORKSPACE`, `$MILL_OUT`, `$HOME`), several
+`file:LINE:LINE` targets per JVM, one JVM per iteration (every iteration a cold JVM). A test file
+in the repo would be picked up by other agents' `./mill __.test` in a shared worktree.
 
 ## Open (2026-12-08)
 

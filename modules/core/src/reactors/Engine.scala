@@ -51,6 +51,13 @@ trait Platform:
   /** How reaction bodies spend physical time (see [[BodyTime]]). */
   def bodyTime: BodyTime = BodyTime.Real
 
+  /** Runs `f` (it must not block) after `ns` of the platform's physical time. The engine wakes
+    * enclaves so at a `maxwait` expiry; a virtual clock of a test kit must see these waits.
+    * Default: [[Engine.watchdogTimer]], on the real clock.
+    */
+  def wakeAfter(ns: Long)(f: () => Unit): Unit =
+    val _ = Engine.watchdogTimer.schedule((() => f()): Runnable, ns, TimeUnit.NANOSECONDS)
+
 /** How a reaction body spends physical time: what [[View.physicalNow]] (LF `lf_time_physical`)
   * reads, and how long the driver waits after a body.
   */
@@ -117,7 +124,7 @@ object Engine:
       platform: Platform,
       link: Option[FederateLink] = None
   ):
-    private val coord = Coordinator(asm, cfg, link)
+    private val coord = Coordinator(asm, cfg, platform, link)
     val schedulers: Vector[Scheduler] = (0 until asm.enclaveCount).toVector
       .filter(i => link.forall(l => asm.federateOfEnclave(i) == l.me))
       .map(i => Scheduler(asm, cfg, platform, i, coord))
@@ -243,6 +250,7 @@ object Engine:
   private[reactors] final class Coordinator(
       asm: Assembly,
       cfg: RunConfig,
+      platform: Platform,
       val link: Option[FederateLink]
   ):
     private val n = asm.enclaveCount
@@ -316,11 +324,7 @@ object Engine:
         else
           if !maxwaitArmed(me).contains(t) then
             maxwaitArmed(me) = Some(t)
-            val _ = Engine.watchdogTimer.schedule(
-              (() => runs(me).wakeUnsafe()): Runnable,
-              at - now,
-              TimeUnit.NANOSECONDS
-            )
+            platform.wakeAfter(at - now)(() => runs(me).wakeUnsafe())
           false
       }
 
@@ -406,15 +410,13 @@ object Engine:
       if d == Duration.Forever || base > Long.MaxValue - d.toNanos then Long.MaxValue
       else base + d.toNanos
 
-    /** Wakes enclave `i` at physical time `at` (real clock), at most one pending wake each. */
+    /** Wakes enclave `i` at physical time `at` (the platform clock, [[Platform.wakeAfter]]), at
+      * most one pending wake each.
+      */
     private def arm(i: Int, at: Long, now: Long): Unit =
       if at != Long.MaxValue && !cfg.fast && armed.get(i).forall(a => at < a || a <= now) then
         armed(i) = at
-        val _ = watchdogTimer.schedule(
-          (() => runs.get(i).foreach(_.wakeUnsafe())): Runnable,
-          math.max(0L, at - now),
-          TimeUnit.NANOSECONDS
-        )
+        platform.wakeAfter(math.max(0L, at - now))(() => runs.get(i).foreach(_.wakeUnsafe()))
 
     /** Earliest tag at which each enclave may still send: a fixed point over upstream links.
       * `outputs`: on links and enclave connections, where a physical source counts from the least
@@ -2429,11 +2431,7 @@ object Engine:
         then true
         else
           if wait != Long.MaxValue then
-            val _ = watchdogTimer.schedule(
-              (() => wakeUnsafe()): Runnable,
-              math.max(0L, wait - now),
-              TimeUnit.NANOSECONDS
-            )
+            platform.wakeAfter(math.max(0L, wait - now))(() => wakeUnsafe())
           false
       }
 

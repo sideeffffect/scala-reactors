@@ -218,9 +218,10 @@ trait InterplaySteps extends FederationSteps:
     val began = System.nanoTime()
     try
       fedResults = how match
-        case "in memory" => limited(30)(family.runFederation(make(), c, transport()))
-        case "over TCP"  => limited(30)(family.runFederationTcp(make(), c, loopback(n)))
-        case other       => throw AssertionError(s"no transport $other")
+        case "in memory" =>
+          limited(30)(family.runFederation(make(), c, transport(), bodyTime = customBodyTime))
+        case "over TCP" => limited(30)(family.runFederationTcp(make(), c, loopback(n)))
+        case other      => throw AssertionError(s"no transport $other")
     catch case e: Exception => fedError = Some(e)
     fedElapsed = System.nanoTime() - began
 
@@ -353,6 +354,34 @@ trait InterplaySteps extends FederationSteps:
       }
       Steps.equal(tags.distinct.size, 1, s"final tags $tags")
       Steps.check(Ordering[Tag].lt(tags.head, Tag(d.toNanos, 0)), s"final tag ${tags.head}")
+  }
+
+  /** Body costs of the scenario: (federate, relative tag time, cost). */
+  private var fedCosts = Vector.empty[(String, Duration, Duration)]
+
+  Given("""the body of federate {string} at {duration} takes {int} ms""") {
+    (f: String, at: Duration, d: Int) =>
+      fedCosts = fedCosts :+ ((f, at, d.ms))
+      val costs = fedCosts
+      customBodyTime = BodyTime.Virtual((fqn, t) =>
+        costs
+          .collectFirst {
+            case (g, a, c) if fqn.startsWith(s"main.$g.") && t == Tag(a.toNanos, 0) => c
+          }
+          .getOrElse(Duration.Zero)
+      )
+  }
+
+  Then("""federates {string} and {string} end at {duration} microstep {int}""") {
+    (a: String, b: String, d: Duration, m: Int) =>
+      val _ = fedMerged
+      val asm = Assembly.of(federation())
+      val tags = Vector(a, b).map { n =>
+        val i = asm.federates.indexWhere(_.name == n)
+        Steps.check(i >= 0, s"no federate $n")
+        fedResults(i).finalTag
+      }
+      Steps.equal(tags, Vector.fill(2)(Tag(d.toNanos, m.toLong)), "final tags")
   }
 
   Then("""federates {string} and {string} end at one tag no later than {duration}""") {

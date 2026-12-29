@@ -107,7 +107,10 @@ expiry is still at (expiration, 0) when that tag is in the future.
 A start whose arming runs after its expiration (the loop lags) fires at once, on a handler
 thread, without the timer thread. So whether a real-time watchdog that is restarted every period
 expires early depends on the lag of the restarts; the real-time scenarios give the restarts
-190 ms of slack (200 ms watchdog, 10 ms period), also the one with the blocked timer thread.
+190 ms of slack (200 ms watchdog, 10 ms period), also the one with the blocked timer thread. The
+scenario "a watchdog restarted in time never expires" gives 980 ms (1000 ms watchdog, 20 ms
+period): with a 300 ms watchdog a loaded cold JVM fired it at 320 ms (1 of 50 loop runs,
+2026-12-29).
 
 The scenario "a slow reaction elsewhere delays the restart" forces that hang without a tight time
 margin: the body of a reaction at 50 ms takes 300 ms (a platform cost, `BodyTime.Virtual`), so the

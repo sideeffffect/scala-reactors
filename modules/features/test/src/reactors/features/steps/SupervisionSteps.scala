@@ -298,7 +298,8 @@ trait SupervisionSteps extends VirtualClockSteps:
   Given(
     """a sender enclave that sends only at 50 ms, in a body that takes {int} ms, and a receiver enclave with maxwait {duration}; the sink is supervised"""
   ) { (block: Int, mw: Duration) =>
-    programBodyTime = BodyTime.Virtual(Slow.cost(block.ms))
+    bodyCost = Slow.cost(block.ms)
+    programBodyTime = BodyTime.Virtual(bodyCost)
     program = Some(() => OnceHost(mw))
   }
 
@@ -488,6 +489,31 @@ trait SupervisionSteps extends VirtualClockSteps:
     )
     Steps.equal(run.valuesOf("main.r.k.out"), Vector.empty, "sink outputs")
     Steps.equal(faultsOf("main.r.log"), Vector.empty, "faults of the receiver")
+  }
+
+  Then("""the tardy fault of the sink is at {string}""") { (t: String) =>
+    val faults = faultsOf("main.r.log").flatMap(_._2)
+    Steps.equal(faults.collect { case f: Fault.Tardy => f.actual }, Vector(tag(t)), s"$faults")
+  }
+
+  Then(
+    """the messages of 50 ms and 100 ms reach the unsupervised sink late, at {string}, and no fault is raised"""
+  ) { (ts: String) =>
+    failure.foreach(e => throw AssertionError(s"the run failed: $e", e))
+    val late = ts.split(";").toVector.map(_.trim).filter(_.nonEmpty).map(tag)
+    val sent = run.valuesOf("main.s.out").map(_._1)
+    val got = run.valuesOf("main.r.k.out").map(_._1)
+    val clue = s"sent at $sent, sink got at $got"
+    // The i-th value the sink gets is the i-th sent (one connection, in order).
+    Steps.check(got.size <= sent.size, clue)
+    val pairs = sent.zip(got)
+    Steps.equal(
+      pairs.collect { case (s, g) if Ordering[Tag].lt(s, g) => (s, g) },
+      Vector(Tag(50000000L, 0), Tag(100000000L, 0)).zip(late),
+      s"late deliveries (intended, actual): $clue"
+    )
+    val faults = run.trace.flatMap(_.writes).filter(_._2.isInstanceOf[Fault])
+    Steps.equal(faults, Vector.empty, "fault writes in the trace")
   }
 
   Then("""the unsupervised sink counts every value it gets, in order, and nothing fails""") { () =>

@@ -74,9 +74,10 @@ Feature: Watchdogs
 
   @obligation:rule-failure.WatchdogExpires.1
   Scenario: rule WatchdogExpires — in real time a watchdog restarted in time never expires
-    # Physical by nature: each restart must take effect less than 300 - 20 = 280 ms late.
-    Given a watcher that restarts a 300 ms watchdog every 20 ms for 100 ticks
-    When the watchdog program runs in real time with timeout 400 ms
+    # Physical by nature: each restart must take effect less than 1000 - 20 = 980 ms late (a 300 ms
+    # watchdog left 280 ms: a loaded cold JVM fired it at 320 ms, 1 of 50 loop runs, 2026-12-29).
+    Given a watcher that restarts a 1000 ms watchdog every 20 ms for 100 ticks
+    When the watchdog program runs in real time with timeout 1100 ms
     Then the watchdog never fires
 
   @obligation:invariant.ExpiryAtLogicalExpiration

@@ -155,7 +155,9 @@ features-zio.test + crosscheck.test`.)
 
 - Fast-mode decentralized stop lands at the largest tag reached; a federate that finished the
   whole run before the stop query keeps its own final tag. Escalation/rejection federation tests
-  therefore run in real time.
+  therefore run in real time. This follows reactor-c (a stop reply is the current tag + 1
+  microstep; the RTI grants the largest): spec 019 rule `StopTagFollowsSourceProgress` (2026-12-29),
+  see [Skill: Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md).
 - Real-time watchdog of a reactor deleted soon after: before the loop claimed lagging expiries,
   whether it fired first depended on physical lag. Now the logical expiration decides; the
   real-time `WdNursery` test asserts the fast-mode tags exactly.

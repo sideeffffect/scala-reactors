@@ -235,6 +235,9 @@ object Runtime:
       catch case _: IllegalStateException => ()
     def submit(f: Long => Unit): Unit = fire(now.flatMap(t => IO(f(t))))
     def submitBlocking(f: Long => Unit): Unit = fire(now.flatMap(t => IO.blocking(f(t))))
+    // `IO.sleep`: under `TestControl` a maxwait wake follows the virtual clock.
+    override def wakeAfter(ns: Long)(f: () => Unit): Unit =
+      fire(IO.sleep(FiniteDuration(ns, TimeUnit.NANOSECONDS)) *> IO(f()))
 
   /** The loop of one enclave, as described in [[Engine]]. */
   private final class Driver(s: Scheduler, seen: Option[(Tag, Int, Any) => Unit]):

@@ -194,15 +194,17 @@ physical time, as in LF. Its tag does not. The scenarios for these cases use wid
 watchdog with 10 ms kicks), run under a virtual clock (a 25 ms body cost for a 10 ms deadline, an
 80 ms cost for a late message: a pure body cannot sleep, so a slow body is a cost of the test
 platform, `BodyTime.Virtual`). In the TardyMessageIsFault scenario the sender enclave sends only
-one message, at 50 ms, from a body that costs 300 ms on the real clock. So the message leaves at
-350 ms, after `maxwait` (20 ms) let the receiver enclave begin 50 ms at about 70 ms, unless the
-receiver lags 280 ms; it is delivered long before the last tag (1 s). The scenario checks both
-times (the sender's `physicalNow` at the end of the body and the receiver's physical time at
-50 ms), so a machine too loaded for the margin fails with that message. It runs in real time: the
-virtual clock of the tests does not see the maxwait wake, which `Engine.watchdogTimer` schedules
-on the real clock. An earlier version held the message with latches in the bodies; bodies are pure
-now (D6). A version that sent at every tick had the 0 ms and 100 ms messages late too under CPU
-load (two or three `Tardy` faults), 2 of 20 runs.
+one message, at 50 ms, from a body that costs 300 ms of virtual time. So the message leaves at
+350 ms, after `maxwait` (20 ms) let the receiver enclave begin 50 ms at 70 ms; the receiver is then
+at 300 ms and gets the message at (300 ms, 1), long before the last tag (1 s). The scenario checks
+both times (the sender's `physicalNow` at the end of the body and the receiver's physical time at
+50 ms) and the exact tag of the fault. The scenario for an unsupervised sink checks that the
+messages of 50 ms and 100 ms really come late, at (100 ms, 1) and (100 ms, 2), and that no fault is
+raised. Both run under the virtual clock: the engine schedules the maxwait wake through the
+platform (`Platform.wakeAfter`), so the virtual clock sees it. Earlier versions held the message
+with latches in the bodies, then ran on the real clock with a 280 ms margin; bodies are pure now
+(D6). A version that sent at every tick had the 0 ms and 100 ms messages late too under CPU load
+(two or three `Tardy` faults), 2 of 20 runs.
 
 ## Deviations from upstream
 

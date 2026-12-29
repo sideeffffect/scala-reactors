@@ -85,6 +85,11 @@ has the symptom and the fix.
   (about 1 in 10 runs); `evalOn` to a separate thread did not help. Fix: a dedicated
   `ScheduledExecutorService` (`Engine.watchdogTimer` in
   `modules/core/src/reactors/Engine.scala`). Cost: that timer follows the real clock under `TestControl`.
+  Since 2026-12-29 only real-time watchdogs (and the federate horizon republish) use it; maxwait
+  wakes go through `Platform.wakeAfter`, which the Typelevel runtime implements with `IO.sleep`
+  (so `TestControl` sees them) and the test `VirtualClock` with a timed queue. This is safe now:
+  bodies are pure and real-time enclave loops run on their own threads (`Runtime.onOwnThreads`),
+  so no body blocks the compute worker that holds the sleep.
 - **A blocking body also strands queued fibers:** a fiber woken from another thread can land in
   the local queue of a compute worker that then runs `Thread.sleep` in a reaction body; it runs
   only after the body (a federate missed a stop grant for 500 ms, Typelevel only, 1 in 13 runs
