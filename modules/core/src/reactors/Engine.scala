@@ -214,9 +214,10 @@ object Engine:
 
   /** Local coordinator of enclaves (a local RTI). An enclave may process tag `t` only when every
     * upstream enclave has completed `t` minus the connection delay, or cannot send anything before
-    * `t`. All methods are synchronized; tags `None` mean "none". Wakes run after the lock is
-    * released (a driver may resume inline in the waker) and never wake the caller: an enclave that
-    * woke itself on each turn busy-waited for its upstream.
+    * `t`. Kernel: mutable because the drivers of all enclaves (and transport threads) share it; all
+    * methods are synchronized and return immutable values. Tags `None` mean "none". Wakes run after
+    * the lock is released (a driver may resume inline in the waker) and never wake the caller: an
+    * enclave that woke itself on each turn busy-waited for its upstream.
     *
     * In a federate (`link` set) it runs only the enclaves of that federate. Links from other
     * federates are inputs whose status comes in frames: `known(e)` is the tag below which no more
@@ -1095,6 +1096,7 @@ object Engine:
             val handle = new PhysicalHandle[Any]:
               def schedule(v: Any, extra: Duration): Unit =
                 platform.submit(now => enqueuePhysical(a.asInstanceOf[Action[Any]], v, extra, now))
+              def startTime: Long = Scheduler.this.startTime
             sourceStops(a) = src.asInstanceOf[Source[Any]].start(handle)
           }
       }

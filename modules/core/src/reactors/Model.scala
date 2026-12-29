@@ -656,6 +656,20 @@ enum LfExtra:
   )
   case Preamble(code: String)
 
+  /** LF `[reset] state name: typeName = initSource` (in `mode`, if any). */
+  case State(
+      mode: Option[Mode[?]],
+      name: String,
+      typeName: String,
+      initSource: String,
+      reset: Boolean
+  )
+
+  /** LF source of a field of an element of this reactor that has no field for it: the argument
+    * `arg:p` of a child (a [[Child]] value), the `width` of a bank, the `timeout` of a watchdog.
+    */
+  case Source(element: AnyRef, field: String, source: String)
+
 final case class ReactorError(msg: String) extends RuntimeException(msg)
 
 /** A reactor definition: an immutable value whose members list its elements. Override the members

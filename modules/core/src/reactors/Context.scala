@@ -105,6 +105,11 @@ trait PhysicalHandle[T]:
   /** Schedules at current physical time + min_delay + extra. Does not block. */
   def schedule(v: T, extra: Duration = Duration.Zero): Unit
 
+  /** Start time of the run (ns since the epoch), known when the source starts: a source may time
+    * its events from it (LF `lf_time_start()`).
+    */
+  def startTime: Long
+
 /** Where the events of a physical action come from, as data. The engine calls `start` with a handle
   * for the action when its reactor starts (at the start of the run, or at its creation by a
   * mutation); `start` returns the function that stops the source, which the engine calls at the end

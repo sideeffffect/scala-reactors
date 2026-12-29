@@ -171,7 +171,9 @@ object Runtime:
     val rti = Rti(asm, transport, startDelay, () => finished.succeed(()))
     (rti, finished.peek)
 
-  /** The loop of one enclave, as described in [[Engine]]. */
+  /** The loop of one enclave, as described in [[Engine]]. Its `var`s are loop variables of one
+    * fiber-free driver thread (zio-blocks `Async` has no `IO` loop combinators); nothing escapes.
+    */
   private final class Driver(s: Scheduler):
 
     def loop: Async[RunResult] = Async.async {

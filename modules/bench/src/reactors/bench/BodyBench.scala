@@ -20,6 +20,8 @@ import scala.concurrent.ExecutionContext
 @Fork(2)
 class BodyBench:
 
+  // JMH sets `@Param` fields after construction, so they must be `var`s; `n` is the side effect
+  // that the measured body performs.
   @Param(Array("100000"))
   var bodies: Int = scala.compiletime.uninitialized
 

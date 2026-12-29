@@ -648,7 +648,8 @@ object Assembly:
           val _ = known(s) && known(d)
           edgeId
         else
-          if !srcOk then errors += s"connection in $owner: $owner.$s cannot be a source here"
+          if !srcOk then
+            errors += s"connection in $owner: ${pathOf(so.get)}.$s cannot be a source here"
           if !dstOk then
             errors += s"connection in $owner: ${pathOf(dob.get)}.$d cannot be a destination here"
           if srcOk && dstOk then

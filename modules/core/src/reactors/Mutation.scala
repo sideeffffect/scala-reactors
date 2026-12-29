@@ -278,7 +278,10 @@ private[reactors] object Restructure:
         inst(st, owner).children.find(c =>
           (c.definition eq r) && c.placement.bankIndex.isEmpty
         ) match
-          case None    => Left(s"$r is not a child of $owner outside a bank")
+          case None =>
+            // Name the instance by its path when it is in the program (feature 012).
+            val where = cur.findDefinition(r).fold(r.toString)(i => cur.instances(i).fqn)
+            Left(s"$where is not a child of $owner outside a bank")
           case Some(c) =>
             val sub = c.all
             sub.find(_.isEnclave) match

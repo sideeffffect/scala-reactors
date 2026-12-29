@@ -157,9 +157,9 @@ object Runtime:
 
   /** Runs an enclave's loop on its own thread when bodies take real time, as reactor-c runs
     * reactions on its worker threads; the other `workers - 1` are the helpers of the driver's
-    * [[LevelPool]]. A body may block (`sleep`, I/O); on a compute worker it would hold the fibers
-    * queued there (a federate missed a stop grant for its peer's 500 ms `sleep`). Unlike
-    * `IO.blocking` per body, this costs no thread hand-off per reaction. `BodyTime.Virtual`
+    * [[LevelPool]]. A body may block (`Thread.sleep`, I/O); on a compute worker it would hold the
+    * fibers queued there (a federate missed a stop grant for its peer's 500 ms blocking body).
+    * Unlike `IO.blocking` per body, this costs no thread hand-off per reaction. `BodyTime.Virtual`
     * (`TestControl`) stays on the compute pool.
     */
   private def onOwnThreads[A](s: Scheduler)(io: IO[A]): IO[A] =
@@ -179,6 +179,7 @@ object Runtime:
     t.setDaemon(true)
     t
 
+  // Counter for unique thread names only; threads of several runs may start at once.
   private val threadIds = AtomicLong()
 
   /** Background work through the run's `Dispatcher`. After the run it is released; work submitted

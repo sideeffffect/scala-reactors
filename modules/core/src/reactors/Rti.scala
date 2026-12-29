@@ -5,8 +5,9 @@ import scala.collection.mutable
 /** Runtime infrastructure of a federation (reactor-c `rti_common.c`). In both coordinations it
   * fixes the start time and runs stop consensus. In centralized coordination it also forwards every
   * link frame and grants tag advances: `TAG(g)` when no upstream federate can still send a message
-  * with a tag ≤ g, `PTAG(g)` when none can send one below g (zero-delay cycles). All state is
-  * guarded by this object's lock; frames arrive on transport threads.
+  * with a tag ≤ g, `PTAG(g)` when none can send one below g (zero-delay cycles). Kernel: its state
+  * is mutable because frames arrive on transport threads; all of it is guarded by this object's
+  * lock, and only frames (immutable values) leave it.
   *
   * @param startDelay
   *   start time = latest clock reading of all federates + this delay (LF: about 1 s).
