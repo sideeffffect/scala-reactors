@@ -1174,3 +1174,8 @@
 
 ## [2026-12-29] lint | publishing
 - `python3 scripts/wiki-lint.py`. Heuristic: grep of wiki/ for `publish`: build-tool-decision now links the new article; no contradictions.
+
+## [2026-12-29] lint | monitor review of PR #10, #11, #12 (e51f844..6f08606)
+- `python3 scripts/wiki-lint.py` (69 articles, 0 errors); every article has a `> Raw:` line; path and `./mill <module>` checks: only the known relative `lf/...` and C-source false positives (line numbers moved).
+- Heuristic: the 4 new articles each have inbound links and an index row; the new raw file has its metadata header and is cited. Old side-effect DSL sketches remain only in design-record articles, which now say "superseded 2026-12-29"; other `reaction(...)` hits are LF syntax. No contradictions found.
+- Open: [Tpolecat Scalac Options](scala/tpolecat-scalac-options.md) has `Raw: none` although its sources are public code (sbt-tpolecat `TpolecatPlugin`, scalac-options v0.1.11); AGENTS rule 4 wants them in `raw/` first.
