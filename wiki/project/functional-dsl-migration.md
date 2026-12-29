@@ -316,12 +316,21 @@ body. Where it is given:
   - The thread that drives a physical action learns "handled" from the driver's **watch** of
     port writes, not from the body: `Family.startSync(main, cfg, watch)`, on runtime-typelevel
     `Runtime.start(main, cfg, bodyTime, watch)` (new, same contract as runtime-zio's `Watch`).
-  - Jitter is a random **cost**: `DeterminismSteps.jitter()` gives a `BodyTime.Virtual` where a
-    quarter of the (fqn, tag) pairs, hashed with a seed new per run, take up to 200 µs. In
-    typelevel a level with costs runs one fiber per reaction (`parTraverseN`), so bodies end in a
-    random order; in zio the level runs on `LevelPool` and then waits its longest cost. `RNode`
-    has no `delay` parameter any more. The `LevelPool` helper path itself is covered by
-    `LevelPoolSuite`.
+  - Jitter is a real **pre-body park** of the kernel: `DeterminismSteps.jitter()` gives a
+    `BodyTime.Jitter(park)` where a quarter of the (fqn, tag) pairs, hashed with a seed new per
+    run, park the worker for up to 200 µs of real time. `Scheduler.runOne`
+    (`modules/core/src/reactors/Engine.scala`) parks before the body, outside the owner's lock,
+    also in fast mode; the body's physical time starts after the park. `Jitter` counts as real
+    bodies (`Scheduler.realBodies`), so both families run the level on `LevelPool` workers (and
+    typelevel on the enclave's own thread): parallel bodies start, overlap and end in a random
+    order, as `RNet(spec, delay = realDelay)` did on origin/main. `RNode` has no `delay`
+    parameter any more; the bodies stay pure.
+  - Dead end (review round 4, 2026-12-29): a first version used a random `BodyTime.Virtual`
+    cost. That does **not** perturb the interleaving. The cost is waited only after the body;
+    typelevel then skips `LevelPool` (`realBodies` is false) and runs `parTraverseN`, body first;
+    zio runs the level and sleeps once for its longest cost. So WorkerCountIrrelevant and
+    RepeatedRunsAgree were weaker than on origin/main. Use `BodyTime.Jitter` for real races,
+    `BodyTime.Virtual` only for modelled execution time.
   - Gotcha (fixed 2026-12-29): the virtual clock of the tests (both families) did **not** see
     the maxwait wake: the engine scheduled it on `Engine.watchdogTimer`, a real-clock thread, so
     under `VirtualClock` or `TestControl` an enclave with maxwait started its tag only when

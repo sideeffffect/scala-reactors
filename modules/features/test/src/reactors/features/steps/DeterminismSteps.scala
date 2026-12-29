@@ -24,13 +24,14 @@ object DeterminismSteps:
     */
   def flatNets(n: Int): Gen[NetSpec] = Gen.resize(n, genNet(maxNodes = n, nested = false))
 
-  /** Random body costs, new for each call: a quarter of the bodies (by fqn and tag) take up to 200
-    * µs, which the driver waits on the real clock after the body (`BodyTime.Virtual`), so parallel
-    * bodies end in a random order. The bodies stay pure.
+  /** Random real delays, new for each call (a fresh seed): before a quarter of the bodies (by fqn
+    * and tag) the worker parks for up to 200 µs of real time (`BodyTime.Jitter`), so parallel
+    * bodies of a level start, overlap and end in a random order on the real workers. The bodies
+    * stay pure.
     */
   def jitter(): BodyTime =
     val seed = ThreadLocalRandom.current().nextLong()
-    BodyTime.Virtual { (fqn, tag) =>
+    BodyTime.Jitter { (fqn, tag) =>
       val h = (seed, fqn, tag).##
       if (h & 3) == 0 then Duration.nanos(((h >>> 2) % 200000).toLong) else Duration.Zero
     }
@@ -257,7 +258,7 @@ trait DeterminismSteps extends World:
   }
 
   Then(
-    """for any network of up to 30 nodes and 1 to 8 workers, with random body costs, the observation equals that of one worker"""
+    """for any network of up to 30 nodes and 1 to 8 workers, with random real body delays, the observation equals that of one worker"""
   ) { () =>
     check(
       "WorkerCountIrrelevant",
@@ -323,7 +324,7 @@ trait DeterminismSteps extends World:
   }
 
   Then(
-    """for any network of up to {int} nodes with each node in its own enclave, 1 to 4 workers and random body costs, every node fires as in the reference simulator"""
+    """for any network of up to {int} nodes with each node in its own enclave, 1 to 4 workers and random real body delays, every node fires as in the reference simulator"""
   ) { (n: Int) =>
     check(
       "PlacementIrrelevant(enclaves)",

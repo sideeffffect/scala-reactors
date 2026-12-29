@@ -74,6 +74,13 @@ enum BodyTime:
     */
   case Virtual(cost: (String, Tag) => Duration = (_, _) => Duration.Zero)
 
+  /** The system clock, as [[Real]], with a real park of `park(fqn, tag)` (tag relative to the start
+    * time) on the worker before each body, also in fast mode. A test kit perturbs so in which order
+    * parallel bodies of a level start and end on the real workers. Not a cost of the body: the body
+    * stays pure and its physical time starts after the park.
+    */
+  case Jitter(park: (String, Tag) => Duration)
+
 /** The effect-free reactor engine: event queue, levels, modes, watchdogs, enclave coordination.
   * Effect-system modules (`runtime-typelevel`, `runtime-zio`) drive it: they read the clock, wait,
   * run a level's reactions (maybe in parallel) and expose start, stop and schedule.
@@ -1473,8 +1480,8 @@ object Engine:
       private def no(what: String): Nothing =
         throw ReactorError(s"watchdog ${asm.fqn(w)} handler cannot $what")
       def physicalNow: Long = platform.bodyTime match
-        case BodyTime.Real       => wallNanos()
         case BodyTime.Virtual(_) => physicalTime
+        case _                   => wallNanos()
       def deadlineMissed: Boolean = false
       def apply[T](p: Port[T]): Option[T] = no(s"read $p")
       def apply[T](a: Action[T]): Option[T] = no(s"read $a")
@@ -1543,8 +1550,8 @@ object Engine:
       private val nano0 = System.nanoTime()
 
       def physicalNow: Long = platform.bodyTime match
-        case BodyTime.Real       => physicalTime + (System.nanoTime() - nano0)
         case BodyTime.Virtual(_) => physicalTime + buf.cost
+        case _                   => physicalTime + (System.nanoTime() - nano0)
 
       def deadlineMissed: Boolean =
         deadlineOf(r).exists(d => physicalNow > current.time + d.toNanos)
@@ -1665,11 +1672,21 @@ object Engine:
         rid -> Buffer.failed(Fault.DeadlineMissed(owner.fqn, ri.fqn))
       else
         val buf = Buffer()
-        platform.bodyTime match
+        // Kernel side effect: BodyTime.Jitter parks this worker thread (outside the owner's lock)
+        // before the body, so parallel bodies start in a random order. The body stays pure.
+        val parked = platform.bodyTime match
           case BodyTime.Virtual(cost) =>
             buf.cost = cost(ri.fqn, current.relativeTo(startTime)).max(Duration.Zero).toNanos
-          case BodyTime.Real => ()
-        val ctx = Ctx(ri, buf, now)
+            0L
+          case BodyTime.Jitter(park) =>
+            val ns = park(ri.fqn, current.relativeTo(startTime)).toNanos
+            if ns <= 0 then 0L
+            else
+              val t0 = System.nanoTime()
+              java.util.concurrent.locks.LockSupport.parkNanos(ns)
+              System.nanoTime() - t0
+          case BodyTime.Real => 0L
+        val ctx = Ctx(ri, buf, now + parked)
         val tardyIn =
           (ri.readPorts -- ri.writePorts).flatMap(p => intended(p).filter(_._1 == epoch))
         val body0 = r.deadline match
@@ -2523,8 +2540,12 @@ object Engine:
     /** Fast mode: no waiting for physical time. */
     def fast: Boolean = cfg.fast
 
-    /** Reaction bodies take real time (their run time on the calling thread counts). */
-    def realBodies: Boolean = platform.bodyTime == BodyTime.Real
+    /** Reaction bodies take real time (their run time on the calling thread counts):
+      * [[BodyTime.Real]] and [[BodyTime.Jitter]].
+      */
+    def realBodies: Boolean = platform.bodyTime match
+      case BodyTime.Virtual(_) => false
+      case _                   => true
 
     /** Ends the run at `t` after its last tag was processed. */
     def finishRun(t: Tag): RunResult =

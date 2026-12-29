@@ -1154,3 +1154,10 @@
 
 ## [2026-12-29] lint | integrate round 3 (generator, scenarios 013-019, wiki)
 - Integrated the three fix reports. Checks: `./mill __.reformat`; `./mill __.checkFormat && ./mill __.test` (pipefail) green at load average 4.5 to 8; `allium check` specs 019 and 023: no findings; `python3 scripts/wiki-lint.py` clean. Heuristic: [Feature Interplay](project/feature-interplay.md) stop gotcha now names rule `StopTagFollowsSourceProgress` and the reactor-c reason.
+
+## [2026-12-29] learn | determinism jitter: real pre-body park (`BodyTime.Jitter`)
+- Review finding: WorkerCountIrrelevant and RepeatedRunsAgree (029) were weaker than on origin/main. A random `BodyTime.Virtual` cost is waited only after the body; typelevel then skips `LevelPool` and runs `parTraverseN`, zio sleeps once for the level's longest cost. So the interleaving of parallel bodies was not perturbed.
+- Fix: new `BodyTime.Jitter(park)` (`modules/core/src/reactors/Engine.scala`). `Scheduler.runOne` parks the worker for `park(fqn, tag)` before the body, outside the owner's lock, also in fast mode; it counts as real bodies, so both families use `LevelPool`. `DeterminismSteps.jitter()` uses it (a quarter of the bodies, up to 200 µs, fresh seed per run), as `realDelay` did on origin/main. Spec 029 unchanged (`body_delays` stays abstract); doc 029 rows and feature texts say "random real body delays" again. See [Migration Guide](project/functional-dsl-migration.md), [Functional DSL and Model](project/functional-dsl-proposal.md).
+
+## [2026-12-29] lint | determinism jitter
+- `python3 scripts/wiki-lint.py` (67 articles, 0 errors). Heuristic: grep of wiki/, docs/ and specs/ for `jitter()`, `random cost`, `random body cost`, `realDelay`: the migration guide, the proposal (029 row, D6) and the index row now name `BodyTime.Jitter`; the old "random cost" claim stays only as the recorded dead end.

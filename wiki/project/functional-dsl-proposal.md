@@ -339,7 +339,7 @@ integrated; the three articles above describe the new DSL. What changed in the f
   real-thread stop scenario learns "handled" from the driver's watch), 009 (shared counter →
   trace order), 013 and 015 (latches → a sender body cost with both physical times checked, under
   the virtual clock since it sees maxwait wakes, `Platform.wakeAfter`), 014 (latch → a 300 ms cost of the reaction elsewhere), 016 and 017 (shared
-  counter → trace order), 019 (latches → a 400 ms sender cost), 029 (parked bodies → random body costs),
+  counter → trace order), 019 (latches → a 400 ms sender cost), 029 (parked bodies → a real park of the kernel before the body, `BodyTime.Jitter`),
   022, 023, 024, 025, 026, 033 (LF bodies rewritten as pure lambdas, D3), 028 (conformance
   programs regenerated).
 
@@ -361,7 +361,7 @@ leaves the examples that use it. Step definitions in
 | D4b | Inheritance of state | Bounds intersect; no projection code |
 | D4c | Type parameter `Reactor[S]` instead of the member | Rejected 2026-12-22: it needs a concrete `S` in the final class, so only a nominal state; owner keeps the member and the `Selectable` record |
 | D5 | Typed effects | Run-time check now; a typed layer later |
-| D6 | Escape hatch | None: everything pure; physical sources are data; `sleep` dropped. Implemented: execution time is a platform cost `BodyTime.Virtual` (by fqn, also for watchdog handlers), waited by the driver on the real or virtual clock; LF `@wcet`. No exception left in tests (2026-12-29): orderings that latches forced come from costs, jitter is a random cost, and a test thread that follows a run uses the driver's `watch` |
+| D6 | Escape hatch | None: everything pure; physical sources are data; `sleep` dropped. Implemented: execution time is a platform cost `BodyTime.Virtual` (by fqn, also for watchdog handlers), waited by the driver on the real or virtual clock; LF `@wcet`. No exception left in tests (2026-12-29): orderings that latches forced come from costs, jitter is a seeded real park of the kernel before the body (`BodyTime.Jitter`), and a test thread that follows a run uses the driver's `watch` |
 | D7 | Body result | `(S, Effects)` pair |
 | D8 | Migration | One big change |
 | D9 | Kernel | Header comment per mutable class; no mutable type in the public API |

@@ -63,8 +63,8 @@ Feature: Determinism
     Then for any network of up to 30 nodes, three runs with 4 workers give one observation, and three runs with 1 worker give one raw trace
 
   @obligation:invariant.WorkerCountIrrelevant
-  Scenario: invariant WorkerCountIrrelevant — real workers with random body costs give the observation of one worker
-    Then for any network of up to 30 nodes and 1 to 8 workers, with random body costs, the observation equals that of one worker
+  Scenario: invariant WorkerCountIrrelevant — real workers with random body delays give the observation of one worker
+    Then for any network of up to 30 nodes and 1 to 8 workers, with random real body delays, the observation equals that of one worker
 
   @obligation:invariant.ScheduleAndBodyDelaysIrrelevant
   Scenario: invariant ScheduleAndBodyDelaysIrrelevant — the schedule seed and the body durations do not change the observation
@@ -85,7 +85,7 @@ Feature: Determinism
 
   @obligation:invariant.PlacementIrrelevant
   Scenario: invariant PlacementIrrelevant — an enclave per node gives the trace of one program
-    Then for any network of up to 12 nodes with each node in its own enclave, 1 to 4 workers and random body costs, every node fires as in the reference simulator
+    Then for any network of up to 12 nodes with each node in its own enclave, 1 to 4 workers and random real body delays, every node fires as in the reference simulator
 
   @obligation:invariant.PlacementIrrelevant
   Scenario: invariant PlacementIrrelevant — two messages of one link that land on one tag (after > 0 drops the microstep) pile up as in one program
