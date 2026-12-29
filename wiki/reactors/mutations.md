@@ -175,8 +175,9 @@ Code: `modules/core/src/reactors/DynamicBank.scala` (`DynamicBank`, `Responder`,
 
 ## LF syntax and examples
 
-- `mutation(triggers) -> effects {= v => ... =}` in a `target Scala` file. The code is a
-  `View => Mutation[?]` lambda, like a `@pure` body.
+- `mutation(triggers) -> effects {= (s, v) => ... =}` in a `target Scala` file. The code is a
+  `(S, View) => (S, Mutation[?])` lambda, like a reaction body; created reactors are kept in the
+  state from `m.value`.
 - `modules/examples-common/lf/Sieve.lf` (Savina Sieve) and `ActorCreation.lf` (Savina
   fork-join create: one actor per tick that answers at startup and is deleted at the next tick).
   Feature 027 (`features/027-examples/`) checks their outputs and the Scala → LF round trip;

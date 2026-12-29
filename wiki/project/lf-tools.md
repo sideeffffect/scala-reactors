@@ -116,12 +116,23 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - `target Scala`; other targets are **rejected** (owner decision).
 - Types and target code are Scala. Parameters become `val` constructor parameters.
   `time` maps to `Duration`; time literals map to `100.ms`, `1.sec`.
-- Reaction bodies are imperative Scala with helpers `tag`, `startTime`, `elapsed`,
-  `requestStop()`, `setMode(m)`; ports use `x.get`, `y.set(v)`; state uses `n.get`, `n.set(v)`.
-- `@pure` on a reaction makes the body a pure function `View => Effects`.
-- Declarations use named builders (`outputNamed[Int]("y", "Int")`) that keep the LF name and
-  type text, and `lfSource(...)` records LF expressions (parameter references, widths, delays),
-  so the exporter can reproduce the LF.
+- Reaction bodies are **pure lambdas** `(s, v) => (newState, effects)` (functional DSL,
+  2026-12-29): `s` is the state record (`s.n`, `s.withN(x)`), `v` the `View` (`v.get(in)`,
+  `v(in)`, `v.present(p)`, `v.elapsed`); effects are values (`out := x`, `a.scheduled(x, d)`,
+  `w.started()`, `M.reset.effect`, `Effects.stop`, `Effects.when(c)(e)`, `e1 ++ e2`). An unused
+  parameter is `_` (`-Wunused:all`). A child port is `c.reactor.p` (bank: `b(i).p`). A mutation
+  body returns `(newState, Mutation[...])`. A body cannot read its own writes. `@pure` is no
+  longer needed (every body is pure) and the generator ignores it.
+- Generated code: per LF class `X`, `object X { type Shape[S] = Rec { val n: Int; def withN(v:
+  Int): S }; trait Body { type S <: X.Shape[S] ... } }`; elements are `val`s built with
+  `reactors.Input.named`, `reactors.Timer.named`, ... and listed in overridden members
+  (`override def reactions = super.reactions ++ Vector(...)`); `initial` is
+  `reactors.Rec.of[S](n = (0: Int), ...)` over the whole inheritance chain. Bodies are
+  `reactors.Body.Pure[S]({code}, "raw LF text")`. Export metadata (LF expressions of parameters,
+  widths, delays, state declarations) is `lfSources` maps and `lfExtras`
+  (`LfExtra.Param/State/Source/Method/Preamble`), so the exporter can reproduce the LF.
+- `LfExporter.body` keeps the code text as written: a lambda head may follow `{=` on the first
+  line, so moving the text to a new line (the old trick) breaks `Code.normalize` equality.
 - **Classes as traits** (2026-12-02): each LF class `X` becomes `class X(all params) extends
   Reactor, X.Body` plus `object X { trait Body extends Reactor, <bases>.Body }`. The trait holds
   the members; own parameters are abstract `val`s in the trait. So LF inheritance, including

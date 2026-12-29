@@ -16,7 +16,8 @@ has the symptom and the fix.
   `'{ ValName(${Expr(name)}) }`.
 - **Type name as text** (`TypeName[T]`): `TypeRepr.of[T].show(using Printer.TypeReprShortCode)`.
 - **Source text of an argument** (`SourceText.of`): `arg.asTerm.pos.sourceCode`.
-  - A context-function argument (`ReactionContext ?=> Unit`) arrives as a closure
+  - A context-function argument (`ReactionContext ?=> Unit`, the imperative body form removed
+    2026-12-29) arrives as a closure
     (`Block(List(DefDef(...)), Closure)`); take the position of the `DefDef` right-hand side, or
     the text is empty.
   - Pass the context function with its type: `SourceText.of[ReactionContext ?=> Unit](body)`.
@@ -170,6 +171,10 @@ has the symptom and the fix.
   registers `receive` with a transport needs `(receive(_, _): @unchecked)`.
 - `type S <: Rec { val n: Int; def withN(v: Int): S }` (self reference in the bound of an abstract
   type member) compiles under `-Werror`; an alias `type Shape[S] = Rec {...}` helps reuse.
+- Cucumber glue classes fail `-Wsafe-init` ("Could not verify that the method argument is
+  transitively initialized"): `When(...) { ... }` in the constructor passes a closure over a
+  partly built `this`. Silence exactly that message per test module (`-Wconf:msg=...:s`); every
+  module with a glue class needs it (`features-*` and `crosscheck`).
 
 ## See Also
 

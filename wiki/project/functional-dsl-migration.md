@@ -5,10 +5,9 @@
 
 ## Overview
 
-Status: **`core` migrated (2026-12-29).** `./mill core.compile` and `./mill core.test` pass;
-the runtimes compile. The other modules (`lf`, `lfs-*`, `examples-*`, `features`, `crosscheck`,
-`bench`, `literature-*`) still use the old API and do not compile yet. This guide is the recipe
-for them.
+Status: **every module migrated (2026-12-29).** `./mill __.checkFormat` and `./mill __.test`
+pass (both feature families 33/33 features, `crosscheck`, `literature-zio`, coverage gate). This
+guide is the recipe that the migration followed and the reference for the old-to-new mapping.
 
 The old DSL registered declarations by side effect (`reaction(...)`, `input[T]`, `state(...)`,
 `child(...)`, `connect(...)` in the class body). The new DSL follows the AGENTS rule "functional
@@ -21,8 +20,13 @@ core, no magic":
 - Elaboration (`modules/core/src/reactors/Instance.scala`, `Elaborate`) turns the
   definition tree into an immutable `Instance`
   tree. Instances are identified by `Path`. Mutations and supervision change the `Instance` tree.
-- Mutable state is only in kernels with a header comment: `Engine` (`Program`, `Scheduler`,
-  `Buffer`), `StructureLog`, `LevelPool`, `FederateLink`, `Rti`, `InMemoryTransport`.
+- Mutable state is only in kernels with a header comment: `Engine` (`Program`, `Coordinator`,
+  `Scheduler`, `Buffer`), `StructureLog`, `LevelPool`, `FederateLink`, `Rti`,
+  `InMemoryTransport`, and the local Kahn queues of `Dag`. Outside `core`, the remaining `var`s
+  and builders are local to one tool run or driver loop and say why in a comment (LF parser
+  `Cursor`, `Elaborator`, `ScalaGenerator.Gen`, `LfProgram`, `SupervisionLf`, the zio `Driver`,
+  JMH `@Param` fields). Public APIs expose no mutable type (except `Codec.encode: Array[Byte]`,
+  fresh wire bytes).
 
 ```mermaid
 flowchart LR
@@ -133,7 +137,9 @@ val b = Bank(3)(i => Worker(i))                  // b(i), b.ports(_.out), interl
 A physical source is data: the engine calls `start` with a `PhysicalHandle` when the reactor
 starts (run start or creation by a mutation) and calls the returned stop function at the end of
 the run or on deletion. Outside code can still push events with `Program.schedule(a, v, extra,
-now)`.
+now)`. `PhysicalHandle.startTime` (ns since the epoch) is the run's start time, for a source that
+times its events from it (LF `lf_time_start()`; added 2026-12-29 for the car brake pedal of
+`literature-zio`).
 
 ### Modes
 
@@ -254,6 +260,38 @@ cost function.
   from outside: write what a test must see to an output port.
 - Drive physical actions: a `Source` on the action, or `Program.schedule` from the test.
 
+## Lessons from the feature steps (M–Z, 2026-12-29)
+
+Found while migrating `modules/features/test/src` files M–Z (modes, mutations, physical actions,
+precedence, reactions, supervision, timers, watchdogs, warnings):
+
+- **A body does not see its own writes.** `v.get(out)` on an effect returns the value of an
+  earlier reaction at this tag. LF "write, then read back" becomes two reactions (feature 002,
+  `ReactionSteps.Reads`).
+- **A physical schedule from a body is at the body's end.** `a.scheduled(v)` is applied when the
+  body returns: `physicalNow` = start + cost. "Sleep, schedule, sleep" becomes a reaction with
+  cost d1 that schedules, then a second reaction with cost d2 (feature 007,
+  `PhysicalActionSteps.PhysicalProbe`). Cost by fqn: `VirtualClockSteps.bodyCost`, passed as
+  `Family.runVirtual(..., cost = ...)`.
+- **"Cannot write another reactor's state" is a compile-time fact.** Test it with
+  `scala.compiletime.testing.typeChecks` on a stateful parent (a positive control that returns
+  its own `s`, and a body that returns `c.reactor.initial`). A `Stateless` parent is no test:
+  its `S = Rec` accepts any child state.
+- **Per-mode state with dynamic modes**: one field `counts: Map[String, Int]` and
+  `Mode.named[S](name, initial, onReset)` per mode (`ModeSteps.ModeProbe`). A reactor nested in a
+  mode resets through `Reactor.onReset` (`ModeUpstream.Counter`).
+- **Mutation properties on the tree**: change an `Instance` directly (`Elaborate.tree` for a new
+  child, `copy(connections = ...)`), then compare `Assembly.reassemble(cur, root, Set(Path.main))`
+  with a checked `Assembly.ofInstance(root)` (`MutationSteps`, "reassembly equals a full
+  assembly"). A rejected change keeps the old tree: no undo code.
+- **Owner of a reaction**: `ReactionInfo.owner` (reactor id) and `asm.reactors(id)` (a `Path`);
+  `ReactionInfo.fqn` and `ReactionInfo.index` (0-based) replace `reaction.fqn` and
+  `reaction.index`. Owner of a mode: `asm.ownerOf(mode)`.
+- **Name clash**: a local `class Source` shadows `reactors.Source`; create it with `new`.
+- **Core fix**: a rejected `Mutation.delete` names the instance by its path
+  (`main.h.w is not a child of main outside a bank`), as feature 012 expects; it printed the
+  class name.
+
 ## Verification done (2026-12-29)
 
 - `./mill core.compile`, `./mill core.test` (LevelPoolSuite, 7 tests), `./mill core.checkFormat`,
@@ -265,10 +303,22 @@ cost function.
   and with a 1 s deadline; modes (reset with `onReset`, history), banks with a multiport,
   centralized and decentralized (real time) federations, and the cross-federate mutation
   rejection behave as specified.
-- Not yet verified: the Gherkin scenarios themselves (module `features` does not compile).
-  One open point: `FedPrograms.Loop(Decentralized, maxwait = Some(1.ms))` in fast mode did not
-  end within 60 s in a smoke run; the scenarios run that loop in real time, where it works. Check
-  whether the old engine ended in that configuration.
+- Integration (2026-12-29): `./mill __.reformat`, `./mill __.checkFormat`, `./mill __.test` all
+  green: `features-typelevel` and `features-zio` 33/33 features, `crosscheck` 2/2,
+  `literature-zio` 56 tests, `CoverageGateSuite`, `ObligationTagLintSuite`. Lessons:
+  - `-Wsafe-init` rejects every Cucumber glue class (the DSL registers step closures in the
+    constructor): `build.mill` silences that one message with
+    `-Wconf:msg=Could not verify that the method argument is transitively initialized:s` in
+    `FeaturesModule.test` and in `crosscheck.test` (whose `CrossGlue` is a glue class too).
+  - The LF exporter can no longer read state declarations from a `Rec`; LF programs keep them in
+    `LfExtra.State` (and the LF text of expressions in `LfExtra.Source`).
+  - Core message fix: "cannot be a source here" names the port by its owner's path
+    (`main.s.in`), as the destination message does (feature 003).
+  - 019 `UnhandledFederateFaultStopsFederation` failed about 1 run in 20 in fast mode (1 in 100
+    before the migration): a race in the test, not the engine. See
+    [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md).
+- Open point: `FedPrograms.Loop(Decentralized, maxwait = Some(1.ms))` in fast mode did not end
+  within 60 s in a smoke run; the scenarios run that loop in real time, where it works.
 
 ## See Also
 

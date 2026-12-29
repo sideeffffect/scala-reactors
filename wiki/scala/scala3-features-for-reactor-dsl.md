@@ -9,7 +9,9 @@ Scala 3 has features that map well onto LF concepts: **opaque types** for `Tag`,
 `Duration` (zero cost); **match types + `Tuple.Map`** to turn a tuple of declared ports into a
 tuple of typed handles; **named tuples** (stable since 3.7) for readable handle access;
 **context functions** (`ReactionContext ?=> ...`) for implicit access to the current tag inside a
-reaction body; **capture checking** (experimental) to stop a reaction from leaking a write handle
+reaction body (the project used them for imperative bodies until 2026-12-29; bodies are now pure
+functions `(S, View) => (S, Effects)`, see
+[Functional DSL and Model](../project/functional-dsl-proposal.md)); **capture checking** (experimental) to stop a reaction from leaking a write handle
 outside its invocation; **inline/macros** to inspect reaction bodies at compile time. The handle
 encoding and the capture-checking leak test were compiled with Scala 3.10.1 and the project's
 flags (`-Wunused:all -Werror`).

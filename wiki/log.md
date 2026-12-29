@@ -1055,3 +1055,28 @@
 
 ## [2026-12-29] lint | functional DSL migration guide
 - Script: `python3 scripts/wiki-lint.py` (0 errors). Heuristic: index row added; proposal links the guide; Runtime Implementation and Literature Examples still describe the old DSL, correct until the other modules migrate (stated in the proposal's See Also).
+
+## [2026-12-29] learn | literature-zio on the functional DSL
+- `literature-zio` migrated (src and test; `./mill literature-zio.test`: 56 tests pass). [Literature Examples](project/literature-examples.md): `spend(d)` replaces `sleep` (zio runtime has no `BodyTime.Virtual`), pure SplitMix64 random source, pedal and keyboard as `Source` values, `reactors.Source` name clash, `-Wsafe-init` in munit suites. Core: `PhysicalHandle.startTime` added ([Migration Guide](project/functional-dsl-migration.md)).
+
+## [2026-12-29] lint | literature-zio migration
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: index row date updated; literature article states the open owner decision (`spend` vs public `BodyTime` costs in `runtime-zio`); migration guide documents `PhysicalHandle.startTime`.
+
+## [2026-12-29] learn | feature steps M–Z on the functional DSL
+- Migrated `modules/features/test/src` files M–Z. [Migration Guide](project/functional-dsl-migration.md) gains "Lessons from the feature steps": own writes are invisible to a body, physical schedule at the body's end, state ownership as a `typeChecks` test, mutation properties on the `Instance` tree, a core message fix. Features 002 and 007 changed spec comments, document and scenario text (pure bodies, no `sleep`).
+
+## [2026-12-29] lint | feature steps M–Z
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the migration guide links the code it describes; no contradiction with the `sleep` replacement section.
+
+## [2026-12-29] learn | LF tools and examples on the functional DSL
+- Migrated `modules/lf` (generator, exporter, validator, elaborator, diagrams), `lfs-*` and every LF program in `modules/examples-common/lf` to pure bodies `(s, v) => (s, effects)`. [LF Tools](project/lf-tools.md) records the new Scala target conventions and the exporter fix (`LfExporter.body` keeps the code text: a lambda head follows `{=`). [Mutations](reactors/mutations.md): mutation bodies return `(state, Mutation)`. `@pure` is ignored now.
+
+## [2026-12-29] lint | LF tools and examples
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: lf-tools no longer describes imperative bodies or `outputNamed`; mutations no longer refers to `@pure`.
+
+## [2026-12-29] learn | functional DSL integration: whole repository green
+- Integrated the parallel module migrations: `./mill __.checkFormat` and `./mill __.test` pass. `crosscheck.test` needed the Cucumber `-Wsafe-init` `-Wconf` too ([Scala Implementation Gotchas](scala/implementation-gotchas.md)). Old-API leftovers removed from `docs/features/*` samples and code rows, spec header comments and inline LF bodies of scenarios (now pure lambdas). Kernel-only mutability: reason comments added (`Coordinator`, `Rti`, `Dag`, parser `Cursor`, tools, bench), three `Validator` walks made pure, a `null` removed from `TrainDoor`. Status updated in [Functional DSL and Model](project/functional-dsl-proposal.md), [Migration Guide](project/functional-dsl-migration.md), [Runtime Implementation](project/runtime-implementation.md), [Allium Features](project/allium-features.md).
+- 019 `UnhandledFederateFaultStopsFederation`: fast-mode race (a live source at the timeout answers the stop query with the timeout's next tag); scenario now runs in real time, doc 019 explains why ([Deflake Real-Time Scenarios](skills/deflake-real-time-scenarios.md)).
+
+## [2026-12-29] lint | functional DSL integration
+- Script: `python3 scripts/wiki-lint.py` (0 errors). Heuristic: proposal status, See Also and Migration section no longer say "old DSL"/"not migrated"; Runtime Implementation DSL section rewritten (no `sleep`, `inMode`, `ReactionContext` as current API); historical mentions in Scala Features and Gotchas marked as removed; index rows dated 2026-12-29.

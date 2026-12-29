@@ -5,7 +5,10 @@
 
 ## Overview
 
-Status: **owner decisions taken (2026-12-22, see "Owner decisions"); `core` implemented 2026-12-29 (see [Migration Guide](functional-dsl-migration.md)); other modules not migrated.**
+Status: **implemented (2026-12-29) in every module** on branch `feat/functional-dsl` (PR
+https://github.com/sideeffffect/scala-reactors/pull/10); owner decisions of 2026-12-22 (see
+"Owner decisions"). How the old API maps to the new one: [Migration Guide](functional-dsl-migration.md).
+The findings below describe the old DSL (commit 3199e11) and stay as the record of why.
 
 The owner asked for a critical review of the DSL and the model. The trigger was the statement
 `reaction(dbl)(count.update(_ * 2))` in a class body: a `Unit`-looking expression whose only
@@ -315,6 +318,11 @@ bench) on one branch. Then update [Runtime Implementation](runtime-implementatio
 [LF Tools](lf-tools.md) and [Literature Examples](literature-examples.md). Keep the branch
 merged with `main` often; a rewrite script for the mechanical part is worth it.
 
+Done 2026-12-29: the module groups were migrated in parallel on `feat/functional-dsl`, then
+integrated; the three articles above describe the new DSL. Semantics changed only where `sleep`
+or imperative bodies made a scenario impossible (features 002, 007, 009, 023, 024, 033: spec,
+document and scenarios changed together; see the [Migration Guide](functional-dsl-migration.md)).
+
 The DSL is not a feature (no Allium spec); feature semantics do not change, except that `sleep`
 leaves the examples that use it. Step definitions in
 `modules/features/test/src/reactors/features/steps/` change with the rest.
@@ -343,7 +351,7 @@ adapter (D8).
 ## See Also
 
 - [Functional DSL: Migration Guide](functional-dsl-migration.md): the implemented API and old-to-new recipes
-- [Runtime Implementation](runtime-implementation.md): the old DSL (until all modules migrate)
+- [Runtime Implementation](runtime-implementation.md): the DSL as implemented (2026-12-29)
 - [Scala 3 Reactor Runtime: Design Options](scala-design-options.md): option C (pure reactions)
 - [Scala 3 Features for a Reactor DSL](../scala/scala3-features-for-reactor-dsl.md): the type
   member and `Selectable` gotchas found here

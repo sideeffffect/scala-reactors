@@ -229,8 +229,8 @@ mentions ...`.
   `0 scenarios`.
 - `ZIO`: `Resource.use` returning `RunResult` needs `given Unscoped[RunResult]` from package
   `reactors.zio`; outside that package `import reactors.zio.given`.
-- Reactors built from step data cannot use `timer(...)` etc. (names come from `val`s through
-  `ValName`): use `timerNamed`, `inputNamed`, `actionNamed`.
+- Reactors built from step data cannot use `Timer(...)` etc. (names come from `val`s through
+  `ValName`): use `Timer.named`, `Input.named`, `Action.named`, `Child.named`.
 - Obligation ids embed `requires` indexes (`rule-failure.TimerFires.2`): reordering `requires`
   renumbers them; the gate then reports unknown markers.
 - A scenario may carry up to 3 `@obligation:` tags when one run proves each of them (the tag

@@ -1,7 +1,7 @@
 # Skill: Deflake Real-Time Scenarios
 
 > Sources: first-hand, deflaking features 003, 007, 013, 014, 015 and 023 (2026-12-06), 016, 017
-> and 019 (2026-12-07)
+> and 019 (2026-12-07), 019 stop consensus (2026-12-29)
 > Raw: none (first-hand procedure)
 
 ## Overview
@@ -113,6 +113,19 @@ real-time bodies. On 2026-12-07 `./mill __.test` under a load average of 50 to 1
 016 `TagStartsAfterMaxwait`, 016 DistributedCountPhysical (centralized), 019
 `TardyMessageIsFault` (ZIO) and the new 016 `HorizonOnDemand` (13a7c5f); the table above has the
 causes and fixes. `DistributedLoopedPhysicalAction` passed in the loaded full-suite run below.
+
+## Closed: 019 stop consensus in fast mode (2026-12-29)
+
+019 `UnhandledFederateFaultStopsFederation` (decentralized, fast mode, ZIO) failed with
+`final tag (100000000, 0)`: 3 of 55 isolated runs after the functional DSL migration, 1 of 100
+before (commit 57bb71e). Loop: the Cucumber CLI on the test classpath
+(`./mill show features-zio.test.runClasspath`, expand `$WORKSPACE`/`$MILL_OUT`/`$HOME`, then
+`java -cp ... io.cucumber.core.cli.Main --glue reactors.features.zio feature-file:LINE`).
+Cause: in fast mode `src` runs free to the timeout. If it is still live at (100 ms, 0) when the
+RTI's stop query comes, it answers its next tag (100 ms, 1); the RTI grants the largest answer, so
+relay and sink run to the timeout. A resigned `src` is not asked (the case the old comment
+named). Fix: the scenario runs in real time (relay fails at 30 ms, 70 ms of slack); 50 of 50
+runs passed. Doc 019 explains the fast-mode race.
 
 ## Open (2026-12-08)
 
