@@ -215,8 +215,8 @@ object ScalaGenerator:
     private val file = prog.file
     private val diags = Vector.newBuilder[Diagnostic]
     private val out = StringBuilder()
-    private def err(m: String, p: ast.Pos) = diags += Diagnostic(Severity.Error, m, file, p)
-    private def warn(k: reactors.Warning, m: String, p: ast.Pos) =
+    private def err(m: String, p: ast.Pos): Unit = diags += Diagnostic(Severity.Error, m, file, p)
+    private def warn(k: reactors.Warning, m: String, p: ast.Pos): Unit =
       diags += Diagnostic.warning(k, m, file, p)
     private def info(m: String, p: ast.Pos) = diags += Diagnostic(Severity.Info, m, file, p)
     private def line(indent: Int, s: String): Unit =

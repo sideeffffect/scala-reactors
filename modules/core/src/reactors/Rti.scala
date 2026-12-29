@@ -128,7 +128,7 @@ private[reactors] final class Rti(
           grants()
         case Frame.Ltc(i, t) =>
           ltc(i) = Some(t)
-          inTransit(i).filterInPlace(lt(t, _))
+          inTransit(i).filterInPlace(lt(t, _)): Unit
           grants()
         case Frame.StopRequest(_, t) =>
           if stopRound.isEmpty && stopTag.isEmpty then

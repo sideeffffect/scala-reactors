@@ -552,7 +552,7 @@ object Engine:
     }
 
     /** Delivers a message and lowers the receiver's next tag before the sender completes. */
-    def send(to: Int, m: Remote): Unit = locked { wake =>
+    def send(to: Int, m: Remote): Unit = locked[Unit] { wake =>
       runs(to).remote.add(m)
       m.tag.foreach(t => net(to) = minT(net(to), Some(t)))
       wake += to
@@ -561,7 +561,7 @@ object Engine:
     /** Stop at `t`, but not before a tag that an enclave has already started. In a federate, the
       * RTI collects such a tag from every federate and grants the largest.
       */
-    def requestStop(t: Tag): Unit = locked { wake =>
+    def requestStop(t: Tag): Unit = locked[Unit] { wake =>
       val cand = (t +: stopFloor.map(_.nextMicrostep)).max
       link match
         case Some(l) =>
@@ -1143,8 +1143,8 @@ object Engine:
 
     private def remove(t: Tag, k: Key): Unit =
       queue.get(t).foreach { m =>
-        m.remove(k)
-        if m.isEmpty then queue.remove(t)
+        m -= k
+        if m.isEmpty then queue -= t
       }
 
     private def pileUp(t0: Tag, k: Key): Tag =
@@ -1210,7 +1210,9 @@ object Engine:
     /** Schedules a physical action at physical time `now` and wakes the loop. Any thread. */
     def enqueuePhysical[T](a: Action[T], v: T, extra: Duration, now: Long): Unit =
       if !a.physical then throw ReactorError(s"$a is not a physical action")
-      coord.stampPhysical(me, now + extra.max(Duration.Zero).toNanos)(t => inbox.add(Phys(a, v, t)))
+      coord.stampPhysical(me, now + extra.max(Duration.Zero).toNanos)(t =>
+        inbox.add(Phys(a, v, t)): Unit
+      )
       wakeUnsafe()
 
     /** As `enqueuePhysical`, at the physical time of a later moment on another thread. */
@@ -1965,12 +1967,12 @@ object Engine:
     private def removeDying(): Unit =
       val gone = dying.toSet
       dying.foreach { r =>
-        activeMode.remove(r)
+        activeMode -= r
         modeRequests.remove(r)
       }
       // Real time: a handler that fires before the reassembly does nothing.
       asm.watchdogs.indices.foreach(i =>
-        if gone.contains(asm.watchdogOwner(i)) then gen(asm.watchdogs(i)).incrementAndGet()
+        if gone.contains(asm.watchdogOwner(i)) then gen(asm.watchdogs(i)).incrementAndGet(): Unit
       )
       stopSources(a => asm.findOwner(a).exists(gone.contains))
       dying.clear()
@@ -2078,7 +2080,7 @@ object Engine:
       intended = moved(n.ports, intended, o.findPort, _ => None)
       wdEpoch = moved(n.watchdogs, wdEpoch, o.findWatchdog, _ => -1L)
       addLocks(n)
-      activeMode.keys.toVector.foreach(r => if !n.hasReactor(r) then activeMode.remove(r))
+      activeMode.keys.toVector.foreach(r => if !n.hasReactor(r) then activeMode -= r)
       val oldSup = o.supervisors.zip(restarts).toMap
       restarts = n.supervisors.map(s => oldSup.getOrElse(s, Nil)).toArray
       val st = stopped.toVector.flatMap(rid)
@@ -2113,7 +2115,7 @@ object Engine:
         val plan = p.asInstanceOf[Plan]
         plan.stop.filter(asm.hasReactor).foreach(stopTree)
         plan.start.foreach(startTree)
-        if queue.get(g).exists(_.isEmpty) then queue.remove(g)
+        if queue.get(g).exists(_.isEmpty) then queue -= g
       }
       val events = queue.remove(g).getOrElse(mutable.LinkedHashMap.empty)
       events.foreach { (k, v) =>
@@ -2304,11 +2306,11 @@ object Engine:
         if ownedBy(k, ids)
       do remove(t, k)
       stash.keys.toVector.foreach(m =>
-        if asm.findOwner(m).exists(o => ids.contains(asm.reactorId(o))) then stash.remove(m)
+        if asm.findOwner(m).exists(o => ids.contains(asm.reactorId(o))) then stash -= m
       )
       asm.watchdogs.indices.foreach { i =>
         if ids.contains(asm.reactorId(asm.watchdogOwner(i))) then
-          gen(asm.watchdogs(i)).incrementAndGet()
+          gen(asm.watchdogs(i)).incrementAndGet(): Unit
       }
 
     /** Stops the subtree of reactor `r`. */
@@ -2502,7 +2504,7 @@ object Engine:
         // Reset: forget the past of the region and start it again.
         stash.keys.toVector.foreach { m =>
           if (m eq next) || asm.findOwner(m).exists(o => inRegion(asm.chainOf(o), next)) then
-            stash.remove(m)
+            stash -= m
         }
         asm.modes.foreach { m =>
           val o = asm.ownerOf(m)

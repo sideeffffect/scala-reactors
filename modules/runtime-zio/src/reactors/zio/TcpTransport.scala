@@ -104,7 +104,7 @@ private[zio] final class TcpTransport private (
       while !closed do
         val s = server.accept()
         sockets.add(s)
-        fork(s"reactors-tcp-read-$me")(readLoop(me, s))
+        val _ = fork(s"reactors-tcp-read-$me")(readLoop(me, s))
     catch case _: IOException => () // closed
 
   private def readLoop(me: Int, s: Socket): Unit =

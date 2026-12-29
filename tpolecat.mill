@@ -1,0 +1,95 @@
+package build
+
+import mill.*
+import mill.scalalib.*
+import org.typelevel.scalacoptions.{ScalaVersion, ScalacOption, ScalacOptions}
+
+/** Mode of [[TpolecatModule]], as in sbt-tpolecat. */
+enum TpolecatMode derives upickle.default.ReadWriter:
+  case Verbose, Dev, Ci, Release
+
+object TpolecatMode:
+  /** Env vars that select a mode, strongest first; sbt-tpolecat's with `MILL_` for `SBT_`. */
+  val envVars: Seq[(String, TpolecatMode)] = Seq(
+    "MILL_TPOLECAT_RELEASE" -> Release,
+    "MILL_TPOLECAT_CI" -> Ci,
+    "MILL_TPOLECAT_DEV" -> Dev,
+    "MILL_TPOLECAT_VERBOSE" -> Verbose
+  )
+
+/** sbt-tpolecat for Mill, on typelevel/scalac-options: the recommended scalac options for the
+  * module's Scala version. Mode from env vars ([[TpolecatMode.envVars]]), else
+  * [[tpolecatDefaultMode]] (CI: warnings are errors). Console tasks drop the unused and fatal
+  * warnings.
+  */
+trait TpolecatModule extends ScalaModule:
+  def tpolecatDefaultMode: TpolecatMode = TpolecatMode.Ci
+
+  def tpolecatMode: T[TpolecatMode] = Task.Input {
+    val env = Task.env
+    TpolecatMode.envVars.collectFirst { case (v, m) if env.contains(v) => m }
+      .getOrElse(tpolecatDefaultMode)
+  }
+
+  def tpolecatDevModeOptions: Set[ScalacOption] = ScalacOptions.default
+  def tpolecatVerboseModeOptions: Set[ScalacOption] =
+    tpolecatDevModeOptions ++ ScalacOptions.verboseOptions
+  def tpolecatCiModeOptions: Set[ScalacOption] =
+    tpolecatDevModeOptions ++ ScalacOptions.fatalWarningOptions
+  def tpolecatReleaseModeOptions: Set[ScalacOption] =
+    tpolecatCiModeOptions + ScalacOptions.optimizerMethodLocal
+
+  /** Options to leave out in every mode. */
+  def tpolecatExcludeOptions: Set[ScalacOption] = Set.empty
+  def tpolecatConsoleExcludeOptions: Set[ScalacOption] = ScalacOptions.defaultConsoleExclude
+
+  def tpolecatScalacOptions(mode: TpolecatMode): Set[ScalacOption] = mode match
+    case TpolecatMode.Verbose => tpolecatVerboseModeOptions
+    case TpolecatMode.Dev => tpolecatDevModeOptions
+    case TpolecatMode.Ci => tpolecatCiModeOptions
+    case TpolecatMode.Release => tpolecatReleaseModeOptions
+
+  /** `super` options without the excluded ones, then the mode's options that this Scala version
+    * supports. Tokens of options with arguments (`-encoding utf8`) stay together.
+    */
+  override def scalacOptions = Task {
+    TpolecatModule.applyOptions(
+      super.scalacOptions(),
+      scalaVersion(),
+      tpolecatScalacOptions(tpolecatMode()),
+      tpolecatExcludeOptions
+    )
+  }
+
+  override def consoleScalacOptions = Task {
+    TpolecatModule.applyOptions(
+      super.consoleScalacOptions(),
+      scalaVersion(),
+      Set.empty,
+      tpolecatConsoleExcludeOptions
+    )
+  }
+
+object TpolecatModule:
+  def applyOptions(
+      base: Seq[String],
+      scalaVersion: String,
+      add: Set[ScalacOption],
+      exclude: Set[ScalacOption]
+  ): Seq[String] =
+    val version = ScalaVersion.fromString(scalaVersion).fold(e => throw e, identity)
+    val kept = exclude.foldLeft(base.toList)(remove)
+    ScalacOptions.optionsForVersion(version, add -- exclude).foldLeft(kept)(append)
+
+  private def tokens(o: ScalacOption): List[String] = o.option :: o.args
+
+  private def remove(options: List[String], o: ScalacOption): List[String] =
+    val t = tokens(o)
+    def loop(rest: List[String]): List[String] = rest match
+      case Nil => Nil
+      case _ if rest.startsWith(t) => loop(rest.drop(t.size))
+      case h :: tail => h :: loop(tail)
+    loop(options)
+
+  private def append(options: List[String], o: ScalacOption): List[String] =
+    if options.containsSlice(tokens(o)) then options else options ::: tokens(o)

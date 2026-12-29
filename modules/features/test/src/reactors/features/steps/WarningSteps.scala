@@ -79,7 +79,7 @@ trait WarningSteps extends LfToolsWorld:
 
   Then("""Assembly.of fails with {string}""") { (s: String) =>
     try
-      Assembly.of(warnMain)
+      val _ = Assembly.of(warnMain)
       throw AssertionError("Assembly.of succeeded")
     catch
       case e: AssemblyError =>

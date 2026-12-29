@@ -275,7 +275,7 @@ trait CentralizedSteps extends FederationSteps:
     val t = transport()
     val ended =
       try
-        limitedMillis(wait.toNanos / 1000000L)(family.runFederation(main, cfg, t))
+        val _ = limitedMillis(wait.toNanos / 1000000L)(family.runFederation(main, cfg, t))
         true
       catch case _: java.util.concurrent.TimeoutException => false
     Steps.check(!ended, s"the federation ended within $wait")

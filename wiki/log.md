@@ -1161,3 +1161,10 @@
 
 ## [2026-12-29] lint | determinism jitter
 - `python3 scripts/wiki-lint.py` (67 articles, 0 errors). Heuristic: grep of wiki/, docs/ and specs/ for `jitter()`, `random cost`, `random body cost`, `realDelay`: the migration guide, the proposal (029 row, D6) and the index row now name `BodyTime.Jitter`; the old "random cost" claim stays only as the recorded dead end.
+
+## [2026-12-29] learn | tpolecat scalac options in Mill
+- Read sbt-tpolecat (`TpolecatPlugin`) and scalac-options v0.1.11; ported to `tpolecat.mill` (`TpolecatModule`), mixed into `Common`. New article [Tpolecat Scalac Options](scala/tpolecat-scalac-options.md); updated [Scala Project Setup](scala/project-setup.md) and AGENTS.md (flags).
+- Warnings after PR #10: about 100, all fixed in code, no `-Wconf`. Idioms from the Scala 3 `Linter`/`Typer` source: `this.type` results and `: Unit` ascriptions are exempt.
+
+## [2026-12-29] lint | tpolecat
+- `python3 scripts/wiki-lint.py`. Heuristic: grep of wiki/ for `-Wunused:all -Werror` flag lists: project-setup updated; implementation-gotchas keeps it as the historical flag set of its findings.

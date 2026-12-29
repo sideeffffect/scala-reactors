@@ -212,7 +212,7 @@ object ConnectionSteps:
 
   def assemblyError(main: => Reactor): String =
     try
-      Assembly.of(main)
+      val _ = Assembly.of(main)
       throw AssertionError("the assembly did not fail")
     catch case e: AssemblyError => e.getMessage
 

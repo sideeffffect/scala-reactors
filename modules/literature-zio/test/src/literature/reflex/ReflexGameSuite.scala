@@ -43,11 +43,14 @@ class ReflexGameSuite extends munit.FunSuite:
     val g = game()
     val seen = java.util.concurrent.ConcurrentLinkedQueue[(Tag, Any)]()
     val r =
-      Run.interactive(g, 5.sec, (t, port, v) => if port == "main.g.log" then seen.add(t -> v)) {
-        run =>
-          Thread.sleep(gap)
-          run.schedule(g.u(_.key), '\n')
-          run.schedule(g.u(_.key), Eof)
+      Run.interactive(
+        g,
+        5.sec,
+        (t, port, v) => if port == "main.g.log" then seen.add(t -> v): Unit
+      ) { run =>
+        Thread.sleep(gap)
+        run.schedule(g.u(_.key), '\n')
+        run.schedule(g.u(_.key), Eof)
       }
     assertEquals(seen.toArray.toVector, r.valuesOf("main.g.log"))
     assert(seen.size >= 2, seen.toString)

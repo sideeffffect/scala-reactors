@@ -2,6 +2,7 @@
 //| mill-jvm-version: 21
 //| mvnDeps:
 //| - com.lihaoyi::mill-contrib-jmh:$MILL_VERSION
+//| - org.typelevel::scalac-options:0.1.11
 package build
 
 import mill.*
@@ -9,6 +10,7 @@ import mill.api.{BuildCtx, ModuleRef}
 import mill.scalalib.*
 import mill.scalalib.scalafmt.ScalafmtModule
 import mill.contrib.jmh.JmhModule
+import org.typelevel.scalacoptions.ScalacOptions
 
 object Versions:
   val scala = "3.10.1"
@@ -23,12 +25,12 @@ object Versions:
   val cucumberScala = "9.3.0"
   val allium = "0.1.0"
 
-/** Modules live under `modules/<name>`. */
-trait Common extends ScalaModule with ScalafmtModule:
+/** Modules live under `modules/<name>`. Scalac options: tpolecat's (`tpolecat.mill`). */
+trait Common extends TpolecatModule with ScalafmtModule:
   override def moduleDir = BuildCtx.workspaceRoot / "modules" / moduleSegments.parts.last
   def scalaVersion = Versions.scala
-  def scalacOptions =
-    Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Wsafe-init", "-Werror")
+  // Beyond tpolecat's defaults: initialization checks.
+  override def tpolecatDevModeOptions = super.tpolecatDevModeOptions + ScalacOptions.warnSafeInit
   def repositories = super.repositories() ++ Seq(
     "https://central.sonatype.com/repository/maven-snapshots/"
   )
