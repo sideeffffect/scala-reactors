@@ -114,7 +114,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
         val errs = if errors.isEmpty then "" else show(errors)
         Outcome(if bad.isEmpty && errors.isEmpty then 0 else 1, "", errs + msg)
       else if flag(rest, "--write") then
-        ok.foreach((p, t, f) => if t != f then Files.writeString(p, f))
+        ok.foreach((p, t, f) => if t != f then Files.writeString(p, f): Unit)
         Outcome(if errors.isEmpty then 0 else 1, "", if errors.isEmpty then "" else show(errors))
       else
         Outcome(

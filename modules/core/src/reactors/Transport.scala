@@ -242,7 +242,7 @@ private[reactors] final class InMemoryTransport(
       Option.unless(closed(from) && !last) {
         val t = math.max(due.getOrElse((from, to), now), now + latency(from, to, f).toNanos)
         due((from, to)) = t
-        queues.getOrElseUpdate((from, to), mutable.Queue.empty).enqueue(frame)
+        queues.getOrElseUpdate((from, to), mutable.Queue.empty).enqueue(frame): Unit
         t
       }
     }

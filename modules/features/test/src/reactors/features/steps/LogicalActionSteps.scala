@@ -187,7 +187,7 @@ object LogicalActionSteps:
               else t = Some(deferred(l))
             case Policy.Update =>
               if queue.contains(l) then
-                queue.remove(l)
+                queue -= l
                 last = prior
                 prior.filter(tooClose).foreach(p => t = Some(deferred(p)))
               else t = Some(deferred(l))

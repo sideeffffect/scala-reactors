@@ -125,7 +125,8 @@ Each article that has an implementation links to the Scala code, as
   performance-critical scheduler kernel. Such a place states its reason in a comment (with a
   benchmark if the reason is speed), and no mutable state escapes its API. The DSL follows this
   rule since 2026-12-29; see `wiki/project/functional-dsl-proposal.md`.
-- Compiler flags include `-Werror`: warnings fail the build.
+- Compiler flags are sbt-tpolecat's (`tpolecat.mill`, on typelevel/scalac-options) and include
+  `-Werror`: warnings fail the build. `MILL_TPOLECAT_DEV=1` turns `-Werror` off locally.
 - Make small changes. After each change run, in this order: format, compile, test.
   Do not continue with a red build.
 - Keep comments terse.

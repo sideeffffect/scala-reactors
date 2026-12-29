@@ -57,8 +57,8 @@ object Validator:
   def all(prog: LfProgram): Vector[Diagnostic] =
     val b = Vector.newBuilder[Diagnostic]
     val file = prog.file
-    def err(m: String, p: ast.Pos) = b += Diagnostic(Severity.Error, m, file, p)
-    def warn(k: Warning, m: String, p: ast.Pos) = b += Diagnostic.warning(k, m, file, p)
+    def err(m: String, p: ast.Pos): Unit = b += Diagnostic(Severity.Error, m, file, p)
+    def warn(k: Warning, m: String, p: ast.Pos): Unit = b += Diagnostic.warning(k, m, file, p)
     val model = prog.model
     val target = model.target.map(_.name)
 

@@ -271,7 +271,7 @@ trait ExampleSteps extends World:
         case Some(m) =>
           val (make, cfg) = Examples.mainOf(f, m)
           try
-            family.runSync(make(), cfg.copy(fast = true))
+            val _ = family.runSync(make(), cfg.copy(fast = true))
             Vector.empty
           catch case e: Exception => Vector(s"${f.getFileName}: $e")
     }

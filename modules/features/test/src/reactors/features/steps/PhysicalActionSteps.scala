@@ -104,7 +104,7 @@ object PhysicalActionSteps:
             // Remove a queued L, then defer against the event before it (006).
             case Policy.Update =>
               if queued then
-                queue.remove(l)
+                queue -= l
                 last = prior
                 prior
                   .filter(p => p.time + c.spacingMs * ms > t.get.time)

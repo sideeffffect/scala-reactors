@@ -53,7 +53,7 @@ object Reference:
     if update then
       if !Files.exists(file) || Files.readString(file) != got then
         Files.createDirectories(file.getParent)
-        Files.writeString(file, got)
+        Files.writeString(file, got): Unit
       None
     else if Files.exists(file) then
       val exp = Files.readString(file)
@@ -88,7 +88,7 @@ object Reference:
   def writeParserRows(rows: Map[String, (String, String)]): Unit =
     Files.createDirectories(dir)
     val lines = rows.toVector.sortBy(_._1).map { case (p, (a, s)) => s"$p\t$a\t$s" }
-    Files.writeString(parsers, lines.mkString("", "\n", "\n"))
+    Files.writeString(parsers, lines.mkString("", "\n", "\n")): Unit
 
   /** Programs whose fast-mode trace depends on thread timing: enclaves that run free and stop at
     * the max started tag, and physical actions scheduled from other threads.
@@ -209,7 +209,7 @@ trait ConformanceSteps extends World:
     val problems = timingDependentConformance.flatMap { p =>
       val run =
         try
-          p.run(family, p.cfg.copy(fast = true))
+          val _ = p.run(family, p.cfg.copy(fast = true))
           None
         catch case e: Exception => Some(s"${p.name}: $e")
       run ++ Option.when(Files.exists(p.file))(s"${p.name} has a reference trace")

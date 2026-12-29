@@ -45,7 +45,7 @@ are one `trait LfsModule` in `build.mill`, `examples-typelevel` and `examples-zi
 `trait ExamplesModule`.
 
 Shared settings are in traits: `Common` (Scala version, flags, `ScalafmtModule`, `moduleDir`),
-`CommonTests` (munit, munit-scalacheck), `FeaturesModule` (a family's feature runner). Flags: `-deprecation -feature -unchecked -Wunused:all -Werror`.
+`CommonTests` (munit, munit-scalacheck), `FeaturesModule` (a family's feature runner). Flags: tpolecat's, through `TpolecatModule` in `tpolecat.mill`, plus `-Wsafe-init`; CI mode (default) has `-Werror`. See [Tpolecat Scalac Options](tpolecat-scalac-options.md).
 
 ## Commands
 

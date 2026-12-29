@@ -542,7 +542,7 @@ trait SupervisionSteps extends VirtualClockSteps:
       case Some(e: AssemblyError) => e.errors
       case other                  =>
         try
-          Assembly.of(program.get())
+          val _ = Assembly.of(program.get())
           Vector(s"no assembly error, run: $other")
         catch case e: AssemblyError => e.errors
     Steps.check(errs.exists(_.contains(a)), s"no '$a' in $errs")

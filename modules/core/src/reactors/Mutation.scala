@@ -143,7 +143,7 @@ private[reactors] final class StructureLog(initial: Instance):
   }
 
   def unregister(id: Int): Unit = synchronized {
-    seen.remove(id)
+    seen -= id
     prune()
   }
 
