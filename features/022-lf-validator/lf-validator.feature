@@ -10,7 +10,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+      reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
       reactor Dst { input in: int  reaction(in) {= () =} }
       main reactor { s = new Src()  d = new Dst()  s.out -> d.in }
       """
@@ -81,7 +81,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor P { input in: int  output out: int  reaction(in) -> out {= out.set(in.get) =} }
+      reactor P { input in: int  output out: int  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =} }
       main reactor { a = new P()  b = new P()  a.out -> b.in  b.out -> a.in }
       """
     When the LF validator checks the program
@@ -92,7 +92,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor P { input in: int  output out: int  reaction(in) -> out {= out.set(in.get) =} }
+      reactor P { input in: int  output out: int  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =} }
       main reactor { a = new P()  b = new P()  a.out -> b.in  b.out -> a.in after 1 ms }
       """
     When the LF validator checks the program
@@ -1011,7 +1011,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor R { state n: Int = 0  reaction(reset) {= n.set(0) =} }
+      reactor R { state n: Int = 0  reaction(reset) {= (s, _) => (s.withN(0), Effects.none) =} }
       main reactor { initial mode M { r = new R() } }
       """
     When the LF validator checks the program
@@ -1316,7 +1316,7 @@ Feature: LF validator and elaborator
     Examples:
       | transition | state                                                  |
       | reset(M)   | reset state s: Int = 0                                 |
-      | reset(M)   | state s: Int = 0  reaction(reset) {= s.set(0) =}       |
+      | reset(M)   | state s: Int = 0  reaction(reset) {= (st, _) => (st.withS(0), Effects.none) =}       |
       | history(M) | state s: Int = 0                                       |
 
   @obligation:rule-success.ContainedStateNotResetIsError @obligation:rule-entity-creation.ContainedStateNotResetIsError.1
@@ -1338,7 +1338,7 @@ Feature: LF validator and elaborator
     Given the LF program for the tools:
       """
       target Scala
-      reactor R { state s: Int = 0  reaction(reset) {= s.set(0) =} }
+      reactor R { state s: Int = 0  reaction(reset) {= (st, _) => (st.withS(0), Effects.none) =} }
       main reactor {
         initial mode IM { reaction(startup) -> reset(M) {= () =} }
         mode M { r = new R() }

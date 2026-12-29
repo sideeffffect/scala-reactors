@@ -10,15 +10,17 @@ Feature: Reactions
 
   @obligation:rule-entity-creation.ReactionDeclared.1
   Scenario: rule ReactionDeclared — the body source is kept without braces and common indentation
-    Then the body source of the doubling reaction is "out.set(in.get * 2)"
-    And the body source of the pure doubling reaction starts with "v =>"
+    Then the body source of the doubling reaction is "(s, v) => (s, out := v.get(in) * 2)"
+    And the body source of the pure doubling reaction starts with "(s, v) =>"
     And a body that starts on its own line keeps its relative indentation
     And a body that starts after other text loses only the common indentation
 
   @obligation:rule-success.StateDeclared @obligation:rule-entity-creation.StateDeclared.1
-  Scenario: rule StateDeclared — names and types of ports and state, and the source of the initial value
+  Scenario: rule StateDeclared — names and types of ports, and the fields of the initial state
+    # The Scala DSL keeps state as one record (`Rec`): field names and values, no type names or
+    # initial sources. LF programs keep those in their AST (see the document).
     Then the input of the doubler is named "in" with type "Int"
-    And the state of the counter is named "count" with type "Int" and initial value "0"
+    And the initial state of the counter has the field "count" with the value "0"
 
   @obligation:rule-success.ReactionTriggered @obligation:rule-entity-creation.ReactionTriggered.1
   Scenario: rule ReactionTriggered — a reaction runs at a tag where its trigger is present
@@ -35,7 +37,8 @@ Feature: Reactions
 
   @obligation:rule-success.ReactionReadsPort @obligation:derived.Reaction.readable
   Scenario: rule ReactionReadsPort — a reaction reads its triggers, its sources and its effects
-    Given a reaction that writes 5 to its effect and then reads its trigger, its source and its effect
+    # A pure body does not see its own writes (they are its result): an earlier reaction writes.
+    Given a reaction writes 5 to an output, and the next reaction reads its trigger, its source and that output, its effect
     When the program runs in fast mode with timeout 10 ms
     Then the run succeeds
     And the reaction read "startup, absent, 5"
@@ -66,9 +69,8 @@ Feature: Reactions
 
   @obligation:rule-failure.ReactionWritesState.1
   Scenario: rule ReactionWritesState — a reaction cannot write the state of another reactor
-    Given a reaction that writes the state of its child counter
-    When the program runs in fast mode with timeout 10 ms
-    Then the reaction error of the run contains "writes state"
+    # A body returns the new state of its own reactor: the compiler rejects any other state.
+    Then a body that returns its own state type-checks, and a body that returns the state of its child counter does not
 
   @obligation:rule-success.FailingReactionFailsRun
   Scenario: rule FailingReactionFailsRun — an exception in a reaction fails the run
@@ -123,8 +125,8 @@ Feature: Reactions
     And the run writes 1, 10 to port "main.d.out" at the tags (0 s, 0), (0 s, 1)
 
   @obligation:invariant.PureReactionsEqualImperativeOnes
-  Scenario: invariant PureReactionsEqualImperativeOnes — a pure doubler gives the values of an imperative one
+  Scenario: invariant PureReactionsEqualImperativeOnes — a doubler that counts in its state gives the values of a stateless one
     Given a counter connected to a pure doubler
     When the program runs in fast mode with timeout 3 s
     Then the run writes 2, 4, 6, 8 to port "main.d.out" at the tags (0 s, 0), (1 s, 0), (2 s, 0), (3 s, 0)
-    And a counter connected to an imperative doubler writes the same values at the same tags
+    And a counter connected to a stateless doubler writes the same values at the same tags

@@ -8,9 +8,9 @@ Feature: LF diagrams
     Given the LF program for the tools:
       """
       target Scala
-      reactor Src { output out: int  timer t(0, 10 ms)  reaction(t) -> out {= out.set(1) =} }
+      reactor Src { output out: int  timer t(0, 10 ms)  reaction(t) -> out {= (s, _) => (s, out := 1) =} }
       reactor Dst { input in: int  reaction(in) {= () =} }
-      reactor Echo { input in: int  output out: int  reaction(in) -> out {= out.set(in.get) =} }
+      reactor Echo { input in: int  output out: int  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =} }
       main reactor {
         s = new Src()
         e = new[2] Echo()

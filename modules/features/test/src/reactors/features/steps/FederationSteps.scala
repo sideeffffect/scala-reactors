@@ -291,9 +291,10 @@ trait FederationSteps extends World:
 
   When("""the federation is assembled""") { () =>
     final class Bad extends Federation():
-      val a = federate(FedPrograms.Relay())
-      val b = federate(FedPrograms.Relay())
-      connect(a.reactor.out, b.reactor.in)
+      val a = Federate(FedPrograms.Relay())
+      val b = Federate(FedPrograms.Relay())
+      override def children = Vector(a, b)
+      override def connections = Vector(a.reactor.out ~> b.reactor.in)
     asmResult =
       try Right(Assembly.of(if badFederation then Bad() else federation()))
       catch case e: Exception => Left(e)

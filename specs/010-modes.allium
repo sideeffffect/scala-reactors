@@ -6,7 +6,7 @@
 -- Sources: LF handbook "Modal Reactors" (raw/lingua-franca/lf-handbook-modal-models.md);
 -- reactor-c core/modal_models/modes.c (raw/runtimes/2026-12-06-reactor-c-modes-source.md).
 -- Implementation: modules/core/src/reactors/Model.scala `Mode`, `ModeTransition`,
--- `Reactor.inMode`; Engine.scala `transition`, `stashEvent`, `triggerBuiltin`.
+-- `Reactor.modes`, `mode = Some(m)` on elements; Engine.scala `transition`, `stashEvent`, `triggerBuiltin`.
 --
 -- LF tests ported as scenarios: modal_models/MultipleOutputFeeder_2Connections.lf,
 -- MultipleOutputFeeder_ReactionConnections.lf, ModalStartupShutdown.lf, ModalAfter.lf,

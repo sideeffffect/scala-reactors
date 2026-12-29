@@ -9,27 +9,34 @@ import reactors.features.{Steps, World}
 /** A main reactor with the given timers; each has a reaction named like the timer. With `stopAt`, a
   * reaction of a timer requests stop at the first tag at or after it.
   */
-final class TimerProbe(timers: Vector[TimerSteps.Spec], stopAt: Option[Duration]) extends Reactor:
-  timers.foreach { s =>
-    val t = timerNamed(s.name, s.offset, s.period)
-    reaction(t).named(s.name) {
-      stopAt.foreach(at => if elapsedTag.time >= at.toNanos then requestStop())
-    }
-  }
-  reaction(startup).named("startup")(())
+final class TimerProbe(specs: Vector[TimerSteps.Spec], stopAt: Option[Duration]) extends Stateless:
+  private val ts = specs.map(s => Timer.named(s.name, s.offset, s.period))
+  override def timers = ts
+  override def reactions =
+    ts.map { t =>
+      Reaction[S](on = Vector(t)) { (s, v) =>
+        (s, Effects.when(stopAt.exists(at => v.elapsedTag.time >= at.toNanos))(Effects.stop))
+      }.named(t.name)
+    } :+ Reaction[S](on = Vector(startup))((s, _) => (s, Effects.none)).named("startup")
 
 /** Port of LF `Rust/TimerIsPresent.lf`: timers `a(0, 5 ms)`, `b(1 ms, 5 ms)`, `c(1 ms)`; one
   * reaction to startup and all three writes which timers are present, as `"1 ms: b c"`.
   */
-final class TimerPresenceProbe extends Reactor:
-  val a: Timer = timerNamed("a", Duration.Zero, Some(5.ms))
-  val b: Timer = timerNamed("b", 1.ms, Some(5.ms))
-  val c: Timer = timerNamed("c", 1.ms, None)
-  val out: Output[String] = outputNamed[String]("out", "String")
-  reaction(startup, a, b, c).effects(out) {
-    val present = Vector("a" -> a, "b" -> b, "c" -> c).collect { case (n, t) if t.isPresent => n }
-    out.set(s"${elapsedTag.time / 1000000} ms: ${present.mkString(" ")}")
-  }
+final class TimerPresenceProbe extends Stateless:
+  val a = Timer(Duration.Zero, 5.ms)
+  val b = Timer(1.ms, 5.ms)
+  val c = Timer(1.ms)
+  val out = Output[String]
+  override def timers = Vector(a, b, c)
+  override def outputs = Vector(out)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(startup, a, b, c), effects = Vector(out)) { (s, v) =>
+      val present = Vector("a" -> a, "b" -> b, "c" -> c).collect {
+        case (n, t) if v.present(t) => n
+      }
+      (s, out := s"${v.elapsedTag.time / 1000000} ms: ${present.mkString(" ")}")
+    }
+  )
 
 object TimerSteps:
   final case class Spec(name: String, offset: Duration, period: Option[Duration])

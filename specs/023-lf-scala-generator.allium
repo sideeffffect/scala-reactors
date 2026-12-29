@@ -103,12 +103,12 @@ entity Federate {
     host: String?
     maxwait: Duration?
     maxwait_forever: Boolean
-    -- The host and bound in the generated `federateNamed(...)`; null is `None`.
+    -- The host and bound in the generated `Federate.named(...)`; null is `None`.
     generated_host: String?
     generated_maxwait: Duration?
     -- The value of `@on_unhandled_fault(...)`; null when absent.
     on_unhandled_fault: String?
-    -- The `onUnhandledFault` argument of the generated `federateNamed(...)`; null when the
+    -- The `onUnhandledFault` argument of the generated `Federate.named(...)`; null when the
     -- default (`StopFederation`) is left out.
     generated_on_unhandled_fault: String?
 }
@@ -149,7 +149,7 @@ entity EnclaveInstance {
     file: LfFile
     name: String
     maxwait: Duration?
-    -- The bound in the generated `enclaveNamed(...)`; null is no bound.
+    -- The bound in the generated `Child.named(..., enclave = true, maxwait = ...)`; null is no bound.
     generated_maxwait: Duration?
 }
 
@@ -323,7 +323,7 @@ rule EnclaveMaxwaitIsGenerated {
     ensures: enclave.generated_maxwait = enclave.maxwait
 }
 
--- `@supervise(...)` on a logical action → `superviseNamed(name, children, Strategy(...))`.
+-- `@supervise(...)` on a logical action → `Supervisor.named(name, children, Strategy(...))`.
 rule SuperviseIsGenerated {
     when: action: SuperviseAction.created
     requires: action.problems.count = 0

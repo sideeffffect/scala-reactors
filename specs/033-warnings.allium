@@ -3,7 +3,7 @@
 -- kebab-case id, and its message shows the id: `warning[width-mismatch]: ...`. A notice that
 -- never fails is an info (`info: ...`). A warning fails the tool that finds it (assembly,
 -- `lfs check`, `gen-scala`, `gen-lf`, the examples build) unless its statement allows its kind:
--- `@allow("id", ...)` on the LF statement, `allow = Set(Warning.X)` on a DSL connection, like
+-- `@allow("id", ...)` on the LF statement, `.allowing(Warning.X)` on a DSL connection, like
 -- Scala's `@nowarn`. An allow that suppresses nothing is an error.
 -- Source: project owner, 2026-12-19 (wiki/project/fail-on-warning.md). Upstream lfc has no warning
 -- ids: its warnings are plain messages.
@@ -149,11 +149,11 @@ rule UnknownAllowIdIsError {
 }
 
 -- `gen-scala` passes the assembly kinds of `@allow` to the runtime:
--- `connect(a, b, allow = Set(Warning.WidthMismatch))`. Generator kinds end at the generator.
+-- `(a ~> b).allowing(Warning.WidthMismatch)`. Generator kinds end at the generator.
 rule GeneratorPassesAllow {
     when: c: GeneratedConnection.created
     requires: c.assembly_allows != {}
-    ensures: contains(c.code, "allow = Set(")
+    ensures: contains(c.code, ".allowing(")
 }
 
 -- `gen-lf` writes the `allow` of a DSL connection as `@allow("id", ...)` on its statement.

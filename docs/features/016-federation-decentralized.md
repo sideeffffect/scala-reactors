@@ -32,15 +32,18 @@ federated reactor Pipeline {
 
 ```scala
 final class Pipeline extends Federation(Coordination.Decentralized):
-  val src   = federate(Source())
-  val relay = federate(Relay(), at = Host("10.0.0.2"))
-  val sink  = federate(Sink(), maxwait = Some(10.ms))   // None = forever (the default)
-  link(src.out(_.out), relay.in(_.in))                  // needs a given Codec[Int]
-  link(relay.out(_.out), sink.in(_.in), after = Some(5.ms), absentAfter = 2.ms)
+  val src   = Federate(Source())
+  val relay = Federate(Relay(), at = Host("10.0.0.2"))
+  val sink  = Federate(Sink(), maxwait = Some(10.ms))   // None = forever (the default)
+  override def children = Vector(src, relay, sink)
+  override def connections = Vector(
+    link(src.out(_.out), relay.in(_.in)),               // needs a given Codec[Int]
+    link(relay.out(_.out), sink.in(_.in), after = Some(5.ms), absentAfter = 2.ms)
+  )
 ```
 
 - A federate's ports are reachable only through `out(_.port)` and `in(_.port)`. A plain
-  `connect` between two federates is an assembly error ("use `link`").
+  `~>` between two federates is an assembly error ("use `link`").
 - A link needs a `Codec[T]` at compile time. Givens exist for `Int`, `Long`, `Double`, `Boolean`,
   `String` and `Unit`; `Codec.via` builds one through another type.
 - A plain `run` of a federation is an error. Use `runFederation` (all federates and the RTI in
@@ -163,8 +166,8 @@ one tag take the next two microsteps. The receiving port knows the intended tag.
 `.tardy { }` handler runs the handler instead of its body.
 
 ```scala
-reaction(in).effects(seen, late)(seen.set(in.get))
-  .tardy(late.set(intendedTag(in).get.relativeTo(startTime).time))
+Reaction(on = Vector(in), effects = Vector(seen, late))((s, v) => (s, seen := v.get(in)))
+  .tardy((s, v) => (s, late := v.intendedTag(in).get.relativeTo(v.startTime).time))
 ```
 
 ```mermaid
@@ -249,9 +252,11 @@ never tardy. A physical link adds no coordination: the receiver never waits for 
 
 ```scala
 final class CountPhysical extends Federation(Coordination.Decentralized):
-  val c = federate(Count())
-  val p = federate(Print())
-  linkPhysical(c.out(_.out), p.in(_.in), after = Some(40.ms))   // LF: c.out ~> p.in after 40 ms
+  val c = Federate(Count())
+  val p = Federate(Print())
+  override def children = Vector(c, p)
+  override def connections =
+    Vector(linkPhysical(c.out(_.out), p.in(_.in), after = Some(40.ms))) // LF: c.out ~> p.in after 40 ms
 ```
 
 ```mermaid

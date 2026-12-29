@@ -167,10 +167,12 @@ Feature: Feature interplay
       | centralized   | in memory | real time |
 
   @obligation:rule-success.UnhandledFederateFaultStopsFederation @obligation:rule-failure.UnhandledFaultFailsOnlyItsFederate.1
-  # src may reach the timeout and resign before the stop round in fast mode (the RTI asks only live
-  # federates); relay and sink stop at the consensus tag, before the timeout.
+  # Real time: relay fails at 30 ms and the stop round ends long before 100 ms; relay and sink stop
+  # at the consensus tag. In fast mode src runs free: when it is at the timeout tag (not yet
+  # resigned) at the stop query, it answers (100 ms, 1), so the consensus tag is the timeout (about
+  # 1 run in 20 failed, 2026-12-29).
   Scenario Template: rule UnhandledFederateFaultStopsFederation, UnhandledFaultFailsOnlyItsFederate — the same fault with the default policy stops the federation; no federate fails (<coordination>)
-    When the failing-relay federation with policy StopFederation runs with <coordination> coordination in memory in fast mode with timeout 100 ms
+    When the failing-relay federation with policy StopFederation runs with <coordination> coordination in memory in real time with timeout 100 ms
     Then federates "relay" and "sink" end at one tag before 100 ms
     And the federation reports one unhandled fault containing "flaky at 3"
     And checking the federation result fails with "unsupervised fault at (30000000, 0)"

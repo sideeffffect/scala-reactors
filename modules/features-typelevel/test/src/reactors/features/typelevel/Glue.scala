@@ -35,9 +35,15 @@ object Typelevel extends Family:
       .unsafeRunSync()
 
   /** `TestControl` seeds are Base64 of a decimal `Long`. */
-  def runVirtual(main: Reactor, cfg: RunConfig, seed: Long, outside: Vector[Outside]): VirtualRun =
+  def runVirtual(
+      main: Reactor,
+      cfg: RunConfig,
+      seed: Long,
+      outside: Vector[Outside],
+      cost: (String, Tag) => Duration
+  ): VirtualRun =
     val prog = Runtime
-      .start(main, cfg, BodyTime.Virtual)
+      .start(main, cfg, BodyTime.Virtual(cost))
       .use { run =>
         outside.traverse_ {
           case Outside.Sleep(d)       => IO.sleep(FiniteDuration(d.toNanos, NANOSECONDS))

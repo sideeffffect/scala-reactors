@@ -115,6 +115,8 @@ rule ReactionDeclared {
 }
 
 -- A declared state variable keeps its name, its type and the source of its initial value, for tools.
+-- Scala DSL: the state is one record (`Rec`) of names and initial values; only LF programs keep the
+-- type and the initial source (deviation: a pure functional DSL, see the document).
 rule StateDeclared {
     when: StateDeclaredIn(owner, name, type_name, initial_source)
     ensures: StateVariable.created(
@@ -148,7 +150,8 @@ rule ReactionTriggered {
 }
 
 -- A reaction reads only declared ports: its triggers, sources and effects. An undeclared read is
--- an error that fails the run (LF rejects it at compile time; see the document).
+-- an error that fails the run (LF rejects it at compile time; see the document). A pure body does
+-- not see its own writes: an effect reads the value of an earlier reaction at the tag.
 rule ReactionReadsPort {
     when: ReactionReads(execution, port)
     requires: port in execution.reaction.readable
@@ -163,7 +166,8 @@ rule ReactionWritesPort {
     ensures: port.value = value
 }
 
--- A reaction reads and writes only the state of its own reactor.
+-- A reaction reads and writes only the state of its own reactor. Here a body returns its own
+-- reactor's new state; another reactor's state has another type, so the compiler rejects it.
 rule ReactionWritesState {
     when: ReactionSetsState(execution, state, value)
     requires: state.owner = execution.reaction.owner
@@ -212,7 +216,8 @@ invariant ReactionRunsAtMostOncePerTag {
 }
 
 -- A pure reaction (a function of a snapshot to effects) has the same results as an imperative
--- reaction with the same behaviour (this project only: LF reactions are imperative).
+-- reaction with the same behaviour (this project only: LF reactions are imperative). The Scala DSL
+-- now has pure bodies only: the scenario compares two pure reactions with the same behaviour.
 invariant PureReactionsEqualImperativeOnes {
     for a in ReactionExecutions:
         for b in ReactionExecutions:

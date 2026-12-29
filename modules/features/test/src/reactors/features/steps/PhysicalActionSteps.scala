@@ -9,34 +9,40 @@ import reactors.features.{Outside, Steps}
 import scala.collection.mutable
 
 /** A main reactor with a physical action `a` (payload `Int`) and a logical action `l`. The reaction
-  * to `a` writes the payload to `out`. With `atStartup = Some(v)`, a startup reaction sleeps
-  * `sleeps._1`, schedules `a` with payload v (at the physical time of the call), then sleeps
-  * `sleeps._2` (LF `lf_sleep`). Each run of the reaction to `a` releases `handled` (for a driver
-  * thread that must not outrun the loop).
+  * to `a` writes the payload to `out`. With `atStartup = Some(v)`, a startup reaction `schedule`
+  * schedules `a` with payload v (at the physical time when its body returns); with `second`, a
+  * second startup reaction `rest` follows it (for a body cost after the call). Each run of the
+  * reaction to `a` releases `handled` (a test device for a driver thread that must not outrun the
+  * loop).
   */
 final class PhysicalProbe(
     minDelay: Duration,
     spacing: Option[Duration],
     policy: Policy,
     atStartup: Option[Int],
-    sleeps: (Duration, Duration) = (Duration.Zero, Duration.Zero)
-) extends Reactor:
-  val a: Action[Int] = actionNamed[Int]("a", true, minDelay, spacing, policy, "Int")
-  val l: Action[Int] = actionNamed[Int]("l", false, Duration.Zero, None, Policy.Defer, "Int")
-  val out: Output[Int] = outputNamed[Int]("out", "Int")
+    second: Boolean = false
+) extends Stateless:
+  val a: Action[Int] = Action.named[Int]("a", true, minDelay, spacing, policy, "Int")
+  val l: Action[Int] = Action.named[Int]("l", false, Duration.Zero, None, Policy.Defer, "Int")
+  val out = Output[Int]
   val handled: java.util.concurrent.Semaphore = java.util.concurrent.Semaphore(0)
-  atStartup.foreach { v =>
-    reaction(startup).effects(a) {
-      sleep(sleeps._1)
-      a.schedule(v)
-      sleep(sleeps._2)
-    }
-  }
-  reaction(a).effects(out) {
-    out.set(a.get)
-    handled.release()
-  }
-  reaction(l)(())
+  override def actions = Vector(a, l)
+  override def outputs = Vector(out)
+  override def reactions =
+    atStartup.toVector.flatMap { v =>
+      Vector(
+        Reaction[S](on = Vector(startup), effects = Vector(a))((s, _) => (s, a.scheduled(v)))
+          .named("schedule")
+      ) ++ Vector(
+        Reaction[S](on = Vector(startup))((s, _) => (s, Effects.none)).named("rest")
+      ).filter(_ => second)
+    } ++ Vector(
+      Reaction[S](on = Vector(a), effects = Vector(out)) { (s, v) =>
+        handled.release()
+        (s, out := v.get(a))
+      },
+      Reaction[S](on = Vector(l))((s, _) => (s, Effects.none))
+    )
 
 object PhysicalActionSteps:
 
@@ -129,11 +135,11 @@ trait PhysicalActionSteps extends VirtualClockSteps:
   private var physSpacing = Option.empty[Duration]
   private var physPolicy: Policy = Policy.Defer
   private var physAtStartup = Option.empty[Int]
-  private var physSleeps = (Duration.Zero, Duration.Zero)
+  private var physSecond = false
   private var stopBefore = Option.empty[Duration]
 
   private def usePhysical(): Unit =
-    val p = (physMinDelay, physSpacing, physPolicy, physAtStartup, physSleeps)
+    val p = (physMinDelay, physSpacing, physPolicy, physAtStartup, physSecond)
     program = Some(() => PhysicalProbe(p._1, p._2, p._3, p._4, p._5))
 
   private def probe(r: Reactor): PhysicalProbe = r.asInstanceOf[PhysicalProbe]
@@ -158,10 +164,15 @@ trait PhysicalActionSteps extends VirtualClockSteps:
   }
 
   Given(
-    """a startup reaction sleeps {duration}, schedules the physical action with payload {int}, then sleeps {duration}"""
+    """a startup reaction takes {duration} and schedules the physical action with payload {int}, and a second startup reaction takes {duration}"""
   ) { (before: Duration, v: Int, after: Duration) =>
     physAtStartup = Some(v)
-    physSleeps = (before, after)
+    physSecond = true
+    bodyCost = (fqn, t) =>
+      if t != Tag(0, 0) then Duration.Zero
+      else if fqn == "main.schedule" then before
+      else if fqn == "main.rest" then after
+      else Duration.Zero
     usePhysical()
   }
 

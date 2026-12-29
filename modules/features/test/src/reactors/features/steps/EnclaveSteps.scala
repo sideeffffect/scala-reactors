@@ -8,111 +8,165 @@ import java.util.concurrent.{Callable, Executors, TimeUnit}
 /** Programs of `features/015-enclaves`. */
 object EnclaveSteps:
 
-  final class ESrc(period: Duration) extends Reactor:
-    val t = timer(Duration.Zero, period)
-    val n = state(0)
-    val out = output[Int]
-    reaction(t).effects(out) {
-      n.update(_ + 1)
-      out.set(n.get)
-    }
+  type NShape[S] = Rec { val n: Int; def withN(v: Int): S }
 
-  final class ESnk extends Reactor:
-    val in = input[Int]
-    val seen = output[Int]
-    reaction(in).effects(seen)(seen.set(in.get))
+  final class ESrc(period: Duration) extends Reactor:
+    type S <: NShape[S]
+    def initial: S = Rec.of[S](n = 0)
+    val t = Timer(Duration.Zero, period)
+    val out = Output[Int]
+    override def timers = Vector(t)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) =>
+        (s.withN(s.n + 1), out := s.n + 1)
+      )
+    )
+
+  final class ESnk extends Stateless:
+    val in = Input[Int]
+    val seen = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(seen)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(seen))((s, v) => (s, seen := v.get(in)))
+    )
 
   /** A 100 ms source and a sink; each may be an enclave. */
   final class Pair(srcEnclave: Boolean, snkEnclave: Boolean, after: Option[Duration])
-      extends Reactor:
-    val s = if srcEnclave then enclave(ESrc(100.ms)) else child(ESrc(100.ms))
-    val k = if snkEnclave then enclave(ESnk()) else child(ESnk())
-    after.fold(connect(s.out, k.in))(d => connect(s.out, k.in, d))
+      extends Stateless:
+    val s = Child(ESrc(100.ms), enclave = srcEnclave)
+    val k = Child(ESnk(), enclave = snkEnclave)
+    override def children = Vector(s, k)
+    override def connections =
+      val c = s(_.out) ~> k(_.in)
+      Vector(after.fold(c)(c.after))
 
-  final class Stopper(at: Duration) extends Reactor:
-    val t = timer(at)
-    val stopped = output[Long]
-    reaction(t)(requestStop())
-    reaction(shutdown).effects(stopped)(stopped.set(tag.microstep))
+  final class Stopper(at: Duration) extends Stateless:
+    val t = Timer(at)
+    val stopped = Output[Long]
+    override def timers = Vector(t)
+    override def outputs = Vector(stopped)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t))((s, _) => (s, Effects.stop)),
+      Reaction[S](on = Vector(shutdown), effects = Vector(stopped))((s, v) =>
+        (s, stopped := v.tag.microstep)
+      )
+    )
 
   /** Counts 1 ms timer ticks; reports the count at shutdown. */
   final class Runner extends Reactor:
-    val t = timer(Duration.Zero, 1.ms)
-    val n = state(0)
-    val ticks = output[Int]
-    reaction(t)(n.update(_ + 1))
-    reaction(shutdown).effects(ticks)(ticks.set(n.get))
+    type S <: NShape[S]
+    def initial: S = Rec.of[S](n = 0)
+    val t = Timer(Duration.Zero, 1.ms)
+    val ticks = Output[Int]
+    override def timers = Vector(t)
+    override def outputs = Vector(ticks)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t))((s, _) => (s.withN(s.n + 1), Effects.none)),
+      Reaction[S](on = Vector(shutdown), effects = Vector(ticks))((s, _) => (s, ticks := s.n))
+    )
 
   /** A stopper at 50 ms and a free-running 1 ms runner; both enclaves or both children. */
-  final class StopAndRun(enclaves: Boolean) extends Reactor:
-    val s = if enclaves then enclave(Stopper(50.ms)) else child(Stopper(50.ms))
-    val f = if enclaves then enclave(Runner()) else child(Runner())
+  final class StopAndRun(enclaves: Boolean) extends Stateless:
+    val s = Child(Stopper(50.ms), enclave = enclaves)
+    val f = Child(Runner(), enclave = enclaves)
+    override def children = Vector(s, f)
 
-  final class TwoStoppers extends Reactor:
-    val s1 = enclave(Stopper(500.ms))
-    val s2 = enclave(Stopper(50.ms))
+  final class TwoStoppers extends Stateless:
+    val s1 = Child(Stopper(500.ms), enclave = true)
+    val s2 = Child(Stopper(50.ms), enclave = true)
+    override def children = Vector(s1, s2)
 
-  final class Ping extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(0))
-    reaction(in).effects(out)(if in.get < 3 then out.set(in.get + 1))
+  final class Ping extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := 0)),
+      Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>
+        val x = v.get(in)
+        (s, Effects.when(x < 3)(out := x + 1))
+      }
+    )
 
   /** Two ping enclaves in a cycle with 10 ms delays, and an unconnected sink enclave. */
-  final class Cycle(withSink: Boolean) extends Reactor:
-    val a = enclave(Ping())
-    val b = Option.when(withSink)(enclaveNamed("b", ESnk()))
-    val c = enclave(Ping())
-    connect(a.out, c.in, 10.ms)
-    connect(c.out, a.in, 10.ms)
+  final class Cycle(withSink: Boolean) extends Stateless:
+    val a = Child(Ping(), enclave = true)
+    val b = Option.when(withSink)(Child.named("b", ESnk(), enclave = true))
+    val c = Child(Ping(), enclave = true)
+    override def children = (Vector(a) ++ b.toVector) :+ c
+    override def connections =
+      Vector((a(_.out) ~> c(_.in)).after(10.ms), (c(_.out) ~> a(_.in)).after(10.ms))
 
   final class Src5 extends Reactor:
-    val t = timer(Duration.Zero, 5.ms)
-    val n = state(0)
-    val out = output[Int]
-    reaction(t).effects(out) {
-      n.update(_ + 1)
-      out.set(n.get)
-    }
+    type S <: NShape[S]
+    def initial: S = Rec.of[S](n = 0)
+    val t = Timer(Duration.Zero, 5.ms)
+    val out = Output[Int]
+    override def timers = Vector(t)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) =>
+        (s.withN(s.n + 1), out := s.n + 1)
+      )
+    )
 
   /** A 5 ms source and a sink enclave, and the ping cycle: coordination races. */
-  final class Busy extends Reactor:
-    val s = enclave(Src5())
-    val k = enclave(ESnk())
-    val a = enclave(Ping())
-    val c = enclave(Ping())
-    connect(a.out, c.in, 10.ms)
-    connect(c.out, a.in, 10.ms)
-    connect(s.out, k.in)
+  final class Busy extends Stateless:
+    val s = Child(Src5(), enclave = true)
+    val k = Child(ESnk(), enclave = true)
+    val a = Child(Ping(), enclave = true)
+    val c = Child(Ping(), enclave = true)
+    override def children = Vector(s, k, a, c)
+    override def connections = Vector(
+      (a(_.out) ~> c(_.in)).after(10.ms),
+      (c(_.out) ~> a(_.in)).after(10.ms),
+      s(_.out) ~> k(_.in)
+    )
 
-  final class Echo extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    reaction(in).effects(out)(out.set(in.get))
+  final class Echo extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in)))
+    )
 
-  final class ZeroCycle extends Reactor:
-    val a = enclave(Echo())
-    val b = enclave(Echo())
-    connect(a.out, b.in)
-    connect(b.out, a.in)
+  final class ZeroCycle extends Stateless:
+    val a = Child(Echo(), enclave = true)
+    val b = Child(Echo(), enclave = true)
+    override def children = Vector(a, b)
+    override def connections = Vector(a(_.out) ~> b(_.in), b(_.out) ~> a(_.in))
 
-  final class Trespass extends Reactor:
-    val k = enclave(ESnk())
-    reaction(startup).effects(k.in)(k.in.set(1))
+  final class Trespass extends Stateless:
+    val k = Child(ESnk(), enclave = true)
+    override def children = Vector(k)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(k(_.in)))((s, _) => (s, k(_.in) := 1))
+    )
 
-  final class Src100 extends Reactor:
-    val t = timer(Duration.Zero, 100.ms)
-    val out = output[Int]
-    reaction(t).effects(out)(out.set(1))
+  final class Src100 extends Stateless:
+    val t = Timer(Duration.Zero, 100.ms)
+    val out = Output[Int]
+    override def timers = Vector(t)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := 1))
+    )
 
-  final class Quiet extends Reactor:
-    val in = input[Int]
-    reaction(in)(())
+  final class Quiet extends Stateless:
+    val in = Input[Int]
+    override def inputs = Vector(in)
+    override def reactions = Vector(Reaction[S](on = Vector(in))((s, _) => (s, Effects.none)))
 
-  final class Waiting extends Reactor:
-    val s = enclave(Src100())
-    val k = enclave(Quiet())
-    connect(s.out, k.in)
+  final class Waiting extends Stateless:
+    val s = Child(Src100(), enclave = true)
+    val k = Child(Quiet(), enclave = true)
+    override def children = Vector(s, k)
+    override def connections = Vector(s(_.out) ~> k(_.in))
 
   /** CPU time (ns) of application threads: JIT and GC threads are left out. */
   def appCpu(): Map[Long, Long] =

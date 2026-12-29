@@ -8,15 +8,20 @@ on the program, never on the physical clock.
 |---|---|
 | Spec | [`specs/005-timers.allium`](../../specs/005-timers.allium) |
 | Scenarios | [`features/005-timers/`](../../features/005-timers/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Timer`, `Reactor.timer`), `Engine.scala` (timer events) |
+| Code | `modules/core/src/reactors/Model.scala` (`Timer`, `Reactor.timers`), `Engine.scala` (timer events) |
 | Wiki | [Actions and Timers](../../wiki/reactors/actions-and-timers.md) |
 
 ## Declaring a timer
 
 ```scala
-final class Blink extends Reactor:
-  val t = timer(30.ms, 100.ms) // offset 30 ms, period 100 ms
-  reaction(t)(println(elapsedTag))
+final class Blink extends Stateless:
+  val t = Timer(30.ms, 100.ms) // offset 30 ms, period 100 ms
+  val at = Output[Tag]
+  override def timers = Vector(t)
+  override def outputs = Vector(at)
+  override def reactions = Vector(
+    Reaction(on = Vector(t), effects = Vector(at))((s, v) => (s, at := v.elapsedTag))
+  )
 ```
 
 ```lf
@@ -25,10 +30,10 @@ timer t(30 ms, 100 ms)
 
 | Form | Offset | Period | Fires |
 |---|---|---|---|
-| `timer t` / `timer()` | 0 | none | once, at the tag of `startup` |
-| `timer t(o)` / `timer(o)` | o | none | once, at (o, 0) |
-| `timer t(o, p)` / `timer(o, p)` | o | p | at (o + k·p, 0) for k = 0, 1, 2, … |
-| `timer t(o, 0)` / `timer(o, 0)` | o | 0 | once, at (o, 0): a period of 0 is one-shot |
+| `timer t` / `Timer()` | 0 | none | once, at the tag of `startup` |
+| `timer t(o)` / `Timer(o)` | o | none | once, at (o, 0) |
+| `timer t(o, p)` / `Timer(o, p)` | o | p | at (o + k·p, 0) for k = 0, 1, 2, … |
+| `timer t(o, 0)` / `Timer(o, 0)` | o | 0 | once, at (o, 0): a period of 0 is one-shot |
 
 ## When a timer fires
 

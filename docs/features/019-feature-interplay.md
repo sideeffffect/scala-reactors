@@ -11,7 +11,7 @@ enclaves and between federates stay static.
 |---|---|
 | Spec | [`specs/019-feature-interplay.allium`](../../specs/019-feature-interplay.allium) |
 | Scenarios | [`features/019-feature-interplay/`](../../features/019-feature-interplay/) |
-| Code | `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `restructure`, `startTree`, `raise`, `fireWatchdog`, `claimExpired`), `Model.scala` (`Reactor.restoreDeclared`, `Supervisor.supervised`), `Mutation.scala` (`Change.Supervise`, `Mutation.supervise`, `StructureLog`), `Assembly.scala` (`supervisorChildren`, `edgeBetween`) |
+| Code | `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `restructure`, `startTree`, `raise`, `fireWatchdog`, `claimExpired`), `Instance.scala` (the immutable instance tree), `Mutation.scala` (`Change.Supervise`, `Mutation.supervise`, `StructureLog`), `Assembly.scala` (`supervisorChildren`, `edgeBetween`) |
 | Programs | `modules/core/test/src/reactors/InterplayPrograms.scala`, `FedPrograms.scala`; example `modules/examples-common/lf/ResilientFederation.lf` and its DSL twin `modules/examples-common/test/src/examples/ResilientDsl.scala` |
 | Steps | `modules/features/test/src/reactors/features/steps/InterplaySteps.scala` |
 | Wiki | [Feature Interplay](../../wiki/project/feature-interplay.md), [Deterministic Supervision](../../wiki/project/deterministic-supervision.md), [Mutations](../../wiki/reactors/mutations.md), [Federation Implementation](../../wiki/project/federation-implementation.md) |
@@ -112,12 +112,15 @@ sequenceDiagram
 
 A federate that has already ended (reached its timeout and resigned) is not asked: the RTI waits
 only for live federates. In fast mode a free-running source can so end at the timeout while the
-others stop at the consensus tag.
+others stop at the consensus tag. But a source that is still live at the timeout tag answers the
+stop query with its next tag, so the consensus tag is then the timeout: in fast mode the stop tag
+depends on how far the source has run. The scenario with the default policy therefore runs in
+real time.
 
 ### A federate that fails alone
 
 Stopping the whole federation is this project's default (deterministic supervision). The upstream
-behaviour is reachable per federate: `federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)`,
+behaviour is reachable per federate: `Federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)`,
 in LF `@on_unhandled_fault("fail_federate") r = new R()` (rule UnhandledFaultFailsOnlyItsFederate). Then an unhandled fault fails that federate's run, as
 in a program without federates. reactor-c does the same on a fatal error: the federate exits and
 sends `MSG_TYPE_FAILED` (`lf_terminate_execution`, `send_failed_signal`).
@@ -152,7 +155,8 @@ sequenceDiagram
 ```
 
 Scenarios: the failing-relay federation, in memory and over TCP, fast mode and real time, both
-coordinations; the same program with the default policy stops the federation instead.
+coordinations; the same program with the default policy stops the federation instead (in real
+time, see above).
 
 ## ResilientFederation
 

@@ -25,10 +25,13 @@ federated reactor Loop { cp = new CountPrint(); d = new Doubler()
 
 ```scala
 final class Loop extends Federation(Coordination.Centralized):
-  val cp = federate(CountPrint())
-  val d  = federate(Doubler())
-  link(cp.out(_.req), d.in(_.in))
-  link(d.out(_.out), cp.in(_.resp))
+  val cp = Federate(CountPrint())
+  val d  = Federate(Doubler())
+  override def children = Vector(cp, d)
+  override def connections = Vector(
+    link(cp.out(_.req), d.in(_.in)),
+    link(d.out(_.out), cp.in(_.resp))
+  )
 ```
 
 Centralized is the default, as in upstream LF (since 2026-12-07): `coordination` may be left out

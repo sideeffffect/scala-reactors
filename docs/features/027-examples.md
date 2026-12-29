@@ -49,7 +49,7 @@ needed: each `features-*` module has exactly one `examples-*` module on its clas
 | `Count` | a library reactor with a parameter | no main reactor; `Pipeline` imports it |
 | `Pipeline` | import, parameters, `after` delay | 10 lines, the first `(10000000, 0) 3` |
 | `Modes` | `reset` and `history` transitions | see the chart below |
-| `BankMesh` | bank, multiports, `interleaved`, broadcast `(x)+`, `@pure` | `nodes[0].got = 0,10,20`, `nodes[2].got = 2,12,22`, `sum.total = 21` |
+| `BankMesh` | bank, multiports, `interleaved`, broadcast `(x)+` | `nodes[0].got = 0,10,20`, `nodes[2].got = 2,12,22`, `sum.total = 21` |
 | `Spacing` | `min_spacing` (defer), deadline, shutdown at starvation | `out` = 1, 2, 3 at 100, 110, 120 ms; `done at 120 ms` |
 | `Sieve` | mutations: a filter per prime, made at run time | 26 primes (2 … 101), filter `f97` ran |
 | `ActorCreation` | mutations: create, connect, delete; `requestStop` | `sink.total = 45`; actor `a<i>` answers `i` once |

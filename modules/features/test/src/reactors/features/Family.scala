@@ -29,14 +29,17 @@ trait Family:
 
   /** Runs `main` under a virtual clock that starts at 0 and moves only when every task waits.
     * `outside` runs beside the program; its sleeps follow the virtual clock. `seed` orders the
-    * tasks that are ready at one instant. Typelevel: the runtime under cats-effect `TestControl`;
-    * ZIO (no virtual time in zio-blocks): [[VirtualClock]] drives the shared engine.
+    * tasks that are ready at one instant. `cost`: the virtual time a reaction body takes, by fully
+    * qualified reaction name and relative tag ([[BodyTime.Virtual]]). Typelevel: the runtime under
+    * cats-effect `TestControl`; ZIO (no virtual time in zio-blocks): [[VirtualClock]] drives the
+    * shared engine.
     */
   def runVirtual(
       main: Reactor,
       cfg: RunConfig,
       seed: Long = 0L,
-      outside: Vector[Outside] = Vector.empty
+      outside: Vector[Outside] = Vector.empty,
+      cost: (String, Tag) => Duration = Family.noCost
   ): VirtualRun
 
   /** Runs every federate of `main` over `transport`; one result per federate. The RTI fixes the
@@ -74,3 +77,7 @@ trait Family:
 
   /** Runs `main` in memory and merges the federates' results, as a generated `main` does. */
   def runFederationSync(main: Federation, cfg: RunConfig): RunResult
+
+object Family:
+  /** Bodies take no virtual time. */
+  val noCost: (String, Tag) => Duration = (_, _) => Duration.Zero

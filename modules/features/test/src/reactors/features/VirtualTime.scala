@@ -24,12 +24,19 @@ final case class VirtualRun(result: RunResult, end: Duration)
   * cats-effect runtime. Physical time moves only when no task can make progress: then it jumps to
   * the earliest tag a driver waits for or the next step of the `outside` script. `seed` permutes
   * what is ready at one instant: submitted tasks, enclaves, and the reactions of a batch when
-  * `workers > 1`. Bodies take no virtual time except `sleep` (`BodyTime.Virtual`). Not supported:
-  * federates (links) and real-time watchdogs (their timer thread follows the real clock).
+  * `workers > 1`. Bodies take no virtual time except their `cost` (`BodyTime.Virtual`). Not
+  * supported: federates (links) and real-time watchdogs (their timer thread follows the real
+  * clock).
   */
 object VirtualClock:
 
-  def run(main: Reactor, cfg: RunConfig, seed: Long, outside: Vector[Outside]): VirtualRun =
+  def run(
+      main: Reactor,
+      cfg: RunConfig,
+      seed: Long,
+      outside: Vector[Outside],
+      cost: (String, Tag) => Duration = Family.noCost
+  ): VirtualRun =
     val asm = Assembly.of(main)
     val rnd = scala.util.Random(seed)
     var now = 0L
@@ -37,7 +44,7 @@ object VirtualClock:
     val platform = new Platform:
       def submit(f: Long => Unit): Unit = { val _ = tasks.add(f) }
       def submitBlocking(f: Long => Unit): Unit = submit(f)
-      override def bodyTime: BodyTime = BodyTime.Virtual
+      override def bodyTime: BodyTime = BodyTime.Virtual(cost)
     val prog = Engine.program(asm, cfg, 0L, platform)
     val active = mutable.ArrayBuffer.from(prog.schedulers)
     val results = mutable.Map.empty[Int, RunResult]
@@ -75,17 +82,17 @@ object VirtualClock:
       ready(s)
       var batch = s.nextBatch()
       while batch.nonEmpty do
-        // A body's `sleep` takes virtual time: one after the other with one worker; with more,
-        // the batch runs in parallel and takes the longest sleep.
+        // A body's cost takes virtual time: one after the other with one worker; with more,
+        // the batch runs in parallel and takes the longest cost.
         val bufs =
           if s.workers > 1 then
             val bs = rnd.shuffle(batch).map(s.runOne(_, now))
-            now += bs.map(_._2.slept).maxOption.getOrElse(0L)
+            now += bs.map(_._2.cost).maxOption.getOrElse(0L)
             bs
           else
             batch.map { rid =>
               val b = s.runOne(rid, now)
-              now += b._2.slept
+              now += b._2.cost
               b
             }
         s.commit(bufs, now)

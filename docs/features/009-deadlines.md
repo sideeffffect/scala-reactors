@@ -11,19 +11,23 @@ and the inferred deadline gives a reaction **priority** over independent reactio
 | Spec | [`specs/009-deadlines.allium`](../../specs/009-deadlines.allium) |
 | Scenarios | [`features/009-deadlines/`](../../features/009-deadlines/) |
 | Steps | `modules/features/test/src/reactors/features/steps/DeadlineSteps.scala` |
-| Code | `modules/core/src/reactors/Model.scala` (`Reaction.deadline`, `deadlineHint`, `deadlineFault`), `Engine.scala` (`Scheduler.runOne`, `Scheduler.Priority`, `nextBatch`, `commit`, `Ctx.checkDeadline`, `Ctx.updateDeadline`), `Context.scala` (`checkDeadline`, `updateDeadline`, `sleep`, `physicalNow`), `Assembly.scala` (`inferDeadlines`, `ReactionInfo.inferredDeadline`), `lfs-common` `Lfs.scala` (shows inferred deadlines) |
+| Code | `modules/core/src/reactors/Model.scala` (`Reaction.deadline`, `deadlineHint`, `deadlineFault`), `Engine.scala` (`Scheduler.runOne`, `Scheduler.Priority`, `nextBatch`, `commit`, `deadlineOf`, `BodyTime.Virtual`), `Context.scala` (`View.deadlineMissed`, `View.physicalNow`, `Effects.updateDeadline`), `Assembly.scala` (`inferDeadlines`, `ReactionInfo.inferredDeadline`), `lfs-common` `Lfs.scala` (shows inferred deadlines) |
 | Wiki | [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (deadlines), [Precedence Graph](../../wiki/reactors/precedence-graph.md) (deadline inference), [LF Schedulers](../../wiki/scheduling/lf-schedulers.md) (deadline priority) |
 | Upstream | [reactor-c and lfc deadline priority](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md) (LF tests `DeadlinePriority.lf`, `DeadlineInherited.lf`, `DeadlineWithAfterDelay.lf`, `DeadlineWithBanks.lf`) |
 
 ## Declaring a deadline
 
 ```scala
-final class Control extends Reactor:
-  val t = timer(Duration.Zero, 10.ms)
-  val out = output[String]
-  reaction(t).effects(out)(out.set("on time"))
-    .deadline(5.ms)(out.set("late")) // handler: same triggers, sources and effects
-  reaction(t)(()).deadlineHint(5.ms)   // no handler: a scheduling hint only
+final class Control extends Stateless:
+  val t = Timer(Duration.Zero, 10.ms)
+  val out = Output[String]
+  override def timers = Vector(t)
+  override def outputs = Vector(out)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := "on time"))
+      .deadline(5.ms)((s, _) => (s, out := "late")), // handler: same triggers, sources, effects
+    Reaction[S](on = Vector(t))((s, _) => (s, Effects.none)).deadlineHint(5.ms) // a hint only
+  )
 ```
 
 ```lf
@@ -32,16 +36,22 @@ reaction(t) -> out {= lf_set(out, "on time"); =} deadline(5 ms) {= lf_set(out, "
 
 `deadlineFault(d)` makes a violation a fault for a supervisor; see 013-supervision.
 
-Inside a body (LF C API names in the comments):
+Inside a body (LF C API names in the comments). A body is pure: it reads a `View` and returns
+the new state and its effects.
 
 ```scala
-reaction(t).effects(out) {
-  updateDeadline(50.ms)            // lf_update_deadline: from now on, also at later tags
-  sleep(60.ms)                     // lf_sleep: the body takes 60 ms more physical time
-  if checkDeadline() then ()       // lf_check_deadline(self, true): late now? runs the handler
-  out.set(physicalNow.toString)    // lf_time_physical
-}.deadline(100.ms)(out.set("late"))
+def late(s: S, v: View) = (s, out := "late")
+Reaction[S](on = Vector(t), effects = Vector(out)) { (s, v) =>
+  val (s1, es) = if v.deadlineMissed then late(s, v) // lf_check_deadline(self, true): late now?
+                 else (s, Effects.none)              //   the body calls the handler itself
+  (s1, es ++ (out := v.physicalNow.toString) ++      // lf_time_physical
+    Effects.updateDeadline(50.ms))                   // lf_update_deadline: from the next run on
+}.deadline(100.ms)(late)
 ```
+
+A body cannot sleep (LF `lf_sleep`): its run time is a property of the platform. Under a virtual
+clock, `BodyTime.Virtual(cost)` gives each reaction (by name and tag) a cost; the driver waits
+that long after the body, and `physicalNow` is the start of the body plus its cost.
 
 ## The check
 
@@ -80,22 +90,26 @@ sequenceDiagram
 - **Real time with a runtime that keeps up**: under a virtual clock the lag is 0, so no positive
   deadline is ever violated and deadlines change nothing in the trace. A property checks this
   for any random network with a deadline on every reaction (150 cases per family). A second
-  property makes the lag with a reaction that sleeps (`sleep`, exact under a virtual clock) and
+  property makes the lag with the cost of an earlier reaction (exact under a virtual clock) and
   checks that the handler runs exactly when lag > deadline (100 cases per family).
 
 ## Checking and changing the deadline inside a body
 
-- `checkDeadline(invokeHandler = true)` (LF `lf_check_deadline`): true if physical time now is
-  past the tag plus the deadline (strict; 0 is not special here, as in reactor-c). With
-  `invokeHandler`, the handler runs at once, inside the body; then the body goes on. LF test
-  `DeadlineAnytime.lf`: a body checks in a loop until the deadline passes.
-- `updateDeadline(d)` (LF `lf_update_deadline`): the reaction has deadline d from now on, inside
-  this body and at later tags. Inferred deadlines do not change (as reactor-c, which changes
-  only `reaction->deadline`). LF test `DeadlineUpdateDecrease.lf`: the deadline drops from 100
-  to 50 ms; at the next tag the reaction starts 70 ms late and its handler runs.
-- `sleep(d)` (LF `lf_sleep`) and `physicalNow` (LF `lf_time_physical`) give bodies a physical
-  clock; see [Physical Actions](007-physical-actions.md) for how they behave under a virtual
-  clock.
+- `v.deadlineMissed` (LF `lf_check_deadline`): true if physical time now (`physicalNow`) is
+  past the tag plus the deadline (strict; 0 is not special here, as in reactor-c). LF
+  `invoke = true`: the body calls the handler's function and goes on with its result. LF test
+  `DeadlineAnytime.lf`: a body checks in a loop until the deadline passes; here the body takes
+  the first multiple of its check period past the deadline (its cost), then its check invokes
+  the handler.
+- `Effects.updateDeadline(d)` (LF `lf_update_deadline`): the reaction has deadline d from the
+  next run on, also at later tags. It is an effect, so it applies when the body returns: a body
+  that checks after its update compares with d itself. Inferred deadlines do not change (as
+  reactor-c, which changes only `reaction->deadline`). LF test `DeadlineUpdateDecrease.lf`: the
+  deadline drops from 100 to 50 ms; the body checks against 50 ms after 60 ms of work and
+  invokes the handler; the handler's 60 ms are the cost of a second reaction at that tag; at the
+  next tag the reaction starts 70 ms late and its handler runs.
+- `physicalNow` (LF `lf_time_physical`) gives bodies a physical clock; see
+  [Physical Actions](007-physical-actions.md) for how it behaves under a virtual clock.
 - A violated deadline makes the program **nondeterministic**: the result depends on timing.
   That is its purpose.
 
@@ -172,8 +186,10 @@ sequenceDiagram
   handler: the handler runs.
 - **ReactionBodyRuns**: no deadline, a lag within a positive deadline, or a hint only: the body
   runs.
-- **DeadlineCheckedInBody**: `checkDeadline` with a violated deadline runs the handler.
-- **DeadlineUpdated**: `updateDeadline` changes the deadline of the reaction.
+- **DeadlineCheckedInBody**: `v.deadlineMissed` with a violated deadline; with invoke the body
+  runs the handler.
+- **DeadlineUpdated**: `Effects.updateDeadline` changes the deadline of the reaction from its next
+  run on.
 - **DeadlinePassesUpstream**: inference along dependencies without a logical delay.
 - **DeadlinePriority**: of two reactions triggered at one tag, the shorter inferred deadline starts
   first (no deadline: infinite).
@@ -184,8 +200,9 @@ sequenceDiagram
 - **NeverLateWithoutLag** (invariant): with zero lag no handler of a positive deadline runs.
 
 Some scenarios use the real clock with a large margin (a 1 ns deadline, or a reaction that
-blocks 20 ms before a 10 ms deadline). The others make the lag with `sleep` under a virtual
-clock, so the boundary (9, 10, 11 ms against 10 ms) is exact.
+blocks 20 ms before a 10 ms deadline). The others make the lag with the cost of a reaction under
+a virtual clock (the step "a reaction ... takes d"), so the boundary (9, 10, 11 ms against 10 ms)
+is exact.
 
 ## Deviations from upstream
 
@@ -195,6 +212,13 @@ clock, so the boundary (9, 10, 11 ms against 10 ms) is exact.
   one level; levels still run one after the other. No upstream runtime has both (reactor-c has no
   mutations; reactor-ts has mutations but no deadline priority), and a mutation reassembles the
   program between levels.
+- **Pure bodies (Scala DSL).** A body cannot sleep (LF `lf_sleep`): a scenario that needs "the body
+  takes d" gives the reaction a virtual cost (`BodyTime.Virtual`); `physicalNow` is the start of
+  the body plus its cost, so a check in a body sees the end of the body. `lf_update_deadline` is
+  an effect that applies when the body returns, not in the rest of the body: the body that
+  updates and then checks compares with the new value itself. In the port of
+  `DeadlineUpdateDecrease.lf`, the time the invoked handler takes is the cost of a second
+  reaction to the same timer.
 - **Other runtimes.** reactor-cpp, reactor-rs, reactor-ts and reactor-uc have no deadline priority
   (level or topological order only). This project follows reactor-c, the reference target, whose
   tests check it.

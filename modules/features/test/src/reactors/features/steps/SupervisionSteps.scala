@@ -9,136 +9,193 @@ import java.util.concurrent.{CountDownLatch, TimeUnit}
 /** Programs of `features/013-supervision` that `SupervisionPrograms` does not have. */
 object SupervisionSteps:
 
+  /** Outputs the faults of `sup` on `log`. */
+  private def logFaults[S](sup: Supervisor, log: Output[Vector[Fault]]): Reaction[S] =
+    Reaction[S](on = Vector(sup.faults), effects = Vector(log)) { (s, v) =>
+      (s, log := v.get(sup.faults))
+    }
+
+  private def idle[S](t: TriggerRef): Reaction[S] =
+    Reaction[S](on = Vector(t))((s, _) => (s, Effects.none))
+
   /** A counting worker without a supervisor. */
-  final class Lone(failAt: Set[Duration]) extends Reactor:
-    val a = child(SupervisionPrograms.Worker(failAt))
+  final class Lone(failAt: Set[Duration]) extends Stateless:
+    val a = Child(SupervisionPrograms.Worker(failAt))
+    override def children = Vector(a)
 
   /** Primary and backup as in `Controller`, with or without a supervisor that watches the primary's
     * watchdog. The primary hangs at 30 ms; its watchdog expires at 45 ms. On the expiry the
     * supervisor switches to the backup, or with `switch = false` resumes the primary.
     */
   final class WatchdogHost(supervised: Boolean, watched: Boolean, switch: Boolean = true)
-      extends Reactor:
-    val p = child(Primary(30.ms, 25.ms, recordLag = false))
-    val b = child(Backup())
-    val normal = initialMode
-    val degraded = mode
-    val log = output[Vector[Fault]]
-    if supervised then
+      extends Stateless:
+    val p = Child(Primary(30.ms, 25.ms, recordLag = false))
+    val b = Child(Backup())
+    val normal = Mode[Rec](initial = true)
+    val degraded = Mode[Rec]()
+    val log = Output[Vector[Fault]]
+    private val sup = Option.when(supervised) {
       val directive = if switch then Directive.Switch(degraded.reset) else Directive.Resume
       val base = Strategy.oneForOne.on(FaultKind.WatchdogExpired, directive)
-      val sup = superviseNamed("sup", Vector(p), if watched then base.watching(p.wd) else base)
-      reaction(sup.faults).effects(log)(log.set(sup.faults.get))
-    val out = output[Int]
-    inMode(normal) {
-      reaction(p.out).effects(out)(out.set(p.out.get))
+      Supervisor.named("sup", p.members, if watched then base.watching(p(_.wd)) else base)
     }
-    inMode(degraded) {
-      reaction(b.out).effects(out)(out.set(b.out.get))
-    }
+    val out = Output[Int]
+    override def children = Vector(p, b)
+    override def modes = Vector(normal, degraded)
+    override def supervisors = sup.toVector
+    override def outputs = Vector(log, out)
+    override def reactions = sup.toVector.map(logFaults[S](_, log)) ++ Vector(
+      Reaction[S](on = Vector(p(_.out)), effects = Vector(out), mode = Some(normal)) { (s, v) =>
+        (s, out := v.get(p(_.out)))
+      },
+      Reaction[S](on = Vector(b(_.out)), effects = Vector(out), mode = Some(degraded)) { (s, v) =>
+        (s, out := v.get(b(_.out)))
+      }
+    )
 
   /** A receiver with a plain 10 ms deadline: on a miss its handler outputs -1. */
-  final class PlainReceiver extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    reaction(in).effects(out)(out.set(in.get)).deadline(10.ms)(out.set(-1))
+  final class PlainReceiver extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in)))
+        .deadline(10.ms)((s, _) => (s, out := -1))
+    )
 
   /** `DeadlineHost` with a plain deadline; the receiver is supervised (resume). */
-  final class PlainDeadlineHost(block: Long) extends Reactor:
-    val s = child(Slow(block))
-    val r = child(PlainReceiver())
-    connect(s.out, r.in)
-    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), r)
-    val log = output[Vector[Fault]]
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+  final class PlainDeadlineHost(block: Long) extends Stateless:
+    val s = Child(Slow(block))
+    val r = Child(PlainReceiver())
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), r)
+    val log = Output[Vector[Fault]]
+    override def children = Vector(s, r)
+    override def connections = Vector(s(_.out) ~> r(_.in))
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log)
+    override def reactions = Vector(logFaults[S](sup, log))
 
   /** `TardyReceiver` without a supervisor. */
-  final class BareReceiver extends Reactor:
-    val in = input[Int]
-    val t = timer(Duration.Zero, 50.ms)
-    val k = child(TardySink())
-    connect(in, k.in)
-    reaction(t)(())
+  final class BareReceiver extends Stateless:
+    val in = Input[Int]
+    val t = Timer(Duration.Zero, 50.ms)
+    val k = Child(TardySink())
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def children = Vector(k)
+    override def connections = Vector(in ~> k(_.in))
+    override def reactions = Vector(idle[S](t))
 
   /** `TardyHost` whose receiver has no supervisor. */
-  final class BareTardyHost(block: Long, maxwait: Duration) extends Reactor:
-    val s = enclaveNamed("s", Slow(block))
-    val r = enclaveNamed("r", BareReceiver(), Some(maxwait))
-    connect(s.out, r.in)
+  final class BareTardyHost(block: Long, maxwait: Duration) extends Stateless:
+    val s = Child(Slow(block), enclave = true)
+    val r = Child(BareReceiver(), enclave = true, maxwait = Some(maxwait))
+    override def children = Vector(s, r)
+    override def connections = Vector(s(_.out) ~> r(_.in))
 
   /** Sends one message, at 50 ms: it first waits for `gate` (at most 5 s) and writes whether the
     * gate opened on `gated`. At (50 ms, 1), after the end of 50 ms put the message in the
-    * receiver's queue, it opens `posted`.
+    * receiver's queue, it opens `posted`. The latches are test devices that block the thread.
     */
-  final class GatedSender(gate: CountDownLatch, posted: CountDownLatch) extends Reactor:
-    val t = timer(50.ms)
-    val after = logicalAction[Unit]()
-    val out = output[Int]
-    val gated = output[Boolean]
-    reaction(t).effects(out, gated, after) {
-      gated.set(gate.await(5, TimeUnit.SECONDS))
-      out.set(1)
-      after.schedule(())
-    }
-    reaction(after)(posted.countDown())
+  final class GatedSender(gate: CountDownLatch, posted: CountDownLatch) extends Stateless:
+    val t = Timer(50.ms)
+    val after = LogicalAction[Unit]()
+    val out = Output[Int]
+    val gated = Output[Boolean]
+    override def timers = Vector(t)
+    override def actions = Vector(after)
+    override def outputs = Vector(out, gated)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out, gated, after)) { (s, _) =>
+        val opened = gate.await(5, TimeUnit.SECONDS)
+        (s, (gated := opened) ++ (out := 1) ++ after.scheduled(()))
+      },
+      Reaction[S](on = Vector(after)) { (s, _) =>
+        posted.countDown()
+        (s, Effects.none)
+      }
+    )
 
   /** `TardyReceiver` that opens `gate` when it has begun 50 ms, and at 100 ms waits for `posted`
     * (at most 5 s; `waited` tells whether it opened). So the late message is in its queue before it
     * leaves 100 ms.
     */
-  final class GatedReceiver(gate: CountDownLatch, posted: CountDownLatch) extends Reactor:
-    val in = input[Int]
-    val t = timer(Duration.Zero, 50.ms)
-    val k = child(TardySink())
-    connect(in, k.in)
-    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), k)
-    val log = output[Vector[Fault]]
-    val waited = output[Boolean]
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
-    reaction(t).effects(waited) {
-      if elapsed == 50.ms then gate.countDown()
-      if elapsed == 100.ms then waited.set(posted.await(5, TimeUnit.SECONDS))
-    }
+  final class GatedReceiver(gate: CountDownLatch, posted: CountDownLatch) extends Stateless:
+    val in = Input[Int]
+    val t = Timer(Duration.Zero, 50.ms)
+    val k = Child(TardySink())
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), k)
+    val log = Output[Vector[Fault]]
+    val waited = Output[Boolean]
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def children = Vector(k)
+    override def connections = Vector(in ~> k(_.in))
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log, waited)
+    override def reactions = Vector(
+      logFaults[S](sup, log),
+      Reaction[S](on = Vector(t), effects = Vector(waited)) { (s, v) =>
+        if v.elapsed == 50.ms then gate.countDown()
+        val w = Option.when(v.elapsed == 100.ms)(posted.await(5, TimeUnit.SECONDS))
+        (s, w.fold(Effects.none)(waited := _))
+      }
+    )
 
   /** `TardyReceiver` that opens `ended` in its shutdown reaction, at its last tag. */
-  final class ShutdownGatedReceiver(ended: CountDownLatch) extends Reactor:
-    val in = input[Int]
-    val t = timer(Duration.Zero, 50.ms)
-    val k = child(TardySink())
-    connect(in, k.in)
-    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), k)
-    val log = output[Vector[Fault]]
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
-    reaction(t)(())
-    reaction(shutdown)(ended.countDown())
+  final class ShutdownGatedReceiver(ended: CountDownLatch) extends Stateless:
+    val in = Input[Int]
+    val t = Timer(Duration.Zero, 50.ms)
+    val k = Child(TardySink())
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), k)
+    val log = Output[Vector[Fault]]
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def children = Vector(k)
+    override def connections = Vector(in ~> k(_.in))
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log)
+    override def reactions = Vector(
+      logFaults[S](sup, log),
+      idle[S](t),
+      Reaction[S](on = Vector(shutdown)) { (s, _) =>
+        ended.countDown()
+        (s, Effects.none)
+      }
+    )
 
   /** The sender enclave holds its only message (50 ms) until the receiver enclave has shut down:
     * the message comes after the receiver's last tag whatever the load of the machine.
     */
-  final class ShutdownGatedHost(maxwait: Duration) extends Reactor:
+  final class ShutdownGatedHost(maxwait: Duration) extends Stateless:
     private val ended = CountDownLatch(1)
-    val s = enclaveNamed("s", GatedSender(ended, CountDownLatch(1)))
-    val r = enclaveNamed("r", ShutdownGatedReceiver(ended), Some(maxwait))
-    connect(s.out, r.in)
+    val s = Child(GatedSender(ended, CountDownLatch(1)), enclave = true)
+    val r = Child(ShutdownGatedReceiver(ended), enclave = true, maxwait = Some(maxwait))
+    override def children = Vector(s, r)
+    override def connections = Vector(s(_.out) ~> r(_.in))
 
   /** The sender enclave holds its only message (50 ms) until the receiver enclave has begun 50 ms
     * (which `maxwait` allows): the message is late whatever the load of the machine. The receiver
     * does not leave 100 ms before the message is in its queue: it is delivered by then, not after
     * the last tag. No other message exists that load could make late.
     */
-  final class GatedTardyHost(maxwait: Duration) extends Reactor:
+  final class GatedTardyHost(maxwait: Duration) extends Stateless:
     private val gate = CountDownLatch(1)
     private val posted = CountDownLatch(1)
-    val s = enclaveNamed("s", GatedSender(gate, posted))
-    val r = enclaveNamed("r", GatedReceiver(gate, posted), Some(maxwait))
-    connect(s.out, r.in)
+    val s = Child(GatedSender(gate, posted), enclave = true)
+    val r = Child(GatedReceiver(gate, posted), enclave = true, maxwait = Some(maxwait))
+    override def children = Vector(s, r)
+    override def connections = Vector(s(_.out) ~> r(_.in))
 
   /** Supervises `a` twice and a grandchild. */
-  final class Bad extends Reactor:
-    val a = child(SupervisionPrograms.Worker(Set.empty))
-    val x = child(Team(Strategy.oneForOne, Set.empty, Set.empty))
-    val s1 = supervise(a)
-    val s2 = supervise(a, x.a)
+  final class Bad extends Stateless:
+    val a = Child(SupervisionPrograms.Worker(Set.empty))
+    val x = Child(Team(Strategy.oneForOne, Set.empty, Set.empty))
+    val s1 = Supervisor(a)
+    val s2 = Supervisor(a, x(_.a))
+    override def children = Vector(a, x)
+    override def supervisors = Vector(s1, s2)
 
   private val ScopeR = """(one-for-one|one-for-all|rest-for-one)""".r
   private val DefaultR = """default (resume|restart|stop|escalate)""".r

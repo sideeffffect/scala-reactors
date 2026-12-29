@@ -12,79 +12,121 @@ import reactors.tools.*
 
 /** Scala programs that the scenarios of 024 export. The class names appear in the LF. */
 object LfExporterFixtures:
-  final class Src extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(1))
+  final class Src extends Stateless:
+    val out = Output[Int]
+    override def outputs = Vector(out)
+    override def reactions =
+      Vector(Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := 1)))
 
-  final class Dst extends Reactor:
-    val in = input[Int]
-    val seen = output[Int]
-    reaction(in).effects(seen)(seen.set(in.get)).tardy(seen.set(-1))
+  final class Dst extends Stateless:
+    val in = Input[Int]
+    val seen = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(seen)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(seen))((s, v) => (s, seen := v.get(in)))
+        .tardy((s, _) => (s, seen := -1))
+    )
 
   final class Fed extends Federation(Coordination.Centralized, Host("10.0.0.1", 15100)):
-    val s = federate(Src(), at = Host("10.0.0.2", 15101), maxwait = Some(10.ms))
-    val d = federate(Dst())
-    link(s.out(_.out), d.in(_.in), Some(5.ms), absentAfter = 2.ms)
+    val s = Federate(Src(), at = Host("10.0.0.2", 15101), maxwait = Some(10.ms))
+    val d = Federate(Dst())
+    override def children = Vector(s, d)
+    override def connections =
+      Vector(Federation.link(s.out(_.out), d.in(_.in), Some(5.ms), absentAfter = 2.ms))
 
-  final class One extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(1))
+  final class One extends Stateless:
+    val out = Output[Int]
+    override def outputs = Vector(out)
+    override def reactions =
+      Vector(Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := 1)))
 
   final class OneFed extends Federation():
-    val a = federate(One())
+    val a = Federate(One())
+    override def children = Vector(a)
 
   final class FailingFed extends Federation():
-    val a = federate(One(), onUnhandledFault = OnUnhandledFault.FailFederate)
-    val b = federate(Dst())
-    link(a.out(_.out), b.in(_.in))
+    val a = Federate(One(), onUnhandledFault = OnUnhandledFault.FailFederate)
+    val b = Federate(Dst())
+    override def children = Vector(a, b)
+    override def connections = Vector(Federation.link(a.out(_.out), b.in(_.in)))
+
+  /** LF `state n: Int = 0`, for the export (a Scala definition has no LF state of its own). */
+  private val counterState = LfExtra.State(None, "n", "Int", "0", false)
 
   final class Hello extends Reactor:
-    val out = output[Int]
-    val t = timer(Duration.Zero, 10.ms)
-    val n = state(0)
-    reaction(t).effects(out) {
-      n.update(_ + 1)
-      out.set(n.get)
-    }
+    type S <: Rec { val n: Int; def withN(v: Int): S }
+    def initial: S = Rec.of[S](n = 0)
+    val out = Output[Int]
+    val t = Timer(Duration.Zero, 10.ms)
+    override def outputs = Vector(out)
+    override def timers = Vector(t)
+    override def lfExtras = Vector(counterState)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) =>
+        (s.withN(s.n + 1), out := s.n + 1)
+      )
+    )
 
-  final class Top extends Reactor:
-    val h = child(Hello())
+  final class Top extends Stateless:
+    val h = Child(Hello())
+    override def children = Vector(h)
 
   final class Dog extends Reactor:
-    val a = logicalAction[Unit]()
-    val n = state(0)
-    val w = watchdog(5.ms, a)(n.update(_ + 1))
-    reaction(startup).effects(w)(w.start())
-    reaction(w)(())
-    reaction(a)(())
+    type S <: Rec { val n: Int; def withN(v: Int): S }
+    def initial: S = Rec.of[S](n = 0)
+    val a = LogicalAction[Unit]()
+    val w =
+      Watchdog(5.ms, effects = Vector(a)).onExpiry[S]((s, _) => (s.withN(s.n + 1), Effects.none))
+    override def actions = Vector(a)
+    override def watchdogs = Vector(w)
+    override def lfExtras = Vector(counterState)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(w))((s, _) => (s, w.started())),
+      Reaction[S](on = Vector(w))((s, _) => (s, Effects.none)),
+      Reaction[S](on = Vector(a))((s, _) => (s, Effects.none))
+    )
 
-  final class Leaf extends Reactor:
-    val o = output[Int]
+  final class Leaf extends Stateless:
+    val o = Output[Int]
+    override def outputs = Vector(o)
 
-  final class EnclaveTop extends Reactor:
-    val s = enclave(Leaf())
+  final class EnclaveTop extends Stateless:
+    val s = Child(Leaf(), enclave = true)
+    override def children = Vector(s)
 
-  final class Pulse extends Reactor:
-    val t = timer()
-    reaction(t)(())
+  final class Pulse extends Stateless:
+    val t = Timer()
+    override def timers = Vector(t)
+    override def reactions = Vector(Reaction[S](on = Vector(t))((s, _) => (s, Effects.none)))
 
-  final class MaxwaitTop extends Reactor:
-    val a = enclave(Pulse(), 20.ms)
+  final class MaxwaitTop extends Stateless:
+    val a = Child(Pulse(), enclave = true, maxwait = Some(20.ms))
+    override def children = Vector(a)
 
-  final class FaultR extends Reactor:
-    val t = timer()
-    reaction(t)(()).deadlineFault(3.ms)
+  final class FaultR extends Stateless:
+    val t = Timer()
+    override def timers = Vector(t)
+    override def reactions =
+      Vector(Reaction[S](on = Vector(t))((s, _) => (s, Effects.none)).deadlineFault(3.ms))
 
-  final class FaultTop extends Reactor:
-    val r = child(FaultR())
-    val sup = supervise(r)
+  final class FaultTop extends Stateless:
+    val r = Child(FaultR())
+    val sup = Supervisor(r)
+    override def children = Vector(r)
+    override def supervisors = Vector(sup)
 
-  final class DeadlineR extends Reactor:
-    val t = timer()
-    reaction(t)(()).deadline(3.ms)(())
+  final class DeadlineR extends Stateless:
+    val t = Timer()
+    override def timers = Vector(t)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t))((s, _) => (s, Effects.none))
+        .deadline(3.ms)((s, _) => (s, Effects.none))
+    )
 
-  final class DeadlineTop extends Reactor:
-    val r = child(DeadlineR())
+  final class DeadlineTop extends Stateless:
+    val r = Child(DeadlineR())
+    override def children = Vector(r)
 
   val programs: Map[String, () => Reactor] = Map(
     "Fed" -> (() => Fed()),

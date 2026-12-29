@@ -10,7 +10,7 @@ races, and the result of a program does not depend on threads.
 |---|---|
 | Spec | [`specs/002-reactions.allium`](../../specs/002-reactions.allium) |
 | Scenarios | [`features/002-reactions/`](../../features/002-reactions/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Reactor`, `Reaction`, `ReactionBuilder`, `State`, `Body`, `Decl`), `Context.scala` (`ReactionContext`, `View`, `Effects`), `Engine.scala` (`Ctx.read`/`write`/`stateSet`, `commit`), `Meta.scala` (`SourceText`, `Code.strip`, `Code.dedent`) |
+| Code | `modules/core/src/reactors/Model.scala` (`Reactor`, `Stateless`, `Reaction`, `Body`), `Rec.scala` (`Rec`, `Rec.of`), `Context.scala` (`View`, `Effects`), `Engine.scala` (`commit`), `Meta.scala` (`SourceText`, `Code.strip`, `Code.dedent`) |
 | Wiki | [Reactor Model](../../wiki/reactors/reactor-model.md), [Runtime Implementation](../../wiki/project/runtime-implementation.md), [Scala 3 Features for a Reactor DSL](../../wiki/scala/scala3-features-for-reactor-dsl.md) |
 
 ## Reactors and their hierarchy
@@ -21,16 +21,21 @@ position in its reactor.
 
 ```scala
 final class Counter extends Reactor:
-  val out = output[Int]
-  val t = timer(Duration.Zero, 1.sec)
-  val count = state(0)
-  reaction(t).effects(out) {
-    count.update(_ + 1)
-    out.set(count.get)
-  }
+  type S <: Rec { val count: Int; def withCount(c: Int): S }
+  def initial: S = Rec.of[S](count = 0)
+  val out = Output[Int]
+  val t = Timer(Duration.Zero, 1.sec)
+  override def outputs = Vector(out)
+  override def timers = Vector(t)
+  override def reactions = Vector(
+    Reaction(on = Vector(t), effects = Vector(out)) { (s, _) =>
+      (s.withCount(s.count + 1), out := s.count + 1)
+    }
+  )
 
-final class Top extends Reactor:
-  val c = child(Counter())   // main.c, its reaction is main.c.reaction_1
+final class Top extends Stateless:
+  val c = Child(Counter())   // main.c, its reaction is main.c.reaction_1
+  override def children = Vector(c)
 ```
 
 ```lf
@@ -85,19 +90,23 @@ flowchart LR
 - **ReactionTriggered**: a reaction runs at a tag where one of its triggers is present. A
   present source does not start it.
 - **ReactionReadsPort**: a reaction reads its triggers, its sources and its effects (an effect
-  reads back the value it wrote). Reading another port fails the run: `reads main.in, which it
-  does not declare`.
+  reads the value that an earlier reaction wrote at this tag; a pure body does not see its own
+  writes, because they are its result). Reading another port fails the run: `reads main.in, which
+  it does not declare`.
 - **ReactionWritesPort**: writing an effect makes the port present with the value. Writing
   another port fails the run: `writes main.out, which is not among its effects`.
-- **ReactionWritesState**: a reaction reads and writes only the state of its own reactor.
+- **ReactionWritesState**: a reaction reads and writes only the state of its own reactor. A body
+  returns the new state of its own reactor, of type `S`; the compiler rejects a body that returns
+  the state of another reactor (a child's state has another type).
 - **StateStartsWithInitialValue**: state starts at its initial value and keeps its value from tag
   to tag.
 - **FailingReactionFailsRun**: an exception in a body fails the run, unless a supervisor handles
   the fault (see [Supervision](013-supervision.md)).
 - **ReactionDeclared**: a reaction gets the next index of its reactor. Its body source is kept,
   without outer braces and common indentation, for the LF exporter and the diagrams.
-- **StateDeclared**: a state variable keeps its name, its type and the source of its initial
-  value (`count`, `Int`, `0`), for the same tools.
+- **StateDeclared**: the state of a reactor is one record (`Rec`) whose fields have names and
+  initial values (`count = 0`). An LF program keeps the type and the initial source of each state
+  variable in its AST; the Scala DSL keeps only the record.
 
 ## Order at one tag
 
@@ -135,20 +144,21 @@ flowchart LR
   s --> o["runs at (0, 0) and at (0, 1)"]
 ```
 
-## Pure and imperative reactions
+## Pure reactions
 
-An imperative body reads and writes through the reaction context. A pure body is a function from
-a read-only snapshot (`View`) to a list of effects.
+Every body is pure: a function from the reactor's state and a read-only snapshot (`View`) to a new
+state and a list of effects. The imperative form (writes through a reaction context) is removed
+(see [Functional DSL](../../wiki/project/functional-dsl-proposal.md)).
 
 ```scala
-reaction(in).effects(out)(out.set(in.get * 2))           // imperative
-reaction(in).effects(out).pure { v =>                     // pure
-  v(in).fold(Effects.none)(x => (out := x * 2) ++ (n := v(n) + 1))
+Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in) * 2))
+Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>   // counts in its state
+  v(in).fold((s, Effects.none))(x => (s.withN(s.n + 1), out := x * 2))
 }
 ```
 
-- **PureReactionsEqualImperativeOnes**: a pure reaction gives the same writes and the same state
-  as an imperative reaction with the same behaviour.
+- **PureReactionsEqualImperativeOnes**: two reactions with the same behaviour give the same
+  writes. The scenario compares a doubler that counts in its state with a stateless one.
 
 ## Deviations from upstream
 
@@ -159,11 +169,12 @@ reaction(in).effects(out).pure { v =>                     // pure
 - **A failing reaction fails the run.** C has no exceptions (a crash ends the process); this
   project turns an exception into a `ReactorError` of the run, or into a fault for a supervisor
   (this project only: LF has no supervision).
-- **Pure reactions** do not exist in LF. They are a Scala addition; the invariant above makes them
-  equal to imperative ones.
-- **Body source and metadata** (names, types, initial value sources) are captured with Scala 3
+- **Pure reactions** do not exist in LF: LF bodies are imperative target code. Here every body is
+  pure, so a body cannot read back its own writes, and writing the state of another reactor is a
+  compile error, not a run-time error.
+- **Body source and metadata** (names and types of ports, body source) are captured with Scala 3
   macros (`SourceText`, `TypeName`, `ValName`). LF has them in its source text; this project needs
-  them to export Scala to LF.
+  them to export Scala to LF. State is a record of names and values, without type names.
 - **Absent inputs** read as `None` (`getOption`) or fail on `get`. In C, inputs are persistent
   (an absent input keeps the last value). The reactor model only defines present values, so this
   is a target choice, not a semantic change.

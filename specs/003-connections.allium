@@ -9,8 +9,8 @@
 -- (one source per destination, connections span one level of hierarchy); reactor-c
 -- `_lf_schedule` for physical actions (raw/lingua-franca/reactor-c-schedule-trigger.md).
 -- Implementation: modules/core/src/reactors/Model.scala `Input`, `Output`, `Connection`,
--- `Reactor.connect`, `connectPhysical`, `broadcast`; Assembly.scala (`ChannelEdge`, direction and
--- source checks); Engine.scala `setPort`, `flushDelayed`, `pileUp`.
+-- `~>`, `Connection.after`, `asPhysical`, `asBroadcast`, `Reactor.connections`; Assembly.scala
+-- (`ChannelEdge`, direction and source checks); Engine.scala `setPort`, `flushDelayed`, `pileUp`.
 
 ------------------------------------------------------------
 -- External Entities

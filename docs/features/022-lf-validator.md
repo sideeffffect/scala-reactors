@@ -185,7 +185,7 @@ Watchdogs and attributes:
   `@on_unhandled_fault: unknown policy "fail"; expected "fail_federate" or "stop_federation"`.
 
 ```lf
-reactor P { input in: int  output out: int  reaction(in) -> out {= out.set(in.get) =} }
+reactor P { input in: int  output out: int  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =} }
 main reactor {
   a = new P()  b = new P()
   a.out -> b.in
@@ -237,13 +237,15 @@ flowchart TB
 The same program in the Scala DSL:
 
 ```scala
-final class Top extends Reactor:
-  val a = child(W())
-  val b = bank(2)(_ => W())
-  val sup = supervise(
+final class Top extends Stateless:
+  val a = Child(W())
+  val b = Bank(2)(_ => W())
+  val sup = Supervisor(
     Strategy(RestartScope.RestForOne, restartDelay = 5.ms, maxRestarts = 3, within = 1.sec),
-    (a +: b.members)*
+    a, b
   )
+  override def children = Vector(a, b)
+  override def supervisors = Vector(sup)
 ```
 
 ## Invariants

@@ -7,146 +7,208 @@ import reactors.features.{Steps, World}
 object ConnectionSteps:
 
   /** Sends `v` at startup. */
-  final class Emit(v: Int) extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(v))
+  final class Emit(v: Int) extends Stateless:
+    val out = Output[Int]
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := v))
+    )
 
   /** Copies its input to `got`, in a reaction named `recv`. */
-  final class Recv extends Reactor:
-    val in = input[Int]
-    val got = output[Int]
-    reaction(in).effects(got).named("recv")(got.set(in.get))
+  final class Recv extends Stateless:
+    val in = Input[Int]
+    val got = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(got)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(got))((s, v) => (s, got := v.get(in)))
+        .named("recv")
+    )
+
+  /** `from ~> to`: direct, after `delay`, or physical (with an optional delay). */
+  private def link(
+      from: PortSet[?],
+      to: PortSet[?],
+      delay: Option[Duration],
+      physical: Boolean
+  ): Connection =
+    val c = delay.fold(from ~> to)((from ~> to).after)
+    if physical then c.asPhysical else c
 
   /** `e.out` to `r.in`: direct, after `delay`, or physical (with an optional delay). */
-  final class Link(delay: Option[Duration], physical: Boolean) extends Reactor:
-    val e = child(Emit(42))
-    val r = child(Recv())
-    connectAll(Vector(e.out), Vector(r.in), iterated = false, delay, physical)
+  final class Link(delay: Option[Duration], physical: Boolean) extends Stateless:
+    val e = Child(Emit(42))
+    val r = Child(Recv())
+    override def children = Vector(e, r)
+    override def connections = Vector(link(e(_.out), r(_.in), delay, physical))
 
   /** Busy for `busy` (real time) at startup; then a second reaction records the physical time of
-    * sending (since the start) in `sentAt` and sends 42.
+    * sending (since the start) in `sentAt` and sends 42. The busy body blocks its thread on
+    * purpose: a test device for a body that takes real time.
     */
-  final class BusyEmit(busy: Duration) extends Reactor:
-    val out = output[Int]
-    val sentAt = output[Long]
-    reaction(startup).named("busy")(Thread.sleep(busy.toNanos / 1000000L))
-    reaction(startup).effects(out, sentAt).named("send") {
-      sentAt.set(physicalTime - startTime)
-      out.set(42)
-    }
+  final class BusyEmit(busy: Duration) extends Stateless:
+    val out = Output[Int]
+    val sentAt = Output[Long]
+    override def outputs = Vector(out, sentAt)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup)) { (s, _) =>
+        Thread.sleep(busy.toNanos / 1000000L)
+        (s, Effects.none)
+      }.named("busy"),
+      Reaction[S](on = Vector(startup), effects = Vector(out, sentAt)) { (s, v) =>
+        (s, (sentAt := v.physicalTime - v.startTime) ++ (out := 42))
+      }.named("send")
+    )
 
   /** A busy sender linked to `r.in`: direct, after `delay`, or physical. */
-  final class BusyLink(busy: Duration, delay: Option[Duration], physical: Boolean) extends Reactor:
-    val e = child(BusyEmit(busy))
-    val r = child(Recv())
-    connectAll(Vector(e.out), Vector(r.in), iterated = false, delay, physical)
+  final class BusyLink(busy: Duration, delay: Option[Duration], physical: Boolean)
+      extends Stateless:
+    val e = Child(BusyEmit(busy))
+    val r = Child(Recv())
+    override def children = Vector(e, r)
+    override def connections = Vector(link(e(_.out), r(_.in), delay, physical))
 
   /** Sends 42 at `at` (a timer) over a physical connection after `delay`. */
-  final class TimedEmit(at: Duration) extends Reactor:
-    val out = output[Int]
-    val t = timer(at)
-    reaction(t).effects(out)(out.set(42))
+  final class TimedEmit(at: Duration) extends Stateless:
+    val out = Output[Int]
+    val t = Timer(at)
+    override def outputs = Vector(out)
+    override def timers = Vector(t)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := 42))
+    )
 
-  final class TimedLink(at: Duration, delay: Duration) extends Reactor:
-    val e = child(TimedEmit(at))
-    val r = child(Recv())
-    connectAll(Vector(e.out), Vector(r.in), iterated = false, Some(delay), physical = true)
+  final class TimedLink(at: Duration, delay: Duration) extends Stateless:
+    val e = Child(TimedEmit(at))
+    val r = Child(Recv())
+    override def children = Vector(e, r)
+    override def connections = Vector(link(e(_.out), r(_.in), Some(delay), physical = true))
 
   /** A composite: `in -> d.in` (down), `d.out -> out` (up). LF `Hierarchy.lf`, `SendingInside`. */
-  final class Middle extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    val d = child(Doubler())
-    connect(in, d.in)
-    connect(d.out, out)
+  final class Middle extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    val d = Child(Doubler())
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def children = Vector(d)
+    override def connections = Vector(in ~> d(_.in), d(_.out) ~> out)
 
   /** `e.out -> m.in`, `m.out -> r.in`: a value passes down and up through `m`. */
-  final class PassThrough extends Reactor:
-    val e = child(Emit(21))
-    val m = child(Middle())
-    val r = child(Recv())
-    connect(e.out, m.in)
-    connect(m.out, r.in)
+  final class PassThrough extends Stateless:
+    val e = Child(Emit(21))
+    val m = Child(Middle())
+    val r = Child(Recv())
+    override def children = Vector(e, m, r)
+    override def connections = Vector(e(_.out) ~> m(_.in), m(_.out) ~> r(_.in))
 
   /** Connects to the input of a grandchild: skips a level of hierarchy. */
-  final class ToGrandchild extends Reactor:
-    val e = child(Emit(1))
-    val m = child(Middle())
-    connect(e.out, m.d.in)
+  final class ToGrandchild extends Stateless:
+    val e = Child(Emit(1))
+    val m = Child(Middle())
+    override def children = Vector(e, m)
+    override def connections = Vector(e(_.out) ~> m(_.d)(_.in))
 
   /** Connects from the output of a grandchild: skips a level of hierarchy. */
-  final class FromGrandchild extends Reactor:
-    val m = child(Middle())
-    val s = child(Sink())
-    connect(m.d.out, s.in)
+  final class FromGrandchild extends Stateless:
+    val m = Child(Middle())
+    val s = Child(Sink())
+    override def children = Vector(m, s)
+    override def connections = Vector(m(_.d)(_.out) ~> s(_.in))
 
   /** Two reactions write `out` at one tag (1, then 2); `out -> r.in after 1 ms`. */
-  final class TwoWrites extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(1))
-    reaction(startup).effects(out)(out.set(2))
+  final class TwoWrites extends Stateless:
+    val out = Output[Int]
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := 1)),
+      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := 2))
+    )
 
-  final class TwoWritesAfter extends Reactor:
-    val w = child(TwoWrites())
-    val r = child(Recv())
-    connect(w.out, r.in, 1.ms)
+  final class TwoWritesAfter extends Stateless:
+    val w = Child(TwoWrites())
+    val r = Child(Recv())
+    override def children = Vector(w, r)
+    override def connections = Vector((w(_.out) ~> r(_.in)).after(1.ms))
 
-  final class InputAsSource extends Reactor:
-    val s = child(Sink())
-    val t = child(Sink())
-    connect(s.in, t.in)
+  final class InputAsSource extends Stateless:
+    val s = Child(Sink())
+    val t = Child(Sink())
+    override def children = Vector(s, t)
+    override def connections = Vector(s(_.in) ~> t(_.in))
 
-  final class Backwards extends Reactor:
-    val a = child(Emit(1))
-    val s = child(Sink())
-    connect(s.in, a.out)
+  final class Backwards extends Stateless:
+    val a = Child(Emit(1))
+    val s = Child(Sink())
+    override def children = Vector(a, s)
+    override def connections = Vector(s(_.in) ~> a(_.out))
 
-  final class OutputAsDestination extends Reactor:
-    val a = child(Emit(1))
-    val b = child(Emit(2))
-    connect(a.out, b.out)
+  final class OutputAsDestination extends Stateless:
+    val a = Child(Emit(1))
+    val b = Child(Emit(2))
+    override def children = Vector(a, b)
+    override def connections = Vector(a(_.out) ~> b(_.out))
 
-  final class TwoSources extends Reactor:
-    val a = child(Emit(1))
-    val b = child(Emit(2))
-    val s = child(Sink())
-    connect(a.out, s.in)
-    connect(b.out, s.in)
+  final class TwoSources extends Stateless:
+    val a = Child(Emit(1))
+    val b = Child(Emit(2))
+    val s = Child(Sink())
+    override def children = Vector(a, b, s)
+    override def connections = Vector(a(_.out) ~> s(_.in), b(_.out) ~> s(_.in))
 
-  final class WriterAndConnection extends Reactor:
-    val a = child(Emit(1))
-    val out = output[Int]
-    connect(a.out, out)
-    reaction(startup).effects(out)(out.set(2))
+  final class WriterAndConnection extends Stateless:
+    val a = Child(Emit(1))
+    val out = Output[Int]
+    override def outputs = Vector(out)
+    override def children = Vector(a)
+    override def connections = Vector(a(_.out) ~> out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := 2))
+    )
 
-  final class FanOut extends Reactor:
-    val e = child(Emit(9))
-    val r1 = child(Recv())
-    val r2 = child(Recv())
-    connect(e.out, r1.in)
-    connect(e.out, r2.in)
+  final class FanOut extends Stateless:
+    val e = Child(Emit(9))
+    val r1 = Child(Recv())
+    val r2 = Child(Recv())
+    override def children = Vector(e, r1, r2)
+    override def connections = Vector(e(_.out) ~> r1(_.in), e(_.out) ~> r2(_.in))
 
-  final class Gather3 extends Reactor:
-    val in = multiInput[Int](3)
-    val got = output[String]
-    reaction(in).effects(got)(got.set(in.values.map(_.fold("-")(_.toString)).mkString(",")))
+  final class Gather3 extends Stateless:
+    val in = MultiPort.input[Int](3)
+    val got = Output[String]
+    override def inputs = Vector(in)
+    override def outputs = Vector(got)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(got))((s, v) =>
+        (s, got := v.values(in).map(_.fold("-")(_.toString)).mkString(","))
+      )
+    )
 
-  final class Broadcast extends Reactor:
-    val e = child(Emit(9))
-    val g = child(Gather3())
-    broadcast(e.out, g.in)
+  final class Broadcast extends Stateless:
+    val e = Child(Emit(9))
+    val g = Child(Gather3())
+    override def children = Vector(e, g)
+    override def connections = Vector((e(_.out) ~> g(_.in)).asBroadcast)
 
   /** Reads its input as a source, every 10 ms. */
-  final class Looker extends Reactor:
-    val in = input[Int]
-    val t = timer(Duration.Zero, 10.ms)
-    val got = output[String]
-    reaction(t).uses(in).effects(got)(got.set(in.getOption.fold("absent")(_.toString)))
+  final class Looker extends Stateless:
+    val in = Input[Int]
+    val t = Timer(Duration.Zero, 10.ms)
+    val got = Output[String]
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def outputs = Vector(got)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), uses = Vector(in), effects = Vector(got))((s, v) =>
+        (s, got := v(in).fold("absent")(_.toString))
+      )
+    )
 
-  final class LateRead extends Reactor:
-    val e = child(Emit(9))
-    val r = child(Looker())
-    connect(e.out, r.in)
+  final class LateRead extends Stateless:
+    val e = Child(Emit(9))
+    val r = Child(Looker())
+    override def children = Vector(e, r)
+    override def connections = Vector(e(_.out) ~> r(_.in))
 
   def assemblyError(main: => Reactor): String =
     try
@@ -172,7 +234,7 @@ trait ConnectionSteps extends World:
 
   Then("""the program assembles with the connections {string}""") { (s: String) =>
     val asm = Assembly.of(program.get())
-    val got = asm.edges.map(e => s"${asm.ports(e.src)} -> ${asm.ports(e.dst)}")
+    val got = asm.edges.map(e => s"${asm.portFqn(e.src)} -> ${asm.portFqn(e.dst)}")
     Steps.equal(got, s.split(", ").toVector, "connections")
   }
 

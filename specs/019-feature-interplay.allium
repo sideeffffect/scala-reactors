@@ -8,8 +8,8 @@
 -- (raw/papers/2023-01-23-schulz-rosengarten-et-al-modal-reactors.md: reset returns to the initial
 -- state).
 -- Implementation: modules/core/src/reactors/Engine.scala (`Scheduler.commit`, `restructure`,
--- `startTree`, `raise`, `fireWatchdog`, `claimExpired`); Model.scala `Reactor.restoreDeclared`,
--- `Supervisor.supervised`; Mutation.scala `Change.Supervise`, `Mutation.supervise`.
+-- `startTree`, `raise`, `fireWatchdog`, `claimExpired`); Instance.scala (immutable instance
+-- tree); Mutation.scala `Change.Supervise`, `Mutation.supervise`.
 
 ------------------------------------------------------------
 -- External Entities

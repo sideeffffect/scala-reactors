@@ -10,20 +10,23 @@ source.
 |---|---|
 | Spec | [`specs/003-connections.allium`](../../specs/003-connections.allium) |
 | Scenarios | [`features/003-connections/`](../../features/003-connections/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Input`, `Output`, `Connection`, `Reactor.connect`, `connectPhysical`, `broadcast`, `connectAll`), `Assembly.scala` (`ChannelEdge`, direction check, "at most one source" check), `Engine.scala` (`setPort`, `flushDelayed`, `pileUp`) |
+| Code | `modules/core/src/reactors/Model.scala` (`Input`, `Output`, `Connection`, `~>`, `Connection.after`, `asPhysical`, `asBroadcast`, `Reactor.connections`), `Assembly.scala` (`ChannelEdge`, direction check, "at most one source" check), `Engine.scala` (`setPort`, `flushDelayed`, `pileUp`) |
 | Wiki | [Reactor Model](../../wiki/reactors/reactor-model.md), [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md), [Runtime Implementation](../../wiki/project/runtime-implementation.md) |
 
 ## Declaring connections
 
 ```scala
-final class Pipeline extends Reactor:
-  val c = child(Counter())
-  val d = child(Doubler())
-  val s = child(Sink())
-  connect(c.out, d.in)              // c.out -> d.in
-  connect(d.out, s.in, 10.ms)       // d.out -> s.in after 10 ms
-  // connectPhysical(d.out, s.in)   // d.out ~> s.in
-  // broadcast(e.out, g.in)         // (e.out)+ -> g.in
+final class Pipeline extends Stateless:
+  val c = Child(Counter())
+  val d = Child(Doubler())
+  val s = Child(Sink())
+  override def children = Vector(c, d, s)
+  override def connections = Vector(
+    c(_.out) ~> d(_.in),                  // c.out -> d.in
+    (d(_.out) ~> s(_.in)).after(10.ms)    // d.out -> s.in after 10 ms
+    // (d(_.out) ~> s(_.in)).asPhysical   // d.out ~> s.in
+    // (e(_.out) ~> g(_.in)).asBroadcast  // (e.out)+ -> g.in
+  )
 ```
 
 ```lf
@@ -58,10 +61,10 @@ flowchart TB
 - **ConnectionAccepted**: the source is an input of the container or an output of a child. The
   destination is an output of the container or an input of a child. A destination has at most one
   source: one connection, or the reactions of one reactor.
-  - `connect(s.in, t.in)`: `main.s.in cannot be a source here`.
-  - `connect(a.out, b.out)`: `main.b.out cannot be a destination here`.
+  - `s(_.in) ~> t(_.in)`: `main.s.in cannot be a source here`.
+  - `a(_.out) ~> b(_.out)`: `main.b.out cannot be a destination here`.
   - two connections into `s.in`: `port main.s.in has 2 sources; at most one is allowed`.
-  - `connect(e.out, m.d.in)` (a grandchild's input): `main.m.d.in cannot be a destination here`.
+  - `e(_.out) ~> m(_.d(_.in))` (a grandchild's input): `main.m.d.in cannot be a destination here`.
     A connection never skips a level; the composite `m` must pass the value on.
 
 A composite passes a value down and up at the same tag (LF `Hierarchy.lf`, `SendingInside.lf`):
@@ -80,11 +83,16 @@ flowchart LR
 ```
 
 ```scala
-final class Middle extends Reactor:
-  val in = input[Int]; val out = output[Int]
-  val d = child(Doubler())
-  connect(in, d.in)   // down: container input -> child input
-  connect(d.out, out) // up: child output -> container output
+final class Middle extends Stateless:
+  val in = Input[Int]; val out = Output[Int]
+  val d = Child(Doubler())
+  override def inputs = Vector(in)
+  override def outputs = Vector(out)
+  override def children = Vector(d)
+  override def connections = Vector(
+    in ~> d(_.in),   // down: container input -> child input
+    d(_.out) ~> out  // up: child output -> container output
+  )
 ```
 
 Different widths on the two sides of a connection are a warning, as in LF; the surplus channels

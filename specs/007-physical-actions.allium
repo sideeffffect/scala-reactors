@@ -65,6 +65,8 @@ rule OutsideSchedules {
 -- A reaction may also schedule a physical action. The proposed time is the physical time of the
 -- call (`physical_time` read during the body, as reactor-c reads `lf_time_physical()` in
 -- `lf_schedule_trigger`), not the logical time of the reaction and not the end of the reaction.
+-- Scala DSL: a pure body calls when it returns (an effect), so the call time is the start of the
+-- body plus its run time; work after the call belongs to a later reaction.
 rule ReactionSchedulesPhysical {
     when: ReactionSchedulesPhysicalAction(action, extra, payload)
     ensures: PhysicalTagProposed(action: action,

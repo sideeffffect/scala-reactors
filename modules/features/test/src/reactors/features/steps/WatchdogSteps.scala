@@ -8,8 +8,11 @@ import java.util.concurrent.{CountDownLatch, TimeUnit}
 /** Programs of `features/014-watchdogs`. */
 object WatchdogSteps:
 
+  private def idle[S](t: TriggerRef): Reaction[S] =
+    Reaction[S](on = Vector(t))((s, _) => (s, Effects.none))
+
   /** Restarts its watchdog on every tick until `ticks` ticks; `fired` reports each expiry with the
-    * number of handler runs so far. Each handler run opens `ran`.
+    * number of handler runs so far. Each handler run opens `ran` (a test device).
     */
   final class Watcher(
       period: Duration,
@@ -17,103 +20,147 @@ object WatchdogSteps:
       ticks: Int,
       ran: CountDownLatch = CountDownLatch(0)
   ) extends Reactor:
-    val t = timer(Duration.Zero, period)
-    val n = state(0)
-    val handled = state(0)
-    val fired = output[Int]
-    val w = watchdog(timeout) {
-      handled.update(_ + 1)
+    type S <: Rec {
+      val n: Int; def withN(v: Int): S
+      val handled: Int; def withHandled(v: Int): S
+    }
+    def initial: S = Rec.of[S](n = 0, handled = 0)
+    val t = Timer(Duration.Zero, period)
+    val fired = Output[Int]
+    val w = Watchdog(timeout).onExpiry[S] { (s, _) =>
       ran.countDown()
+      (s.withHandled(s.handled + 1), Effects.none)
     }
-    reaction(t).effects(w) {
-      n.update(_ + 1)
-      if n.get <= ticks then w.start()
-    }
-    reaction(w).effects(fired)(fired.set(handled.get))
+    override def timers = Vector(t)
+    override def outputs = Vector(fired)
+    override def watchdogs = Vector(w)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(w)) { (s, _) =>
+        val n = s.n + 1
+        (s.withN(n), Effects.when(n <= ticks)(w.started()))
+      },
+      Reaction[S](on = Vector(w), effects = Vector(fired))((s, _) => (s, fired := s.handled))
+    )
 
   /** `w` is started at startup and stopped at 5 ms; `v` is started at startup with 7 ms extra. */
-  final class StopAndExtra extends Reactor:
-    val w = watchdog(10.ms)(())
-    val v = watchdog(10.ms)(())
-    val t = timer(5.ms)
-    val keep = timer(50.ms) // an armed watchdog is no event
-    val out = output[String]
-    reaction(startup).effects(w, v) {
-      w.start()
-      v.start(extra = 7.ms)
-    }
-    reaction(t).effects(w)(w.stop())
-    reaction(keep)(())
-    reaction(w).effects(out)(out.set("w"))
-    reaction(v).effects(out)(out.set("v"))
+  final class StopAndExtra extends Stateless:
+    val w = Watchdog(10.ms)
+    val v = Watchdog(10.ms)
+    val t = Timer(5.ms)
+    val keep = Timer(50.ms) // an armed watchdog is no event
+    val out = Output[String]
+    override def watchdogs = Vector(w, v)
+    override def timers = Vector(t, keep)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(w, v)) { (s, _) =>
+        (s, w.started() ++ v.started(extra = 7.ms))
+      },
+      Reaction[S](on = Vector(t), effects = Vector(w))((s, _) => (s, w.stopped)),
+      idle[S](keep),
+      Reaction[S](on = Vector(w), effects = Vector(out))((s, _) => (s, out := "w")),
+      Reaction[S](on = Vector(v), effects = Vector(out))((s, _) => (s, out := "v"))
+    )
 
-  /** Starts a 3 ms watchdog with the pure form; outputs the elapsed time of the expiry. */
-  final class PureStart extends Reactor:
-    val w = watchdog(3.ms)(())
-    val keep = timer(50.ms)
-    val out = output[Long]
-    reaction(startup).effects(w).pure(_ => w.started())
-    reaction(keep)(())
-    reaction(w).effects(out).pure(v => out := v.elapsed.toNanos)
+  /** Starts a 3 ms watchdog with the start effect; outputs the elapsed time of the expiry. */
+  final class PureStart extends Stateless:
+    val w = Watchdog(3.ms)
+    val keep = Timer(50.ms)
+    val out = Output[Long]
+    override def watchdogs = Vector(w)
+    override def timers = Vector(keep)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(w))((s, _) => (s, w.started())),
+      idle[S](keep),
+      Reaction[S](on = Vector(w), effects = Vector(out))((s, v) => (s, out := v.elapsed.toNanos))
+    )
 
   /** A 3 ms watchdog started at startup and nothing else. */
-  final class Alone extends Reactor:
-    val w = watchdog(3.ms)(())
-    val out = output[Int]
-    reaction(startup).effects(w)(w.start())
-    reaction(w).effects(out)(out.set(1))
+  final class Alone extends Stateless:
+    val w = Watchdog(3.ms)
+    val out = Output[Int]
+    override def watchdogs = Vector(w)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(w))((s, _) => (s, w.started())),
+      Reaction[S](on = Vector(w), effects = Vector(out))((s, _) => (s, out := 1))
+    )
 
   /** A reaction that starts (or stops) a watchdog it does not declare. */
-  final class UndeclaredUse(stop: Boolean) extends Reactor:
-    val w = watchdog(3.ms)(())
-    reaction(startup)(if stop then w.stop() else w.start())
+  final class UndeclaredUse(stop: Boolean) extends Stateless:
+    val w = Watchdog(3.ms)
+    override def watchdogs = Vector(w)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup))((s, _) => (s, if stop then w.stopped else w.started()))
+    )
 
   /** A watchdog whose handler names an output port as its effect. */
-  final class PortEffect extends Reactor:
-    val out = output[Int]
-    val w = watchdog(3.ms, out)(())
+  final class PortEffect extends Stateless:
+    val out = Output[Int]
+    val w = Watchdog(3.ms, effects = Vector(out))
+    override def outputs = Vector(out)
+    override def watchdogs = Vector(w)
 
   /** A reaction elsewhere that blocks at 50 ms until `ran` opens (at most 5 s; `waited` tells
-    * whether it opened).
+    * whether it opened). The latch is a test device that blocks the thread.
     */
-  final class Slow(ran: CountDownLatch) extends Reactor:
-    val t = timer(50.ms)
-    val waited = output[Boolean]
-    reaction(t).effects(waited)(waited.set(ran.await(5, TimeUnit.SECONDS)))
+  final class Slow(ran: CountDownLatch) extends Stateless:
+    val t = Timer(50.ms)
+    val waited = Output[Boolean]
+    override def timers = Vector(t)
+    override def outputs = Vector(waited)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(waited)) { (s, _) =>
+        (s, waited := ran.await(5, TimeUnit.SECONDS))
+      }
+    )
 
   /** The watcher's restart at 100 ms waits behind `Slow`, which waits for the watcher's handler:
     * the start at 0 ms expires at 150 ms whatever the load of the machine.
     */
-  final class SlowElsewhere extends Reactor:
+  final class SlowElsewhere extends Stateless:
     private val ran = CountDownLatch(1)
-    val w = child(Watcher(100.ms, 150.ms, 100, ran))
-    val s = child(Slow(ran))
+    val w = Child(Watcher(100.ms, 150.ms, 100, ran))
+    val s = Child(Slow(ran))
+    override def children = Vector(w, s)
 
-  /** The handler checks that the startup reaction (which sleeps 100 ms) has finished. */
+  /** The handler checks that the startup reaction (which blocks 100 ms, a test device) has
+    * finished: the handler and the reactions of its reactor exclude each other.
+    */
   final class Exclusive extends Reactor:
-    val phase = state("init")
-    val out = output[String]
-    val w = watchdog(1.ms) {
-      if phase.get != "startup done" then throw AssertionError(s"handler during ${phase.get}")
-      phase.set("handled")
+    type S <: Rec { val phase: String; def withPhase(v: String): S }
+    def initial: S = Rec.of[S](phase = "init")
+    val out = Output[String]
+    val w = Watchdog(1.ms).onExpiry[S] { (s, _) =>
+      if s.phase != "startup done" then throw AssertionError(s"handler during ${s.phase}")
+      (s.withPhase("handled"), Effects.none)
     }
-    reaction(startup).effects(w) {
-      w.start()
-      Thread.sleep(100)
-      phase.set("startup done")
-    }
-    reaction(w).effects(out)(out.set(phase.get))
+    override def outputs = Vector(out)
+    override def watchdogs = Vector(w)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(w)) { (s, _) =>
+        Thread.sleep(100)
+        (s.withPhase("startup done"), w.started())
+      },
+      Reaction[S](on = Vector(w), effects = Vector(out))((s, _) => (s, out := s.phase))
+    )
 
   /** Starts a 15 ms watchdog at startup and again at 30 ms, after it expired at 15 ms. */
-  final class Again extends Reactor:
-    val w = watchdog(15.ms)(())
-    val t = timer(30.ms)
-    val keep = timer(60.ms)
-    val out = output[Int]
-    reaction(startup).effects(w)(w.start())
-    reaction(t).effects(w)(w.start())
-    reaction(keep)(())
-    reaction(w).effects(out)(out.set(1))
+  final class Again extends Stateless:
+    val w = Watchdog(15.ms)
+    val t = Timer(30.ms)
+    val keep = Timer(60.ms)
+    val out = Output[Int]
+    override def watchdogs = Vector(w)
+    override def timers = Vector(t, keep)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(w))((s, _) => (s, w.started())),
+      Reaction[S](on = Vector(t), effects = Vector(w))((s, _) => (s, w.started())),
+      idle[S](keep),
+      Reaction[S](on = Vector(w), effects = Vector(out))((s, _) => (s, out := 1))
+    )
 
 /** Steps of `features/014-watchdogs`. */
 trait WatchdogSteps extends World:

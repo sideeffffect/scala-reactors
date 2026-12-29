@@ -9,7 +9,7 @@ statement wires many reactors.
 |---|---|
 | Spec | [`specs/011-banks-and-multiports.allium`](../../specs/011-banks-and-multiports.allium) |
 | Scenarios | [`features/011-banks-and-multiports/`](../../features/011-banks-and-multiports/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Bank`, `Bank.ports`, `BankPorts`, `MultiPort`, `Interleaved`, `interleaved`, `Reactor.bank`, `Reactor.multiInput`, `Reactor.broadcast`), `Assembly.scala` (`pairs`, width checks) |
+| Code | `modules/core/src/reactors/Model.scala` (`Bank`, `Bank.ports`, `BankPorts`, `MultiPort`, `Interleaved`, `interleaved`, `Bank.apply`, `MultiPort.input`, `Connection.asBroadcast`), `Assembly.scala` (`pairs`, width checks) |
 | Wiki | [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (Multiports and banks), [Runtime Implementation](../../wiki/project/runtime-implementation.md) |
 
 ## Declaring banks and multiports
@@ -26,16 +26,19 @@ main reactor {
 ```
 
 ```scala
-final class Node(idx: Int, n: Int) extends Reactor:
-  val in = multiInput[Int](n)
-  val out = multiOutput[Int](n)
+final class Node(idx: Int, n: Int) extends Stateless:
+  val in = MultiPort.input[Int](n)
+  val out = MultiPort.output[Int](n)
+  override def inputs = Vector(in)
+  override def outputs = Vector(out)
 
-final class Top extends Reactor:
-  val nodes = bank(2)(Node(_, 2))          // members nodes[0], nodes[1]
-  connect(nodes.ports(_.out), interleaved(nodes.ports(_.in)))
+final class Top extends Stateless:
+  val nodes = Bank(2)(Node(_, 2))          // members nodes[0], nodes[1]
+  override def children = Vector(nodes)
+  override def connections = Vector(nodes.ports(_.out) ~> interleaved(nodes.ports(_.in)))
 ```
 
-- `bank(n)(make)` creates `n` members `b[0] .. b[n-1]`; `make` gets the bank index. A member reads
+- `Bank(n)(make)` creates `n` members `b[0] .. b[n-1]`; `make` gets the bank index. A member reads
   it as `bankIndex`.
 - `b.ports(_.p)` is LF `b.p`: the port `p` of every member.
 - A multiport has `width` channels; `in(i)` is channel `i`. A reaction triggered by a multiport
@@ -43,9 +46,9 @@ final class Top extends Reactor:
   channels, `in.presentChannels` the present indexes in increasing order, whatever order they
   were written in (as `lf_multiport_iterator`, `Sparse.lf`).
 - `make` may compute a parameter from the bank index: LF `new[4] Source(value = {= table[bank_index] =})`
-  is `bank(4)(i => Source(table(i)))` (`BankIndexInitializer.lf`).
+  is `Bank(4)(i => Source(table(i)))` (`BankIndexInitializer.lf`).
 - A reaction may write the inputs of the members of a child bank one by one when it declares the
-  bank port as an effect: `reaction(t).effects(test.ports(_.in))(test.members.foreach(_.in.set(v)))`
+  bank port as an effect: `Reaction(on = Vector(t), effects = Vector(test.ports(_.in)))((s, _) => (s, Effects.all(test.members.map(_.in := v))))`
   (LF `-> test.in`, `lf_set(test[i].in, v)`; `DualBanks.lf`, `ReactionToContainedBank.lf`). A bank
   two levels down is not writable; an undeclared write fails the run.
 
@@ -124,7 +127,7 @@ flowchart TD
 - **ConnectionPairsChannels**: equal widths: the i-th left channel feeds the i-th right channel.
 - **WidthMismatchWarns**: different widths are a warning; the surplus channels stay unconnected.
   The warning fails `Assembly.of` unless the connection allows it:
-  `connect(a.o, b.i, allow = Set(Warning.WidthMismatch))` ([Warnings](033-warnings.md)).
+  `(a(_.o) ~> b(_.i)).allowing(Warning.WidthMismatch)` ([Warnings](033-warnings.md)).
 - **BroadcastRepeatsLeft**: `(left)+ -> right` repeats the left side.
 - **BroadcastWidthWarns**: a right width that is not a multiple of the left width is a warning;
   the last repetition is partial. It fails assembly unless the connection allows

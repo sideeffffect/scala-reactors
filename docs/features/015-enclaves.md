@@ -10,18 +10,21 @@ as without enclaves.
 |---|---|
 | Spec | [`specs/015-enclaves.allium`](../../specs/015-enclaves.allium) |
 | Scenarios | [`features/015-enclaves/`](../../features/015-enclaves/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Reactor.enclave`, `enclaveNamed`, `enclaveBankNamed`, `maxwait`); `Assembly.scala` (enclave ids, cross edges, checks); `Engine.scala` (`Coordinator`: `canProcess`, `begin`, `noMoreInput`, `completed`, `eot`, `maxwaitPassed`; `Scheduler`: `deliverRemote`, `flushRemote`, wake signal) |
+| Code | `modules/core/src/reactors/Model.scala` (`Child(r, enclave = true, maxwait = ...)`, `Bank(n, enclave = true)`, `Child.named`); `Assembly.scala` (enclave ids, cross edges, checks); `Engine.scala` (`Coordinator`: `canProcess`, `begin`, `noMoreInput`, `completed`, `eot`, `maxwaitPassed`; `Scheduler`: `deliverRemote`, `flushRemote`, wake signal) |
 | Wiki | [Runtime Implementation](../../wiki/project/runtime-implementation.md) (Enclaves), [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (Enclaves), [Federated Execution](../../wiki/scheduling/federated-execution.md), [Maxwait Coordination Patterns](../../wiki/scheduling/maxwait-patterns.md) |
 | Sources | [reactor-c `lf_request_stop` and C enclave tests](../../raw/runtimes/2026-12-02-reactor-c-enclave-stop.md); "Timing Enclaves for Performance in Lingua Franca", FDL 2024 |
 
 ## Declaring an enclave
 
 ```scala
-final class Main extends Reactor:
-  val s = enclave(Src())                 // LF: @enclave s = new Src()
-  val k = enclave(Snk(), 20.ms)          // LF: @enclave @maxwait(20 ms) k = new Snk()
-  connect(s.out, k.in)                   // a connection between enclaves
-  connect(k.out, s.in, 10.ms)            // a cycle needs a delay
+final class Main extends Stateless:
+  val s = Child(Src(), enclave = true)                          // LF: @enclave s = new Src()
+  val k = Child(Snk(), enclave = true, maxwait = Some(20.ms))   // LF: @enclave @maxwait(20 ms) k = new Snk()
+  override def children = Vector(s, k)
+  override def connections = Vector(
+    s(_.out) ~> k(_.in),                // a connection between enclaves
+    (k(_.out) ~> s(_.in)).after(10.ms)  // a cycle needs a delay
+  )
 ```
 
 A reaction may only use ports of its own enclave. Values cross enclaves through connections.

@@ -6,8 +6,8 @@
 -- environments, local RTI and `lf_request_stop` (raw/runtimes/2026-12-02-reactor-c-enclave-stop.md,
 -- wiki/scheduling/reactor-c-runtime.md); federated coordination with NET/LTC/EOT
 -- (wiki/scheduling/federated-execution.md); `@maxwait` (wiki/scheduling/maxwait-patterns.md).
--- Implementation: modules/core/src/reactors/Model.scala `Reactor.enclave`, `enclaveNamed`,
--- `enclaveBankNamed`, `maxwait`; Assembly.scala (enclave ids, cross edges, checks);
+-- Implementation: modules/core/src/reactors/Model.scala `Child` and `Bank` (`enclave`,
+-- `maxwait`); Assembly.scala (enclave ids, cross edges, checks);
 -- Engine.scala `Coordinator` (`canProcess`, `begin`, `noMoreInput`, `completed`, `eot`,
 -- `maxwaitPassed`, `send`), `Scheduler` (`deliverRemote`, `flushRemote`, wake signal).
 --

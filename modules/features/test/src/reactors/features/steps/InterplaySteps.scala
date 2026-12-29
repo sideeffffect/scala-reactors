@@ -12,37 +12,55 @@ import FederationSupport.*
 object InterplaySteps:
 
   /** Sends one value at 50 ms, after the sink opened `gate`; opens `posted` at (50 ms, 1), when the
-    * value has been sent (remote outputs leave at the end of the tag).
+    * value has been sent (remote outputs leave at the end of the tag). The latches are a test
+    * device that orders two federates on the real clock; the bodies block on them on purpose.
     */
-  final class GatedOnce(gate: CountDownLatch, posted: CountDownLatch) extends Reactor:
-    val t = timer(50.ms)
-    val sent = logicalAction[Unit]()
-    val out = output[Int]
-    val gated = output[Boolean]
-    reaction(t).effects(out, gated, sent) {
-      gated.set(gate.await(5, TimeUnit.SECONDS))
-      out.set(5)
-      sent.schedule(())
-    }
-    reaction(sent)(posted.countDown())
+  final class GatedOnce(gate: CountDownLatch, posted: CountDownLatch) extends Stateless:
+    val t = Timer(50.ms)
+    val sent = LogicalAction[Unit]()
+    val out = Output[Int]
+    val gated = Output[Boolean]
+    override def timers = Vector(t)
+    override def actions = Vector(sent)
+    override def outputs = Vector(out, gated)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out, gated, sent)) { (s, _) =>
+        val opened = gate.await(5, TimeUnit.SECONDS)
+        (s, (gated := opened) ++ (out := 5) ++ sent.scheduled(()))
+      },
+      Reaction[S](on = Vector(sent)) { (s, _) =>
+        posted.countDown()
+        (s, Effects.none)
+      }
+    )
 
   /** `GuardedSink` that opens `gate` at its 60 ms tick, when it has left 50 ms (maxwait 0 lets it
     * run its ticks without the link), and at 100 ms waits for `posted` (`waited` tells whether it
     * opened).
     */
-  final class GatedGuardedSink(gate: CountDownLatch, posted: CountDownLatch) extends Reactor:
-    val in = input[Int]
-    val s = child(FedPrograms.FedSink(10.ms))
-    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), s)
-    val log = output[Vector[Fault]]
-    val tick = timer(Duration.Zero, 10.ms)
-    val waited = output[Boolean]
-    connect(in, s.in)
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
-    reaction(tick).effects(waited) {
-      if elapsed == 60.ms then gate.countDown()
-      if elapsed == 100.ms then waited.set(posted.await(5, TimeUnit.SECONDS))
-    }
+  final class GatedGuardedSink(gate: CountDownLatch, posted: CountDownLatch) extends Stateless:
+    val in = Input[Int]
+    val s = Child(FedPrograms.FedSink(10.ms))
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), s)
+    val log = Output[Vector[Fault]]
+    val tick = Timer(Duration.Zero, 10.ms)
+    val waited = Output[Boolean]
+    override def inputs = Vector(in)
+    override def outputs = Vector(log, waited)
+    override def timers = Vector(tick)
+    override def children = Vector(s)
+    override def supervisors = Vector(sup)
+    override def connections = Vector(in ~> s(_.in))
+    override def reactions = Vector(
+      Reaction[S](on = Vector(sup.faults), effects = Vector(log))((st, v) =>
+        (st, log := v.get(sup.faults))
+      ),
+      Reaction[S](on = Vector(tick), effects = Vector(waited)) { (st, v) =>
+        if v.elapsed == 60.ms then gate.countDown()
+        val w = Effects.when(v.elapsed == 100.ms)(waited := posted.await(5, TimeUnit.SECONDS))
+        (st, w)
+      }
+    )
 
   /** The guarded pipeline with one value, for 50 ms, that the sender holds until the sink has left
     * 50 ms: the value is tardy however loaded the machine is.
@@ -50,9 +68,10 @@ object InterplaySteps:
   final class GatedGuardedPipeline extends Federation(Coordination.Decentralized):
     private val gate = CountDownLatch(1)
     private val posted = CountDownLatch(1)
-    val src = federate(GatedOnce(gate, posted))
-    val sink = federate(GatedGuardedSink(gate, posted), maxwait = Some(Duration.Zero))
-    link(src.out(_.out), sink.in(_.in))
+    val src = Federate(GatedOnce(gate, posted))
+    val sink = Federate(GatedGuardedSink(gate, posted), maxwait = Some(Duration.Zero))
+    override def children = Vector(src, sink)
+    override def connections = Vector(Federation.link(src.out(_.out), sink.in(_.in)))
 
   /** The programs of the interplay scenarios, by the name the scenarios use. */
   val programs: Map[String, () => Reactor] = Map(

@@ -25,8 +25,14 @@ object Zio extends Family:
     }
 
   /** zio-blocks has no virtual time: the shared engine under [[VirtualClock]]. */
-  def runVirtual(main: Reactor, cfg: RunConfig, seed: Long, outside: Vector[Outside]): VirtualRun =
-    VirtualClock.run(main, cfg, seed, outside)
+  def runVirtual(
+      main: Reactor,
+      cfg: RunConfig,
+      seed: Long,
+      outside: Vector[Outside],
+      cost: (String, Tag) => Duration
+  ): VirtualRun =
+    VirtualClock.run(main, cfg, seed, outside, cost)
 
   def runFederation(
       main: Federation,

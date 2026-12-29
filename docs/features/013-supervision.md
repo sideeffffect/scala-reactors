@@ -14,35 +14,41 @@ Lingua Franca has no supervision. This feature is an extension of this project. 
 |---|---|
 | Spec | [`specs/013-supervision.allium`](../../specs/013-supervision.allium) |
 | Scenarios | [`features/013-supervision/`](../../features/013-supervision/) |
-| Code | `modules/core/src/reactors/Supervision.scala` (`Fault`, `Directive`, `RestartScope`, `Strategy`); `Model.scala` (`Reactor.supervise`, `Reaction.deadlineFault`, `Reactor.enclave(r, maxwait)`); `Engine.scala` (`raise`, `raiseTo`, `tardy`, `affected`, `deliver`, `plan`, `stopTree`, `startTree`); LF form in `modules/lf/src/reactors/tools/SupervisionLf.scala` |
+| Code | `modules/core/src/reactors/Supervision.scala` (`Fault`, `Directive`, `RestartScope`, `Strategy`); `Model.scala` (`Supervisor`, `Reaction.deadlineFault`, `Child(r, enclave = true, maxwait = ...)`); `Engine.scala` (`raise`, `raiseTo`, `tardy`, `affected`, `deliver`, `plan`, `stopTree`, `startTree`); LF form in `modules/lf/src/reactors/tools/SupervisionLf.scala` |
 | Wiki | [Deterministic Supervision](../../wiki/project/deterministic-supervision.md), [Dynamism, Location Transparency and Supervision](../../wiki/concurrency/dynamism-location-supervision.md), [Actors vs Reactors](../../wiki/concurrency/actors-vs-reactors.md) |
 | Sources | [OTP supervisor](../../raw/concurrency/2026-12-06-erlang-otp-supervisor-behaviour.md), [Pekko supervision](../../raw/concurrency/2026-12-06-pekko-supervision-and-monitoring.md), [Pekko typed fault tolerance](../../raw/concurrency/2026-12-06-pekko-typed-fault-tolerance.md) |
 
 ## Declaring a supervisor
 
 ```scala
-final class Controller extends Reactor:
-  val p = child(Primary())
-  val b = child(Backup())
-  val normal = initialMode
-  val degraded = mode
-  val sup = supervise(
+final class Controller extends Stateless:
+  val p = Child(Primary())
+  val b = Child(Backup())
+  val normal = Mode[S](initial = true)
+  val degraded = Mode[S]()
+  val sup = Supervisor(
     Strategy.oneForOne
       .intensity(3, 1.sec)        // at most 3 restarts within 1 s of logical time
       .restartAfter(10.ms)        // restart 10 ms after the fault
-      .watching(p.wd)             // expiry of p.wd is a fault
+      .watching(p(_.wd))          // expiry of p.wd is a fault
       .on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset)),
     p
   )
-  val log = output[Vector[Fault]]
-  reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+  val log = Output[Vector[Fault]]
+  override def children = Vector(p, b)
+  override def modes = Vector(normal, degraded)
+  override def supervisors = Vector(sup)
+  override def outputs = Vector(log)
+  override def reactions = Vector(
+    Reaction(on = Vector(sup.faults), effects = Vector(log))((s, v) => (s, log := v.get(sup.faults)))
+  )
 ```
 
 ```lf
 @supervise(children = "p", max_restarts = 3, within = 1 sec, restart_after = 10 ms,
   watch = "p.wd", on_watchdog_expired = "reset(Degraded)")
 logical action sup: Vector<Fault>
-reaction(sup) -> log {= log.set(sup.get) =}
+reaction(sup) -> log {= (s, v) => (s, log := v.get(sup)) =}
 ```
 
 `sup.faults` is an ordinary logical action of type `Vector[Fault]`: all faults of one tag. A

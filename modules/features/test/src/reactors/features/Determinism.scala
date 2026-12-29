@@ -201,23 +201,29 @@ object ScheduleExplorer:
 final class RandomFederation(spec: NetSpec, coord: Coordination, delay: () => Unit = () => ())
     extends Federation(coord):
   val nodes: Vector[Federate[RNode]] = spec.nodes.zipWithIndex.map { (s, j) =>
-    federateNamed(s"n$j", RNode(j, s, spec.inEdges(j).size, None, delay = delay), Host.local, None)
+    Federate.named(
+      s"n$j",
+      RNode(j, s, spec.inEdges(j).size, None, delay = delay),
+      Host.local,
+      None
+    )
   }
-  spec.nodes.indices.foreach { j =>
-    spec.inEdges(j).zipWithIndex.foreach { (e, c) =>
-      link(nodes(e.from).out(_.out), nodes(j).in(_.ins(c)), e.delay.map(_.ns))
+  override def children = nodes
+  override def connections = spec.nodes.indices.toVector.flatMap { j =>
+    spec.inEdges(j).zipWithIndex.map { (e, c) =>
+      Federation.link(nodes(e.from).out(_.out), nodes(j).in(_.ins(c)), e.delay.map(_.ns))
     }
   }
 
 /** A random network with each node in its own enclave. */
-final class RandomEnclaves(spec: NetSpec, delay: () => Unit = () => ()) extends Reactor:
-  val nodes: Vector[RNode] = spec.nodes.zipWithIndex.map { (s, j) =>
-    enclaveNamed(s"n$j", RNode(j, s, spec.inEdges(j).size, None, delay = delay))
+final class RandomEnclaves(spec: NetSpec, delay: () => Unit = () => ()) extends Stateless:
+  val nodes: Vector[Child.One[RNode]] = spec.nodes.zipWithIndex.map { (s, j) =>
+    Child.named(s"n$j", RNode(j, s, spec.inEdges(j).size, None, delay = delay), enclave = true)
   }
-  spec.nodes.indices.foreach { j =>
-    spec.inEdges(j).zipWithIndex.foreach { (e, c) =>
-      e.delay match
-        case None    => connect(nodes(e.from).out, nodes(j).ins(c))
-        case Some(d) => connect(nodes(e.from).out, nodes(j).ins(c), d.ns)
+  override def children = nodes
+  override def connections = spec.nodes.indices.toVector.flatMap { j =>
+    spec.inEdges(j).zipWithIndex.map { (e, c) =>
+      val conn = nodes(e.from)(_.out) ~> nodes(j)(_.ins(c))
+      e.delay.fold(conn)(d => conn.after(d.ns))
     }
   }

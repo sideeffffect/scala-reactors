@@ -16,10 +16,14 @@ when the call happens. Everything after it is deterministic again.
 ## Scheduling from outside
 
 ```scala
-final class Sensor extends Reactor:
-  val a = physicalAction[Int](5.ms) // min_delay 5 ms
-  val out = output[Int]
-  reaction(a).effects(out)(out.set(a.get))
+final class Sensor extends Stateless:
+  val a = PhysicalAction[Int](5.ms) // min_delay 5 ms; or `source = Some(Source.callback(...))`
+  val out = Output[Int]
+  override def actions = Vector(a)
+  override def outputs = Vector(out)
+  override def reactions = Vector(
+    Reaction(on = Vector(a), effects = Vector(out))((s, v) => (s, out := v.get(a)))
+  )
 
 // Typelevel
 Runtime.start(Sensor(), RunConfig(keepalive = true)).use { run =>
@@ -38,8 +42,9 @@ reaction(a) -> out {= lf_set(out, a->value); =}
 A reaction can also get a thread-safe handle (`a.handle`, `PhysicalHandle`) for a callback, or
 schedule the physical action itself. The tag then comes from the physical time **of the call**
 (as reactor-c, which reads `lf_time_physical()` in `lf_schedule_trigger`), not from the end of
-the reaction: a reaction that sleeps 10 ms (`sleep`, LF `lf_sleep`), schedules, then sleeps
-20 ms more gives the tag (10 ms, 0).
+the reaction. A pure body makes its call when it returns (the effect `a.scheduled(v)`), so the
+call time is the start of the body plus its run time: a startup reaction that takes 10 ms and
+schedules, followed by a second startup reaction that takes 20 ms, gives the tag (10 ms, 0).
 
 ```mermaid
 sequenceDiagram
@@ -116,10 +121,11 @@ outside world is a script of steps (`Outside.Sleep`, `Outside.Schedule`, `Outsid
   clock). `VirtualClock` (features tests) drives the shared engine on one thread with the same
   rules; the seed permutes ready tasks, enclaves and the reactions of a batch.
 
-Reaction bodies run under `BodyTime.Virtual` there: body code takes no virtual time, and
-`sleep(d)` (LF `lf_sleep`) adds d to the body's clock (`physicalNow`); the driver then waits d of
-virtual time after the body (Typelevel: `IO.sleep`; `VirtualClock`: the clock moves on). So a
-slow reaction is exact under a virtual clock.
+Reaction bodies run under `BodyTime.Virtual(cost)` there: body code takes no virtual time
+except its cost, which the scenario gives by reaction name and tag (this replaces LF `lf_sleep`,
+which a pure body cannot call). The cost adds to the body's clock (`physicalNow`); the driver
+then waits that long of virtual time after the body (Typelevel: `IO.sleep`; `VirtualClock`: the
+clock moves on). So a slow reaction is exact under a virtual clock.
 
 One scenario also feeds the action from a real thread with the real clock, then stops the run.
 

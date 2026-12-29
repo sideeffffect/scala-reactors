@@ -24,7 +24,7 @@ flowchart LR
 
 ```lf
 target Scala
-reactor Src { output out: int  reaction(startup) -> out {= out.set(1) =} }
+reactor Src { output out: int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
 reactor Dst { input in: int  reaction(in) {= () =} }
 main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
 ```
@@ -33,9 +33,16 @@ main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
 package my.pkg
 class Src() extends Reactor, Src.Body
 object Src:
+  type Shape[S] = reactors.Rec
   trait Body extends Reactor:
-    val out = outputNamed[Int]("out", "int")
-    // reactions ...
+    type S <: Src.Shape[S]
+    val out = Output.named[Int]("out", "int")
+    override def initial: S = reactors.Rec.of[S]()
+    override def outputs: Vector[reactors.PortDecl[?]] = super.outputs ++ Vector(out)
+    override def reactions: Vector[reactors.Reaction[S]] = super.reactions ++ Vector(
+      reactors.Reaction.of[S](Vector(startup), Vector(), Vector(out), None, None,
+        reactors.Body.Pure[S]({ (s, _) => (s, out := 1) }, " (s, _) => (s, out := 1) "))
+    )
 class Pipeline() extends Reactor, Pipeline.Body
 object PipelineMain:
   def program(): Pipeline = Pipeline()
@@ -52,22 +59,25 @@ object PipelineMain:
   gives `Y`; it is not written again as a target property.
 - **CoordinationDefaultsToCentralized**: without the property, `Y` is `Centralized`, as upstream LF.
 - **FederateKeepsHostAndMaxwait**: `@maxwait(10 ms) s = new Src() at user@10.0.0.2:15101;`
-  becomes `federateNamed("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))`. The user part is
+  becomes `reactors.Federate.named("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))`. The user part is
   ignored. `@maxwait(forever)` and no `@maxwait` give `None`; no `at` gives `Host.local`.
 - **FederateKeepsUnhandledFaultPolicy**: `@on_unhandled_fault("fail_federate") a = new A()` in a
-  federated reactor becomes `federateNamed("a", A(), Host.local, None, onUnhandledFault =
+  federated reactor becomes `reactors.Federate.named("a", A(), Host.local, None, onUnhandledFault =
   OnUnhandledFault.FailFederate)` ([019](019-feature-interplay.md)). `"stop_federation"` and no
   attribute leave the argument out (the default).
-- **TardyHandlerIsGenerated**: `tardy {= =}` after a reaction body becomes `.tardy { }`.
+- **TardyHandlerIsGenerated**: `tardy {= =}` after a reaction body becomes
+  `.withTardy(reactors.Body.Pure[S]({ }, ...))`.
 - **StpHandlerIsTardy**: `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream keeps them for backward
-  compatibility) also become `.tardy { h }`. The value `v` goes to the links (below).
+  compatibility) also become `.withTardy(...)` with `h`. The value `v` goes to the links (below).
 - **FederationHoldsOnlyFederates**: a federated reactor holds federates, connections, preambles
   and methods. A reaction, port, state, timer or action there is an error.
 - **BankOfFederatesIsError**: `a = new[2] A()` in a federated reactor is an error.
 - **EnclaveMaxwaitIsGenerated**: `@enclave @maxwait(20 ms) a = new A()` becomes
-  `enclaveNamed("a", A(), Some(Duration.nanos(20000000L)))`; a bank becomes `enclaveBankNamed`.
+  `reactors.Child.named("a", A(), enclave = true, maxwait = Some(Duration.nanos(20000000L)))`; a
+  bank becomes `reactors.Bank.named("b", 2, enclave = true, maxwait = ...)`.
 - **SuperviseIsGenerated**: `@supervise(...)` on a logical action becomes
-  `superviseNamed("sup", Vector(a) ++ b.members, Strategy(...))`. A bad attribute is an error.
+  `reactors.Supervisor.named("sup", a.members ++ b.members, reactors.Strategy(...))` (listed in
+  `supervisors`; the action `sup` is its `faults`). A bad attribute is an error.
 - **PhysicalActionImpliesKeepalive**: a physical action anywhere in the program (also in an
   imported file or a mode) and no `keepalive` target property: the config gets
   `keepalive = true` and the generator reports the info (not a warning, see
@@ -114,7 +124,7 @@ a.o -> b.i
 ```
 
 ```scala
-connect(a.o, b.i, allow = Set(Warning.WidthMismatch))
+(a.reactor.o ~> b.reactor.i).allowing(Warning.WidthMismatch)
 ```
 
 See [Warnings](033-warnings.md) (rules **WarningFailsTool**, **GeneratorPassesAllow**).
