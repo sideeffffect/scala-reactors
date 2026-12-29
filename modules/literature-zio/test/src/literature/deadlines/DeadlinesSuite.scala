@@ -9,9 +9,17 @@ import reactors.*
 class DeadlinesSuite extends munit.FunSuite:
 
   // Tag (0, 0) of the first run races with JVM startup: when all suites start at once, it was
-  // handled more than 100 ms late (12 cold JVMs on 16 cores). A first run takes that cost.
+  // handled more than 100 ms late (12 cold JVMs on 16 cores). A first run takes that cost. Each
+  // program warms up on its own path: the first PeriodicDeadline run (3 workers, LevelPool) began
+  // tag (0, 0) 74 ms late on an idle machine and 247 ms late under load, after DeadlineTest ran.
   override def beforeAll(): Unit =
     val _ = Run.realTime(DeadlineTest(), 1.sec, bodyTime = DeadlineTest.work())
+    val _ = Run.realTime(
+      PeriodicDeadline(period.ms, startup.ms, 100.ms),
+      1600.ms,
+      workers = 3,
+      bodyTime = PeriodicDeadline.startup(startup.ms)
+    )
 
   // PeriodicDeadline: period 200 ms, startup 600 ms, deadline 100 ms, timeout 1.6 s.
   private val period = 200
