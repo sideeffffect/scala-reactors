@@ -123,8 +123,8 @@ Each article that has an implementation links to the Scala code, as
   dynamic scopes kept in a `var` (like `inMode { ... }`). `var`, mutable collections, `null` and
   other side effects are allowed only in a small, well-scoped place, for example the
   performance-critical scheduler kernel. Such a place states its reason in a comment (with a
-  benchmark if the reason is speed), and no mutable state escapes its API. The current DSL breaks
-  this rule; see `wiki/project/functional-dsl-proposal.md`.
+  benchmark if the reason is speed), and no mutable state escapes its API. The DSL follows this
+  rule since 2026-12-29; see `wiki/project/functional-dsl-proposal.md`.
 - Compiler flags include `-Werror`: warnings fail the build.
 - Make small changes. After each change run, in this order: format, compile, test.
   Do not continue with a red build.
