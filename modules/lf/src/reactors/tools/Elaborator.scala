@@ -52,7 +52,7 @@ final class DynReactor(
   override def timers: Vector[Timer] = parts.timers.values.toVector
   override def actions: Vector[Action[?]] = parts.actions.values.toVector
   override def watchdogs: Vector[Watchdog] = parts.watchdogs.values.toVector
-  override def modes: Vector[Mode[?]] = parts.modes.values.toVector
+  override def modes: Vector[Mode[Rec]] = parts.modes.values.toVector
   override def children: Vector[Child[Reactor]] = parts.children.values.toVector
   override def connections: Vector[Connection] = parts.connections
   override def reactions: Vector[Reaction[Rec]] = parts.reactions
@@ -69,9 +69,11 @@ object DynReactor:
 
 /** Builds runtime structure from LF classes. Collects diagnostics instead of failing early. The
   * diagnostics builder, the depth counter and the connection sites are local to one elaboration (a
-  * tool, not the model): the reactors it returns are immutable.
+  * tool, not the model): the reactors it returns are immutable. Private to `tools`: others use the
+  * pure functions of the companion ([[Elaborator.linearize]], [[Elaborator.instantiate]],
+  * [[Elaborator.assemble]]), which return the result with its diagnostics.
   */
-final class Elaborator(prog: LfProgram):
+private[tools] final class Elaborator(prog: LfProgram):
   private val diags = Vector.newBuilder[Diagnostic]
   private var depth = 0
   private val sites = java.util.IdentityHashMap[Connection, (String, ast.Pos)]()
@@ -500,6 +502,31 @@ final class Elaborator(prog: LfProgram):
         Some(children -> st)
 
 object Elaborator:
+
+  /** Base classes of `c` first, then `c` (see [[Elaborator.linearize]]), with the diagnostics of
+    * the walk (unknown base, cyclic inheritance).
+    */
+  def linearize(prog: LfProgram, c: ClassRef): (Vector[ClassRef], Vector[Diagnostic]) =
+    val e = Elaborator(prog)
+    val chain = e.linearize(c, c.file)
+    (chain, e.diagnostics)
+
+  /** Instantiates class `c` with argument values. The reactor is `None` when instantiation failed
+    * (an assembly error, e.g. too deep recursion); its message is then among the diagnostics.
+    */
+  def instantiate(
+      prog: LfProgram,
+      c: ClassRef,
+      args: Map[String, Value] = Map.empty,
+      bankIndex: Option[Int] = None
+  ): (Option[DynReactor], Vector[Diagnostic]) =
+    val e = Elaborator(prog)
+    try
+      val r = e.instantiate(c, args, bankIndex)
+      (Some(r), e.diagnostics)
+    catch
+      case ae: AssemblyError =>
+        (None, e.diagnostics ++ ae.errors.map(Diagnostic(Severity.Error, _, c.file, c.cls.pos)))
 
   /** `@maxwait(d)` of an instance: on an `@enclave`, or on a federate (an instance in a
     * `federated reactor`, where `forever` is [[Duration.Forever]]).

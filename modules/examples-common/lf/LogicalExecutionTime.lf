@@ -1,6 +1,7 @@
 // Logical execution time (Giotto LET) in LF: the task reads its input at the start of its period
 // and its output is published exactly one period later, through `after`, however long the body
-// takes (Lee and Lohstroh, "Generalizing Logical Execution Time"). Feature 029.
+// takes (Lee and Lohstroh, "Generalizing Logical Execution Time"). Feature 029. The body is pure:
+// `@wcet(work)` gives its execution time to the platform, which waits that long after it.
 target Scala {
   timeout: 45 ms
 }
@@ -17,10 +18,8 @@ reactor Task(work: time = 3 ms) {
   input in: Int
   output out: Int
 
-  reaction(in) -> out {= (s, v) =>
-    Thread.sleep(work.toNanos / 1000000L)
-    (s, out := v.get(in) * 10)
-  =}
+  @wcet(work)
+  reaction(in) -> out {= (s, v) => (s, out := v.get(in) * 10) =}
 }
 
 reactor Actuator(period: time = 10 ms) {

@@ -1,6 +1,7 @@
 /**
- * Port of C enclave/ParentToEnclave.lf: a slow main enclave feeds an enclave. The sleep is 10 ms
- * (C: 100 ms) to keep the suite fast.
+ * Port of C enclave/ParentToEnclave.lf: a slow main enclave feeds an enclave. The C body sleeps
+ * 100 ms; here the body is pure and `@wcet(10 ms)` gives the platform its execution time (10 ms, to
+ * keep the suite fast).
  */
 target Scala {
   timeout: 1 s
@@ -10,10 +11,8 @@ reactor E1 {
   output out: Long
   timer t(0, 100 msec)
 
-  reaction(t) -> out {= (s, v) =>
-    Thread.sleep(10)
-    (s, out := v.elapsed.toNanos)
-  =}
+  @wcet(10 ms)
+  reaction(t) -> out {= (s, v) => (s, out := v.elapsed.toNanos) =}
 }
 
 reactor R {

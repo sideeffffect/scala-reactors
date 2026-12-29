@@ -157,16 +157,16 @@ object SupervisionLf:
   def attribute(s: Spec): ast.Attribute =
     def strP(n: String, v: String) = ast.AttrParam(Some(n), Some(ast.Literal.Str("\"" + v + "\"")))
     def timeP(n: String, t: ast.Time) = ast.AttrParam(Some(n), Some(t))
-    val ps = List.newBuilder[ast.AttrParam]
-    ps += strP("children", s.children.mkString(", "))
-    if s.scope != defaults.scope then ps += strP("scope", scopeText(s.scope))
-    if s.default != Dir.Restart then ps += strP("default", dirText(s.default))
-    s.restartAfter.foreach(t => ps += timeP("restart_after", t))
-    s.maxRestarts.foreach(n => ps += ast.AttrParam(Some("max_restarts"), Some(ast.Literal.Int(n))))
-    s.within.foreach(t => ps += timeP("within", t))
-    if s.watch.nonEmpty then ps += strP("watch", s.watch.map((c, w) => s"$c.$w").mkString(", "))
-    s.rules.foreach((k, d) => ps += strP(ruleKey(k), dirText(d)))
-    ast.Attribute(name, ps.result())
+    val ps = List(
+      Some(strP("children", s.children.mkString(", "))),
+      Option.when(s.scope != defaults.scope)(strP("scope", scopeText(s.scope))),
+      Option.when(s.default != Dir.Restart)(strP("default", dirText(s.default))),
+      s.restartAfter.map(timeP("restart_after", _)),
+      s.maxRestarts.map(n => ast.AttrParam(Some("max_restarts"), Some(ast.Literal.Int(n)))),
+      s.within.map(timeP("within", _)),
+      Option.when(s.watch.nonEmpty)(strP("watch", s.watch.map((c, w) => s"$c.$w").mkString(", ")))
+    ).flatten ++ s.rules.map((k, d) => strP(ruleKey(k), dirText(d)))
+    ast.Attribute(name, ps)
 
   /** The spec of a supervisor in `owner`, or why it cannot be written in LF. */
   def specOf(owner: Reactor, s: Supervisor): Either[String, Spec] =

@@ -323,7 +323,6 @@ final class Mode[S] private[reactors] (
   /** Effect reference and transition: history entry (LF `history(M)`). */
   val history: ModeTransition = ModeTransition(this, history = true)
 
-  private[reactors] def resetAny: Any => Any = onReset.asInstanceOf[Any => Any]
   override def toString: String = name
 
 object Mode:
@@ -715,7 +714,9 @@ trait Reactor:
   def timers: Vector[Timer] = Vector.empty
   def actions: Vector[Action[?]] = Vector.empty
   def watchdogs: Vector[Watchdog] = Vector.empty
-  def modes: Vector[Mode[?]] = Vector.empty
+
+  /** Modes of this reactor: their `onReset` changes this reactor's state `S`. */
+  def modes: Vector[Mode[S]] = Vector.empty
   def children: Vector[Child[Reactor]] = Vector.empty
   def connections: Vector[Connection] = Vector.empty
   def reactions: Vector[Reaction[S]] = Vector.empty

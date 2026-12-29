@@ -61,7 +61,9 @@ enum BodyTime:
   /** A virtual clock (a test kit): body code takes no time, except its `cost`, a function of the
     * reaction's fully qualified name and the tag relative to the start time. The driver waits that
     * long of virtual time after the body ([[Engine.Buffer.cost]]). This replaces LF `lf_sleep` in
-    * tests: execution time is a property of the test platform, not of the body.
+    * tests: execution time is a property of the test platform, not of the body. A real-time
+    * watchdog handler takes the cost of the watchdog's fqn: its handler thread waits it out under
+    * the owner's lock.
     */
   case Virtual(cost: (String, Tag) => Duration = (_, _) => Duration.Zero)
 
@@ -107,8 +109,9 @@ object Engine:
     * from the RTI only after the build (reactor-c initializes its reactors, connects to the RTI,
     * then `_lf_initialize_start_tag`).
     */
-  // Kernel: holds the start time once fixed; set once by `start`, before drivers run.
-  final class Program private[reactors] (
+  // Kernel: holds the start time once fixed; set once by `start`, before drivers run. Private to
+  // `reactors`: only its drivers (`reactors.typelevel`, `reactors.zio`, test drivers) see it.
+  private[reactors] final class Program(
       val asm: Assembly,
       val cfg: RunConfig,
       platform: Platform,
@@ -166,7 +169,12 @@ object Engine:
     /** One trace for all enclaves: by tag, then enclave, then execution order. */
     def merge(rs: Vector[RunResult]): RunResult = Engine.merge(startTime, rs)
 
-  def program(asm: Assembly, cfg: RunConfig, startTime: Long, platform: Platform): Program =
+  private[reactors] def program(
+      asm: Assembly,
+      cfg: RunConfig,
+      startTime: Long,
+      platform: Platform
+  ): Program =
     if asm.federation.isDefined then
       throw ReactorError(s"${asm.main} is a federation: run it with runFederation or runFederate")
     val p = Program(asm, cfg, platform)
@@ -176,7 +184,12 @@ object Engine:
   /** The program of one federate, not started: build it, say hello through `link`, then
     * [[Program.start]] it at the start time from the RTI.
     */
-  def federate(asm: Assembly, cfg: RunConfig, platform: Platform, link: FederateLink): Program =
+  private[reactors] def federate(
+      asm: Assembly,
+      cfg: RunConfig,
+      platform: Platform,
+      link: FederateLink
+  ): Program =
     Program(asm, cfg, platform, Some(link))
 
   /** What a driver does next. */
@@ -876,9 +889,10 @@ object Engine:
     def ++(o: Plan): Plan = Plan((stop ++ o.stop).distinct, (start ++ o.start).distinct)
 
   /** Outputs of one reaction, committed after its level. Kernel: filled by one reaction on one
-    * thread, then read by the driver after the batch; never shared while it changes.
+    * thread, then read by the driver after the batch; never shared while it changes. Private to
+    * `reactors`, as [[Scheduler]].
     */
-  final class Buffer private[reactors] ():
+  private[reactors] final class Buffer():
     private[reactors] val ports = mutable.LinkedHashMap.empty[Int, Any]
     private[reactors] val schedules = mutable.ArrayBuffer.empty[(Int, Any, Duration)]
     private[reactors] var mode: Option[ModeTransition] = None
@@ -923,10 +937,12 @@ object Engine:
   /** Kernel: the mutable state of one enclave (event queue, element values, reactor states, modes,
     * watchdogs). Mutable for speed: the per-tag loop runs millions of times. Only its driver loop
     * changes it, except the inboxes (concurrent queues), watchdog generations (atomics) and state
-    * writes of real-time watchdog handlers (under the owner's lock). The public API exposes
-    * immutable values only (tags, ids, [[Buffer]]s owned by the caller, [[RunResult]]).
+    * writes of real-time watchdog handlers (under the owner's lock). Private to `reactors`: only
+    * the drivers (`reactors.typelevel`, `reactors.zio`, test drivers) call it. Its methods return
+    * tags, ids, [[RunResult]]s and fresh [[Buffer]]s; a `Buffer` is mutable, and the driver that
+    * gets it owns it until it hands it back to [[commit]].
     */
-  final class Scheduler private[reactors] (
+  private[reactors] final class Scheduler(
       asm0: Assembly,
       cfg: RunConfig,
       platform: Platform,
@@ -1402,6 +1418,7 @@ object Engine:
           case Some(Body.Pure(f, _)) =>
             val view = HandlerView(w, t, physNow)
             val (s2, effects) = f(stateVal(oid), view)
+            handlerCost(w, t)
             val ops = Vector.newBuilder[() => Unit]
             val queued = Vector.newBuilder[Phys]
             effects.items.foreach {
@@ -1430,6 +1447,20 @@ object Engine:
           throw ReactorError(
             s"watchdog ${asm.fqn(w)} handler failed at ${t.relativeTo(startTime)}: $e"
           )
+
+    /** [[BodyTime.Virtual]] in real time: the handler takes its cost (by the watchdog's fqn) of
+      * physical time. The handler thread waits it out under the owner's lock, so the owner's
+      * reactions stay excluded, as for a handler that computes that long; a handler that the loop
+      * claims blocks the loop the same way. Fast mode: no wait.
+      */
+    private def handlerCost(w: Watchdog, t: Tag): Unit = platform.bodyTime match
+      case BodyTime.Virtual(cost) if !cfg.fast =>
+        val end = System.nanoTime() + cost(asm.fqn(w), t.relativeTo(startTime)).toNanos
+        var left = end - System.nanoTime()
+        while left > 0 do
+          java.util.concurrent.locks.LockSupport.parkNanos(left)
+          left = end - System.nanoTime()
+      case _ => ()
 
     /** What a watchdog handler sees: the tag and physical time; no ports or actions. */
     private final class HandlerView(w: Watchdog, val tag: Tag, val physicalTime: Long) extends View:
@@ -2460,13 +2491,16 @@ object Engine:
           if m.initial && inRegion(asm.chainOf(o), next) then activeMode(o) = m
         }
         // Reset state: the mode's own part of its reactor, and every reactor inside the mode.
+        // States are untyped here (as reaction bodies, see `runOne`); `Reactor.modes` and
+        // `Reactor.onReset` are typed by the owner's `S`, which `stateVal` holds.
+        def resetBy(m: Mode[?], s: Any): Any = m.asInstanceOf[Mode[Any]].onReset(s)
         val ri = asm.reactorId(r)
-        stateVal(ri) = next.resetAny(stateVal(ri))
+        stateVal(ri) = resetBy(next, stateVal(ri))
         asm.instances.indices.foreach { i =>
           if inRegion(asm.chainOf(asm.reactors(i)), next) then
             val inst = asm.instances(i)
             val own = inst.definition.onReset.asInstanceOf[Any => Any](stateVal(i))
-            stateVal(i) = inst.members.modes.foldLeft(own)((s, m) => m.resetAny(s))
+            stateVal(i) = inst.members.modes.foldLeft(own)((s, m) => resetBy(m, s))
         }
         asm.timers.indices.foreach { i =>
           val chain = asm.timerChains(i)
@@ -2488,7 +2522,7 @@ object Engine:
     /** Fast mode: no waiting for physical time. */
     def fast: Boolean = cfg.fast
 
-    /** Reaction bodies take real time (they may block the calling thread). */
+    /** Reaction bodies take real time (their run time on the calling thread counts). */
     def realBodies: Boolean = platform.bodyTime == BodyTime.Real
 
     /** Ends the run at `t` after its last tag was processed. */

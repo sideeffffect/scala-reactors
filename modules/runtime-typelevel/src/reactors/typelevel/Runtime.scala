@@ -44,7 +44,8 @@ object Runtime:
     start(asm, cfg, BodyTime.Real)
 
   /** As [[start]]. `BodyTime.Virtual` under `TestControl`: synchronous body code takes no virtual
-    * time; the virtual cost of a body becomes an `IO.sleep` after it.
+    * time; the virtual cost of a body becomes an `IO.sleep` after it. On the real clock (LF
+    * `@wcet`, [[LfMain]]) that sleep is real.
     */
   private[reactors] def start(
       main: Reactor,
@@ -86,10 +87,11 @@ object Runtime:
   def runFederation(
       main: Federation,
       cfg: RunConfig = RunConfig(),
-      transport: Transport = InMemoryTransport(),
-      startDelay: Duration = Duration.Zero
+      transport: Transport = Transport.inMemory(),
+      startDelay: Duration = Duration.Zero,
+      bodyTime: BodyTime = BodyTime.Real
   ): IO[RunResult] =
-    federationResults(main, cfg, transport, startDelay).map(rs =>
+    federationResults(main, cfg, transport, startDelay, bodyTime).map(rs =>
       Engine.checkUnhandled(Engine.merge(rs.map(_.startTime).min, rs))
     )
 
@@ -101,14 +103,15 @@ object Runtime:
   def federationResults(
       main: Federation,
       cfg: RunConfig = RunConfig(),
-      transport: Transport = InMemoryTransport(),
-      startDelay: Duration = Duration.Zero
+      transport: Transport = Transport.inMemory(),
+      startDelay: Duration = Duration.Zero,
+      bodyTime: BodyTime = BodyTime.Real
   ): IO[Vector[RunResult]] =
     IO(Assembly.of(main)).flatMap { asm =>
       rti(asm, transport, startDelay)
         .use { done =>
           asm.federates.indices.toVector
-            .parTraverse(i => runFederate(asm, i, cfg, transport).attempt) <* done
+            .parTraverse(i => runFederate(asm, i, cfg, transport, bodyTime).attempt) <* done
         }
         .flatMap(rs => IO.fromEither(FederationFailed.collect(rs)))
     }
@@ -116,7 +119,13 @@ object Runtime:
   /** Runs federate `index` of `asm` in this process. It joins `transport`, builds its program, says
     * hello to the RTI, waits for the start time, then runs until the federation stops.
     */
-  def runFederate(asm: Assembly, index: Int, cfg: RunConfig, transport: Transport): IO[RunResult] =
+  def runFederate(
+      asm: Assembly,
+      index: Int,
+      cfg: RunConfig,
+      transport: Transport,
+      bodyTime: BodyTime = BodyTime.Real
+  ): IO[RunResult] =
     Dispatcher.parallel[IO](await = false).use { dispatcher =>
       Resource
         .makeCase(IO(FederateLink(asm, index, transport))) {
@@ -125,7 +134,7 @@ object Runtime:
         }
         .use { link =>
           for
-            prog <- IO(Engine.federate(asm, cfg, platform(dispatcher), link))
+            prog <- IO(Engine.federate(asm, cfg, platform(dispatcher, bodyTime), link))
             _ <- now.flatMap(t => IO(link.hello(t)))
             startTime <- IO.async_[Long](cb => link.onStart(cb))
             _ <- IO(prog.start(startTime))
@@ -157,9 +166,9 @@ object Runtime:
 
   /** Runs an enclave's loop on its own thread when bodies take real time, as reactor-c runs
     * reactions on its worker threads; the other `workers - 1` are the helpers of the driver's
-    * [[LevelPool]]. A body may block (`Thread.sleep`, I/O); on a compute worker it would hold the
-    * fibers queued there (a federate missed a stop grant for its peer's 500 ms blocking body).
-    * Unlike `IO.blocking` per body, this costs no thread hand-off per reaction. `BodyTime.Virtual`
+    * [[LevelPool]]. A pure body may still compute long; on a compute worker it would hold the
+    * fibers queued there (a federate missed a stop grant for its peer's 500 ms busy body). Unlike
+    * `IO.blocking` per body, this costs no thread hand-off per reaction. `BodyTime.Virtual`
     * (`TestControl`) stays on the compute pool.
     */
   private def onOwnThreads[A](s: Scheduler)(io: IO[A]): IO[A] =
@@ -185,7 +194,7 @@ object Runtime:
   /** Background work through the run's `Dispatcher`. After the run it is released; work submitted
     * then (a late callback of a foreign thread) is dropped.
     */
-  private def platform(d: Dispatcher[IO], body: BodyTime = BodyTime.Real): Platform = new Platform:
+  private def platform(d: Dispatcher[IO], body: BodyTime): Platform = new Platform:
     override def bodyTime: BodyTime = body
     private def fire(io: IO[Unit]): Unit =
       try d.unsafeRunAndForget(io)
@@ -228,7 +237,7 @@ object Runtime:
       }
 
     /** Runs one reaction, then waits the virtual cost of its body (`BodyTime.Virtual`). A body in
-      * real time runs on the enclave's own threads ([[onOwnThreads]]), so it may block.
+      * real time runs on the enclave's own threads ([[onOwnThreads]]), so it may compute long.
       */
     private def runOne(rid: Int): IO[(Int, Buffer)] =
       now.flatMap(t => IO(s.runOne(rid, t))).flatTap { (_, b) =>
@@ -276,8 +285,16 @@ object Runtime:
 /** Entry point used by generated `main` objects of the Typelevel runtime. */
 object LfMain:
   def run(main: Reactor, base: RunConfig, args: Array[String]): Unit =
+    run(main, base, args, BodyTime.Real)
+
+  /** As `run`; `bodyTime` gives the execution time of the bodies (LF `@wcet`): the driver waits the
+    * cost of each body after it, in real time.
+    */
+  def run(main: Reactor, base: RunConfig, args: Array[String], bodyTime: BodyTime): Unit =
     import cats.effect.unsafe.implicits.global
-    LfOptions.main(base, args)(cfg => Runtime.run(main, cfg).unsafeRunSync())
+    LfOptions.main(base, args)(cfg =>
+      Runtime.start(main, cfg, bodyTime).use(_.join).unsafeRunSync()
+    )
 
   /** Generated `main` of a main reactor with parameters that the command line can set. */
   def run(
@@ -286,17 +303,40 @@ object LfMain:
       base: RunConfig,
       args: Array[String]
   ): Unit =
-    LfOptions.withParams(params, args)((o, rest) => run(make(o), base, rest))
+    run(params, make, base, args, _ => BodyTime.Real)
+
+  /** As `run`; `bodyTime` of the program gives the execution time of its bodies (LF `@wcet`). */
+  def run(
+      params: Vector[LfOptions.Param],
+      make: LfOptions.Overrides => Reactor,
+      base: RunConfig,
+      args: Array[String],
+      bodyTime: Reactor => BodyTime
+  ): Unit =
+    LfOptions.withParams(params, args) { (o, rest) =>
+      val main = make(o)
+      run(main, base, rest, bodyTime(main))
+    }
 
   /** Generated `main` of a `federated reactor`: all in this process (in memory), or with `--rti` /
     * `--federate <i|name>` one node over TCP at the addresses of `at` (see [[TcpTransport]]).
     */
   def runFederation(main: Federation, base: RunConfig, args: Array[String]): Unit =
+    runFederation(main, base, args, BodyTime.Real)
+
+  /** As `runFederation`; `bodyTime` gives the execution time of the bodies (LF `@wcet`). */
+  def runFederation(
+      main: Federation,
+      base: RunConfig,
+      args: Array[String],
+      bodyTime: BodyTime
+  ): Unit =
     import cats.effect.unsafe.implicits.global
     import LfOptions.FederationRole
     LfOptions.mainFederation(base, args) { (role, cfg) =>
       role match
-        case FederationRole.All => Some(Runtime.runFederation(main, cfg).unsafeRunSync())
+        case FederationRole.All =>
+          Some(Runtime.runFederation(main, cfg, bodyTime = bodyTime).unsafeRunSync())
         case FederationRole.Rti =>
           val asm = Assembly.of(main)
           TcpTransport
@@ -309,7 +349,7 @@ object LfMain:
           val i = LfOptions.federateIndex(asm, w).fold(m => throw ReactorError(m), identity)
           val run = TcpTransport
             .resource(Transport.addresses(asm), Set(i))
-            .use(t => Runtime.runFederate(asm, i, cfg, t))
+            .use(t => Runtime.runFederate(asm, i, cfg, t, bodyTime))
           Some(Engine.checkUnhandled(run.unsafeRunSync()))
     }
 
@@ -320,7 +360,20 @@ object LfMain:
       base: RunConfig,
       args: Array[String]
   ): Unit =
-    LfOptions.withParams(params, args)((o, rest) => runFederation(make(o), base, rest))
+    runFederation(params, make, base, args, _ => BodyTime.Real)
+
+  /** As `runFederation`; `bodyTime` of the program gives the execution time of its bodies. */
+  def runFederation(
+      params: Vector[LfOptions.Param],
+      make: LfOptions.Overrides => Federation,
+      base: RunConfig,
+      args: Array[String],
+      bodyTime: Federation => BodyTime
+  ): Unit =
+    LfOptions.withParams(params, args) { (o, rest) =>
+      val main = make(o)
+      runFederation(main, base, rest, bodyTime(main))
+    }
 
   /** Start time = last federate's clock + this, as LF (about 1 s): room for clock skew. */
   val startDelay: Duration = 1.sec

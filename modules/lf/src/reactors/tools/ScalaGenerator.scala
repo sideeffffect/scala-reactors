@@ -177,6 +177,11 @@ object ScalaGenerator:
     "weeks" -> "weeks"
   )
 
+  /** Reaction attribute `@wcet(t)` (upstream: worst-case execution time). Here it is the execution
+    * time of the body on the platform: the generated main runs with `BodyTime.Virtual`.
+    */
+  val Wcet = "wcet"
+
   /** The warning kinds of the generator. */
   val kinds: Set[reactors.Warning] = Set(
     reactors.Warning.PackageImport,
@@ -820,7 +825,7 @@ object ScalaGenerator:
       listed(
         ind,
         "modes",
-        "Vector[reactors.Mode[?]]",
+        "Vector[reactors.Mode[S]]",
         one(modes.map(m => ident(m.name.getOrElse(""))).toVector)
       )
       listed(ind, "children", "Vector[reactors.Child[reactors.Reactor]]", one(children.result()))
@@ -1186,7 +1191,7 @@ object ScalaGenerator:
         .map(_.delay)
         .filterNot(literal)
         .map(e => s".withLfSource(\"deadline\", ${lit(exprSource(e))})")
-        .toList
+        .toList ++ wcetSource(r).map(w => s".withLfSource(\"wcet\", ${lit(w)})")
       def withBody(b: List[String]): List[String] =
         (head + b.head) :: b.tail.init ::: List(b.last + ")")
       r.code match
@@ -1222,6 +1227,45 @@ object ScalaGenerator:
       case m: ast.Mode   => actions(m.members)
       case _             => Nil
     }
+
+    /** LF `@wcet(t)` or `@wcet(param)` on a reaction: its LF source. */
+    private def wcetSource(r: ast.Reaction): Option[String] =
+      r.attributes.find(_.name == Wcet).flatMap { a =>
+        a.params match
+          case List(ast.AttrParam(_, Some(ast.Time.Interval(v, u)))) => Some(s"$v $u")
+          case List(ast.AttrParam(Some(n), None))                    => Some(n)
+          case _                                                     =>
+            err(s"@$Wcet needs one time or time parameter, e.g. @$Wcet(5 ms)", r.pos)
+            None
+      }
+
+    /** Reactions of a class body, also in modes. */
+    private def reactionsOf(c: ast.Reactor): List[ast.Reaction] = flatten(c.members).collect {
+      case (_, x: ast.Reaction) => x
+    }
+
+    /** The cases of `wcet` in the main object: `(definition, @wcet source) => execution time`, for
+      * the classes visible in this file. A parameter is read from the instance.
+      */
+    private def wcetCases: List[String] =
+      prog
+        .classesOf(file)
+        .toList
+        .sortBy(_._1)
+        .flatMap { (local, c) =>
+          val params = allParams(c.cls, c.file).map(p => p.name -> p).toMap
+          reactionsOf(c.cls).flatMap(x => wcetSource(x).map(x -> _)).map { (x, w) =>
+            x.attributes.find(_.name == Wcet).map(_.params) match
+              case Some(List(ast.AttrParam(Some(n), None))) =>
+                if !params.get(n).exists(p => isTime(p.tpe)) then
+                  err(s"@$Wcet($n): $n is not a time parameter of $local", x.pos)
+                s"case (x: ${ident(local)}.Body, ${lit(w)}) => x.${ident(n)}"
+              case Some(List(ast.AttrParam(_, Some(t: ast.Time.Interval)))) =>
+                s"case (_: ${ident(local)}.Body, ${lit(w)}) => ${time(t)}"
+              case _ => s"case (_: ${ident(local)}.Body, ${lit(w)}) => Duration.Zero"
+          }
+        }
+        .distinct
 
     private def mainObject(m: ast.Model, r: ast.Reactor): Unit =
       val name = className(r)
@@ -1277,12 +1321,34 @@ object ScalaGenerator:
       if federated then line(1, "// keepalive = true for a federated program (as lfc)")
       val keep = Option.when(federated || auto.isDefined)("keepalive = true")
       line(1, s"val config: RunConfig = RunConfig(${(cfg ++ keep).mkString(", ")})")
+      val wcet = wcetCases
+      if wcet.nonEmpty then
+        line(1, "/** LF `@wcet`: the execution time of reaction bodies, a cost of the platform")
+        line(1, "  * (`BodyTime.Virtual`), not code in the bodies.")
+        line(1, "  */")
+        line(1, "def cost(main: Reactor): (String, Tag) => Duration =")
+        line(2, "val asm = Assembly.of(main)")
+        line(2, "val byFqn = asm.reactions.flatMap { ri =>")
+        line(3, "val d = asm.instances(ri.owner).definition")
+        line(3, "ri.reaction.lfSources.get(\"wcet\").map(w => ri.fqn -> wcet(d, w))")
+        line(2, "}.toMap")
+        line(2, "(fqn, _) => byFqn.getOrElse(fqn, Duration.Zero)")
+        line(1, "private def wcet(r: Reactor, w: String): Duration = (r, w) match")
+        wcet.foreach(c => line(2, c))
+        line(2, "case _ => Duration.Zero")
+      val timed = Option.when(wcet.nonEmpty)("p => BodyTime.Virtual(cost(p))")
       if cli.isEmpty then
         line(1, s"def program(): ${ident(name)} = ${ident(name)}()")
-        line(
-          1,
-          s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.$run(program(), config, args)"
-        )
+        timed match
+          case None =>
+            line(
+              1,
+              s"def main(args: Array[String]): Unit = ${o.runtime}.LfMain.$run(program(), config, args)"
+            )
+          case Some(_) =>
+            line(1, "def main(args: Array[String]): Unit =")
+            line(2, "val p = program()")
+            line(2, s"${o.runtime}.LfMain.$run(p, config, args, BodyTime.Virtual(cost(p)))")
       else
         line(1, "val params: Vector[LfOptions.Param] = Vector(")
         cli.zipWithIndex.foreach { case ((n, _, k, _), j) =>
@@ -1295,9 +1361,10 @@ object ScalaGenerator:
         line(1, s"def program(o: LfOptions.Overrides): ${ident(name)} =")
         val args = cli.map((n, t, _, d) => s"${ident(n)} = o.get[$t](${lit(n)}, $d)")
         line(2, s"${ident(name)}(${args.mkString(", ")})")
+        val extra = timed.fold("")(t => s", $t")
         line(
           1,
-          s"def main(args: Array[String]): Unit =\n    ${o.runtime}.LfMain.$run(params, o => program(o), config, args)"
+          s"def main(args: Array[String]): Unit =\n    ${o.runtime}.LfMain.$run(params, o => program(o), config, args$extra)"
         )
 
     /** Main parameters that set a port or bank width, also through parameters passed down unchanged

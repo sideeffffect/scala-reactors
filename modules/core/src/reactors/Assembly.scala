@@ -169,14 +169,14 @@ final class Assembly private (
 
   /** Federate of each enclave; -1 for the federation itself (enclave 0) or without federation. */
   lazy val federateOfEnclave: Vector[Int] =
-    val m = Array.fill(enclaveCount)(-1)
-    if federation.isDefined then
-      reactors.foreach { r =>
-        if r.segments.size > 1 then
-          val top = Path(r.segments.take(2))
-          m(enclaveOf(r)) = federates.indexWhere(_.path == top)
-      }
-    m.toVector
+    val m =
+      if federation.isEmpty then Map.empty[Int, Int]
+      else
+        reactors
+          .filter(_.segments.size > 1)
+          .map(r => enclaveOf(r) -> federates.indexWhere(_.path == Path(r.segments.take(2))))
+          .toMap
+    Vector.tabulate(enclaveCount)(m.getOrElse(_, -1))
 
   def federateOf(r: Path): Int = federateOfEnclave(enclaveOf(r))
 
@@ -232,44 +232,36 @@ final class Assembly private (
   /** Modes that enclose a reactor instance, innermost first. */
   def chainOf(r: Path): List[Mode[?]] = chains(reactorIds(r))
 
+  // `instances` is in pre-order: a parent comes before its children.
   private val chains: Vector[List[Mode[?]]] =
-    val b = Array.fill(instances.size)(List.empty[Mode[?]])
-    instances.indices.foreach { i =>
-      val inst = instances(i)
-      b(i) = inst.placement.parentMode.toList ++
-        inst.path.parent.flatMap(reactorIds.get).fold(List.empty[Mode[?]])(b(_))
+    instances.foldLeft(Vector.empty[List[Mode[?]]]) { (b, inst) =>
+      b :+ (inst.placement.parentMode.toList ++
+        inst.path.parent.flatMap(reactorIds.get).fold(List.empty[Mode[?]])(b(_)))
     }
-    b.toVector
 
   /** Modes that enclose an element: its own mode, then those of its reactor. */
   def elementChain(mode: Option[Mode[?]], owner: Path): List[Mode[?]] =
     mode.toList ++ chainOf(owner)
 
+  /** For each id below `n`, the values paired with it, in order. */
+  private def byId[A](n: Int, pairs: Vector[(Int, A)]): Vector[Vector[A]] =
+    val m = pairs.groupMap(_._1)(_._2)
+    Vector.tabulate(n)(m.getOrElse(_, Vector.empty))
+
   /** Reaction ids triggered by a port. */
   val portReaders: Vector[Vector[Int]] =
-    val b = Vector.fill(ports.size)(Vector.newBuilder[Int])
-    reactions.foreach(ri => ri.triggerPorts.foreach(p => b(p) += ri.rid))
-    b.map(_.result())
+    byId(ports.size, reactions.flatMap(ri => ri.triggerPorts.map(_ -> ri.rid)))
 
   val timerReaders: Vector[Vector[Int]] =
-    val b = Vector.fill(timers.size)(Vector.newBuilder[Int])
-    reactions.foreach(ri => ri.triggerTimers.foreach(t => b(t) += ri.rid))
-    b.map(_.result())
+    byId(timers.size, reactions.flatMap(ri => ri.triggerTimers.map(_ -> ri.rid)))
 
   val actionReaders: Vector[Vector[Int]] =
-    val b = Vector.fill(actions.size)(Vector.newBuilder[Int])
-    reactions.foreach(ri => ri.triggerActions.foreach(a => b(a) += ri.rid))
-    b.map(_.result())
+    byId(actions.size, reactions.flatMap(ri => ri.triggerActions.map(_ -> ri.rid)))
 
   val watchdogReaders: Vector[Vector[Int]] =
-    val b = Vector.fill(watchdogs.size)(Vector.newBuilder[Int])
-    reactions.foreach(ri => ri.triggerWatchdogs.foreach(w => b(w) += ri.rid))
-    b.map(_.result())
+    byId(watchdogs.size, reactions.flatMap(ri => ri.triggerWatchdogs.map(_ -> ri.rid)))
 
-  val outEdges: Vector[Vector[ChannelEdge]] =
-    val b = Vector.fill(ports.size)(Vector.newBuilder[ChannelEdge])
-    edges.foreach(e => b(e.src) += e)
-    b.map(_.result())
+  val outEdges: Vector[Vector[ChannelEdge]] = byId(ports.size, edges.map(e => e.src -> e))
 
   /** Owner (reactor id) of each supervisor. */
   val supervisorOwner: Vector[Int] = supervisors.map(owners)
@@ -303,11 +295,11 @@ final class Assembly private (
 
   /** Reactor ids of the subtree of each reactor, itself included. */
   val subtree: Vector[Set[Int]] =
-    val b = Array.fill(instances.size)(Set.empty[Int])
-    instances.indices.reverse.foreach { i =>
-      b(i) = instances(i).children.foldLeft(Set(i))((acc, c) => acc ++ b(reactorIds(c.path)))
+    // Children come after their parent: fill from the end.
+    val m = instances.indices.reverse.foldLeft(Map.empty[Int, Set[Int]]) { (m, i) =>
+      m.updated(i, instances(i).children.foldLeft(Set(i))((acc, c) => acc ++ m(reactorIds(c.path))))
     }
-    b.toVector
+    Vector.tabulate(instances.size)(m)
 
   /** Supervisor id watching each watchdog id. */
   val watchedBy: Map[Int, Int] =
@@ -537,9 +529,7 @@ object Assembly:
       log: StructureLog,
       version: Long
   ): Assembly =
-    val errors = Vector.newBuilder[String]
-    val warnings = Vector.newBuilder[AssemblyWarning]
-
+    // Each check returns its errors; they are joined in check order before the graph is built.
     val insts = root.all
     val reactorIds = insts.map(_.path).zipWithIndex.toMap
     val definitionIds = insts.map(_.definition).zipWithIndex.toMap
@@ -556,24 +546,17 @@ object Assembly:
 
     // Enclaves: an enclave root and its descendants, up to nested enclave roots.
     val roots = insts.indices.filter(isEnclave).toVector
-    val enclaveIds: Vector[Int] =
-      val b = Array.fill(insts.size)(0)
-      insts.indices.foreach { i =>
-        b(i) =
-          if isEnclave(i) then roots.indexOf(i) + 1
-          else pathOf(i).parent.flatMap(reactorIds.get).fold(0)(b(_))
-      }
-      b.toVector
-    val chainArr: Vector[List[Mode[?]]] =
-      val b = Array.fill(insts.size)(List.empty[Mode[?]])
-      insts.indices.foreach { i =>
-        b(i) = insts(i).placement.parentMode.toList ++
-          pathOf(i).parent.flatMap(reactorIds.get).fold(List.empty[Mode[?]])(b(_))
-      }
-      b.toVector
-    roots.foreach { i =>
-      if chainArr(i).nonEmpty then errors += s"enclave ${pathOf(i)} cannot be inside a mode"
+    // `insts` is in pre-order: a parent comes before its children.
+    def parentId(i: Int): Option[Int] = pathOf(i).parent.flatMap(reactorIds.get)
+    val enclaveIds: Vector[Int] = insts.indices.foldLeft(Vector.empty[Int]) { (b, i) =>
+      b :+ (if isEnclave(i) then roots.indexOf(i) + 1 else parentId(i).fold(0)(b(_)))
     }
+    val chainArr: Vector[List[Mode[?]]] =
+      insts.indices.foldLeft(Vector.empty[List[Mode[?]]]) { (b, i) =>
+        b :+ (insts(i).placement.parentMode.toList ++ parentId(i).fold(List.empty[Mode[?]])(b(_)))
+      }
+    val enclaveModeErrors =
+      roots.filter(chainArr(_).nonEmpty).map(i => s"enclave ${pathOf(i)} cannot be inside a mode")
 
     val ports: Vector[Port[?]] = insts.flatMap(_.members.ports.flatMap(_.channels))
     val timers = insts.flatMap(_.members.timers)
@@ -592,81 +575,81 @@ object Assembly:
     def ownerOfPort(p: Port[?]): Option[Int] = owners.get(p)
 
     // Modes: exactly one initial mode per modal reactor.
-    insts.foreach { inst =>
+    val initialModeErrors = insts.flatMap { inst =>
       val ms = inst.members.modes
-      if ms.nonEmpty && ms.count(_.initial) != 1 then
-        errors += s"${inst.path} must have exactly one initial mode, has ${ms.count(_.initial)}"
+      Option.when(ms.nonEmpty && ms.count(_.initial) != 1)(
+        s"${inst.path} must have exactly one initial mode, has ${ms.count(_.initial)}"
+      )
     }
 
-    def known(p: Port[?]): Boolean =
-      if portIds.contains(p) then true
-      else
-        errors += s"port $p is not listed by a reactor of this program"
-        false
+    def unknown(p: Port[?]): Option[String] =
+      Option.unless(portIds.contains(p))(s"port $p is not listed by a reactor of this program")
 
     // Connections, paired channel by channel.
-    val edgeBuf = Vector.newBuilder[ChannelEdge]
     val pairedAll = connections.map { (c, co) =>
       val owner = pathOf(co)
       val l = c.left.flatMap(_.channels)
       val r = c.right.flatMap(_.channels)
-      val pairs =
+      val (pairs, warning) =
         if c.iterated then
           // As lfc (`ReactorInstance.connectPortInstances`): warn, repeat the left side, the last
           // repetition may be partial.
-          if l.isEmpty || r.size % l.size != 0 then
-            warnings += AssemblyWarning(
+          val w = Option.when(l.isEmpty || r.size % l.size != 0)(
+            AssemblyWarning(
               Warning.WidthNotMultiple,
               s"connection in $owner: right width ${r.size} is not a multiple of left width ${l.size}",
               c,
               owner
             )
-          if l.isEmpty then Vector.empty
-          else r.indices.map(i => l(i % l.size) -> r(i)).toVector
+          )
+          val ps = if l.isEmpty then Vector.empty else r.indices.map(i => l(i % l.size) -> r(i))
+          (ps.toVector, w)
         else
-          if l.size != r.size then
-            warnings += AssemblyWarning(
+          val w = Option.when(l.size != r.size)(
+            AssemblyWarning(
               Warning.WidthMismatch,
               s"connection in $owner: left width ${l.size} != right width ${r.size}",
               c,
               owner
             )
-          l.zip(r)
-      (c, co, pairs)
+          )
+          (l.zip(r), w)
+      (c, co, pairs, warning)
     }
-    pairedAll
-      .flatMap((c, co, pairs) => pairs.map((s, d) => (c, co, s, d)))
-      .foldLeft(0) { case (edgeId, (c, co, s, d)) =>
-        val owner = pathOf(co)
-        val so = ownerOfPort(s)
-        val dob = ownerOfPort(d)
-        val srcOk =
-          so.exists(o => (o == co && s.isInput) || (pathOf(o).parent.contains(owner) && !s.isInput))
-        val dstOk = dob
-          .exists(o => (o == co && !d.isInput) || (pathOf(o).parent.contains(owner) && d.isInput))
-        if so.isEmpty || dob.isEmpty then
-          val _ = known(s) && known(d)
-          edgeId
-        else
-          if !srcOk then
-            errors += s"connection in $owner: ${pathOf(so.get)}.$s cannot be a source here"
-          if !dstOk then
-            errors += s"connection in $owner: ${pathOf(dob.get)}.$d cannot be a destination here"
-          if srcOk && dstOk then
-            edgeBuf += ChannelEdge(
-              edgeId,
-              portIds(s),
-              portIds(d),
-              c.delay,
-              c.physical,
-              c.mode.toList ++ chainArr(co),
-              c,
-              owner
+    val warnings = pairedAll.flatMap(_._4)
+    val (edges, edgeErrors) = pairedAll
+      .flatMap((c, co, pairs, _) => pairs.map((s, d) => (c, co, s, d)))
+      .foldLeft((Vector.empty[ChannelEdge], Vector.empty[String])) {
+        case ((es, errs), (c, co, s, d)) =>
+          val owner = pathOf(co)
+          val so = ownerOfPort(s)
+          val dob = ownerOfPort(d)
+          val srcOk = so
+            .exists(o => (o == co && s.isInput) || (pathOf(o).parent.contains(owner) && !s.isInput))
+          val dstOk = dob
+            .exists(o => (o == co && !d.isInput) || (pathOf(o).parent.contains(owner) && d.isInput))
+          if so.isEmpty || dob.isEmpty then (es, errs ++ unknown(s).orElse(unknown(d)))
+          else
+            val bad =
+              Option.unless(srcOk)(
+                s"connection in $owner: ${pathOf(so.get)}.$s cannot be a source here"
+              ) ++ Option.unless(dstOk)(
+                s"connection in $owner: ${pathOf(dob.get)}.$d cannot be a destination here"
+              )
+            val edge = Option.when(srcOk && dstOk)(
+              ChannelEdge(
+                es.size,
+                portIds(s),
+                portIds(d),
+                c.delay,
+                c.physical,
+                c.mode.toList ++ chainArr(co),
+                c,
+                owner
+              )
             )
-            edgeId + 1
-          else edgeId
+            (es ++ edge, errs ++ bad)
       }
-    val edges = edgeBuf.result()
 
     def rname(r: Reaction[?], o: Int, k: Int): String =
       s"${pathOf(o)}.${r.label.getOrElse(s"reaction_${k + 1}")}"
@@ -681,59 +664,68 @@ object Assembly:
       ownerOfPort(p).exists(po =>
         (po == o && !p.isInput) || (pathOf(po).parent.contains(pathOf(o)) && p.isInput)
       )
-    def own(name: String, o: Int, e: AnyRef, what: String): Boolean =
-      owners.get(e) match
-        case Some(x) if x == o => true
-        case Some(x)           =>
-          errors += s"$name: $what ${pathOf(x)}.$e does not belong to ${pathOf(o)}"
-          false
-        case None =>
-          errors += s"$name: $what $e is not listed by ${pathOf(o)}"
-          false
+
+    /** The elements of `es` that belong to reactor `o`, and an error for each other one. */
+    def owned[E <: AnyRef](name: String, o: Int, es: Vector[E], what: String) =
+      val checked = es.map { e =>
+        e -> (owners.get(e) match
+          case Some(x) if x == o => None
+          case Some(x) => Some(s"$name: $what ${pathOf(x)}.$e does not belong to ${pathOf(o)}")
+          case None    => Some(s"$name: $what $e is not listed by ${pathOf(o)}"))
+      }
+      (checked.collect { case (e, None) => e }, checked.flatMap(_._2))
 
     // A watchdog handler may only schedule actions of its own reactor.
-    watchdogs.foreach { w =>
+    val watchdogErrors = watchdogs.flatMap { w =>
       val o = owners(w)
-      w.effects.foreach {
-        case a: Action[?] if owners.get(a).contains(o) => ()
-        case e => errors += s"watchdog ${pathOf(o)}.$w: effect $e is not an action of ${pathOf(o)}"
-      }
+      w.effects
+        .filterNot {
+          case a: Action[?] => owners.get(a).contains(o)
+          case _            => false
+        }
+        .map(e => s"watchdog ${pathOf(o)}.$w: effect $e is not an action of ${pathOf(o)}")
     }
 
     // Supervisors: direct children, each supervised once, in the owner's enclave.
     def inside(r: Int, top: Int): Boolean = pathOf(top).contains(pathOf(r))
-    val _ = supervisors
-      .foldLeft(Map.empty[Int, String]) { (once, s) =>
+    val (_, supervisorErrors) = supervisors
+      .foldLeft((Map.empty[Int, String], Vector.empty[String])) { case ((once, errs), s) =>
         val o = owners(s)
         val sname = s"${pathOf(o)}.$s"
-        if s.children.isEmpty then errors += s"supervisor $sname has no children"
+        val empty = Option.when(s.children.isEmpty)(s"supervisor $sname has no children")
         // A deleted child is no longer supervised.
         val alive = insts(o).supervisedBy(s).flatMap(definitionIds.get)
-        val next = alive.foldLeft(once) { (seen, c) =>
-          if !pathOf(c).parent.contains(pathOf(o)) then
-            errors += s"supervisor $sname: ${pathOf(c)} is not a child of ${pathOf(o)}"
-          else if enclaveIds(c) != enclaveIds(o) then
-            errors += s"supervisor $sname: ${pathOf(c)} is an enclave; supervise inside the enclave"
-          else if roots.exists(x => x != c && inside(x, c)) then
-            errors += s"supervisor $sname: ${pathOf(c)} contains an enclave; supervise inside the enclave"
-          seen.get(c) match
-            case Some(other) =>
-              errors += s"${pathOf(c)} has two supervisors: $other and $sname"
-              seen
-            case None => seen.updated(c, sname)
+        val (next, childErrors) = alive.foldLeft((once, Vector.empty[String])) {
+          case ((seen, es), c) =>
+            val placement =
+              if !pathOf(c).parent.contains(pathOf(o)) then
+                Some(s"supervisor $sname: ${pathOf(c)} is not a child of ${pathOf(o)}")
+              else if enclaveIds(c) != enclaveIds(o) then
+                Some(s"supervisor $sname: ${pathOf(c)} is an enclave; supervise inside the enclave")
+              else if roots.exists(x => x != c && inside(x, c)) then
+                Some(
+                  s"supervisor $sname: ${pathOf(c)} contains an enclave; supervise inside the enclave"
+                )
+              else None
+            seen.get(c) match
+              case Some(other) =>
+                (seen, es ++ placement :+ s"${pathOf(c)} has two supervisors: $other and $sname")
+              case None => (seen.updated(c, sname), es ++ placement)
         }
-        s.strategy.watched.filter(watchdogIds.contains).foreach { w =>
-          if !alive.exists(inside(owners(w), _)) then
-            errors += s"supervisor $sname watches ${pathOf(owners(w))}.$w, which is not in a supervised child"
-        }
+        val watchErrors = s.strategy.watched
+          .filter(watchdogIds.contains)
+          .filterNot(w => alive.exists(inside(owners(w), _)))
+          .map(w =>
+            s"supervisor $sname watches ${pathOf(owners(w))}.$w, which is not in a supervised child"
+          )
         val directives = s.strategy.default +: s.strategy.rules.map(_._2)
-        directives.foreach {
+        val switchErrors = directives.collect {
           case Directive.Switch(t) if !owners.get(t.mode).contains(o) =>
-            errors += s"supervisor $sname switches to ${t.mode}, which is not a mode of ${pathOf(o)}"
-          case _ => ()
+            s"supervisor $sname switches to ${t.mode}, which is not a mode of ${pathOf(o)}"
         }
-        if s.strategy.maxRestarts < 0 then errors += s"supervisor $sname: maxRestarts is negative"
-        next
+        val negative =
+          Option.when(s.strategy.maxRestarts < 0)(s"supervisor $sname: maxRestarts is negative")
+        (next, errs ++ empty ++ childErrors ++ watchErrors ++ switchErrors ++ negative)
       }
 
     final case class Pre(
@@ -754,37 +746,31 @@ object Assembly:
         effWatchdogs: Set[Int]
     ):
       def fqn: String = rname(reaction, owner, index)
-    val pres = reactionList.zipWithIndex.map { case ((r, o, k), order) =>
+    val presChecked = reactionList.zipWithIndex.map { case ((r, o, k), order) =>
       val name = rname(r, o, k)
-      val trigPorts =
-        r.triggers.collect { case ps: PortSet[?] => ps.channels }.flatten.filter { p =>
-          if !readable(o, p) then
-            if known(p) then errors += s"$name: port ${pfqn(p)} cannot trigger this reaction"
-            false
-          else true
-        }
-      val usePorts = r.sources.collect { case ps: PortSet[?] => ps.channels }.flatten.filter { p =>
-        if !readable(o, p) then
-          if known(p) then errors += s"$name: port ${pfqn(p)} cannot be a source of this reaction"
-          false
-        else true
-      }
-      val effPorts = r.effects.collect { case ps: PortSet[?] => ps.channels }.flatten.filter { p =>
-        if !writable(o, p) then
-          if known(p) then errors += s"$name: port ${pfqn(p)} cannot be an effect of this reaction"
-          false
-        else true
-      }
-      val tt = r.triggers.collect { case t: Timer if own(name, o, t, "timer") => timerIds(t) }
-      val ta = r.triggers.collect { case a: Action[?] if own(name, o, a, "action") => actionIds(a) }
-      val tw =
-        r.triggers.collect { case w: Watchdog if own(name, o, w, "watchdog") => watchdogIds(w) }
-      val bi = r.triggers.collect { case b: Builtin if own(name, o, b, "builtin") => b.kind }
-      val ea = r.effects.collect { case a: Action[?] if own(name, o, a, "action") => actionIds(a) }
-      val ew = r.effects.collect {
-        case w: Watchdog if own(name, o, w, "watchdog") => watchdogIds(w)
-      }
-      val em = r.effects.collect { case ModeTransition(m, _) if own(name, o, m, "mode") => m }
+      // The ports a reaction may use, and an error for each other one.
+      def usable(ps: Vector[Port[?]], ok: Port[?] => Boolean, what: String) =
+        (
+          ps.filter(ok),
+          ps.filterNot(ok).map(p => unknown(p).getOrElse(s"$name: port ${pfqn(p)} cannot $what"))
+        )
+      def channels(refs: Vector[AnyRef]): Vector[Port[?]] =
+        refs.collect { case ps: PortSet[?] => ps.channels }.flatten
+      val (trigPorts, e1) =
+        usable(channels(r.triggers), readable(o, _), "trigger this reaction")
+      val (usePorts, e2) =
+        usable(channels(r.sources), readable(o, _), "be a source of this reaction")
+      val (effPorts, e3) =
+        usable(channels(r.effects), writable(o, _), "be an effect of this reaction")
+      val (tt, e4) = owned(name, o, r.triggers.collect { case t: Timer => t }, "timer")
+      val (ta, e5) = owned(name, o, r.triggers.collect { case a: Action[?] => a }, "action")
+      val (tw, e6) = owned(name, o, r.triggers.collect { case w: Watchdog => w }, "watchdog")
+      val (bi, e7) = owned(name, o, r.triggers.collect { case b: Builtin => b }, "builtin")
+      val (ea, e8) = owned(name, o, r.effects.collect { case a: Action[?] => a }, "action")
+      val (ew, e9) = owned(name, o, r.effects.collect { case w: Watchdog => w }, "watchdog")
+      val (em, e10) =
+        owned(name, o, r.effects.collect { case ModeTransition(m, _) => m }, "mode")
+      val errs = e1 ++ e2 ++ e3 ++ e4 ++ e5 ++ e6 ++ e7 ++ e8 ++ e9 ++ e10
       val tp = trigPorts.map(portIds)
       val wp = effPorts.map(portIds).toSet
       Pre(
@@ -796,15 +782,17 @@ object Assembly:
         tp.distinct,
         tp.toSet ++ usePorts.map(portIds) ++ wp,
         wp,
-        tt.distinct,
-        ta.distinct,
-        ea.toSet,
-        bi.distinct,
+        tt.map(timerIds).distinct,
+        ta.map(actionIds).distinct,
+        ea.map(actionIds).toSet,
+        bi.map(_.kind).distinct,
         em.toSet,
-        tw.distinct,
-        ew.toSet
-      )
+        tw.map(watchdogIds).distinct,
+        ew.map(watchdogIds).toSet
+      ) -> errs
     }
+    val pres = presChecked.map(_._1)
+    val reactionErrors = presChecked.flatMap(_._2)
 
     // One source per destination channel: a connection or the reactions of one reactor. Sources in
     // different modes of one reactor exclude each other (LFValidator: one per mode).
@@ -819,37 +807,40 @@ object Assembly:
         .toVector
         .sortBy((k, _) => k)
         .groupMap(_._1._1)(_._2.map(_._3))
-    ports.indices.foreach { i =>
+    val sourceErrors = ports.indices.toVector.flatMap { i =>
       val srcs = fromEdges.getOrElse(i, Vector.empty) ++ fromReactions.getOrElse(i, Vector.empty)
       val clash = srcs.indices.exists(a =>
         (a + 1 until srcs.size).exists(b =>
           srcs(a).exists(x => srcs(b).exists(y => !exclusive(x, y)))
         )
       )
-      if clash then
-        errors += s"port ${pfqn(ports(i))} has ${srcs.size} sources; at most one is allowed"
+      Option.when(clash)(
+        s"port ${pfqn(ports(i))} has ${srcs.size} sources; at most one is allowed"
+      )
     }
 
     // Enclaves: reactions only touch ports of their own enclave; connections between enclaves
     // are outside modes and have no zero-delay cycle.
     def enclOfPort(q: Int): Int = enclaveIds(owners(ports(q)))
-    pres.foreach { p =>
+    val enclavePortErrors = pres.flatMap { p =>
       val e = enclaveIds(p.owner)
-      (p.readPorts ++ p.writePorts).foreach { q =>
-        if enclOfPort(q) != e then
-          errors += s"${p.fqn}: port ${pfqn(ports(q))} is in another enclave; use a connection"
-      }
+      (p.readPorts ++ p.writePorts).toVector
+        .filter(enclOfPort(_) != e)
+        .map(q => s"${p.fqn}: port ${pfqn(ports(q))} is in another enclave; use a connection")
     }
+    def crossing(e: ChannelEdge): Boolean = enclOfPort(e.src) != enclOfPort(e.dst)
+    val enclaveEdgeErrors = edges
+      .filter(e => crossing(e) && e.chain.nonEmpty)
+      .map(e =>
+        s"connection ${pfqn(ports(e.src))} -> ${pfqn(ports(e.dst))} " +
+          "between enclaves cannot be inside a mode"
+      )
     val zeroDelay: Map[Int, Set[Int]] = edges
       .flatMap { e =>
-        val (s, d) = (enclOfPort(e.src), enclOfPort(e.dst))
-        if s != d then
-          if e.chain.nonEmpty then
-            errors += s"connection ${pfqn(ports(e.src))} -> ${pfqn(ports(e.dst))} " +
-              "between enclaves cannot be inside a mode"
-          // Links may form zero-delay cycles: federates start a tag provisionally (PTAG).
-          Option.when(e.delay.isEmpty && !e.physical && e.link.isEmpty)(s -> d)
-        else None
+        // Links may form zero-delay cycles: federates start a tag provisionally (PTAG).
+        Option.when(crossing(e) && e.delay.isEmpty && !e.physical && e.link.isEmpty)(
+          enclOfPort(e.src) -> enclOfPort(e.dst)
+        )
       }
       .groupMap(_._1)(_._2)
       .view
@@ -862,38 +853,41 @@ object Assembly:
     val isFederation = root.definition match
       case _: Federation => true
       case _             => false
-    if isFederation then
-      val m = root.members
-      root.children.foreach(c =>
-        if c.federateSpec.isEmpty then errors += s"${c.path} in a federation must be a federate"
-      )
-      root.connections.foreach(c =>
-        if c.link.isEmpty then
-          errors += s"connection in federation ${root.path}: use `link` (codec and timing contract)"
-      )
-      val other = Vector(
-        "ports" -> m.ports.size,
-        "timers" -> m.timers.size,
-        "actions" -> m.actions.size,
-        "watchdogs" -> m.watchdogs.size,
-        "modes" -> m.modes.size,
-        "reactions" -> m.reactions.size,
-        "supervisors" -> m.supervisors.size
-      )
-      other.foreach((k, n) =>
-        if n > 0 then
-          errors += s"federation ${root.path} may contain only federates and links, not $k"
-      )
-    insts.zipWithIndex.foreach {
+    val federationErrors =
+      if !isFederation then Vector.empty
+      else
+        val m = root.members
+        val notFederates = root.children
+          .filter(_.federateSpec.isEmpty)
+          .map(c => s"${c.path} in a federation must be a federate")
+        val notLinks = root.connections
+          .filter(_.link.isEmpty)
+          .map(_ =>
+            s"connection in federation ${root.path}: use `link` (codec and timing contract)"
+          )
+        val other = Vector(
+          "ports" -> m.ports.size,
+          "timers" -> m.timers.size,
+          "actions" -> m.actions.size,
+          "watchdogs" -> m.watchdogs.size,
+          "modes" -> m.modes.size,
+          "reactions" -> m.reactions.size,
+          "supervisors" -> m.supervisors.size
+        )
+        notFederates ++ notLinks ++ other.collect {
+          case (k, n) if n > 0 =>
+            s"federation ${root.path} may contain only federates and links, not $k"
+        }
+    val nestedFederationErrors = insts.zipWithIndex.collect {
       case (inst, i) if i != 0 && inst.definition.isInstanceOf[Federation] =>
-        errors += s"federation ${inst.path} must be the top-level reactor"
-      case _ => ()
+        s"federation ${inst.path} must be the top-level reactor"
     }
-    edges.foreach { e =>
+    val linkErrors = edges.flatMap { e =>
       val (a, b) = (federateRoot(owners(ports(e.src))), federateRoot(owners(ports(e.dst))))
       val crosses = isFederation && a != b
-      if e.link.isDefined && !crosses then
-        errors += s"link ${pfqn(ports(e.src))} -> ${pfqn(ports(e.dst))} must connect two different federates"
+      Option.when(e.link.isDefined && !crosses)(
+        s"link ${pfqn(ports(e.src))} -> ${pfqn(ports(e.dst))} must connect two different federates"
+      )
     }
     def reaches(from: Int, to: Int): Boolean =
       @annotation.tailrec
@@ -906,14 +900,15 @@ object Assembly:
             val fresh = next.filterNot(seen.contains)
             go(fresh.toList ++ rest, seen ++ fresh)
       go(List(from), Set(from))
-    zeroDelay.keys.toVector.sorted.foreach { s =>
-      if reaches(s, s) then
-        errors += s"zero-delay cycle between enclaves through ${
-            if s == 0 then root.path else pathOf(roots(s - 1))
-          }; add `after`"
+    val cycleErrors = zeroDelay.keys.toVector.sorted.filter(s => reaches(s, s)).map { s =>
+      s"zero-delay cycle between enclaves through ${
+          if s == 0 then root.path else pathOf(roots(s - 1))
+        }; add `after`"
     }
 
-    val errs = errors.result()
+    val errs = enclaveModeErrors ++ initialModeErrors ++ edgeErrors ++ watchdogErrors ++
+      supervisorErrors ++ reactionErrors ++ sourceErrors ++ enclavePortErrors ++
+      enclaveEdgeErrors ++ federationErrors ++ nestedFederationErrors ++ linkErrors ++ cycleErrors
     if errs.nonEmpty then throw AssemblyError(errs)
 
     // Precedence graph: reactions (weight 1) and ports (weight 0) in one DAG. Each reactor
@@ -1019,7 +1014,7 @@ object Assembly:
     // An allow is used when a connection of its statement gives the warning: the statement is the
     // owner's class and the connection's place among the owner's connections, so the instances
     // of one class (bank members) share it.
-    val ws = warnings.result()
+    val ws = warnings
     def site(c: Connection, owner: Path): (Class[?], String, Int) =
       val inst = insts(reactorIds(owner))
       (inst.definition.getClass, inst.definition.className, inst.connections.indexWhere(_ eq c))

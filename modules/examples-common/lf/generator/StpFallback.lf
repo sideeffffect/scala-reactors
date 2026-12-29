@@ -7,15 +7,13 @@ target Scala {
 }
 
 // Sends at tag 0 after 300 ms of physical time: `n` must pass tag 0 before (50 ms was too little
-// for a cold JVM under CPU load).
+// for a cold JVM under CPU load). The body is pure: `@wcet(300 ms)` gives the platform its
+// execution time.
 reactor Slow {
   output out: Int
 
-  reaction(startup) -> out {= (s, _) =>
-    val t0 = System.nanoTime()
-    while System.nanoTime() - t0 < 300000000L do ()
-    (s, out := 1)
-  =}
+  @wcet(300 ms)
+  reaction(startup) -> out {= (s, _) => (s, out := 1) =}
 }
 
 // STP(2 s): the link waits up to 2 s, so the value is on time.

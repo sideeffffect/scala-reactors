@@ -13,8 +13,15 @@ import scala.collection.mutable
   *   start time = latest clock reading of all federates + this delay (LF: about 1 s).
   * @param finished
   *   called once, on a transport thread, when every federate has finished.
+  *
+  * Private to `reactors`: users start an RTI with `Runtime.rti` of their family.
   */
-final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finished: () => Unit):
+private[reactors] final class Rti(
+    asm: Assembly,
+    transport: Transport,
+    startDelay: Duration,
+    finished: () => Unit
+):
   private val fed = asm.federation.getOrElse(throw ReactorError(s"${asm.main} is no federation"))
   private val n = asm.federates.size
   private val centralized = fed.coordination == Coordination.Centralized

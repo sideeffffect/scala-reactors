@@ -1,4 +1,7 @@
-/** Port of C enclave/SimpleCoordination.lf. The sleep is 10 ms (C: 100 ms). */
+/**
+ * Port of C enclave/SimpleCoordination.lf. The C body sleeps 100 ms; here the body is pure and
+ * `@wcet(10 ms)` gives the platform its execution time.
+ */
 target Scala {
   timeout: 1 s,
   fast: true
@@ -9,10 +12,8 @@ reactor E1 {
   timer t(0, 100 msec)
   state cnt: Int = 0
 
-  reaction(t) -> out {= (s, _) =>
-    Thread.sleep(10)
-    (s.withCnt(s.cnt + 1), out := s.cnt)
-  =}
+  @wcet(10 ms)
+  reaction(t) -> out {= (s, _) => (s.withCnt(s.cnt + 1), out := s.cnt) =}
 }
 
 reactor E2 {

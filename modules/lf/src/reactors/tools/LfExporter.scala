@@ -312,7 +312,7 @@ object LfExporter:
       }
       val decls = placed.result()
       val rs = r.reactions.map(x => x.mode -> reaction(r, x))
-      val modes = r.modes
+      val modes: Vector[Mode[?]] = r.modes
       // Mode placeholders: before the first reaction of the mode, else after all reactions.
       val firstIn = modes.map(m => m -> rs.indexWhere(_._1.exists(_ eq m))).toMap
       val top =
