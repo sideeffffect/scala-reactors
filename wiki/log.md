@@ -1185,3 +1185,9 @@
 
 ## [2026-12-29] lint | release 0.1.0
 - `python3 scripts/wiki-lint.py`. Heuristic: the article's "waits" decision is now marked as overridden; no other article claims a release date.
+
+## [2026-12-29] learn | Central rejects snapshot dependencies
+- First 0.1.0 upload FAILED on Central: "Dependencies to SNAPSHOT versions not allowed" (`reactors-runtime-zio_3`); nothing published. Owner: ship 0.1.0 without `runtime-zio`. Removed the `REACTORS_ALLOW_SNAPSHOT_DEPS` override; documented the Portal status API in [Publishing to Maven Central](project/publishing.md).
+
+## [2026-12-29] lint | central snapshot rejection
+- `python3 scripts/wiki-lint.py`. Heuristic: README says "Libraries are published", still true; `runtime-zio` caveat is in the article and in `build.mill`.

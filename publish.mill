@@ -42,14 +42,11 @@ trait ReactorsPublish extends PublishModule:
     developers = Seq(Developer("sideeffffect", "Ondra Pelech", "https://github.com/sideeffffect/"))
   )
 
-  /** A release must not depend on a snapshot: it could not be resolved, or rebuilt, later.
-    * `REACTORS_ALLOW_SNAPSHOT_DEPS=true` overrides this (owner's choice, release 0.1.0).
-    */
+  /** A release must not depend on a snapshot: Maven Central rejects the whole deployment. */
   override def publishArtifacts = Task {
     val version = publishVersion()
     val snapshots = publishXmlDeps().map(_.artifact).filter(_.version.endsWith("-SNAPSHOT"))
-    val allowed = Task.env.get("REACTORS_ALLOW_SNAPSHOT_DEPS").contains("true")
-    if !version.endsWith("-SNAPSHOT") && snapshots.nonEmpty && !allowed then
+    if !version.endsWith("-SNAPSHOT") && snapshots.nonEmpty then
       Task.fail(
         s"release $version depends on snapshots: " +
           snapshots.map(a => s"${a.group}:${a.id}:${a.version}").mkString(", ")

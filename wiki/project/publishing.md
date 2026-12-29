@@ -9,8 +9,10 @@ Decision (project owner, 2026-12-29): the libraries are published to **Maven Cen
 `com.github.sideeffffect::reactors-<module>`, Apache-2.0, configured like the owner's `dapr4s`
 (Mill). Only libraries are published. Release 0.1.0 **waits** until zio-blocks releases a version
 with the fixes that the snapshot dependency carries (`Versions.zioBlocks` in `build.mill`).
-Later the same day the owner chose to release 0.1.0 **now**, on the snapshot and without CI:
-published from a local machine (see "Publish from a local machine").
+Later the same day the owner chose to release 0.1.0 **now**, without CI, from a local machine
+(see "Publish from a local machine"). Maven Central rejected the first upload: "Dependencies to
+SNAPSHOT versions not allowed" (`reactors-runtime-zio_3`), and a Central deployment is all or
+nothing. Owner decision: 0.1.0 ships without `runtime-zio`; it comes back after a zio-blocks release.
 
 ## Setup
 
@@ -18,17 +20,22 @@ published from a local machine (see "Publish from a local machine").
   (POM, artifact name `reactors-<module>`). `build.mill`: top-level `publishVersion`, because a
   `Task` must be defined in `build.mill` or `package.mill`, not in another `.mill` file
   (Mill error: "Modules and Tasks can only be defined within a mill Module").
-- Published (10): `core`, `lfsyntax`, `lf`, `lfs-common`, `runtime-typelevel`, `runtime-zio`,
-  `lfparser-typelevel`, `lfparser-zio`, `lfs-typelevel`, `lfs-zio`. Check with
+- Published (9): `core`, `lfsyntax`, `lf`, `lfs-common`, `runtime-typelevel`,
+  `lfparser-typelevel`, `lfparser-zio`, `lfs-typelevel`, `lfs-zio`. `runtime-zio` is not
+  published while it depends on the zio-blocks snapshot; add `ReactorsPublish` back after a release. Check with
   `./mill resolve __.publishArtifacts`. Not published: `examples-*`, `literature-zio`,
   `features*`, `crosscheck`, `bench`.
 - Versions: clean checkout of tag `vX.Y.Z` gives `X.Y.Z`; else
   `X.Y.Z+<distance>-<sha>[+<stamp>]-SNAPSHOT`.
 - **Snapshot guard**: `ReactorsPublish.publishArtifacts` fails a non-snapshot version that has a
   `-SNAPSHOT` dependency (`Task.fail`). `publishLocal` does not go through `publishArtifacts`, so the
-  guard only covers `SonatypeCentralPublishModule/publishAll`. `REACTORS_ALLOW_SNAPSHOT_DEPS=true`
-  overrides it (`Task.env`). The owner used it for 0.1.0 (2026-12-29), which depends on the
-  zio-blocks snapshot.
+  guard only covers `SonatypeCentralPublishModule/publishAll`. No override: Central itself rejects
+  snapshot dependencies (an override `REACTORS_ALLOW_SNAPSHOT_DEPS` was tried and removed).
+- Central Portal deployment state: POST `/api/v1/publisher/status?id=<deploymentId>` with
+  `Authorization: Bearer base64(user:token)`; list recent ones with POST
+  `/api/v1/publisher/deployments/files`. `publishAll` reports success after the upload, before
+  validation, so check the state (`PUBLISHED` or `FAILED` with `errors`).
+- The bundle (deployment) name is `<checkout directory>-<version>`, so a worktree name shows up.
 - A module whose `moduleDeps` mixes modules needs `Seq[PublishModule](...)` once it is a
   `PublishModule` (`LfsModule`); `Seq[JavaModule]` does not type-check.
 - CI (`.github/workflows/ci.yml`, job `publish`): runs after `build-and-test` on push to `main`
@@ -62,7 +69,7 @@ Run it on a clean checkout of the tag (else the version is a snapshot).
 
 ## Open blockers (2026-12-29)
 
-- zio-blocks snapshot dependency (above).
+- zio-blocks snapshot dependency (above): blocks `runtime-zio` only.
 - GitHub Actions do not start on this repo (account billing), so CI cannot publish.
 - The four secrets are not yet set on this repo.
 - The repo is private; the POM links to it.
