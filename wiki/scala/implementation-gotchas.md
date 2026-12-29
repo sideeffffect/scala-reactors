@@ -175,6 +175,17 @@ has the symptom and the fix.
   transitively initialized"): `When(...) { ... }` in the constructor passes a closure over a
   partly built `this`. Silence exactly that message per test module (`-Wconf:msg=...:s`); every
   module with a glue class needs it (`features-*` and `crosscheck`).
+- A hung federation run that a timeout cancels prints "RTI: federate i reports an error and has
+  exited" for each federate: `Runtime.runFederate` sends `Failed` in its `Resource` release on
+  cancel. Do not read it as the cause; check whether the federates ended at all (decentralized
+  zero-delay loop in fast mode: [Federation Implementation](../project/federation-implementation.md)).
+- A `BodyTime.Virtual` cost keyed by a wrong fqn is a silent zero: the scenario may still pass.
+  Log the hits once (`COSTHIT fqn tag`) when you add a cost, and remove the log. Federate reactions
+  have the same fqn as in the twin (`main.sender.send`); a watchdog's fqn is `owner.name`
+  (`main.w.wd`). A mutation check (set the cost to 0) shows which scenarios depend on it: of the
+  four federation ports, only one scenario failed without its cost (2026-12-29).
+- New `@obligation:rule-failure.R.n` tags fail `ObligationTagLintSuite` unless the scenario title
+  head names rule `R` ("rule A, B — ..."): see [Allium Features](../project/allium-features.md).
 
 ## See Also
 

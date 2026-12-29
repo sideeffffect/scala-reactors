@@ -1080,3 +1080,28 @@
 
 ## [2026-12-29] lint | functional DSL integration
 - Script: `python3 scripts/wiki-lint.py` (0 errors). Heuristic: proposal status, See Also and Migration section no longer say "old DSL"/"not migrated"; Runtime Implementation DSL section rewritten (no `sleep`, `inMode`, `ReactionContext` as current API); historical mentions in Scala Features and Gotchas marked as removed; index rows dated 2026-12-29.
+
+## [2026-12-29] learn | kernel API closed
+- `Engine.Program`/`Scheduler`/`Buffer`, `FederateLink`, `Rti`, `InMemoryTransport` are `private[reactors]`; zio `TcpTransport` is `private[zio]` (its `resource` gives a `Transport`). New public entry points: `Transport.inMemory(...)`, zio `Runtime.rti(...)` (a `Resource[Async[Unit]]`). `Elaborator` is `private[tools]`; pure `Elaborator.linearize`/`instantiate` return `(result, Vector[Diagnostic])`. `Reactor.modes` is `Vector[Mode[S]]` (generator emits `Vector[reactors.Mode[S]]`; conformance digests of Modes, PrimaryBackup, ResilientFederation regenerated). `Assembly.build` checks return errors and warnings as values. Updated [Migration Guide](project/functional-dsl-migration.md), [Federation Implementation](project/federation-implementation.md).
+
+## [2026-12-29] lint | kernel API closed
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: removed claims that `Program.schedule` is for outside code and that `modes` must be `Vector[Mode[?]]`; `startRti` no longer named as public.
+
+## [2026-12-29] learn | feature 002 cleanup and fast-mode federated loop
+- Feature 002: removed the vacuous invariant `PureReactionsEqualImperativeOnes` (spec, doc, scenario; every body is pure since D6); `StateDeclared` scenario checks type name and initial source again through the generated `HelloWorld.lf` reactor ([Migration Guide](project/functional-dsl-migration.md)).
+- `FedPrograms.Loop(Decentralized, maxwait = Some(1.ms))` fast mode: hangs on the old engine (`origin/main` e51f844) too, so not a regression; evidence in [Federation Implementation](project/federation-implementation.md) Gotchas; cancel-time "reports an error" lines in [Scala Implementation Gotchas](scala/implementation-gotchas.md).
+
+## [2026-12-29] lint | feature 002 cleanup and fast-mode federated loop
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the migration guide's open point is closed and links the evidence; federation gotcha and Scala gotcha cross-reference each other; index dates updated.
+
+## [2026-12-29] learn | body cost on the real clock: runtime-zio, literature, LF `@wcet`
+- runtime-zio got the public `BodyTime` option (run, start, federation) and `Runtime.Watch`; literature-zio lost `spend` and the `println` in `ReflexGame` bodies; LF programs lost `Thread.sleep` and a busy wait for `@wcet` ([Migration Guide](project/functional-dsl-migration.md), "`sleep` replacement").
+
+## [2026-12-29] lint | body cost
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the migration guide links the code paths; index row date unchanged (same day).
+
+## [2026-12-29] learn | integrate round 1: no sleep in bodies, watchdog handler cost
+- The last `Thread.sleep` calls in reaction and handler bodies are gone: federation ports (`SlowStopSender`, `BusySink`, `Delay`, `SlowWatchdog`) and `WatchdogSteps.Exclusive` take platform costs (`FedPorts.Port.bodyTime`, `World.programBodyTime`, `Family.runFederation(..., bodyTime)`). New core rule: a real-time watchdog handler takes the cost of the watchdog's fqn, waited under the owner's lock (`Engine` `handlerCost`). Deviation notes in docs 014, 016, 017 rewritten. 023 `@wcet` scenario titles name both rules (tag lint). Remaining test devices (latches, semaphore, park jitter) listed in the [Migration Guide](project/functional-dsl-migration.md); D6 row of [Functional DSL and Model](project/functional-dsl-proposal.md) records the implementation; cost-fqn gotcha in [Scala Implementation Gotchas](scala/implementation-gotchas.md).
+
+## [2026-12-29] lint | integrate round 1
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the migration guide no longer allows `Thread.sleep` in test bodies; proposal P3 and D6 agree with the guide; gotcha links Allium Features.

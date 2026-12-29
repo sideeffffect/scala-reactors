@@ -268,7 +268,9 @@ in bodies go away. `physicalTime` moves into `View`.
   `Source.stream(...)`. The driver (Typelevel or ZIO) starts it at startup, stops it at shutdown
   and owns its threads.
 - **`sleep(d)` is dropped.** Examples that need execution time (deadlines, lag) get it from the
-  test platform: a virtual clock advance per reaction.
+  platform: a cost per reaction or watchdog handler (`BodyTime.Virtual`), which the driver waits
+  on the virtual or the real clock ([Migration Guide](functional-dsl-migration.md), "`sleep`
+  replacement").
 - Watchdog handlers are pure bodies too.
 - LF code (owner decision D3): `{= ... =}` bodies in the Scala target are explicit lambdas
   `(s, v) => ...`; the generator passes them through. The 132 `.lf` files in
@@ -339,7 +341,7 @@ leaves the examples that use it. Step definitions in
 | D4b | Inheritance of state | Bounds intersect; no projection code |
 | D4c | Type parameter `Reactor[S]` instead of the member | Rejected 2026-12-22: it needs a concrete `S` in the final class, so only a nominal state; owner keeps the member and the `Selectable` record |
 | D5 | Typed effects | Run-time check now; a typed layer later |
-| D6 | Escape hatch | None: everything pure; physical sources are data; `sleep` dropped |
+| D6 | Escape hatch | None: everything pure; physical sources are data; `sleep` dropped. Implemented: execution time is a platform cost `BodyTime.Virtual` (by fqn, also for watchdog handlers), waited by the driver on the real or virtual clock; LF `@wcet` |
 | D7 | Body result | `(S, Effects)` pair |
 | D8 | Migration | One big change |
 | D9 | Kernel | Header comment per mutable class; no mutable type in the public API |

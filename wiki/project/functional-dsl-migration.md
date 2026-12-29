@@ -22,11 +22,19 @@ core, no magic":
   tree. Instances are identified by `Path`. Mutations and supervision change the `Instance` tree.
 - Mutable state is only in kernels with a header comment: `Engine` (`Program`, `Coordinator`,
   `Scheduler`, `Buffer`), `StructureLog`, `LevelPool`, `FederateLink`, `Rti`,
-  `InMemoryTransport`, and the local Kahn queues of `Dag`. Outside `core`, the remaining `var`s
-  and builders are local to one tool run or driver loop and say why in a comment (LF parser
-  `Cursor`, `Elaborator`, `ScalaGenerator.Gen`, `LfProgram`, `SupervisionLf`, the zio `Driver`,
-  JMH `@Param` fields). Public APIs expose no mutable type (except `Codec.encode: Array[Byte]`,
-  fresh wire bytes).
+  `InMemoryTransport`, the zio `TcpTransport`, and the local Kahn queues of `Dag`. All of them are
+  `private[reactors]` (the zio `TcpTransport` `private[zio]`): the drivers in `reactors.typelevel`
+  and `reactors.zio` and the test drivers in `reactors.features` use them. Users get
+  `Transport.inMemory(...)`, `TcpTransport.resource(...)` and the zio `Runtime.rti(...)`, all
+  typed by public interfaces (`Transport`, `Resource[Async[Unit]]`). Outside `core`, the
+  remaining `var`s and builders are local to one tool run or driver loop and say why in a
+  comment (LF parser `Cursor`, `Elaborator` (`private[tools]`; others call the pure
+  `Elaborator.linearize`, `Elaborator.instantiate` and `Elaborator.assemble`, which return the
+  result with its `Vector[Diagnostic]`), `ScalaGenerator.Gen`, `LfProgram`, `SupervisionLf.parse`,
+  the zio `Driver`, JMH `@Param` fields). `Assembly` checks return their errors and warnings as
+  values (folds), not builders. Public APIs expose no mutable type, except fresh wire bytes
+  (`Codec.encode`/`decode`, `Frame.Msg` payload, `Frame.toBytes`, `Transport.framed`:
+  `Array[Byte]`) and JVM entry points (`main(args: Array[String])`).
 
 ```mermaid
 flowchart LR
@@ -53,7 +61,7 @@ trait Reactor:
   def timers: Vector[Timer]
   def actions: Vector[Action[?]]
   def watchdogs: Vector[Watchdog]
-  def modes: Vector[Mode[?]]
+  def modes: Vector[Mode[S]]                 // onReset is checked against this reactor's S
   def children: Vector[Child[Reactor]]
   def connections: Vector[Connection]
   def reactions: Vector[Reaction[S]]         // order = priority
@@ -136,8 +144,8 @@ val b = Bank(3)(i => Worker(i))                  // b(i), b.ports(_.out), interl
 
 A physical source is data: the engine calls `start` with a `PhysicalHandle` when the reactor
 starts (run start or creation by a mutation) and calls the returned stop function at the end of
-the run or on deletion. Outside code can still push events with `Program.schedule(a, v, extra,
-now)`. `PhysicalHandle.startTime` (ns since the epoch) is the run's start time, for a source that
+the run or on deletion. Outside code can still push events with `Running.schedule(a, v, extra)`
+of its runtime (`Engine.Program` is `private[reactors]`). `PhysicalHandle.startTime` (ns since the epoch) is the run's start time, for a source that
 times its events from it (LF `lf_time_start()`; added 2026-12-29 for the car brake pedal of
 `literature-zio`).
 
@@ -154,7 +162,11 @@ Reaction[S](on = Vector(t), effects = Vector(off.reset), mode = Some(on)) { (s, 
 Replace `inMode(m) { ... }` with `mode = Some(m)` on each reaction, timer, action, watchdog,
 child (`Child(x, mode = Some(m))`) and connection (`c.within(m)`). History entry:
 `m.history`. `Reactor.onReset` resets state of a reactor nested in a mode that is entered by
-reset. Deviation from the proposal: `modes` is `Vector[Mode[?]]` because `Mode[S]` is invariant.
+reset. `modes` is `Vector[Mode[S]]` (since 2026-12-29; it was `Vector[Mode[?]]`): a mode's
+`onReset` must change this reactor's own `S`. Create modes with `Mode[S](...)` or
+`Mode.named[S](...)`; `override def modes = Vector(a, b)` infers the type. The engine holds states
+untyped and casts a mode to `Mode[Any]` when it applies `onReset`, as it does for reaction
+bodies.
 
 ### Children and connections
 
@@ -244,11 +256,64 @@ argument.
 `BodyTime.Virtual(cost: (String, Tag) => Duration)` gives each reaction (by fully qualified name
 and relative tag) a virtual cost. The driver waits that long after the body, and
 `View.physicalNow` returns the body start plus the cost. A scenario that needs "the body of `x`
-takes 30 ms at 50 ms" now sets the cost function of the virtual test platform. Real-time tests
-that must block a thread may still call `Thread.sleep` in a test body (for example
-`SupervisionPrograms.Slow`); this is a test device, not DSL. Features whose scenarios used
-`sleep` must change their Allium spec, document and `.feature` together when they move to the
-cost function.
+takes 30 ms at 50 ms" now sets the cost function of the virtual test platform. No body calls
+`Thread.sleep` any more (2026-12-29: `SupervisionPrograms.Slow` uses `Slow.cost`, the federation
+and watchdog ports use costs too). Features whose scenarios used `sleep` changed their Allium
+spec, document and `.feature` together when they moved to the cost function.
+
+The cost also works on the real clock (2026-12-29): the driver really waits the cost after the
+body. Where it is given:
+
+- **runtime-zio**: `Runtime.run(main, cfg, bodyTime)`, `start(..., bodyTime)`,
+  `runFederation(..., bodyTime = ...)`, `runFederate(..., bodyTime)`
+  (`modules/runtime-zio/src/reactors/zio/Runtime.scala`, `Driver.withCosts`). One worker: each
+  body waits its cost before the next body runs; more workers: a level waits its longest cost.
+  runtime-typelevel: `runFederation`/`runFederate` take `bodyTime` too; `start(main, cfg,
+  bodyTime)` stays `private[reactors]`.
+- **literature-zio**: `Run.fast/realTime/federation(..., bodyTime)` and
+  `Run.costs("main.v.vision" -> 50.ms, ...)`. Each example names the slow reaction (`.named`) and
+  gives the cost in its companion (`AircraftDoor.vision(d)`, `Cal.latency(l)`,
+  `DeadlineTest.work(d)`, `PeriodicDeadline.startup(d)`, `CarBrake.analysis(tm)`,
+  `WatchdogDemo.slowSource`, which uses the tag: every 2 s). `literature.spend` is gone.
+  Gotcha: `Reaction(...)(body).named("x")` loses the expected type of the body (`S` becomes
+  `Any`); write `Reaction[S](...)`.
+- **LF**: reaction attribute `@wcet(5 ms)` or `@wcet(param)` (feature 023, rules
+  `WcetIsBodyCost`, `BadWcetIsError`). The generator records `.withLfSource("wcet", src)` and
+  gives the main object `cost(main)` (reaction fqn → time, a parameter read from the instance);
+  the generated `main` passes `BodyTime.Virtual(cost(p))` to `LfMain`. Feature steps use
+  `Examples.bodyTimeOf(file, main)` and `Family.runSync(main, cfg, bodyTime)`.
+- **Watchdog handlers** take a cost too, keyed by the watchdog's fqn (`main.w.wd`). In real time
+  the handler thread waits it out under the owner's lock (`Scheduler.handlerCost` in
+  `modules/core/src/reactors/Engine.scala`), so the owner's reactions stay excluded as for a
+  handler that computes; a handler that the loop claims blocks the loop the same way. Fast mode:
+  no wait.
+- **Feature steps**: `Family.runSync(main, cfg, bodyTime)`, `Family.runFederation(..., bodyTime)`
+  and `Family.runFederationSync(..., bodyTime)`. `World.programBodyTime` feeds `runProgram`
+  (`WatchdogSteps.Exclusive.cost`); `FederationSteps.customBodyTime` feeds the federation run and
+  its twin, set from `FedPorts.Port.bodyTime` (`slowSend`, `busyWork`, `delayCost`,
+  `slowHandler`). Other helpers: `Slow.cost` (core test), `BusyEmit.cost` (003),
+  `EnclaveUpstream.costs` (015). Check a cost fqn once by logging the hits: a wrong fqn gives a
+  silent zero cost.
+- **Shared counters → trace order.** A body cannot bump an `AtomicInteger`; order checks read
+  `RunResult.trace` instead (009 steps "at each of the tags, x runs before y", 016/017 step
+  "federated reaction x runs before y at the tags ..."). Within one batch the trace lists
+  reactions in priority order by construction, so this proves the plan, not the run order of
+  the threads.
+- **Remaining test devices** (not yet pure, 2026-12-29): `CountDownLatch` gates in
+  `WatchdogSteps` (`Watcher`/`Slow`: a reaction waits until a handler ran), `SupervisionSteps`
+  (`GatedSender`, `GatedReceiver`, `ShutdownGatedReceiver`), `InterplaySteps` (`GatedOnce`,
+  `GatedGuardedSink`); the `Semaphore` released by the `PhysicalActionSteps` probe body; the
+  random `LockSupport.parkNanos` jitter (`DeterminismSteps.realDelay`) in `RNode` bodies. A cost
+  has a fixed length, so it cannot replace a wait for another thread; the jitter needs the real
+  pool path (`BodyTime.Virtual` in typelevel skips `LevelPool`). Doc 014 lists the watcher latch
+  as a deviation.
+- **ZIO virtual clock** (`modules/features/test/src/reactors/features/VirtualTime.scala`): each
+  enclave keeps its own busy-until time (a cost of one enclave no longer holds up the others), and
+  a wake from another enclave counts as progress (else fast mode reports "waits forever").
+- **Console output** of an interactive program is the driver's job: runtime-zio
+  `Runtime.start(main, cfg, bodyTime, watch)` calls a `Runtime.Watch` with each port write when
+  its level commits (`ReflexGame` prints `main.g.log`). Not for programs with mutations (port ids
+  change).
 
 ## How tests drive and observe a run
 
@@ -258,7 +323,8 @@ cost function.
 - Observe: `RunResult.trace` (relative tag, reaction fqn such as `main.c.reaction_1` or the
   label, port writes) and `RunResult.valuesOf("main.sink.seen")`. State is not observable
   from outside: write what a test must see to an output port.
-- Drive physical actions: a `Source` on the action, or `Program.schedule` from the test.
+- Drive physical actions: a `Source` on the action, or `Running.schedule` (test drivers in
+  `reactors.features` may call `Engine.Program.schedule`).
 
 ## Lessons from the feature steps (M–Z, 2026-12-29)
 
@@ -317,8 +383,14 @@ precedence, reactions, supervision, timers, watchdogs, warnings):
   - 019 `UnhandledFederateFaultStopsFederation` failed about 1 run in 20 in fast mode (1 in 100
     before the migration): a race in the test, not the engine. See
     [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md).
-- Open point: `FedPrograms.Loop(Decentralized, maxwait = Some(1.ms))` in fast mode did not end
-  within 60 s in a smoke run; the scenarios run that loop in real time, where it works.
+- Closed point: `FedPrograms.Loop(Decentralized, maxwait = Some(1.ms))` in fast mode does not end
+  within 60 s, but the old engine (`origin/main` e51f844) hangs the same way: a known, inherent
+  deadlock of a zero-delay cycle between decentralized federates in fast mode, not a regression
+  (evidence in [Federation Implementation](federation-implementation.md), Gotchas). The
+  scenarios run that loop in real time, where it works.
+- Feature 002: invariant `PureReactionsEqualImperativeOnes` removed (every body is pure since D6,
+  so it was vacuous); `StateDeclared` again checks type name and initial source, through the
+  generated `HelloWorld.lf` reactor (`LfExtra.State` and its initial `Rec`).
 
 ## See Also
 

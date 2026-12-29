@@ -157,6 +157,11 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   `enclaveNamed(..., Some(d))`. Elaborator, validator and exporter handle all three. Multi-line
   code is exported with a leading newline (`LfExporter.body`), or `Code.normalize` flattens it.
   See [Deterministic Supervision](deterministic-supervision.md).
+- `@wcet(5 ms)` / `@wcet(param)` on a reaction (2026-12-29, feature 023): execution time as a
+  platform cost (pure bodies cannot sleep). `.withLfSource("wcet", src)` on the reaction and
+  `cost(main)` in the main object; the generated `main` runs with `BodyTime.Virtual(cost(p))`.
+  The elaborator and the exporter ignore it (open: export `@wcet` from `lfSources`). See
+  [Migration Guide](functional-dsl-migration.md), "`sleep` replacement".
 - An LF parameter must not be named like a `Reactor` member (`name`, `parent`, ...): error.
 - `Options.packageOf` maps an LF file to its Scala package; imports then refer to that package.
   The conformance suite uses one package per LF file, so test files can reuse class names.
