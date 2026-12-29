@@ -1,0 +1,23 @@
+// Feature 023: an empty body `{= =}` is the identity: the state is unchanged and there are no
+// effects. The empty reactions run before the reporting reaction of the same tag.
+target Scala {
+  timeout: 20 ms
+}
+
+reactor Quiet {
+  input in: Int
+  output got: Int
+  state n: Int = 5
+
+  reaction(startup) -> got {= =}
+
+  reaction(in) {= =}
+
+  reaction(in) -> got {= (s, v) => (s, got := s.n + v.get(in)) =} deadline(1 sec) {= =}
+}
+
+main reactor EmptyBody {
+  q = new Quiet()
+
+  reaction(startup) -> q.in {= (s, _) => (s, q.reactor.in := 1) =}
+}

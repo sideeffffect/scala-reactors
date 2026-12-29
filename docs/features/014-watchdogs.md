@@ -9,7 +9,7 @@ tag. The expiration is logical time: start tag + timeout + extra.
 |---|---|
 | Spec | [`specs/014-watchdogs.allium`](../../specs/014-watchdogs.allium) |
 | Scenarios | [`features/014-watchdogs/`](../../features/014-watchdogs/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Watchdog`, `Reactor.watchdog`); `Engine.scala` (`watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `HandlerCtx`, `armedOnly`); `Assembly.scala` (handler effects) |
+| Code | `modules/core/src/reactors/Model.scala` (`Watchdog`, `Watchdog.onExpiry`, `Reactor.watchdogs`); `Engine.scala` (`watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `armedOnly`); `Assembly.scala` (handler effects) |
 | Wiki | [Runtime Implementation](../../wiki/project/runtime-implementation.md) (Watchdogs), [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (Watchdogs), [Feature Interplay](../../wiki/project/feature-interplay.md) |
 | Sources | [reactor-c watchdog.c and CWatchdogGenerator](../../raw/runtimes/2026-12-02-reactor-c-watchdog.md), [starvation](../../raw/runtimes/2026-12-03-reactor-c-watchdog-starvation.md), [Asch et al. 2025](../../raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md) |
 
@@ -17,12 +17,18 @@ tag. The expiration is logical time: start tag + timeout + extra.
 
 ```scala
 final class Watcher extends Reactor:
-  val t = timer(Duration.Zero, 10.ms)
-  val handled = state(0)
-  val fired = output[Int]
-  val w = watchdog(25.ms)(handled.update(_ + 1)) // handler
-  reaction(t).effects(w)(w.start())               // start or restart
-  reaction(w).effects(fired)(fired.set(handled.get))
+  type S <: Rec { val handled: Int; def withHandled(n: Int): S }
+  def initial: S = Rec.of[S](handled = 0)
+  val t = Timer(Duration.Zero, 10.ms)
+  val fired = Output[Int]
+  val w = Watchdog(25.ms).onExpiry[S]((s, _) => (s.withHandled(s.handled + 1), Effects.none)) // handler
+  override def timers = Vector(t)
+  override def outputs = Vector(fired)
+  override def watchdogs = Vector(w)
+  override def reactions = Vector(
+    Reaction(on = Vector(t), effects = Vector(w))((s, _) => (s, w.started())), // start or restart
+    Reaction(on = Vector(w), effects = Vector(fired))((s, _) => (s, fired := s.handled))
+  )
 ```
 
 ```lf
@@ -38,7 +44,7 @@ reaction(w) -> fired {= lf_set(fired, self->handled); =}
 | react | `reaction(w)` | `reaction(w)` | runs at the expiry tag |
 
 A reaction must declare the watchdog as an effect to start or stop it. The handler may read and
-write the state of its reactor and schedule the actions it declares (`watchdog(d, a)(...)`).
+write the state of its reactor and schedule the actions it declares (`Watchdog(d, Vector(a)).onExpiry(...)`).
 It may not write ports or change modes.
 
 ## Life of a watchdog
@@ -101,11 +107,16 @@ expiry is still at (expiration, 0) when that tag is in the future.
 A start whose arming runs after its expiration (the loop lags) fires at once, on a handler
 thread, without the timer thread. So whether a real-time watchdog that is restarted every period
 expires early depends on the lag of the restarts; the real-time scenarios give the restarts
-190 ms of slack (200 ms watchdog, 10 ms period), also the one with the blocked timer thread.
+190 ms of slack (200 ms watchdog, 10 ms period), also the one with the blocked timer thread. The
+scenario "a watchdog restarted in time never expires" gives 980 ms (1000 ms watchdog, 20 ms
+period): with a 300 ms watchdog a loaded cold JVM fired it at 320 ms (1 of 50 loop runs,
+2026-12-29).
 
-The scenario "a slow reaction elsewhere delays the restart" forces that hang without a time
-margin: a reaction at 50 ms blocks until the watchdog handler has run (a latch), so the restart at
-100 ms comes after physical time passed the expiration at 150 ms on any machine. An earlier version
+The scenario "a slow reaction elsewhere delays the restart" forces that hang without a tight time
+margin: the body of a reaction at 50 ms takes 300 ms (a platform cost, `BodyTime.Virtual`), so the
+restart at 100 ms comes after physical time passed the expiration at 150 ms on any machine. If the
+handler thread lags too, the loop claims the passed expiry before it begins tag 100, at the same
+tag. The scenario checks that the reaction ended after 150 ms. An earlier version
 slept 400 ms at 250 ms and needed the restarts at 100 and 200 ms to be less than 50 ms late; under
 CPU load the first expiry came at 150 ms instead of 350 ms (1 of 30 runs with 64 busy processes).
 
@@ -143,3 +154,8 @@ Invariants:
 - **Handler errors.** A handler that throws in a supervised reactor is a `Crashed` fault and its
   writes are lost ([Supervision](013-supervision.md)). Unsupervised, the run fails. reactor-c has
   no exceptions.
+- **Slow bodies are a cost of the platform.** Bodies and handlers are pure: they cannot sleep
+  (LF `lf_sleep`). A slow body is a cost of the platform (`BodyTime.Virtual`, by fqn): in real
+  time the driver waits the cost after the body, and a watchdog handler thread waits its cost
+  under the owner's lock. The startup reaction that "blocks 100 ms" while a 1 ms watchdog expires
+  is such a cost.

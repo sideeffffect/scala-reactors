@@ -9,21 +9,15 @@ reactor Spacer {
   output out: Int
   output late: String
 
-  reaction(startup) -> a {=
-    a.schedule(1, 100.ms)
-    a.schedule(2, 99.ms)
-    a.schedule(3, 101.ms)
+  reaction(startup) -> a {= (s, _) =>
+    (s, a.scheduled(1, 100.ms) ++ a.scheduled(2, 99.ms) ++ a.scheduled(3, 101.ms))
   =}
 
-  reaction(a) -> out {=
-    out.set(a.get)
-  =} deadline(1 h) {=
-    late.set("late")
+  reaction(a) -> out {= (s, v) => (s, out := v.get(a)) =} deadline(1 h) {= (s, _) =>
+    (s, late := "late")
   =}
 
-  reaction(shutdown) -> late {=
-    late.set(s"done at ${elapsed.show}")
-  =}
+  reaction(shutdown) -> late {= (s, v) => (s, late := s"done at ${v.elapsed.show}") =}
 }
 
 main reactor Spacing {

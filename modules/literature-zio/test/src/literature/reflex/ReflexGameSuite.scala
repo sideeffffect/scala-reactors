@@ -12,7 +12,7 @@ class ReflexGameSuite extends munit.FunSuite:
 
   test("a key before the first prompt is cheating: the game stops") {
     val g = ReflexGame(2.sec, 3.sec, seed = 7, stdin = false)
-    val r = Run.interactive(g, 5.sec)(run => run.schedule(g.u.key, '\n'))
+    val r = Run.interactive(g, 5.sec)(run => run.schedule(g.u(_.key), '\n'))
     assertEquals(r.valuesOf("main.g.log").map(_._2), Vector("YOU CHEATED!", "No attempts."))
   }
 
@@ -21,8 +21,8 @@ class ReflexGameSuite extends munit.FunSuite:
     val r = Run.interactive(g, 5.sec) { run =>
       for _ <- 1 to 3 do
         Thread.sleep(gap)
-        run.schedule(g.u.key, '\n')
-      run.schedule(g.u.key, Eof)
+        run.schedule(g.u(_.key), '\n')
+      run.schedule(g.u(_.key), Eof)
     }
     val log = r.valuesOf("main.g.log")
     val prompts = log.collect { case (t, s: String) if s.endsWith("Hit Return or Enter!") => t }
@@ -39,13 +39,27 @@ class ReflexGameSuite extends munit.FunSuite:
     assertEquals(log.last._2, s"Average response time: ${ms.sum / 3}")
   }
 
+  test("the driver's watch sees each log line at its tag, as the trace has it") {
+    val g = game()
+    val seen = java.util.concurrent.ConcurrentLinkedQueue[(Tag, Any)]()
+    val r =
+      Run.interactive(g, 5.sec, (t, port, v) => if port == "main.g.log" then seen.add(t -> v)) {
+        run =>
+          Thread.sleep(gap)
+          run.schedule(g.u(_.key), '\n')
+          run.schedule(g.u(_.key), Eof)
+      }
+    assertEquals(seen.toArray.toVector, r.valuesOf("main.g.log"))
+    assert(seen.size >= 2, seen.toString)
+  }
+
   test("prompts are reproducible: the same seed gives the same first prompt delay") {
     def firstPrompt(): Tag =
       val g = game()
       Run
         .interactive(g, 5.sec) { run =>
           Thread.sleep(gap)
-          run.schedule(g.u.key, Eof)
+          run.schedule(g.u(_.key), Eof)
         }
         .valuesOf("main.g.log")
         .head

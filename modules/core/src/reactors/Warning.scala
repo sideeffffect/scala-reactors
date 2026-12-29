@@ -62,14 +62,19 @@ object Warning:
   /** The kinds that assembly reports (see [[Assembly.of]]). */
   val assemblyKinds: Set[Warning] = Set(WidthMismatch, WidthNotMultiple)
 
-/** A warning of assembly about one connection. */
-final case class AssemblyWarning(kind: Warning, message: String, connection: Connection):
+/** A warning of assembly about one connection of instance `owner`. */
+final case class AssemblyWarning(
+    kind: Warning,
+    message: String,
+    connection: Connection,
+    owner: Path
+):
 
   /** The connection allows this kind. */
   def allowed: Boolean = connection.allow.contains(kind)
   override def toString: String = s"warning[${kind.id}]: $message"
 
 /** An allow that suppresses nothing: no connection of its statement gives that warning. */
-final case class UnusedAllow(kind: Warning, connection: Connection):
+final case class UnusedAllow(kind: Warning, connection: Connection, owner: Path):
   override def toString: String =
-    s"unused allow: connection in ${connection.owner} allows ${kind.id}, but gives no such warning"
+    s"unused allow: connection in $owner allows ${kind.id}, but gives no such warning"

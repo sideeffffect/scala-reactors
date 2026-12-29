@@ -21,9 +21,16 @@ object LfPrograms:
 
   /** The generated `<Main>Main` object of `rel` (`inheritance/DiamondOrder`). */
   def mainOf(rel: String)(using LfParser): (() => Reactor, RunConfig) =
-    val f = file(rel)
-    val main = load(f).mainClass.getOrElse(throw AssertionError(s"$rel: no main reactor")).name
-    Examples.mainOf(f, main)
+    Examples.mainOf(file(rel), mainName(rel))
+
+  private def mainName(rel: String)(using LfParser): String =
+    load(file(rel)).mainClass.getOrElse(throw AssertionError(s"$rel: no main reactor")).name
+
+  /** The program of `rel` run as its generated `main` runs it: with its `@wcet` body times. */
+  def run(family: reactors.features.Family, rel: String)(using LfParser): RunResult =
+    val (make, cfg) = mainOf(rel)
+    val p = make()
+    family.runSync(p, cfg, Examples.bodyTimeOf(file(rel), mainName(rel))(p))
 
 /** Steps that run an LF program of `modules/examples-common/lf/` by its path. The `Then` steps of
   * 027 (`the example port ...`) read its run.
@@ -33,15 +40,13 @@ trait LfProgramSteps extends World:
   private given LfParser = family.parser
 
   When("""the LF program {string} runs""") { (rel: String) =>
-    val (make, cfg) = LfPrograms.mainOf(rel)
-    result = Some(family.runSync(make(), cfg))
+    result = Some(LfPrograms.run(family, rel))
   }
 
   Then("""these LF programs run on this family without a fault:""") { (t: DataTable) =>
     val problems = ExampleSteps.rows(t).map(_.head).flatMap { rel =>
       try
-        val (make, cfg) = LfPrograms.mainOf(rel)
-        val r = family.runSync(make(), cfg)
+        val r = LfPrograms.run(family, rel)
         Option.when(r.unhandled.nonEmpty)(s"$rel: ${r.unhandled.mkString("; ")}")
       catch case e: Exception => Some(s"$rel: $e")
     }

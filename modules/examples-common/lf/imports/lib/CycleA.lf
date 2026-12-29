@@ -6,7 +6,7 @@ import Pong from "CycleB.lf"
 reactor Ping {
   output out: Int
 
-  reaction(startup) -> out {= out.set(1) =}
+  reaction(startup) -> out {= (s, _) => (s, out := 1) =}
 }
 
 reactor PingHost {

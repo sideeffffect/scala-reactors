@@ -2,8 +2,7 @@ package literature.reflex
 
 import literature.Run
 import reactors.*
-
-import scala.util.Random
+import reactors.zio.Runtime
 
 /* Lohstroh et al., TECS 2021, Sec. 3.6, Fig. 10-11; LF playground `reflex-game/ReflexGame.lf`
  * (Edward A. Lee, Marten Lohstroh), after Berry and Gonthier's Esterel version (1992). */
@@ -11,101 +10,137 @@ import scala.util.Random
 /** The key that ends the game: Control-D. */
 val Eof: Char = '\u0004'
 
+/** One step of SplitMix64 (Steele, Lea and Flood, OOPSLA 2014): the next seed and a random value. A
+  * pure generator, so its seed fits in the reactor state.
+  */
+def splitMix(seed: Long): (Long, Long) =
+  val next = seed + 0x9e3779b97f4a7c15L
+  val z1 = (next ^ (next >>> 30)) * 0xbf58476d1ce4e5b9L
+  val z2 = (z1 ^ (z1 >>> 27)) * 0x94d049bb133111ebL
+  (next, z2 ^ (z2 >>> 31))
+
 /** Prompts at random times: at least `minTime`, less than `maxTime` after startup or `another`. */
 final class RandomSource(minTime: Duration, maxTime: Duration, seed: Long) extends Reactor:
-  val another = input[Int]
-  val out = output[Int]
-  val prompt = logicalAction[Unit](minDelay = minTime)
-  val count = state(0)
-  val rng = state(Random(seed))
-
-  private def additional(using ReactionContext): Duration =
-    Duration.nanos(rng.get.nextLong((maxTime - minTime).toNanos))
-
-  reaction(startup).effects(prompt)(prompt.schedule((), additional))
-  reaction(prompt).effects(out) {
-    count.update(_ + 1)
-    out.set(count.get)
+  type S <: Rec {
+    val count: Int; def withCount(c: Int): S
+    val seed: Long; def withSeed(s: Long): S
   }
-  reaction(another).effects(prompt)(prompt.schedule((), additional))
+  def initial: S = Rec.of[S](count = 0, seed = seed)
+
+  val another = Input[Int]
+  val out = Output[Int]
+  val prompt = LogicalAction[Unit](minDelay = minTime)
+
+  /** Schedules the next prompt after a random extra delay in `[0, maxTime - minTime)`. */
+  private def schedulePrompt(s: S): (S, Effects) =
+    val (next, r) = splitMix(s.seed)
+    val extra = Duration.nanos(java.lang.Math.floorMod(r, (maxTime - minTime).toNanos))
+    (s.withSeed(next), prompt.scheduled((), extra))
+
+  override def inputs = Vector(another)
+  override def outputs = Vector(out)
+  override def actions = Vector(prompt)
+  override def reactions = Vector(
+    Reaction(on = Vector(startup), effects = Vector(prompt))((s, _) => schedulePrompt(s)),
+    Reaction(on = Vector(prompt), effects = Vector(out))((s, _) =>
+      (s.withCount(s.count + 1), out := s.count + 1)
+    ),
+    Reaction(on = Vector(another), effects = Vector(prompt))((s, _) => schedulePrompt(s))
+  )
+
+/** The keyboard as the source of a physical action: a thread reads lines until end of input and
+  * reports a newline per line, then [[Eof]] once.
+  */
+val keyboard: Source[Char] = Source.callback { h =>
+  val t = Thread(() =>
+    Iterator.continually(System.in.read()).takeWhile(_ >= 0).filter(_ == '\n').foreach { _ =>
+      h.schedule('\n')
+    }
+    h.schedule(Eof)
+  )
+  t.setDaemon(true)
+  t.start()
+  // A thread blocked in `read` cannot be interrupted; it is a daemon and ends with the JVM.
+  () => t.interrupt()
+}
 
 /** Turns key presses into events. A physical action gets its tag from the physical clock when it is
-  * scheduled: this is where the outside world enters logical time. With `stdin`, a thread reads the
-  * keyboard; otherwise someone outside schedules `key` (see [[reactors.zio.Running.schedule]]).
+  * scheduled: this is where the outside world enters logical time. With `stdin`, its source is the
+  * [[keyboard]]; otherwise someone outside schedules `key` (see [[reactors.zio.Running.schedule]]).
   */
-final class User(stdin: Boolean) extends Reactor:
-  val out = output[Char]
-  val key = physicalAction[Char]()
-  reaction(startup) {
-    if stdin then
-      val h = key.handle
-      val t = Thread(() =>
-        // Reads until end of input, then reports it once.
-        Iterator.continually(System.in.read()).takeWhile(_ >= 0).filter(_ == '\n').foreach { _ =>
-          h.schedule('\n')
-        }
-        h.schedule(Eof)
-      )
-      t.setDaemon(true)
-      t.start()
-  }
-  reaction(key).effects(out)(out.set(key.get))
+final class User(stdin: Boolean) extends Stateless:
+  val out = Output[Char]
+  val key = PhysicalAction[Char](source = Option.when(stdin)(keyboard))
 
-/** Measures the logical time from a prompt to the next key; a key before any prompt is cheating.
-  * `log` reports to the program; with `echo` it also prints at once, for a human player.
+  override def outputs = Vector(out)
+  override def actions = Vector(key)
+  override def reactions = Vector(
+    Reaction(on = Vector(key), effects = Vector(out))((s, v) => (s, out := v.get(key)))
+  )
+
+/** Measures the logical time from a prompt to the next key; a key before any prompt is cheating. It
+  * reports on `log`; the driver shows it to a human player ([[reflexMain]]).
   */
-final class GetUserInput(echo: Boolean) extends Reactor:
-  val prompt = input[Int]
-  val userResponse = input[Char]
-  val another = output[Int]
-  val log = output[String]
-  val promptTime = state(Option.empty[Long])
-  val totalMs = state(0L)
-  val count = state(0)
+final class GetUserInput extends Reactor:
+  type S <: Rec {
+    val promptTime: Option[Long]; def withPromptTime(t: Option[Long]): S
+    val totalMs: Long; def withTotalMs(ms: Long): S
+    val count: Int; def withCount(c: Int): S
+  }
+  def initial: S = Rec.of[S](promptTime = Option.empty[Long], totalMs = 0L, count = 0)
 
-  private def say(s: String)(using ReactionContext): Unit =
-    log.set(s)
-    if echo then println(s)
+  val prompt = Input[Int]
+  val userResponse = Input[Char]
+  val another = Output[Int]
+  val log = Output[String]
 
-  reaction(prompt).effects(log) {
-    promptTime.set(Some(tag.time))
-    say(s"${prompt.get}. Hit Return or Enter!")
-  }
-  reaction(userResponse).effects(another, log) {
-    if userResponse.get == Eof then requestStop()
-    else
-      promptTime.get match
-        case None =>
-          say("YOU CHEATED!")
-          requestStop()
-        case Some(p) =>
-          val ms = (tag.time - p) / 1000000L
-          say(s"Response time in milliseconds: $ms")
-          count.update(_ + 1)
-          totalMs.update(_ + ms)
-          promptTime.set(None)
-          another.set(42)
-  }
-  reaction(shutdown).effects(log) {
-    say(
-      if count.get > 0 then s"Average response time: ${totalMs.get / count.get}"
-      else "No attempts."
-    )
-  }
+  private def say(m: String): Effects = log := m
+
+  override def inputs = Vector(prompt, userResponse)
+  override def outputs = Vector(another, log)
+  override def reactions = Vector(
+    Reaction(on = Vector(prompt), effects = Vector(log)) { (s, v) =>
+      (s.withPromptTime(Some(v.tag.time)), say(s"${v.get(prompt)}. Hit Return or Enter!"))
+    },
+    Reaction(on = Vector(userResponse), effects = Vector(another, log)) { (s, v) =>
+      if v.get(userResponse) == Eof then (s, Effects.stop)
+      else
+        s.promptTime match
+          case None    => (s, say("YOU CHEATED!") ++ Effects.stop)
+          case Some(p) =>
+            val ms = (v.tag.time - p) / 1000000L
+            val next = s
+              .withCount(s.count + 1)
+              .withTotalMs(s.totalMs + ms)
+              .withPromptTime(None)
+            (next, say(s"Response time in milliseconds: $ms") ++ (another := 42))
+    },
+    Reaction(on = Vector(shutdown), effects = Vector(log)) { (s, _) =>
+      val m =
+        if s.count > 0 then s"Average response time: ${s.totalMs / s.count}" else "No attempts."
+      (s, say(m))
+    }
+  )
 
 /** The game: `p` prompts, `u` delivers keys, `g` measures. The reactors form a cycle (`g.another ->
   * p.another`), but no reaction depends on itself at one tag: `another` only schedules an action.
   */
 final class ReflexGame(minTime: Duration, maxTime: Duration, seed: Long, stdin: Boolean)
-    extends Reactor:
-  val p = child(RandomSource(minTime, maxTime, seed))
-  val g = child(GetUserInput(echo = stdin))
-  val u = child(User(stdin))
-  connect(p.out, g.prompt)
-  connect(g.another, p.another)
-  connect(u.out, g.userResponse)
+    extends Stateless:
+  val p = Child(RandomSource(minTime, maxTime, seed))
+  val g = Child(GetUserInput())
+  val u = Child(User(stdin))
 
+  override def children = Vector(p, g, u)
+  override def connections = Vector(
+    p(_.out) ~> g(_.prompt),
+    g(_.another) ~> p(_.another),
+    u(_.out) ~> g(_.userResponse)
+  )
+
+/** The bodies only write `g.log`; the driver prints each value when its tag commits. */
 @main def reflexMain(): Unit =
   println("Watch for the prompt, then hit Return or Enter. Type Control-D (EOF) to quit.")
   val game = ReflexGame(2.sec, 8.sec, System.nanoTime, stdin = true)
-  val _ = Run.interactive(game, 10.minutes)(_ => ())
+  val show: Runtime.Watch = (_, port, v) => if port == "main.g.log" then println(v)
+  val _ = Run.interactive(game, 10.minutes, show)(_ => ())

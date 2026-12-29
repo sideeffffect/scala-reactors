@@ -5,22 +5,21 @@ main reactor {
   state n_timeouts: Int = 0
   state expected_trigger: Long = 0
   timer t(2 sec)
-  watchdog watch(1 msec) {= n_timeouts.set(n_timeouts.get + 1) =}
+  watchdog watch(1 msec) {= (s, _) => (s.withN_timeouts(s.n_timeouts + 1), Effects.none) =}
 
-  reaction(startup) -> watch {=
-    watch.start()
-    expected_trigger.set(tag.time + 1.ms.toNanos)
+  reaction(startup) -> watch {= (s, v) => (s.withExpected_trigger(v.tag.time + 1.ms.toNanos), watch.started()) =}
+
+  reaction(watch) -> watch {= (s, v) =>
+    if s.expected_trigger != v.tag.time then
+      throw AssertionError(s"Watchdog triggered at ${v.tag.time}, expected ${s.expected_trigger}.")
+    if s.n_timeouts < 10 then
+      (s.withExpected_trigger(v.tag.time + 1.ms.toNanos), watch.started())
+    else (s, Effects.none)
   =}
 
-  reaction(watch) -> watch {=
-    if expected_trigger.get != tag.time then
-      throw AssertionError(s"Watchdog triggered at ${tag.time}, expected ${expected_trigger.get}.")
-    if n_timeouts.get < 10 then
-      watch.start()
-      expected_trigger.set(tag.time + 1.ms.toNanos)
-  =}
-
-  reaction(t) {=
-    if n_timeouts.get != 10 then throw AssertionError(s"Got ${n_timeouts.get} timeouts, expected 10.")
+  reaction(t) {= (s, _) =>
+    if s.n_timeouts != 10 then
+      throw AssertionError(s"Got ${s.n_timeouts} timeouts, expected 10.")
+    (s, Effects.none)
   =}
 }

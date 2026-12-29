@@ -1,4 +1,7 @@
-/** Port of C enclave/SimpleCoordination.lf. The sleep is 10 ms (C: 100 ms). */
+/**
+ * Port of C enclave/SimpleCoordination.lf. The C body sleeps 100 ms; here the body is pure and
+ * `@wcet(10 ms)` gives the platform its execution time.
+ */
 target Scala {
   timeout: 1 s,
   fast: true
@@ -9,11 +12,8 @@ reactor E1 {
   timer t(0, 100 msec)
   state cnt: Int = 0
 
-  reaction(t) -> out {=
-    Thread.sleep(10)
-    out.set(cnt.get)
-    cnt.set(cnt.get + 1)
-  =}
+  @wcet(10 ms)
+  reaction(t) -> out {= (s, _) => (s.withCnt(s.cnt + 1), out := s.cnt) =}
 }
 
 reactor E2 {
@@ -22,14 +22,16 @@ reactor E2 {
   state cnt: Int = 0
   state received: Int = 0
 
-  reaction(in) {=
-    if in.get != cnt.get then throw AssertionError(s"Received ${in.get}, expected ${cnt.get}.")
-    received.set(received.get + 1)
+  reaction(in) {= (s, v) =>
+    if v.get(in) != s.cnt then
+      throw AssertionError(s"Received ${v.get(in)}, expected ${s.cnt}.")
+    (s.withReceived(s.received + 1), Effects.none)
   =}
 
-  reaction(t) {=
-    if cnt.get != received.get - 1 then throw AssertionError(s"cnt ${cnt.get}, received ${received.get}.")
-    cnt.set(cnt.get + 1)
+  reaction(t) {= (s, _) =>
+    if s.cnt != s.received - 1 then
+      throw AssertionError(s"cnt ${s.cnt}, received ${s.received}.")
+    (s.withCnt(s.cnt + 1), Effects.none)
   =}
 }
 

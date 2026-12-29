@@ -4,26 +4,24 @@ target Scala
 reactor Source {
   output[2] out: Int
 
-  reaction(startup) -> out {=
-    out(0).set(21)
-    out(1).set(42)
-  =}
+  reaction(startup) -> out {= (s, _) => (s, (out(0) := 21) ++ (out(1) := 42)) =}
 }
 
 reactor Print(scale: Int = 1) {
   input[2] in: Int
   state received: Boolean = false
 
-  reaction(in) {=
-    var expected = 42
+  reaction(in) {= (s, v) =>
     for j <- 0 until 2 do
-      if in(j).get != expected then throw AssertionError(s"Expected $expected, got ${in(j).get}.")
-      expected *= 2
-    received.set(true)
+      val expected = 42 << j
+      if v.get(in(j)) != expected then
+        throw AssertionError(s"Expected $expected, got ${v.get(in(j))}.")
+    (s.withReceived(true), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw AssertionError("No input.")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError("No input.")
+    (s, Effects.none)
   =}
 }
 
@@ -31,9 +29,7 @@ reactor Scale(scale: Int = 2) {
   mutable input[2] in: Int
   output[2] out: Int
 
-  reaction(in) -> out {=
-    for j <- 0 until 2 do out(j).set(in(j).get * scale)
-  =}
+  reaction(in) -> out {= (s, v) => (s, Effects.all((0 until 2).map(j => out(j) := v.get(in(j)) * scale))) =}
 }
 
 main reactor {

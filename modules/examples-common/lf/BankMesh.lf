@@ -7,29 +7,24 @@ reactor Node(bank_index: Int = 0, n: Int = 2) {
   output[n] out: Int
   output got: String
 
-  reaction(startup) -> out {=
-    (0 until n).foreach(j => out(j).set(10 * bank_index + j))
+  reaction(startup) -> out {= (s, _) =>
+    (s, Effects.all((0 until n).map(j => out(j) := 10 * bank_index + j)))
   =}
 
-  reaction(in) -> got {=
-    got.set(in.values.flatten.mkString(","))
-  =}
+  reaction(in) -> got {= (s, v) => (s, got := v.values(in).flatten.mkString(",")) =}
 }
 
 reactor Sum(n: Int = 3) {
   input[n] in: Int
   output total: Int
 
-  @pure
-  reaction(in) -> total {=
-    v => total := v.values(in).flatten.sum
-  =}
+  reaction(in) -> total {= (s, v) => (s, total := v.values(in).flatten.sum) =}
 }
 
 reactor Source(value: Int = 1) {
   output out: Int
 
-  reaction(startup) -> out {= out.set(value) =}
+  reaction(startup) -> out {= (s, _) => (s, out := value) =}
 }
 
 main reactor BankMesh {

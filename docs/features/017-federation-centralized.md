@@ -25,10 +25,13 @@ federated reactor Loop { cp = new CountPrint(); d = new Doubler()
 
 ```scala
 final class Loop extends Federation(Coordination.Centralized):
-  val cp = federate(CountPrint())
-  val d  = federate(Doubler())
-  link(cp.out(_.req), d.in(_.in))
-  link(d.out(_.out), cp.in(_.resp))
+  val cp = Federate(CountPrint())
+  val d  = Federate(Doubler())
+  override def children = Vector(cp, d)
+  override def connections = Vector(
+    link(cp.out(_.req), d.in(_.in)),
+    link(d.out(_.out), cp.in(_.resp))
+  )
 ```
 
 Centralized is the default, as in upstream LF (since 2026-12-07): `coordination` may be left out
@@ -267,3 +270,7 @@ Invariants:
 - **Stop cap.** While a stop is pending, a federate caps its horizons and NET at the stop bound so
   that zero-delay paths cannot run past it. reactor-c has no such cap; it reduces how far past the
   twin's stop tag a decentralized federation may end.
+- **A slow watchdog handler is a cost of the platform.** Handlers are pure: a handler cannot
+  sleep (LF `lf_sleep`). The 8 ms of the handler of `WatchdogNet` is a cost of the platform
+  (`BodyTime.Virtual`, by the watchdog's fqn): the handler thread waits it out under the owner's
+  lock, so the owner's reactions stay excluded as for a handler that computes.

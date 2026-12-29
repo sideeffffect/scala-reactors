@@ -8,7 +8,7 @@ reactor echo<entry_T>(bank_index: Int = 0) {
   output response: entry_T
   output unconnected: entry_T
 
-  reaction(request) -> response {= response.set(request.get) =}
+  reaction(request) -> response {= (s, v) => (s, response := v.get(request)) =}
 }
 
 reactor testing_echo(bank_index: Int = 0) {
@@ -16,16 +16,17 @@ reactor testing_echo(bank_index: Int = 0) {
   input resp: Int
   state received: Boolean = false
 
-  reaction(startup) -> req {= req.set(42 + bank_index) =}
+  reaction(startup) -> req {= (s, _) => (s, req := 42 + bank_index) =}
 
-  reaction(resp) {=
-    if resp.get != 42 + bank_index then
-      throw AssertionError(s"Expected ${42 + bank_index}, got ${resp.get}.")
-    received.set(true)
+  reaction(resp) {= (s, v) =>
+    if v.get(resp) != 42 + bank_index then
+      throw AssertionError(s"Expected ${42 + bank_index}, got ${v.get(resp)}.")
+    (s.withReceived(true), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw AssertionError("No response.")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError("No response.")
+    (s, Effects.none)
   =}
 }
 

@@ -31,15 +31,21 @@ sequenceDiagram
 
 ```scala
 final class Hello extends Reactor:
-  val out = output[Int]
-  val t = timer(Duration.Zero, 10.ms)
-  val n = state(0)
-  reaction(t).effects(out) {
-    n.update(_ + 1)
-    out.set(n.get)
-  }
-final class Top extends Reactor:
-  val h = child(Hello())
+  type S <: Rec { val n: Int; def withN(v: Int): S }
+  def initial: S = Rec.of[S](n = 0)
+  val out = Output[Int]
+  val t = Timer(Duration.Zero, 10.ms)
+  override def outputs = Vector(out)
+  override def timers = Vector(t)
+  override def lfExtras = Vector(LfExtra.State(None, "n", "Int", "0", false))
+  override def reactions = Vector(
+    Reaction[S](on = Vector(t), effects = Vector(out))((s, _) =>
+      (s.withN(s.n + 1), out := s.n + 1)
+    )
+  )
+final class Top extends Stateless:
+  val h = Child(Hello())
+  override def children = Vector(h)
 ```
 
 ```lf
@@ -48,16 +54,15 @@ reactor Hello {
   output out: Int
   timer t(0, 10 ms)
   state n: Int = 0
-  reaction(t) -> out {=
-    n.update(_ + 1)
-    out.set(n.get)
-  =}
+  reaction(t) -> out {= (s, _) =>
+      (s.withN(s.n + 1), out := s.n + 1) =}
 }
 main reactor Top { h = new Hello() }
 ```
 
-Reaction bodies come from the source text that a macro captures. Recorded LF expressions
-(`lfSource`) win over values.
+Reaction bodies come from the source text that a macro captures (the whole body function).
+State variables come from `LfExtra.State` (a `Rec` state has no LF declaration of its own).
+Recorded LF expressions (`lfSource`) win over values.
 
 ## Rules
 
@@ -69,17 +74,17 @@ Reaction bodies come from the source text that a macro captures. Recorded LF exp
   run config has it: lfc and the Scala generator run every federate with keepalive
   ([023 FederatedProgramKeepsAlive](023-lf-scala-generator.md)). A plain reactor writes
   `keepalive: true` when its run config has it.
-- **FailingFederatePolicyIsExported**: `federate(One(), onUnhandledFault =
+- **FailingFederatePolicyIsExported**: `Federate(One(), onUnhandledFault =
   OnUnhandledFault.FailFederate)` exports as `@on_unhandled_fault("fail_federate") a = new One()`.
   The Scala generator generates it back with the same policy.
 - **DefaultFederatePolicyIsNotExported**: a federate with the default policy (`StopFederation`)
   writes no attribute and generates back with the default.
-- **WatchdogIsExported**: `watchdog(5.ms, a)(...)` exports as `watchdog w(5 ms) -> a {= ... =}`.
-- **EnclaveIsExported**: `enclave(Leaf())` exports as `@enclave`; with a maxwait also
-  `@maxwait(20 ms)`.
+- **WatchdogIsExported**: `Watchdog(5.ms, Vector(a)).onExpiry(...)` exports as `watchdog w(5 ms) -> a {= ... =}`.
+- **EnclaveIsExported**: `Child(Leaf(), enclave = true)` exports as `@enclave`; with
+  `maxwait = Some(20.ms)` also `@maxwait(20 ms)`.
 - **DeadlineFaultIsExported**: `.deadlineFault(3.ms)` exports as `@deadline_fault` on the
   reaction; a plain deadline has no attribute.
-- **SupervisorIsExported**: `supervise(r)` exports as `@supervise(children = "r")` on the fault
+- **SupervisorIsExported**: `Supervisor(r)` exports as `@supervise(children = "r")` on the fault
   action. Parameters with default values are left out.
 
 Invariants:
@@ -94,15 +99,15 @@ Invariants:
 ```mermaid
 flowchart TB
   fed["Federation(Centralized, Host(10.0.0.1, 15100))"] --> lf1["target Scala { coordination: centralized }<br/>federated reactor Fed at 10.0.0.1:15100"]
-  fs["federate(Src(), at = Host(10.0.0.2, 15101), maxwait = Some(10.ms))"] --> lf2["@maxwait(10 ms) s = new Src() at 10.0.0.2:15101;"]
+  fs["Federate(Src(), at = Host(10.0.0.2, 15101), maxwait = Some(10.ms))"] --> lf2["@maxwait(10 ms) s = new Src() at 10.0.0.2:15101;"]
   lk["link(..., Some(5.ms), absentAfter = 2.ms)"] --> lf3["@absent_after(2 ms) s.out -> d.in after 5 ms"]
   td[".tardy(...)"] --> lf4["tardy {= ... =}"]
-  ff["federate(One(), onUnhandledFault = FailFederate)"] --> lf5["@on_unhandled_fault(#quot;fail_federate#quot;) a = new One()"]
+  ff["Federate(One(), onUnhandledFault = FailFederate)"] --> lf5["@on_unhandled_fault(#quot;fail_federate#quot;) a = new One()"]
 ```
 
 ## Allowed warnings
 
-A DSL connection with `allow = Set(Warning.WidthMismatch)` is exported with
+A DSL connection with `.allowing(Warning.WidthMismatch)` is exported with
 `@allow("width-mismatch")` on its statement, so the LF tools accept it too
 ([Warnings](033-warnings.md), rule **ExporterWritesAllow**).
 

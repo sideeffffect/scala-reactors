@@ -10,10 +10,9 @@ reactor Source {
   state count: Int = 0
   timer t(0, 200 msec)
 
-  reaction(t) -> a, b {=
-    val c = count.get
-    count.set(c + 1)
-    if c % 2 == 0 then a.set(c + 1) else b.set(c + 1)
+  reaction(t) -> a, b {= (s, _) =>
+    val c = s.count
+    (s.withCount(c + 1), if c % 2 == 0 then a := c + 1 else b := c + 1)
   =}
 }
 
@@ -22,18 +21,19 @@ reactor Destination {
   input b: Int
   state seen: Int = 0
 
-  reaction(a) {=
-    if !a.isPresent then throw AssertionError("a triggered but absent.")
-    seen.set(seen.get + 1)
+  reaction(a) {= (s, v) =>
+    if !v.present(a) then throw AssertionError("a triggered but absent.")
+    (s.withSeen(s.seen + 1), Effects.none)
   =}
 
-  reaction(b) {=
-    if !b.isPresent then throw AssertionError("b triggered but absent.")
-    seen.set(seen.get + 1)
+  reaction(b) {= (s, v) =>
+    if !v.present(b) then throw AssertionError("b triggered but absent.")
+    (s.withSeen(s.seen + 1), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if seen.get != 6 then throw AssertionError(s"Expected 6 inputs, got ${seen.get}.")
+  reaction(shutdown) {= (s, _) =>
+    if s.seen != 6 then throw AssertionError(s"Expected 6 inputs, got ${s.seen}.")
+    (s, Effects.none)
   =}
 }
 

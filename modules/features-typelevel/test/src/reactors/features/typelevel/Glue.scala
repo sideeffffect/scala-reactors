@@ -20,13 +20,14 @@ object Typelevel extends Family:
   def lfs: Lfs = reactors.cli.typelevel.Main.lfs
   def runtimePackage = "reactors.typelevel"
 
-  def runSync(main: Reactor, cfg: RunConfig): RunResult = Runtime.run(main, cfg).unsafeRunSync()
+  def runSync(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): RunResult =
+    Runtime.start(main, cfg, bodyTime).use(_.join).unsafeRunSync()
 
-  def startSync(main: Reactor, cfg: RunConfig)(
+  def startSync(main: Reactor, cfg: RunConfig, watch: (Tag, String, Any) => Unit)(
       drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
   ): RunResult =
     Runtime
-      .start(main, cfg)
+      .start(main, cfg, BodyTime.Real, watch)
       .use { run =>
         IO.blocking(
           drive((a, v) => run.schedule(a, v).unsafeRunSync(), () => run.stop.unsafeRunSync())
@@ -35,9 +36,15 @@ object Typelevel extends Family:
       .unsafeRunSync()
 
   /** `TestControl` seeds are Base64 of a decimal `Long`. */
-  def runVirtual(main: Reactor, cfg: RunConfig, seed: Long, outside: Vector[Outside]): VirtualRun =
+  def runVirtual(
+      main: Reactor,
+      cfg: RunConfig,
+      seed: Long,
+      outside: Vector[Outside],
+      cost: (String, Tag) => Duration
+  ): VirtualRun =
     val prog = Runtime
-      .start(main, cfg, BodyTime.Virtual)
+      .start(main, cfg, BodyTime.Virtual(cost))
       .use { run =>
         outside.traverse_ {
           case Outside.Sleep(d)       => IO.sleep(FiniteDuration(d.toNanos, NANOSECONDS))
@@ -53,9 +60,10 @@ object Typelevel extends Family:
       main: Federation,
       cfg: RunConfig,
       transport: Transport,
-      startDelay: Duration
+      startDelay: Duration,
+      bodyTime: BodyTime
   ): Vector[RunResult] =
-    Runtime.federationResults(main, cfg, transport, startDelay).unsafeRunSync()
+    Runtime.federationResults(main, cfg, transport, startDelay, bodyTime).unsafeRunSync()
 
   def runFederationTcp(
       main: Federation,
@@ -93,8 +101,8 @@ object Typelevel extends Family:
       .fold(go(transport))(a => TcpTransport.resource(a, a.keySet).use(go))
       .unsafeRunSync()
 
-  def runFederationSync(main: Federation, cfg: RunConfig): RunResult =
-    Runtime.runFederation(main, cfg).unsafeRunSync()
+  def runFederationSync(main: Federation, cfg: RunConfig, bodyTime: BodyTime): RunResult =
+    Runtime.runFederation(main, cfg, bodyTime = bodyTime).unsafeRunSync()
 
 /** The glue class Cucumber instantiates: every step, on the Typelevel family. */
 class Glue extends AllSteps:

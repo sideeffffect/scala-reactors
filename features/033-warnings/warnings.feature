@@ -10,7 +10,7 @@ Feature: Warnings
       """
       target Scala
       reactor A { output[2] o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         a = new A()
         b = new B()
@@ -32,7 +32,7 @@ Feature: Warnings
       """
       target Scala
       main reactor {
-        reaction(startup) -> nowhere {= () =}
+        reaction(startup) -> nowhere {= (s, _) => (s, Effects.none) =}
       }
       """
     When lfs runs "check E.lf"
@@ -47,7 +47,7 @@ Feature: Warnings
       target Scala
       main reactor {
         physical action a: Int
-        reaction(a) {= () =}
+        reaction(a) {= (s, _) => (s, Effects.none) =}
       }
       """
     When lfs runs "gen-scala K.lf"
@@ -60,8 +60,8 @@ Feature: Warnings
     Given the LF program for the tools:
       """
       target Scala { build-type: Debug }
-      reactor A { output o: Int  reaction() -> o {= () =} }
-      reactor B { input i: Int  reaction(i) {= () =} }
+      reactor A { output o: Int  reaction() -> o {= (s, _) => (s, Effects.none) =} }
+      reactor B { input i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         a = new A() at localhost;
         b = new B<Int>()
@@ -101,7 +101,7 @@ Feature: Warnings
       """
       target Scala
       reactor A { output[2] o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         a = new A()
         b = new B()
@@ -128,7 +128,7 @@ Feature: Warnings
       """
       target Scala
       reactor A { output[2] o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         a = new A()
         b = new B()
@@ -155,7 +155,7 @@ Feature: Warnings
     Given the lfs input file "Lib.lf":
       """
       target Scala
-      reactor L { reaction(startup) {= () =} }
+      reactor L { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       """
     And the lfs input file "T.lf":
       """
@@ -164,7 +164,7 @@ Feature: Warnings
       @allow("unused-imported-class", "unused-import")
       import L from "Lib.lf"
       main reactor {
-        reaction(startup) {= () =}
+        reaction(startup) {= (s, _) => (s, Effects.none) =}
       }
       """
     When lfs runs "check T.lf"
@@ -180,7 +180,7 @@ Feature: Warnings
       """
       target Scala
       reactor A { output[2] o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         a = new A()
         b = new B()
@@ -198,7 +198,7 @@ Feature: Warnings
       """
       target Scala
       reactor A { output[2] o: Int }
-      reactor B { input[2] i: Int  reaction(i) {= () =} }
+      reactor B { input[2] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         a = new A()
         b = new B()
@@ -226,7 +226,7 @@ Feature: Warnings
     Given the lfs input file "H.lf":
       """
       target Scala
-      reactor A { reaction(startup) {= () =} }
+      reactor A { reaction(startup) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         @allow("host-ignored")
         a = new A() at localhost;
@@ -245,13 +245,13 @@ Feature: Warnings
       """
       target Scala
       reactor A { output o: Int }
-      reactor B { input i: Int  reaction(i) {= () =} }
+      reactor B { input i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         a = new A()
         b = new B()
         @allow("width-mismatch")
         a.o -> b.i
-        reaction(startup) -> nowhere {= () =}
+        reaction(startup) -> nowhere {= (s, _) => (s, Effects.none) =}
       }
       """
     When lfs runs "check E.lf"
@@ -265,7 +265,7 @@ Feature: Warnings
       """
       target Scala
       reactor A { output o: Int }
-      reactor B { input i: Int  reaction(i) {= () =} }
+      reactor B { input i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         a = new A()
         b = new B()
@@ -284,7 +284,7 @@ Feature: Warnings
       target Scala
       main reactor {
         physical action a: Int
-        reaction(a) {= () =}
+        reaction(a) {= (s, _) => (s, Effects.none) =}
       }
       """
     When lfs runs "gen-scala K.lf"
@@ -297,7 +297,7 @@ Feature: Warnings
       """
       target Scala
       main reactor {
-        reaction(startup) {= () =}
+        reaction(startup) {= (s, _) => (s, Effects.none) =}
       }
       """
     When lfs runs "gen-scala P.lf"
@@ -310,10 +310,10 @@ Feature: Warnings
       """
       target Scala
       reactor A { output[2] o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         physical action p: Int
-        reaction(p) {= () =}
+        reaction(p) {= (s, _) => (s, Effects.none) =}
         a = new A()
         b = new B()
         a.o -> b.i
@@ -330,7 +330,7 @@ Feature: Warnings
       """
       target Scala
       reactor A { output[2] o: Int }
-      reactor B { input[3] i: Int  reaction(i) {= () =} }
+      reactor B { input[3] i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         a = new A()
         b = new B()
@@ -339,7 +339,7 @@ Feature: Warnings
       }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "connect(a.o, b.i, allow = Set(Warning.WidthMismatch))"
+    Then the generated Scala contains "(a.reactor.o ~> b.reactor.i).allowing(Warning.WidthMismatch)"
 
   # Generated, compiled and run: modules/examples-common/lf/generator/AllowedMismatch.lf, built by
   # the family's examples module (as in 027-examples).
@@ -356,7 +356,7 @@ Feature: Warnings
       """
       target Scala
       reactor A { output o: Int }
-      reactor B { input i: Int  reaction(i) {= () =} }
+      reactor B { input i: Int  reaction(i) {= (s, _) => (s, Effects.none) =} }
       main reactor {
         a = new A()
         b = new B()
@@ -365,8 +365,8 @@ Feature: Warnings
       }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "connect(a.o, b.i)"
-    And the generated Scala does not contain "allow ="
+    Then the generated Scala contains "(a.reactor.o ~> b.reactor.i)"
+    And the generated Scala does not contain "allowing("
 
   @obligation:rule-success.ExporterWritesAllow
   Scenario: rule ExporterWritesAllow — gen-lf writes the allow of a DSL connection as @allow

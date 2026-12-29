@@ -267,59 +267,51 @@ object RandomNetworks:
   // ------------------------------------------------------------------ reactors
 
   /** `deadline`: every reaction gets this deadline; its handler writes [[RNode.Late]]. `hints`:
-    * deadline hints by (node, reaction), for deadline priority. `delay` runs first in every body
-    * (feature 029: random body durations).
+    * deadline hints by (node, reaction), for deadline priority. Bodies are pure: jitter of body
+    * durations is a cost of the platform (`BodyTime.Virtual`), given with the run.
     */
   final class RNode(
       idx: Int,
       spec: NodeSpec,
       width: Int,
       deadline: Option[Duration] = None,
-      hints: Map[(Int, Int), Duration] = Map.empty,
-      delay: () => Unit = () => ()
+      hints: Map[(Int, Int), Duration] = Map.empty
   ) extends Reactor:
+    type S <: RNode.Shape[S]
+    def initial: S = Rec.of[S](count = 0)
     override def className: String = s"N$idx"
-    val ins: Vector[Input[Int]] = Vector.tabulate(width)(c => inputNamed[Int](s"in$c", "Int"))
-    val out: Output[Int] = outputNamed[Int]("out", "Int")
+    val ins: Vector[Input[Int]] = Vector.tabulate(width)(c => Input.named[Int](s"in$c", "Int"))
+    val out: Output[Int] = Output.named[Int]("out", "Int")
     val t: Option[Timer] =
-      spec.timer.map((o, p) => timerNamed("t", Duration.nanos(o), Option.when(p > 0)(p.ns)))
+      spec.timer.map((o, p) => Timer.named("t", Duration.nanos(o), Option.when(p > 0)(p.ns)))
     val a: Option[Action[Int]] = spec.action.map(d =>
-      actionNamed[Int]("a", physical = false, Duration.nanos(d), None, Policy.Defer, "Int")
+      Action.named[Int]("a", physical = false, Duration.nanos(d), None, Policy.Defer, "Int")
     )
-    val count: State[Int] = stateNamed[Int]("count", () => 0, reset = false, "Int", "0")
-    spec.reactions.zipWithIndex.foreach { (rs, r) =>
-      val trig: Seq[TriggerRef] =
+    override def inputs = ins
+    override def outputs = Vector(out)
+    override def timers = t.toVector
+    override def actions = a.toVector
+
+    override def reactions: Vector[Reaction[S]] = spec.reactions.zipWithIndex.map { (rs, r) =>
+      val trig: Vector[TriggerRef] =
         rs.inputs.map(ins) ++ t.filter(_ => rs.timer) ++ a.filter(_ => rs.action)
-      val uses = ins.indices.filterNot(rs.inputs.contains).map(ins)
-      val effs: Seq[EffectRef] = out +: a.filter(_ => rs.schedules).toSeq
-      val b = reaction(trig*).uses(uses*).effects(effs*)
+      val uses: Vector[SourceRef] = ins.indices.filterNot(rs.inputs.contains).map(ins).toVector
+      val effs: Vector[EffectRef] = out +: a.filter(_ => rs.schedules).toVector
       val sched = a.filter(_ => rs.schedules)
       def due(c: Int) = c % NetSpec.ScheduleEvery == 0
-      val rx: Reaction = if rs.pure then
-        b.pure { v =>
-          delay()
-          val c = v(count) + 1
-          val act = a.filter(_ => rs.action).flatMap(v(_))
-          val x = NetSpec.combine(idx, r, c, rs.timer && t.exists(v.present), act, ins.map(v(_)))
-          (out := x) ++ (count := c) ++
-            Effects.all(sched.filter(_ => due(c)).map(_.scheduled(x)))
-        }
-      else
-        b {
-          delay()
-          count.update(_ + 1)
-          val c = count.get
-          val act = a.filter(_ => rs.action).flatMap(_.getOption)
-          val x =
-            NetSpec.combine(idx, r, c, rs.timer && t.exists(_.isPresent), act, ins.map(_.getOption))
-          out.set(x)
-          sched.filter(_ => due(c)).foreach(_.schedule(x))
-        }
-      deadline.foreach(d => rx.deadline(d)(out.set(RNode.Late)))
-      hints.get(idx -> r).foreach(rx.deadlineHint)
+      val rx = Reaction[S](on = trig, uses = uses, effects = effs) { (s, v) =>
+        val c = s.count + 1
+        val act = a.filter(_ => rs.action).flatMap(x => v(x))
+        val x =
+          NetSpec.combine(idx, r, c, rs.timer && t.exists(y => v.present(y)), act, ins.map(v(_)))
+        (s.withCount(c), (out := x) ++ Effects.all(sched.filter(_ => due(c)).map(_.scheduled(x))))
+      }
+      val withDeadline = deadline.fold(rx)(d => rx.deadline(d)((s, _) => (s, out := RNode.Late)))
+      hints.get(idx -> r).fold(withDeadline)(withDeadline.deadlineHint)
     }
 
   object RNode:
+    type Shape[S] = Rec { val count: Int; def withCount(v: Int): S }
     val Late: Int = Int.MinValue
 
   /** The reactor of scope `scope` (-1: the whole network; else composite `g<scope>`): its nodes and
@@ -330,54 +322,62 @@ object RandomNetworks:
       spec: NetSpec,
       scope: Int,
       deadline: Option[Duration],
-      hints: Map[(Int, Int), Duration],
-      delay: () => Unit
-  ) extends Reactor:
+      hints: Map[(Int, Int), Duration]
+  ) extends Stateless:
     private val routes = spec.edges.indices.map(spec.route).toVector
     private val order = spec.edgeOrder
 
-    /** Pass-through ports of this composite, by edge. */
-    val xin: Map[Int, Input[Int]] = order
+    private val xins: Vector[(Int, Input[Int])] = order
       .filter(k => routes(k)._3.contains(scope))
-      .map(k => k -> inputNamed[Int](s"x$k", "Int"))
-      .toMap
-    val xout: Map[Int, Output[Int]] = order
+      .map(k => k -> Input.named[Int](s"x$k", "Int"))
+    private val xouts: Vector[(Int, Output[Int])] = order
       .filter(k => routes(k)._1.contains(scope))
-      .map(k => k -> outputNamed[Int](s"x$k", "Int"))
-      .toMap
+      .map(k => k -> Output.named[Int](s"x$k", "Int"))
 
-    val nodes: Map[Int, RNode] = spec.nodes.indices
+    /** Pass-through ports of this composite, by edge. */
+    val xin: Map[Int, Input[Int]] = xins.toMap
+    val xout: Map[Int, Output[Int]] = xouts.toMap
+
+    private val nodeChildren: Vector[(Int, Child.One[RNode])] = spec.nodes.indices.toVector
       .filter(spec.groupOf(_) == scope)
       .map(j =>
-        j -> childNamed(
+        j -> Child.named(
           s"n$j",
-          RNode(j, spec.nodes(j), spec.inEdges(j).size, deadline, hints, delay)
+          RNode(j, spec.nodes(j), spec.inEdges(j).size, deadline, hints)
         )
       )
-      .toMap
-    val subs: Map[Int, RGroup] = spec.groupParent.indices
+    private val subChildren: Vector[(Int, Child.One[RGroup])] = spec.groupParent.indices.toVector
       .filter(spec.groupParent(_) == scope)
-      .map(g => g -> childNamed(s"g$g", RGroup(spec, g, deadline, hints, delay)))
-      .toMap
+      .map(g => g -> Child.named(s"g$g", RGroup(spec, g, deadline, hints)))
+
+    val nodes: Map[Int, RNode] = nodeChildren.map((j, c) => j -> c.reactor).toMap
+    val subs: Map[Int, RGroup] = subChildren.map((g, c) => g -> c.reactor).toMap
 
     private def source(k: Int) = nodes(spec.edges(k).from).out
     private def sink(k: Int) =
       val e = spec.edges(k)
       nodes(e.to).ins(spec.inEdges(e.to).indexOf(e))
 
-    order.foreach { k =>
+    override def inputs = xins.map(_._2)
+    override def outputs = xouts.map(_._2)
+    override def children = nodeChildren.map(_._2) ++ subChildren.map(_._2)
+    override def connections: Vector[Connection] = order.flatMap { k =>
       val (up, lca, down) = routes(k)
-      if lca == scope then
-        val src = up.lastOption.fold(source(k))(g => subs(g).xout(k))
-        val dst = down.headOption.fold(sink(k))(g => subs(g).xin(k))
-        spec.edges(k).delay match
-          case None    => connect(src, dst)
-          case Some(d) => connect(src, dst, d.ns)
+      val across = Option.when(lca == scope) {
+        val src = up.lastOption.fold[PortSet[Int]](source(k))(g => subs(g).xout(k))
+        val dst = down.headOption.fold[PortSet[Int]](sink(k))(g => subs(g).xin(k))
+        val c = src ~> dst
+        spec.edges(k).delay.fold(c)(d => c.after(d.ns))
+      }
       val u = up.indexOf(scope)
-      if u >= 0 then connect(if u == 0 then source(k) else subs(up(u - 1)).xout(k), xout(k))
+      val leave = Option.when(u >= 0)(
+        (if u == 0 then source(k) else subs(up(u - 1)).xout(k)) ~> xout(k)
+      )
       val d = down.indexOf(scope)
-      if d >= 0 then
-        connect(xin(k), if d == down.size - 1 then sink(k) else subs(down(d + 1)).xin(k))
+      val enter = Option.when(d >= 0)(
+        xin(k) ~> (if d == down.size - 1 then sink(k) else subs(down(d + 1)).xin(k))
+      )
+      across.toVector ++ leave ++ enter
     }
 
   /** Composite `g<id>` of a nested network. */
@@ -385,17 +385,15 @@ object RandomNetworks:
       spec: NetSpec,
       id: Int,
       deadline: Option[Duration],
-      hints: Map[(Int, Int), Duration],
-      delay: () => Unit
-  ) extends RScope(spec, id, deadline, hints, delay):
+      hints: Map[(Int, Int), Duration]
+  ) extends RScope(spec, id, deadline, hints):
     override def className: String = s"G$id"
 
   final class RNet(
       spec: NetSpec,
       deadline: Option[Duration] = None,
-      hints: Map[(Int, Int), Duration] = Map.empty,
-      delay: () => Unit = () => ()
-  ) extends RScope(spec, -1, deadline, hints, delay)
+      hints: Map[(Int, Int), Duration] = Map.empty
+  ) extends RScope(spec, -1, deadline, hints)
 
   // ------------------------------------------------------------------ graph oracle
 

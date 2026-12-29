@@ -6,8 +6,8 @@ target Scala {
 reactor Source {
   output[2] out: Int
 
-  reaction(startup) -> out {=
-    for i <- 0 until out.width do out(i).set(i)
+  reaction(startup) -> out {= (s, _) =>
+    (s, Effects.all((0 until out.width).map(i => out(i) := i)))
   =}
 }
 
@@ -15,13 +15,14 @@ reactor Destination(expected: Int = 0) {
   input in: Int
   state received: Boolean = false
 
-  reaction(in) {=
-    received.set(true)
-    if in.get != expected then throw AssertionError(s"Expected $expected, got ${in.get}.")
+  reaction(in) {= (s, v) =>
+    if v.get(in) != expected then throw AssertionError(s"Expected $expected, got ${v.get(in)}.")
+    (s.withReceived(true), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw AssertionError("Destination received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError("Destination received no input!")
+    (s, Effects.none)
   =}
 }
 

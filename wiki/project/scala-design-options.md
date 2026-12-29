@@ -48,7 +48,8 @@ Like reactor-cpp (`Reaction r{"r", 1, this, [this]{...}}` plus `assemble()` with
 ```scala
 // Handle, ports and reaction(...) compiled with Scala 3.10.1 and the repo's flags (scratch
 // experiment; the compiled named-tuple variant was the extension this.reactionN(...)).
-// child(...) and connect(...) are uncompiled sketches.
+// child(...) and connect(...) are uncompiled sketches. Superseded 2026-12-29 by the functional
+// DSL (see functional-dsl-migration.md); kept as the design record.
 type Handle[P] = P match
   case InPort[a]        => Read[a]
   case OutPort[a]       => Write[a]

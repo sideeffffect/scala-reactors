@@ -1,82 +1,103 @@
 package reactors
 
-/** What a running imperative reaction can see and do. Valid only during the call. */
-trait ReactionContext:
+/** Read-only snapshot given to a reaction body (and a watchdog handler) at one tag. Reads are
+  * checked against the reaction's declaration: a port that it neither triggers on, uses nor writes
+  * fails.
+  */
+trait View:
+  /** Current tag (absolute). */
   def tag: Tag
+
+  /** Start time of the run (ns since the epoch). */
   def startTime: Long
 
   /** Logical time since start. */
   def elapsed: Duration = Duration.nanos(tag.time - startTime)
 
+  /** Current tag relative to the start time. */
+  def elapsedTag: Tag = tag.relativeTo(startTime)
+
   /** Physical time (ns since epoch) when the reaction started. */
   def physicalTime: Long
 
-  /** LF `lf_time_physical()`: physical time (ns since epoch) now, inside the body. */
-  def physicalNow(): Long
-
-  /** LF `lf_sleep(d)`: the body takes `d` more physical time. */
-  def sleep(d: Duration): Unit
-
-  /** LF `lf_check_deadline(self, invoke)`: true if physical time is now past the tag plus the
-    * deadline of this reaction; then, with `invokeHandler`, the deadline handler runs at once.
+  /** LF `lf_time_physical()`: physical time now. With [[BodyTime.Virtual]]: the start of the body
+    * plus its virtual cost.
     */
-  def checkDeadline(invokeHandler: Boolean): Boolean
+  def physicalNow: Long
 
-  /** LF `lf_update_deadline(self, d)`: the deadline of this reaction is `d` from now on, also at
-    * later tags. The inferred deadlines do not change.
+  /** LF `lf_check_deadline(self, false)`: true if physical time is now past the tag plus the
+    * deadline of this reaction. To run the handler at once (LF `invoke = true`), call it from the
+    * body.
     */
-  def updateDeadline(d: Duration): Unit
-  def read[T](p: Port[T]): Option[T]
-  def write[T](p: Port[T], v: T): Unit
-  def readAction[T](a: Action[T]): Option[T]
-  def schedule[T](a: Action[T], v: T, extra: Duration): Unit
-  def stateGet[T](s: State[T]): T
-  def stateSet[T](s: State[T], v: T): Unit
-  def timerPresent(t: Timer): Boolean
-  def builtinPresent(b: Builtin): Boolean
-  def setMode(m: Mode): Unit
-  def requestStop(): Unit
-  def physicalHandle[T](a: Action[T]): PhysicalHandle[T]
-  def watchdogStart(w: Watchdog, extra: Duration): Unit
-  def watchdogStop(w: Watchdog): Unit
-  def watchdogPresent(w: Watchdog): Boolean
+  def deadlineMissed: Boolean
 
-  /** LF `in->intended_tag`: the tag a message on `p` was sent for. It differs from [[tag]] only for
-    * a tardy message. None if `p` is absent.
-    */
-  def intendedTag[T](p: Port[T]): Option[Tag] = read(p).map(_ => tag)
-
-/** Read-only snapshot given to a pure reaction. */
-trait View:
-  def tag: Tag
-  def elapsed: Duration
+  /** Value of a port at the current tag, if present. */
   def apply[T](p: Port[T]): Option[T]
-  def apply[T](s: State[T]): T
+
+  /** Value of a port at the current tag. Fails if absent. */
+  def get[T](p: Port[T]): T =
+    apply(p).getOrElse(throw ReactorError(s"port $p is absent at $elapsedTag"))
+
+  /** Value of a triggering action at the current tag, if present. */
   def apply[T](a: Action[T]): Option[T]
-  def values[T](m: MultiPort[T]): Vector[Option[T]]
+
+  /** Value of a triggering action. Fails if absent. */
+  def get[T](a: Action[T]): T =
+    apply(a).getOrElse(throw ReactorError(s"action $a is absent at $elapsedTag"))
+
+  /** Values of all channels of a multiport. */
+  def values[T](m: MultiPort[T]): Vector[Option[T]] = m.channels.map(apply)
+
+  /** Indices of the present channels of a multiport. */
+  def presentChannels[T](m: MultiPort[T]): Vector[Int] =
+    m.channels.indices.filter(i => apply(m.channels(i)).isDefined).toVector
+
+  def present(p: Port[?]): Boolean = apply(p).isDefined
+  def present(m: MultiPort[?]): Boolean = m.channels.exists(c => apply(c).isDefined)
+  def present(a: Action[?]): Boolean = apply(a).isDefined
   def present(t: Timer): Boolean
   def present(b: Builtin): Boolean
   def present(w: Watchdog): Boolean
 
-/** One effect of a pure reaction. */
+  /** LF `in->intended_tag`: the tag a message on `p` was sent for. It differs from [[tag]] only for
+    * a tardy message. None if `p` is absent.
+    */
+  def intendedTag[T](p: Port[T]): Option[Tag]
+
+/** One effect of a reaction body. */
 enum Effect:
   case SetPort[T](port: Port[T], value: T)
   case Schedule[T](action: Action[T], value: T, extra: Duration)
-  case SetState[T](state: State[T], value: T)
-  case SetMode(mode: Mode)
+  case SetMode(transition: ModeTransition)
   case RequestStop
   case WatchdogStart(watchdog: Watchdog, extra: Duration)
   case WatchdogStop(watchdog: Watchdog)
 
-/** Effects of a pure reaction, applied in order. */
+  /** LF `lf_update_deadline(self, d)`: the deadline of this reaction is `d` from the next run on,
+    * also at later tags. Inferred deadlines do not change.
+    */
+  case UpdateDeadline(delay: Duration)
+
+/** Effects of a reaction body, applied in order. */
 final case class Effects(items: Vector[Effect]):
   def ++(o: Effects): Effects = Effects(items ++ o.items)
 
 object Effects:
   val none: Effects = Effects(Vector.empty)
-  def setMode(m: Mode): Effects = Effects(Vector(Effect.SetMode(m)))
+
+  /** A mode transition (declare `t` among the reaction's effects). */
+  def mode(t: ModeTransition): Effects = Effects(Vector(Effect.SetMode(t)))
+
+  /** Requests a stop at the next microstep (fast mode with enclaves: after the stop lookahead). */
   val stop: Effects = Effects(Vector(Effect.RequestStop))
+
+  /** See [[Effect.UpdateDeadline]]. */
+  def updateDeadline(d: Duration): Effects = Effects(Vector(Effect.UpdateDeadline(d)))
+
   def all(es: IterableOnce[Effects]): Effects = Effects(es.iterator.flatMap(_.items).toVector)
+
+  /** `es` only if `cond`. */
+  def when(cond: Boolean)(es: => Effects): Effects = if cond then es else none
 
 /** Thread-safe entry point for a physical action, for callbacks on foreign threads. */
 trait PhysicalHandle[T]:
@@ -84,30 +105,18 @@ trait PhysicalHandle[T]:
   /** Schedules at current physical time + min_delay + extra. Does not block. */
   def schedule(v: T, extra: Duration = Duration.Zero): Unit
 
-// Helpers usable inside imperative reaction bodies.
+  /** Start time of the run (ns since the epoch), known when the source starts: a source may time
+    * its events from it (LF `lf_time_start()`).
+    */
+  def startTime: Long
 
-def tag(using ctx: ReactionContext): Tag = ctx.tag
-def elapsed(using ctx: ReactionContext): Duration = ctx.elapsed
-def physicalTime(using ctx: ReactionContext): Long = ctx.physicalTime
-def setMode(m: Mode)(using ctx: ReactionContext): Unit = ctx.setMode(m)
-def requestStop()(using ctx: ReactionContext): Unit = ctx.requestStop()
-def startTime(using ctx: ReactionContext): Long = ctx.startTime
+/** Where the events of a physical action come from, as data. The engine calls `start` with a handle
+  * for the action when its reactor starts (at the start of the run, or at its creation by a
+  * mutation); `start` returns the function that stops the source, which the engine calls at the end
+  * of the run or when the reactor is deleted. The source owns its threads.
+  */
+final case class Source[T](start: PhysicalHandle[T] => (() => Unit))
 
-/** LF `lf_time_physical()`. See [[ReactionContext.physicalNow]]. */
-def physicalNow(using ctx: ReactionContext): Long = ctx.physicalNow()
-
-/** LF `lf_sleep(d)`. See [[ReactionContext.sleep]]. */
-def sleep(d: Duration)(using ctx: ReactionContext): Unit = ctx.sleep(d)
-
-/** LF `lf_check_deadline(self, invoke)`. See [[ReactionContext.checkDeadline]]. */
-def checkDeadline(invokeHandler: Boolean = true)(using ctx: ReactionContext): Boolean =
-  ctx.checkDeadline(invokeHandler)
-
-/** LF `lf_update_deadline(self, d)`. See [[ReactionContext.updateDeadline]]. */
-def updateDeadline(d: Duration)(using ctx: ReactionContext): Unit = ctx.updateDeadline(d)
-
-/** LF `in->intended_tag`, absolute. See [[ReactionContext.intendedTag]]. */
-def intendedTag[T](p: Port[T])(using ctx: ReactionContext): Option[Tag] = ctx.intendedTag(p)
-
-/** Current tag relative to the start time. */
-def elapsedTag(using ctx: ReactionContext): Tag = ctx.tag.relativeTo(ctx.startTime)
+object Source:
+  /** A callback source: `Source.callback(emit => { register(emit); () => unregister() })`. */
+  def callback[T](start: PhysicalHandle[T] => (() => Unit)): Source[T] = Source(start)

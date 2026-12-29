@@ -5,20 +5,28 @@ import scala.collection.mutable
 /** Runtime infrastructure of a federation (reactor-c `rti_common.c`). In both coordinations it
   * fixes the start time and runs stop consensus. In centralized coordination it also forwards every
   * link frame and grants tag advances: `TAG(g)` when no upstream federate can still send a message
-  * with a tag ≤ g, `PTAG(g)` when none can send one below g (zero-delay cycles). All state is
-  * guarded by this object's lock; frames arrive on transport threads.
+  * with a tag ≤ g, `PTAG(g)` when none can send one below g (zero-delay cycles). Kernel: its state
+  * is mutable because frames arrive on transport threads; all of it is guarded by this object's
+  * lock, and only frames (immutable values) leave it.
   *
   * @param startDelay
   *   start time = latest clock reading of all federates + this delay (LF: about 1 s).
   * @param finished
   *   called once, on a transport thread, when every federate has finished.
+  *
+  * Private to `reactors`: users start an RTI with `Runtime.rti` of their family.
   */
-final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finished: () => Unit):
+private[reactors] final class Rti(
+    asm: Assembly,
+    transport: Transport,
+    startDelay: Duration,
+    finished: () => Unit
+):
   private val fed = asm.federation.getOrElse(throw ReactorError(s"${asm.main} is no federation"))
   private val n = asm.federates.size
   private val centralized = fed.coordination == Coordination.Centralized
 
-  private def federateOfPort(p: Int): Int = asm.federateOf(asm.ports(p).owner)
+  private def federateOfPort(p: Int): Int = asm.federateOf(asm.portOwner(p))
 
   /** Logical upstream federates of each federate, with the link delay. */
   private val upstream: Vector[Vector[(Int, Option[Duration])]] =
@@ -62,7 +70,9 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   private var over = false
 
   // Joined under the lock: a frame that comes at once waits for the constructor.
-  private val endpoint: Endpoint = synchronized(transport.join(Transport.Rti, receive))
+  private val endpoint: Endpoint = synchronized(
+    transport.join(Transport.Rti, (receive(_, _): @unchecked))
+  )
 
   /** The start time, once all federates have joined. */
   def startTime: Option[Long] = synchronized(start)

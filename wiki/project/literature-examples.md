@@ -1,6 +1,6 @@
 # Literature Examples (`literature-zio`)
 
-> Sources: LF playground (lf-lang/playground-lingua-franca) and lfc tests, collected 2026-12-19; LF handbook pages "Superdense Time", "Causality Loops", "Deadlines"; papers cited per example; first-hand implementation and tests, 2026-12-19
+> Sources: LF playground (lf-lang/playground-lingua-franca) and lfc tests, collected 2026-12-19; LF handbook pages "Superdense Time", "Causality Loops", "Deadlines"; papers cited per example; first-hand implementation and tests, 2026-12-19; migration to the functional DSL, 2026-12-29
 > Raw: [ReflexGame](../../raw/lingua-franca/2026-12-19-playground-reflex-game.md); [CarBrake](../../raw/lingua-franca/2026-12-19-playground-car-brake.md); [TrainDoor](../../raw/lingua-franca/2026-12-19-playground-train-door.md); [Deadlines](../../raw/lingua-franca/2026-12-19-playground-deadlines.md); [Watchdog](../../raw/lingua-franca/2026-12-19-playground-watchdog.md); [Simultaneity](../../raw/lingua-franca/2026-12-19-playground-simultaneity.md); [Zero-delay cycles](../../raw/lingua-franca/2026-12-19-playground-zero-delay-cycles.md); [CAL](../../raw/lingua-franca/2026-12-19-playground-cal.md); [HeartbeatBully](../../raw/lingua-franca/2026-12-19-playground-heartbeat-bully.md); [Furuta pendulum](../../raw/lingua-franca/2026-12-19-playground-furuta-pendulum.md); [lfc ModalActions](../../raw/lingua-franca/2026-12-19-lfc-test-modal-actions.md)
 
 ## Overview
@@ -30,7 +30,8 @@ this module shows the DSL as a person writes it.
 | `aircraftdoor` | decentralized coordination papers | `aircraftdoor/AircraftDoor.scala`: `Door`, `Camera`, `AircraftDoor` |
 | `carbrake` | playground `CarBrake` 1–3 | `carbrake/CarBrake.scala`: `Timing`, `Wiring`, `Braking`, `CarBrake` |
 
-Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federation`, `print`).
+Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federation`, `print`);
+`Spend.scala`, `spend(d)` (a body takes `d` of physical time).
 
 ## Decisions
 
@@ -46,6 +47,27 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
 - **Mains are `<name>Main`.** `@main def relay()` next to `class Relay` warns (names differ only
   in case) and `-Werror` fails the build.
 - `Deadline` is renamed `WithDeadline`: `reactors.Deadline` exists.
+- **Functional DSL (2026-12-29).** All examples use the definition style of the
+  [Migration Guide](functional-dsl-migration.md): elements as `val`s, listed in overridden members,
+  one `Rec` state per reactor, pure `(S, View) => (S, Effects)` bodies, `mode = Some(m)` instead of
+  `inMode`. `relay/Relay.scala` is the reference example.
+- **Body time is a platform cost; no example body is impure (2026-12-29).** The physical run time
+  of a body (vision analysis, CAL latency, slow startup, slow source) is the subject of the
+  aircraft door, CAL, car brake, deadline and watchdog examples. It is not code in the body: each
+  example names the slow reaction (`.named`) and gives its cost with the run, `Run.costs("main.v.vision"
+  -> 50.ms, ...)` (`modules/literature-zio/src/literature/Run.scala`), which is a
+  `BodyTime.Virtual` that runtime-zio takes (`Runtime.run(main, cfg, bodyTime)`,
+  `start`, `runFederation`) and waits on the real clock (for example `CarBrake.analysis(tm)` in
+  the car brake federation). `literature.spend` is gone. Console output is the driver's job:
+  `ReflexGame` bodies write only to the `g.log` port, and the interactive main prints it through a
+  `Runtime.Watch` (`Runtime.start(main, cfg, bodyTime, watch)`). See
+  [Migration Guide](functional-dsl-migration.md), "`sleep` replacement".
+- **Pure random source.** `RandomSource` keeps a SplitMix64 seed in its state instead of a mutable
+  `scala.util.Random`.
+- **Physical sources are values.** The car brake pedal (`pedalPresses`) and the reflex keyboard
+  (`keyboard`) are `Source` values on their `PhysicalAction`. The pedal times its presses from
+  `PhysicalHandle.startTime`, added to `core` for this (a source had no way to know the start
+  time, which the old startup reaction read).
 
 ## Findings
 
@@ -56,7 +78,7 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
   reaction itself, at the expiration tag; then the order is right.
 - **Bully is not federated.** The playground `HeartbeatBully` is a federation of a bank; our
   `link` does not take banks. Here it is a plain `bank` with
-  `connect(nodes.ports(_.out), interleaved(nodes.ports(_.in)), after = period)`. Open: `link` for
+  `(nodes.ports(_.out) ~> interleaved(nodes.ports(_.in))).after(period)`. Open: `link` for
   banks.
 - **Starvation adds a microstep.** `Microsteps` ends at `Tag(0, 5)`: shutdown runs one microstep
   after the last event, as in reactor-c.
@@ -75,9 +97,15 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
   JVMs starting at once. Timing suites do a warm-up run and scale times (×4 CAL, ×10 deadlines,
   car brake). See [Scala Implementation Gotchas](../scala/implementation-gotchas.md), "JVM
   warm-up".
+- **Name clash with `reactors.Source`.** A class `Source` in the same package as a call
+  `Source(...)` is an error with `import reactors.*` ("constructor proxy ... shadows outer
+  reference"); `simultaneity` keeps the LF name with `import reactors.{Source as _, *}`.
+- **`-Wsafe-init` in munit suites.** A `test(...)` closure that calls a member, registered before a
+  later `val` of the suite, warns (the closure leaks a partly initialized `this`). Declare the
+  suite's `val`s before the first `test`.
 - **Reading stdin.** A thread that loops on `System.in.read()` must stop at -1, or it schedules
   EOF in a tight loop (`ReflexGame` `User`).
-- **Conjecture, not verified:** the ZIO runtime runs blocking reaction bodies (`sleep`) on the
+- **Conjecture, not verified:** the ZIO runtime runs blocking reaction bodies (`spend`) on the
   common pool, so parallel suites with blocking bodies may contend.
 - Upstream mismatch: the playground CarBrake README says the `after` delay is 10 ms; `CarBrake3.lf`
   uses 20 ms. The code follows the `.lf` file.
@@ -85,6 +113,7 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
 ## See Also
 
 - [Runtime Implementation](runtime-implementation.md)
+- [Functional DSL and Model: Review and Proposal](functional-dsl-proposal.md): the relay example shows the registration style the review criticizes
 - [Federation Implementation](federation-implementation.md)
 - [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md)
 - [Scala Project Setup](../scala/project-setup.md)

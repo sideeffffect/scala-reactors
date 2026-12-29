@@ -21,6 +21,10 @@ import java.util.concurrent.locks.LockSupport
   *
   * Only the calling thread (one enclave driver) calls [[run]]. Helpers are daemon threads that end
   * after 1 s idle.
+  *
+  * Kernel: mutable fields, arrays and atomics for speed (no allocation and no hand-off per
+  * reaction; see `wiki/project/runtime-implementation.md`). No mutable state leaves it: [[run]]
+  * returns an immutable vector.
   */
 private[reactors] final class LevelPool(workers: Int, spinNs: Long = LevelPool.Spin):
   import LevelPool.*

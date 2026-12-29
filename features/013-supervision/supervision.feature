@@ -191,30 +191,38 @@ Feature: Supervision
 
   @obligation:rule-success.DeadlineMissIsFault
   Scenario: rule DeadlineMissIsFault — a missed deadline fault is a fault and the body does not run
+    # "Blocks d": under a virtual clock the sender's reaction at 50 ms has a cost of d; a pure body
+    # cannot sleep.
     Given a sender that blocks 25 ms at 50 ms and a supervised receiver with a 10 ms deadline fault
-    When the program runs in real time with timeout 160 ms
+    When the program runs under a virtual clock in real time with timeout 160 ms
     Then the miss at 50 ms is a deadline fault at 50 ms microstep 1, the body did not run then, and each tick either ran or missed
 
   @obligation:rule-failure.DeadlineMissIsFault.1
   Scenario: rule DeadlineMissIsFault — a plain deadline runs its handler; no fault
     Given a sender that blocks 25 ms at 50 ms and a supervised receiver with a plain 10 ms deadline
-    When the program runs in real time with timeout 160 ms
+    When the program runs under a virtual clock in real time with timeout 160 ms
     Then the deadline handler ran at 50 ms and no fault is reported
 
   @obligation:rule-success.TardyMessageIsFault
   Scenario: rule TardyMessageIsFault — with maxwait a late message is a Tardy fault at the tag of its late delivery
-    # The sender sends only at 50 ms. It waits on a latch that the receiver opens when maxwait lets
-    # it begin 50 ms (at about 70 ms): the message is late on any machine. The receiver waits at
-    # 100 ms until the message is in its queue: it is delivered by then, not dropped after 200 ms.
-    Given a sender enclave that holds its only message, at 50 ms, until the receiver enclave, with maxwait 20 ms, has begun 50 ms; the sink is supervised
-    When the program runs in real time with timeout 200 ms
+    # The sender sends only at 50 ms; its body takes 300 ms of virtual time, so the message leaves
+    # at 350 ms, after maxwait let the receiver begin 50 ms (at 70 ms; the virtual clock sees the
+    # maxwait wake). The receiver is then at 300 ms: the message comes one microstep later. The step
+    # checks both physical times. The message is delivered long before the last tag (1 s).
+    Given a sender enclave that sends only at 50 ms, in a body that takes 300 ms, and a receiver enclave with maxwait 20 ms; the sink is supervised
+    When the program runs under a virtual clock in real time with timeout 1 sec
     Then the message of 50 ms is a tardy fault of the sink at the tag of its late delivery, where the sink processes it
+    And the tardy fault of the sink is at "300 ms microstep 1"
 
   @obligation:rule-failure.TardyMessageIsFault.1
   Scenario: rule TardyMessageIsFault — a late message to an unsupervised sink is no fault and no error
+    # The sender sends every 50 ms; its body at 50 ms takes 80 ms of virtual time. Maxwait lets the
+    # receiver begin 50 ms at 70 ms and 100 ms at 120 ms; the messages of 50 ms and 100 ms leave at
+    # 130 ms, both late, and come at 100 ms microsteps 1 and 2.
     Given a sender enclave that blocks 80 ms at 50 ms and a receiver enclave with maxwait 20 ms whose sink is not supervised
-    When the program runs in real time with timeout 200 ms
-    Then the unsupervised sink counts every value it gets, in order, and nothing fails
+    When the program runs under a virtual clock in real time with timeout 200 ms
+    Then the messages of 50 ms and 100 ms reach the unsupervised sink late, at "100 ms microstep 1; 100 ms microstep 2", and no fault is raised
+    And the unsupervised sink counts every value it gets, in order, and nothing fails
 
   @obligation:rule-success.ChildStartsFresh
   Scenario: rule ChildStartsFresh — a restart restores the declared structure

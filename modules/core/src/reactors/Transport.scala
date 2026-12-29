@@ -159,6 +159,12 @@ trait Transport:
   def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint
 
 object Transport:
+  /** A transport between the nodes of one JVM; see [[InMemoryTransport]]. */
+  def inMemory(
+      latency: (Int, Int, Frame) => Duration = (_, _, _) => Duration.Zero,
+      serialize: Boolean = true
+  ): Transport = InMemoryTransport(latency, serialize)
+
   /** Node id of the RTI. Federates are 0 until n, in instance order. */
   val Rti: Int = -1
 
@@ -187,8 +193,12 @@ object Transport:
 /** Frames between nodes of one JVM, with injected latency `latency(from, to, frame)` (physical
   * time, real clock). Order per pair is kept even when latencies differ. `serialize` sends each
   * frame through its binary form.
+  *
+  * Kernel: mutable maps guarded by `synchronized`, because nodes on several threads share one
+  * transport. Only frames (immutable values) leave it. Private to `reactors`: users get one from
+  * [[Transport.inMemory]], typed as a [[Transport]].
   */
-final class InMemoryTransport(
+private[reactors] final class InMemoryTransport(
     latency: (Int, Int, Frame) => Duration = (_, _, _) => Duration.Zero,
     serialize: Boolean = true
 ) extends Transport:

@@ -49,8 +49,9 @@ Feature: Physical actions
   @obligation:rule-success.ReactionSchedulesPhysical
   Scenario: rule ReactionSchedulesPhysical — a slow reaction: the tag is the time of the call, not the end of the reaction
     # reactor-c reads lf_time_physical() in lf_schedule_trigger; a read after the reaction gives 30 ms.
+    # A pure body calls when it returns: the work after the call is a second reaction (its cost).
     Given a physical action with min delay 0 ms
-    And a startup reaction sleeps 10 ms, schedules the physical action with payload 3, then sleeps 20 ms
+    And a startup reaction takes 10 ms and schedules the physical action with payload 3, and a second startup reaction takes 20 ms
     When the program runs under a virtual clock in real time with keepalive and timeout 100 ms
     Then the physical action delivers 3@(10 ms, 0)
 

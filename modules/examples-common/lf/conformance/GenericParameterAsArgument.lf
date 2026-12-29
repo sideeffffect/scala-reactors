@@ -5,7 +5,7 @@ reactor Child<T1, In, Out>(f: {= In => Out =} = {= ??? =}) {
   input in: In
   output out: Out
 
-  reaction(in) -> out {= out.set(f(in.get)) =}
+  reaction(in) -> out {= (s, v) => (s, out := f(v.get(in))) =}
 }
 
 reactor Super<T1, T2, T3, In, Out>(f: {= In => Out =} = {= ??? =}) {
@@ -19,7 +19,10 @@ reactor Super<T1, T2, T3, In, Out>(f: {= In => Out =} = {= ??? =}) {
 main reactor {
   cc = new Super<Long, Double, Char, Int, String>(f = {= (i: Int) => s"<$i>" =})
 
-  reaction(startup) -> cc.in {= cc.in.set(42) =}
+  reaction(startup) -> cc.in {= (s, _) => (s, cc.reactor.in := 42) =}
 
-  reaction(cc.out) {= if cc.out.get != "<42>" then throw AssertionError(s"Got ${cc.out.get}.") =}
+  reaction(cc.out) {= (s, v) =>
+    if v.get(cc.reactor.out) != "<42>" then throw AssertionError(s"Got ${v.get(cc.reactor.out)}.")
+    (s, Effects.none)
+  =}
 }

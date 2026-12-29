@@ -31,11 +31,11 @@ trait LfDiagramSteps extends LfToolsWorld:
     diagram = render(assembled, f, Diagram.Options(precedence = precedence, levels = levels))
 
   /** The label of a reactor instance in a diagram. */
-  private def instanceLabel(r: reactors.Reactor): String =
-    s"${r.name} : ${r.className}${r.bankIndex.fold("")(i => s" #$i")}"
+  private def instanceLabel(r: reactors.Instance): String =
+    s"${r.name} : ${r.definition.className}${r.placement.bankIndex.fold("")(i => s" #$i")}"
 
   private def levelLabel(ri: reactors.ReactionInfo): String =
-    s"${ri.reaction.label.getOrElse(s"r${ri.reaction.index + 1}")} L${ri.level}"
+    s"${ri.reaction.label.getOrElse(s"r${ri.index + 1}")} L${ri.level}"
 
   When("""the diagram tool draws the program as {word}""") { (f: String) => draw(f, false) }
 
@@ -52,8 +52,11 @@ trait LfDiagramSteps extends LfToolsWorld:
   }
 
   Then("""the diagram mentions every reactor instance, each bank member too""") { () =>
-    val rs = assembled.reactors
-    Steps.check(rs.count(_.bankIndex.isDefined) == 2, s"expected a bank of 2 in ${rs.map(_.fqn)}")
+    val rs = assembled.instances
+    Steps.check(
+      rs.count(_.placement.bankIndex.isDefined) == 2,
+      s"expected a bank of 2 in ${rs.map(_.fqn)}"
+    )
     rs.foreach { r =>
       val label = instanceLabel(r)
       Steps.check(diagram.contains(label), s"missing '$label' in:\n$diagram")
@@ -79,7 +82,7 @@ trait LfDiagramSteps extends LfToolsWorld:
     Steps.check(es.nonEmpty, "no undelayed connection")
     es.foreach { e =>
       val (src, dst) =
-        (nodeId("port:" + asm.ports(e.src).fqn), nodeId("port:" + asm.ports(e.dst).fqn))
+        (nodeId("port:" + asm.portFqn(e.src)), nodeId("port:" + asm.portFqn(e.dst)))
       format match
         case "Graphviz" =>
           val line = diagram.linesIterator
@@ -121,7 +124,7 @@ trait LfDiagramSteps extends LfToolsWorld:
           val missing = for
             f <- Vector("Graphviz", "Mermaid")
             d = render(a, f, Diagram.Options())
-            label <- a.reactors.map(instanceLabel) ++ a.reactions.map(levelLabel)
+            label <- a.instances.map(instanceLabel) ++ a.reactions.map(levelLabel)
             if !d.contains(label)
           yield s"$f: $label"
           Prop(missing.isEmpty) :| missing.mkString("\n")

@@ -67,7 +67,7 @@ trait CentralizedSteps extends FederationSteps:
   }
 
   When("""the source sends a message for {duration} to the relay""") { (d: Duration) =>
-    val edge = asm.links.find(e => asm.federateOf(asm.ports(e.dst).owner) == 1).get.id
+    val edge = asm.links.find(e => asm.federateOf(asm.portOwner(e.dst)) == 1).get.id
     capture.deliver(0, Frame.Msg(edge, Some(at(d)), Codec[Int].encode(1)))
   }
 

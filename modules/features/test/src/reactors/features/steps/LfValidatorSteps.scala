@@ -15,13 +15,13 @@ import scala.util.Try
 
 object LfValidatorSteps:
   def levels(a: Assembly): Map[String, Int] =
-    a.reactions.map(r => r.reaction.fqn -> r.level).toMap
+    a.reactions.map(r => r.fqn -> r.level).toMap
 
   def precedence(a: Assembly): Set[(String, String)] =
-    a.precedence.map((x, y) => a.reactions(x).reaction.fqn -> a.reactions(y).reaction.fqn).toSet
+    a.precedence.map((x, y) => a.reactions(x).fqn -> a.reactions(y).fqn).toSet
 
   def edges(a: Assembly): Set[(String, String, Option[Duration])] =
-    a.edges.map(e => (a.ports(e.src).fqn, a.ports(e.dst).fqn, e.delay)).toSet
+    a.edges.map(e => (a.portFqn(e.src), a.portFqn(e.dst), e.delay)).toSet
 
   def names(s: String): Vector[String] = s.split(",").map(_.trim).filter(_.nonEmpty).toVector
 
@@ -37,8 +37,8 @@ trait LfValidatorSteps extends LfToolsWorld:
   /** Directory of the LF files of a scenario that imports. */
   private lazy val lfDir: Path = Files.createTempDirectory("lf-validator")
 
-  private def reactorNamed(fqn: String): Reactor =
-    assembled.reactors
+  private def reactorNamed(fqn: String): Instance =
+    assembled.instances
       .find(_.fqn == fqn)
       .getOrElse(throw AssertionError(s"no reactor $fqn in ${assembled.reactors.map(_.fqn)}"))
 
@@ -49,7 +49,7 @@ trait LfValidatorSteps extends LfToolsWorld:
 
   private def reactionNamed(fqn: String): ReactionInfo =
     assembled.reactions
-      .find(_.reaction.fqn == fqn)
+      .find(_.fqn == fqn)
       .getOrElse(throw AssertionError(s"no reaction $fqn in ${levels(assembled).keys}"))
 
   Given(
@@ -174,7 +174,7 @@ trait LfValidatorSteps extends LfToolsWorld:
         val text =
           s"""target Scala
              |reactor P { input in: int  output out: int  timer t(1 $u, 2 $u)
-             |  reaction(t) -> out {= out.set(1) =} deadline(3 $u) {= () =} }
+             |  reaction(t) -> out {= (s, _) => (s, out := 1) =} deadline(3 $u) {= () =} }
              |reactor Q { input in: int  reaction(in) {= () =} }
              |main reactor { p = new P()  q = new Q()  p.out -> q.in after 4 $u }
              |""".stripMargin
@@ -188,11 +188,17 @@ trait LfValidatorSteps extends LfToolsWorld:
   }
 
   Then("""the supervisor {string} supervises {string}""") { (n: String, cs: String) =>
-    Steps.equal(supervisorNamed(n).children.map(_.fqn), names(cs), s"children of $n")
+    Steps.equal(
+      supervisorNamed(n).children.map(c =>
+        assembled.instances.find(_.definition eq c).fold("?")(_.fqn)
+      ),
+      names(cs),
+      s"children of $n"
+    )
   }
 
   Then("""the supervisor {string} watches {string}""") { (n: String, ws: String) =>
-    Steps.equal(supervisorNamed(n).strategy.watched.map(_.fqn), names(ws), s"watched by $n")
+    Steps.equal(supervisorNamed(n).strategy.watched.map(assembled.fqn), names(ws), s"watched by $n")
   }
 
   Then(
@@ -223,7 +229,7 @@ trait LfValidatorSteps extends LfToolsWorld:
       val Array(k, v) = kv.split(" = ")
       k -> Steps.duration(v)
     }.toMap
-    val got = assembled.reactors.flatMap(r => r.maxwait.map(r.fqn -> _)).toMap
+    val got = assembled.instances.flatMap(r => r.placement.maxwait.map(r.fqn -> _)).toMap
     Steps.equal(got, exp, "maxwait")
   }
 
@@ -288,7 +294,7 @@ trait LfValidatorSteps extends LfToolsWorld:
             // readPorts also holds the reaction's own effects: those are not data from w.
             if (r.triggerPorts.contains(q) || r.readPorts(q)) && !r.writePorts(q)
             if r.rid != w.rid && w.level >= r.level
-          yield s"${w.reaction.fqn} L${w.level} -> ${r.reaction.fqn} L${r.level}"
+          yield s"${w.fqn} L${w.level} -> ${r.fqn} L${r.level}"
           Prop(bad.isEmpty) :| s"${bad.mkString("\n")}\n${toLf(spec)}"
     }
     PropertyCheck.run("LevelsFollowDataPath", prop, minSuccessfulTests = 300).orThrow

@@ -97,6 +97,7 @@ object LfProgram:
         Left(Vector(Diagnostic(Severity.Error, "file not found", f, ast.Pos.none)))
       else parse(Files.readString(Path.of(f)), f)
     read(file).flatMap { root =>
+      // Local accumulators of the import walk (a tool, not the model); they do not escape.
       var errors = Vector.empty[Diagnostic]
       var done = Map.empty[String, ast.Model]
       def visit(from: String, m: ast.Model): Unit =

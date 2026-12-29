@@ -21,8 +21,11 @@ import java.util.concurrent.{ConcurrentLinkedQueue, LinkedBlockingQueue}
   * sender's id, then [[Transport.framed]] frames. One thread per local node delivers frames in
   * order.
   */
-final class TcpTransport private (addresses: Map[Int, Host], local: Set[Int], connectFor: Duration)
-    extends Transport:
+private[zio] final class TcpTransport private (
+    addresses: Map[Int, Host],
+    local: Set[Int],
+    connectFor: Duration
+) extends Transport:
   Transport.checkPorts(addresses)
 
   private enum Inbound:
@@ -162,5 +165,7 @@ object TcpTransport:
       addresses: Map[Int, Host],
       local: Set[Int],
       connectFor: Duration = 30.sec
-  ): Resource[TcpTransport] =
-    Resource.acquireRelease(new TcpTransport(addresses, local, connectFor))(_.close())
+  ): Resource[Transport] =
+    Resource
+      .acquireRelease(new TcpTransport(addresses, local, connectFor))(_.close())
+      .map(t => t: Transport)

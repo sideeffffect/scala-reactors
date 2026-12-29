@@ -92,10 +92,10 @@ The test runs `HeartbeatBully()` (4 nodes, period 1 s) in fast mode for 30 s.
 
 - `Run.fast`: no reaction uses physical time. Fast mode runs 30 s of logical time at once, and the
   trace is the same each run.
-- `inMode(m) { ... }` holds the timers and reactions of a mode. `.effects(primary.reset)` is LF
-  `-> reset(Primary)`.
-- `in.presentChannels` gives the channels with a message at this tag.
-- `reaction(waitForSorry).uses(in)` reads `in` without being triggered by it. A sorry always
+- Each timer, action and reaction of a mode names it: `mode = Some(backup)`. A reaction lists
+  `primary.reset` among its effects (LF `-> reset(Primary)`) and returns `primary.reset.effect`.
+- `v.values(in).flatten` gives the messages of the channels that have one at this tag.
+- `Reaction(on = Vector(waitForSorry), uses = Vector(in))` reads `in` without being triggered by it. A sorry always
   arrives at the same tag as `waitForSorry`, so the reaction sees it.
 - Each node writes to a `log` output port, not to `println`. The test collects all `.log` writes
   from `RunResult.trace`.

@@ -4,7 +4,7 @@ reactor Foo {
   input in: Int
   output out: Int
 
-  reaction(in) -> out {= out.set(in.get) =}
+  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =}
 }
 
 reactor Parent {
@@ -16,14 +16,17 @@ reactor Parent {
 reactor Child extends Parent {
   state got: Boolean = false
 
-  reaction(startup) -> f.in {= f.in.set(42) =}
+  reaction(startup) -> f.in {= (s, _) => (s, f.reactor.in := 42) =}
 
-  reaction(f.out) {=
-    if f.out.get != 42 then throw AssertionError(s"Expected 42, got ${f.out.get}.")
-    got.set(true)
+  reaction(f.out) {= (s, v) =>
+    if v.get(f.reactor.out) != 42 then throw AssertionError(s"Expected 42, got ${v.get(f.reactor.out)}.")
+    (s.withGot(true), Effects.none)
   =}
 
-  reaction(shutdown) {= if !got.get then throw AssertionError("No output received.") =}
+  reaction(shutdown) {= (s, _) =>
+    if !s.got then throw AssertionError("No output received.")
+    (s, Effects.none)
+  =}
 }
 
 main reactor {

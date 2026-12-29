@@ -1,7 +1,7 @@
 # Skill: Deflake Real-Time Scenarios
 
 > Sources: first-hand, deflaking features 003, 007, 013, 014, 015 and 023 (2026-12-06), 016, 017
-> and 019 (2026-12-07)
+> and 019 (2026-12-07), 019 stop consensus (2026-12-29)
 > Raw: none (first-hand procedure)
 
 ## Overview
@@ -9,7 +9,16 @@
 A real-time scenario (one that runs on the physical clock) can pass alone and fail under machine
 load. Do not widen a margin first. Find which physical race decides the outcome, then remove the
 race: make the outcome follow from logical order or from a latch. Keep a margin only when the
-property is about physical time by nature; then derive it in a comment. Applied to the
+property is about physical time by nature; then derive it in a comment.
+
+Since the functional DSL (2026-12-29, D6) a latch must not be in a reaction or handler body:
+bodies are pure. Use instead (a) the virtual clock (`... under a virtual clock ...`), where a body
+cost (`BodyTime.Virtual`) fixes the order exactly; it sees maxwait wakes (since 2026-12-29,
+`Platform.wakeAfter`) but not real-time watchdogs or federates; (b) on the real clock, a large body cost plus a recorded-time oracle: the bodies write
+their physical times (`v.physicalNow - v.startTime`, `v.physicalTime - v.startTime`) to output
+ports and the step checks the order it needs, so a too-loaded machine fails with that message;
+(c) for a test thread outside the program, the driver's watch of port writes
+(`Family.startSync(main, cfg, watch)`). A latch in a test driver (outside bodies) is still fine. Applied to the
 [Allium Features](../project/allium-features.md) scenarios of
 [Deterministic Supervision](../project/deterministic-supervision.md), watchdogs and enclaves.
 
@@ -57,11 +66,11 @@ property is about physical time by nature; then derive it in a comment. Applied 
 | Scenario | Race | Fix |
 |---|---|---|
 | 013 TardyMessageIsFault (supervised) | The gate made the 50 ms message late, but the sender also sent at 0, 100, 150, 200 ms; under load those were late too (2 or 3 `Tardy` faults; 2 of 20 runs, ZIO) | Sender sends only at 50 ms; receiver waits at 100 ms on a second latch that the sender opens at (50 ms, 1) |
-| 014 a slow reaction elsewhere delays the restart | Restarts at 100 and 200 ms had 50 ms of slack; a loop lag above it fired at 150 ms (1 of 30 runs, 64 burners, Typelevel) | The reaction elsewhere blocks at 50 ms until the handler ran (latch); expiry at 150 ms on any machine |
+| 014 a slow reaction elsewhere delays the restart | Restarts at 100 and 200 ms had 50 ms of slack; a loop lag above it fired at 150 ms (1 of 30 runs, 64 burners, Typelevel) | The reaction elsewhere blocks at 50 ms until the handler ran (latch); expiry at 150 ms on any machine. Since 2026-12-29: its body costs 300 ms; the loop claims a passed expiry before it begins tag 100, so the tag holds without the handler thread |
 | 014 in real time the expiry is at the tag of fast mode | 25 ms watchdog, 10 ms kicks: 15 ms slack | Physical by nature: 200 ms watchdog, 190 ms slack, derived in a comment |
-| 015 MessageCrosses (dropped after the last tag) | Receiver had to end (140 ms) before the sender's message (250 ms): 110 ms slack | Sender holds its only message until the receiver's shutdown reaction opens a latch |
+| 015 MessageCrosses (dropped after the last tag) | Receiver had to end (140 ms) before the sender's message (250 ms): 110 ms slack | Sender holds its only message until the receiver's shutdown reaction opens a latch. Since 2026-12-29: sender body cost 500 ms, both physical times checked (400 ms slack) |
 | 014 blocked watchdog timer thread | A start whose arming (`platform.submit`) runs after its expiration fires at once, without the timer thread: 15 ms slack again (fired at 35 ms) | 200 ms watchdog, 190 ms slack |
-| 007 OutsideRequestsStop (another thread) | An outside stop ends one microstep after the loop's *current* tag; a loop lagging more than 60 ms dropped both payloads | The thread waits on a semaphore that the reaction releases before it schedules the next payload and before it stops |
+| 007 OutsideRequestsStop (another thread) | An outside stop ends one microstep after the loop's *current* tag; a loop lagging more than 60 ms dropped both payloads | The thread waits on a semaphore before it schedules the next payload and before it stops; since 2026-12-29 the driver's watch of `main.out` releases it, not the body |
 | 003 physical connection | Timeout 300 ms: a cold, loaded JVM sent after 300 ms, so the value was dropped | Timeout 5 s: without keepalive the run ends when the queue is empty, so it costs nothing |
 | 023 PhysicalLinkAfter, StpFallback (LF examples) | Arrival bound 300 ms (seen 315); STAA(0) receiver had 50 ms to pass tag 0 (got "on time") | Physical by nature: timeout 1 s (900 ms slack); busy-wait 300 ms, STP 2 s; golden hashes regenerated (`CONFORMANCE_REFERENCE_UPDATE=1 ./mill features-typelevel.test`) |
 | 013 SwitchToFallbackMode (lag oracle) | The kick lag was read in the kicking body; a real-time `wd.start()` runs in `buf.after`, after the body, so the oracle understated the lag | Lag read with `physicalNow` in a second reaction of the same timer |
@@ -75,7 +84,7 @@ Baseline: Typelevel 1 of 20 loaded runs failed, ZIO 6 of 40; all on the 016 maxw
 | 016 TagStartsAfterMaxwait, UnknownInputAssumedAbsent (maxwait 0, absent_after 60 ms, after 60 ms) | Two 45 ms hops: arrival 30 ms before the deadline; src, relay and transport lag ate it (1 to 6 tardy messages; cold JVM: all six) | Times ×5 (after and absent_after 300 ms); `msgAtTag(150 ms)` delivers 150 ms into the tag; oracle on delivery times; start delay 100 ms. The first try (225 ms per hop, latency-based) still failed in a cold ZIO JVM: delivery at 639 ms for a 600 ms deadline |
 | 016 PhysicalLinkTagsAtArrival (LF DistributedCountPhysical, centralized) | The one value (sent 20 ms, tagged at arrival) had to arrive before the 100 ms timeout; a cold loaded JVM lost it | LF's own 1 s timeout (next value at 1020 ms): 970 ms of slack |
 | 016 HorizonOnDemand, 017 NetOnDemand | "Each tick within 40 ms of its physical time" measured the receiver's own lag | No timeout; the receiver requests stop at its 100 ms tick; the idle sender never ends, so without pulls the run blocks |
-| 019 TardyMessageIsFault (guarded pipeline, 60 ms latency) | Tardiness needs the sink to be ahead of the message; a sink lagging 60 ms got every value on time | Sender holds its only value (50 ms) until the sink's 60 ms tick opens a latch; the sink waits at 100 ms for `posted`; 400 ms of slack for a 0-latency delivery |
+| 019 TardyMessageIsFault (guarded pipeline, 60 ms latency) | Tardiness needs the sink to be ahead of the message; a sink lagging 60 ms got every value on time | Sender holds its only value (50 ms) until the sink's 60 ms tick opens a latch; the sink waits at 100 ms for `posted`; 400 ms of slack for a 0-latency delivery. Since 2026-12-29: sender body cost 400 ms, both physical times checked (340 ms slack), timeout 1 s |
 
 Loaded proof: see [Log](../log.md) 2026-12-07 for the commands and counts.
 
@@ -113,6 +122,40 @@ real-time bodies. On 2026-12-07 `./mill __.test` under a load average of 50 to 1
 016 `TagStartsAfterMaxwait`, 016 DistributedCountPhysical (centralized), 019
 `TardyMessageIsFault` (ZIO) and the new 016 `HorizonOnDemand` (13a7c5f); the table above has the
 causes and fixes. `DistributedLoopedPhysicalAction` passed in the loaded full-suite run below.
+
+## Closed: 019 stop consensus in fast mode (2026-12-29)
+
+019 `UnhandledFederateFaultStopsFederation` (decentralized, fast mode, ZIO) failed with
+`final tag (100000000, 0)`: 3 of 55 isolated runs after the functional DSL migration, 1 of 100
+before (commit 57bb71e). Loop: the Cucumber CLI on the test classpath
+(`./mill show features-zio.test.runClasspath`, expand `$WORKSPACE`/`$MILL_OUT`/`$HOME`, then
+`java -cp ... io.cucumber.core.cli.Main --glue reactors.features.zio feature-file:LINE`).
+Cause: in fast mode `src` runs free to the timeout. If it is still live at (100 ms, 0) when the
+RTI's stop query comes, it answers its next tag (100 ms, 1); the RTI grants the largest answer, so
+relay and sink run to the timeout. A resigned `src` is not asked (the case the old comment
+named). Fix: the scenario runs in real time (relay fails at 30 ms, 70 ms of slack); 50 of 50
+runs passed. Doc 019 explains the fast-mode race. Review round 2 (2026-12-29): the fast-mode
+example is back with the assertion that holds in both cases (relay and sink end at one tag no
+later than the timeout), and spec 019 states that the fast-mode stop tag follows the free-running
+federates. Review round 3 (2026-12-29): root cause confirmed in reactor-c
+(`handle_stop_request_message` counteroffers `current_tag` + 1 microstep; the RTI takes the
+largest reply), so the race is upstream semantics, not an engine bug. Recorded as rule
+`StopTagFollowsSourceProgress` (spec 019) with two fast-mode scenarios that fix each case by
+platform costs (300 ms margins): src live at the timeout tag (end at (100 ms, 0)) and src ended
+before the fault (end at one tag before 100 ms, the old strict check).
+
+## Loaded loop 2026-12-29 (013, 014, 015, 019 after the maxwait wake fix)
+
+See [Log](../log.md) 2026-12-29 "deflake loop" for the command, the load and the counts. 013
+Tardy (both) and 015 MessageCrosses run under the virtual clock now (exact tags); the loop
+covered the real-clock ones: 014 restarted in time and slow reaction elsewhere, 019 real-time
+stop, the four StopTagFollowsSourceProgress examples, 019 tardy (slow guarded pipeline, 100 ms
+latency).
+
+Loop without a test file: the Cucumber CLI on `./mill show features-<family>.test.runClasspath`
+(strip the `ref:<hash>:` prefixes, expand `$WORKSPACE`, `$MILL_OUT`, `$HOME`), several
+`file:LINE:LINE` targets per JVM, one JVM per iteration (every iteration a cold JVM). A test file
+in the repo would be picked up by other agents' `./mill __.test` in a shared worktree.
 
 ## Open (2026-12-08)
 

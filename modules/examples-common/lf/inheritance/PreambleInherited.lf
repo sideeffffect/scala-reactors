@@ -12,7 +12,7 @@ reactor A {
 }
 
 reactor B extends A {
-  reaction(startup) -> out {= out.set(Foo * 21) =}
+  reaction(startup) -> out {= (s, _) => (s, out := Foo * 21) =}
 }
 
 main reactor PreambleInherited {

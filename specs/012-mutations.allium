@@ -6,7 +6,7 @@
 -- reactor-ts MutationSandbox (raw/runtimes/2026-12-06-reactor-ts-mutation-sandbox-canconnect-source.md);
 -- reactor-cpp mutations branch (raw/runtimes/2026-12-06-reactor-cpp-mutations-branch-source.md).
 -- Implementation: modules/core/src/reactors/Mutation.scala `Mutation`, `Change`; Model.scala
--- `Reactor.mutation`; Engine.scala `restructure`, `applyChanges`, `finishMutations`;
+-- `Reaction.mutation`; Engine.scala `restructure`, `applyChanges`, `finishMutations`;
 -- Assembly.scala `reassemble`; Dag.scala `Dag.update`; DynamicBank.scala `DynamicBank`.
 --
 -- Upstream: LF has mutations only in the TypeScript target (imperative sandbox) and on a

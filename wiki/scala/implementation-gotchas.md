@@ -1,6 +1,6 @@
 # Scala Implementation Gotchas
 
-> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03; features 031–032, 2026-12-06; literature-zio timing tests, 2026-12-19
+> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03; features 031–032, 2026-12-06; literature-zio timing tests, 2026-12-19; functional DSL migration of `core`, 2026-12-29
 > Raw: none (first-hand experience)
 
 ## Overview
@@ -16,7 +16,8 @@ has the symptom and the fix.
   `'{ ValName(${Expr(name)}) }`.
 - **Type name as text** (`TypeName[T]`): `TypeRepr.of[T].show(using Printer.TypeReprShortCode)`.
 - **Source text of an argument** (`SourceText.of`): `arg.asTerm.pos.sourceCode`.
-  - A context-function argument (`ReactionContext ?=> Unit`) arrives as a closure
+  - A context-function argument (`ReactionContext ?=> Unit`, the imperative body form removed
+    2026-12-29) arrives as a closure
     (`Block(List(DefDef(...)), Closure)`); take the position of the `DefDef` right-hand side, or
     the text is empty.
   - Pass the context function with its type: `SourceText.of[ReactionContext ?=> Unit](body)`.
@@ -84,6 +85,11 @@ has the symptom and the fix.
   (about 1 in 10 runs); `evalOn` to a separate thread did not help. Fix: a dedicated
   `ScheduledExecutorService` (`Engine.watchdogTimer` in
   `modules/core/src/reactors/Engine.scala`). Cost: that timer follows the real clock under `TestControl`.
+  Since 2026-12-29 only real-time watchdogs (and the federate horizon republish) use it; maxwait
+  wakes go through `Platform.wakeAfter`, which the Typelevel runtime implements with `IO.sleep`
+  (so `TestControl` sees them) and the test `VirtualClock` with a timed queue. This is safe now:
+  bodies are pure and real-time enclave loops run on their own threads (`Runtime.onOwnThreads`),
+  so no body blocks the compute worker that holds the sleep.
 - **A blocking body also strands queued fibers:** a fiber woken from another thread can land in
   the local queue of a compute worker that then runs `Thread.sleep` in a reaction body; it runs
   only after the body (a federate missed a stop grant for 500 ms, Typelevel only, 1 in 13 runs
@@ -156,8 +162,40 @@ has the symptom and the fix.
   program in `beforeAll`, plus times scaled up from the source (×4 or ×10) so the margin is at
   least 100 ms. Federations: `Run.federation` uses `startDelay = 1.sec`, as reactor-c's
   `DELAY_START`.
+- Warm up each program, not one program per suite. The warm-up is per code path: after a
+  `DeadlineTest` run, the first `PeriodicDeadline` run (3 workers, `LevelPool`) still began tag
+  (0, 0) 74 ms late on an idle machine and 247 ms late with 16 busy loops on 16 cores
+  (`literature-zio` `DeadlinesSuite`, 2026-12-29). Measure the lag with a reaction that writes
+  `v.physicalTime - v.tag.time`.
 - Do not drop the cold first run in loops that look for races: it is often the only run that
   shows them ([Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md)).
+
+## Functional DSL (2026-12-29)
+
+- The expected type does not reach a call that a method chain follows: in
+  `override def reactions = Vector(Reaction(...){ (s, v) => s.n }.named("x"))` the body's `s` is
+  `Any`. Write `Reaction[S](...)` / `Reaction.mutation[S](...)` explicitly
+  ([Migration Guide](../project/functional-dsl-migration.md)).
+- `-Wsafe-init` rejects passing `this` (or a method of `this`) to another object in a constructor:
+  a `MultiPort` whose channels point back to it needs `lazy val channels`; a constructor that
+  registers `receive` with a transport needs `(receive(_, _): @unchecked)`.
+- `type S <: Rec { val n: Int; def withN(v: Int): S }` (self reference in the bound of an abstract
+  type member) compiles under `-Werror`; an alias `type Shape[S] = Rec {...}` helps reuse.
+- Cucumber glue classes fail `-Wsafe-init` ("Could not verify that the method argument is
+  transitively initialized"): `When(...) { ... }` in the constructor passes a closure over a
+  partly built `this`. Silence exactly that message per test module (`-Wconf:msg=...:s`); every
+  module with a glue class needs it (`features-*` and `crosscheck`).
+- A hung federation run that a timeout cancels prints "RTI: federate i reports an error and has
+  exited" for each federate: `Runtime.runFederate` sends `Failed` in its `Resource` release on
+  cancel. Do not read it as the cause; check whether the federates ended at all (decentralized
+  zero-delay loop in fast mode: [Federation Implementation](../project/federation-implementation.md)).
+- A `BodyTime.Virtual` cost keyed by a wrong fqn is a silent zero: the scenario may still pass.
+  Log the hits once (`COSTHIT fqn tag`) when you add a cost, and remove the log. Federate reactions
+  have the same fqn as in the twin (`main.sender.send`); a watchdog's fqn is `owner.name`
+  (`main.w.wd`). A mutation check (set the cost to 0) shows which scenarios depend on it: of the
+  four federation ports, only one scenario failed without its cost (2026-12-29).
+- New `@obligation:rule-failure.R.n` tags fail `ObligationTagLintSuite` unless the scenario title
+  head names rule `R` ("rule A, B — ..."): see [Allium Features](../project/allium-features.md).
 
 ## See Also
 

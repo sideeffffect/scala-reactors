@@ -14,75 +14,101 @@ import java.util.Base64
   * stop at its first event at or after that time.
   */
 final class LifecycleProbe(timer: Option[(Duration, Option[Duration])], stopAt: Option[Duration])
-    extends Reactor:
-  val out: Output[String] = outputNamed[String]("out", "String")
-  reaction(startup).named("startup")(())
-  timer.foreach { (offset, period) =>
-    val t = timerNamed("t", offset, period)
-    reaction(t).named("tick") {
-      stopAt.foreach(at => if elapsedTag.time >= at.toNanos then requestStop())
+    extends Stateless:
+  val out: Output[String] = Output[String]
+  private val t: Option[Timer] = timer.map((offset, period) => Timer.named("t", offset, period))
+  override def outputs = Vector(out)
+  override def timers = t.toVector
+  override def reactions =
+    val onStartup =
+      Reaction[S](on = Vector(startup))((s, _) => (s, Effects.none)).named("startup")
+    val onTick = t.map { t =>
+      Reaction[S](on = Vector(t)) { (s, v) =>
+        (s, Effects.when(stopAt.exists(at => v.elapsedTag.time >= at.toNanos))(Effects.stop))
+      }.named("tick")
     }
-  }
-  reaction(shutdown).effects(out).named("shutdown")(out.set(s"bye $elapsedTag"))
+    val onShutdown = Reaction[S](on = Vector(shutdown), effects = Vector(out)) { (s, v) =>
+      (s, out := s"bye ${v.elapsedTag}")
+    }.named("shutdown")
+    (onStartup +: onTick.toVector) :+ onShutdown
 
 /** LF `lib/LoopedActionSender.lf`: `reaction(startup, act) -> act, out` sends a counter, then
   * schedules `act` with delay 0, or after `breakAfter` messages with `breakInterval`.
   */
 final class LoopedActionSender(breakAfter: Int, breakInterval: Duration) extends Reactor:
-  val out: Output[Int] = outputNamed[Int]("out", "Int")
-  val act: Action[Int] = actionNamed[Int]("act", false, Duration.Zero, None, Policy.Defer, "Int")
-  val sent: State[Int] = stateNamed[Int]("sent", () => 0, false, "Int", "0")
-  reaction(startup, act).effects(act, out) {
-    out.set(sent.get)
-    sent.update(_ + 1)
-    if sent.get < breakAfter then act.schedule(0)
-    else
-      sent.set(0)
-      act.schedule(0, breakInterval)
-  }
+  type S <: Rec { val sent: Int; def withSent(v: Int): S }
+  def initial: S = Rec.of[S](sent = 0)
+  val out: Output[Int] = Output[Int]
+  val act: Action[Int] = LogicalAction[Int]()
+  override def outputs = Vector(out)
+  override def actions = Vector(act)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(startup, act), effects = Vector(act, out)) { (s, _) =>
+      val sent = s.sent + 1
+      if sent < breakAfter then (s.withSent(sent), (out := s.sent) ++ act.scheduled(0))
+      else (s.withSent(0), (out := s.sent) ++ act.scheduled(0, breakInterval))
+    }
+  )
 
 /** LF test `TimeoutZero.lf`: a looped sender (10 messages per microstep burst, break 1 ms) to a
   * consumer, with timeout 0. The consumer writes what it receives to `seen` and 1 to `bye` at
   * shutdown.
   */
-final class TimeoutZeroProbe extends Reactor:
-  final class Consumer extends Reactor:
-    val in: Input[Int] = inputNamed[Int]("in", "Int")
-    val seen: Output[Int] = outputNamed[Int]("seen", "Int")
-    val bye: Output[Int] = outputNamed[Int]("bye", "Int")
-    reaction(in).effects(seen)(seen.set(in.get))
-    reaction(shutdown).effects(bye)(bye.set(1))
-  val c: Consumer = childNamed("c", Consumer())
-  val s: LoopedActionSender = childNamed("s", LoopedActionSender(10, 1.ms))
-  connect(s.out, c.in)
+final class TimeoutZeroProbe extends Stateless:
+  final class Consumer extends Stateless:
+    val in: Input[Int] = Input[Int]
+    val seen: Output[Int] = Output[Int]
+    val bye: Output[Int] = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(seen, bye)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(seen))((s, v) => (s, seen := v.get(in))),
+      Reaction[S](on = Vector(shutdown), effects = Vector(bye))((s, _) => (s, bye := 1))
+    )
+  val c = Child(Consumer())
+  val s = Child(LoopedActionSender(10, 1.ms))
+  override def children = Vector(c, s)
+  override def connections = Vector(s(_.out) ~> c(_.in))
 
 /** LF test `StopZero.lf`: a sender with `timer t(0, 1 us)` and `logical action act` sends 42,
   * schedules `act` and requests stop at (0, 0); the receiver requests stop too when 42 arrives at
   * (0, 0). The reaction to `act` writes 1 to `acted`; each shutdown reaction writes 1 to `bye`.
   */
-final class StopZeroProbe extends Reactor:
-  final class Sender extends Reactor:
-    val out: Output[Int] = outputNamed[Int]("out", "Int")
-    val acted: Output[Int] = outputNamed[Int]("acted", "Int")
-    val bye: Output[Int] = outputNamed[Int]("bye", "Int")
-    val t: Timer = timerNamed("t", Duration.Zero, Some(1.us))
-    val act: Action[Int] =
-      actionNamed[Int]("act", false, Duration.Zero, None, Policy.Defer, "Int")
-    reaction(t).effects(out, act) {
-      out.set(42)
-      act.schedule(0)
-      if elapsedTag == Tag(0, 0) then requestStop()
-    }
-    reaction(act).effects(acted)(acted.set(1))
-    reaction(shutdown).effects(bye)(bye.set(1))
-  final class Receiver extends Reactor:
-    val in: Input[Int] = inputNamed[Int]("in", "Int")
-    val bye: Output[Int] = outputNamed[Int]("bye", "Int")
-    reaction(in)(if elapsedTag == Tag(0, 0) then requestStop())
-    reaction(shutdown).effects(bye)(bye.set(1))
-  val s: Sender = childNamed("s", Sender())
-  val r: Receiver = childNamed("r", Receiver())
-  connect(s.out, r.in)
+final class StopZeroProbe extends Stateless:
+  final class Sender extends Stateless:
+    val out: Output[Int] = Output[Int]
+    val acted: Output[Int] = Output[Int]
+    val bye: Output[Int] = Output[Int]
+    val t: Timer = Timer(Duration.Zero, 1.us)
+    val act: Action[Int] = LogicalAction[Int]()
+    override def outputs = Vector(out, acted, bye)
+    override def timers = Vector(t)
+    override def actions = Vector(act)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out, act)) { (s, v) =>
+        (
+          s,
+          (out := 42) ++ act.scheduled(0) ++ Effects.when(v.elapsedTag == Tag(0, 0))(Effects.stop)
+        )
+      },
+      Reaction[S](on = Vector(act), effects = Vector(acted))((s, _) => (s, acted := 1)),
+      Reaction[S](on = Vector(shutdown), effects = Vector(bye))((s, _) => (s, bye := 1))
+    )
+  final class Receiver extends Stateless:
+    val in: Input[Int] = Input[Int]
+    val bye: Output[Int] = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(bye)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in))((s, v) =>
+        (s, Effects.when(v.elapsedTag == Tag(0, 0))(Effects.stop))
+      ),
+      Reaction[S](on = Vector(shutdown), effects = Vector(bye))((s, _) => (s, bye := 1))
+    )
+  val s = Child(Sender())
+  val r = Child(Receiver())
+  override def children = Vector(s, r)
+  override def connections = Vector(s(_.out) ~> r(_.in))
 
 object LifecycleSteps:
 

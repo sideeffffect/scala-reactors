@@ -229,8 +229,8 @@ mentions ...`.
   `0 scenarios`.
 - `ZIO`: `Resource.use` returning `RunResult` needs `given Unscoped[RunResult]` from package
   `reactors.zio`; outside that package `import reactors.zio.given`.
-- Reactors built from step data cannot use `timer(...)` etc. (names come from `val`s through
-  `ValName`): use `timerNamed`, `inputNamed`, `actionNamed`.
+- Reactors built from step data cannot use `Timer(...)` etc. (names come from `val`s through
+  `ValName`): use `Timer.named`, `Input.named`, `Action.named`, `Child.named`.
 - Obligation ids embed `requires` indexes (`rule-failure.TimerFires.2`): reordering `requires`
   renumbers them; the gate then reports unknown markers.
 - A scenario may carry up to 3 `@obligation:` tags when one run proves each of them (the tag
@@ -242,7 +242,8 @@ mentions ...`.
 - Physical-time scenarios use `Family.runVirtual` (virtual clock: Typelevel `TestControl`, ZIO
   `VirtualClock` over the shared engine) and the steps of `VirtualClockSteps`
   ("the program runs under a virtual clock in real time with ... timeout ...", outside script).
-- The virtual clock cannot make a reaction take time: a body's `Thread.sleep` does not move it.
+- The virtual clock cannot make a reaction take time: a body's `Thread.sleep` did not move it.
+  Since 2026-12-29 bodies are pure; body time is a platform cost (`BodyTime.Virtual(cost)`).
   To force a physical-time outcome in real time, gate it on the other side's progress. The
   `TardyMessageIsFault` scenario (013, `SupervisionSteps.GatedTardyHost`) makes the sender enclave
   wait on a `CountDownLatch` at 50 ms that the receiver enclave opens when `maxwait` lets it begin

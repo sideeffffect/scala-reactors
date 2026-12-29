@@ -74,16 +74,18 @@ Feature: Watchdogs
 
   @obligation:rule-failure.WatchdogExpires.1
   Scenario: rule WatchdogExpires — in real time a watchdog restarted in time never expires
-    # Physical by nature: each restart must take effect less than 300 - 20 = 280 ms late.
-    Given a watcher that restarts a 300 ms watchdog every 20 ms for 100 ticks
-    When the watchdog program runs in real time with timeout 400 ms
+    # Physical by nature: each restart must take effect less than 1000 - 20 = 980 ms late (a 300 ms
+    # watchdog left 280 ms: a loaded cold JVM fired it at 320 ms, 1 of 50 loop runs, 2026-12-29).
+    Given a watcher that restarts a 1000 ms watchdog every 20 ms for 100 ticks
+    When the watchdog program runs in real time with timeout 1100 ms
     Then the watchdog never fires
 
   @obligation:invariant.ExpiryAtLogicalExpiration
   Scenario: invariant ExpiryAtLogicalExpiration — a slow reaction elsewhere delays the restart; the expiry tag is logical
-    # The reaction elsewhere waits for the handler, so the restart at 100 ms is late on any machine
-    # (a 400 ms sleep at 250 ms needed timely restarts at 100 and 200 ms: 50 ms of slack).
-    Given a watcher that restarts a 150 ms watchdog every 100 ms, and a reaction elsewhere that blocks at 50 ms until the watchdog handler has run
+    # The body of the reaction elsewhere takes 300 ms (a cost of the platform), so the restart at
+    # 100 ms comes after the expiration at 150 ms on any machine; the loop claims a passed expiry
+    # before it begins a later tag (a 400 ms sleep at 250 ms needed timely restarts: 50 ms of slack).
+    Given a watcher that restarts a 150 ms watchdog every 100 ms, and a reaction elsewhere whose body at 50 ms takes 300 ms
     When the watchdog program runs in real time with timeout 400 ms
     Then the nested watcher first fires at 150 ms, after 1 or 2 handler runs
 

@@ -9,9 +9,7 @@ target Scala {
 reactor Actor(id: Int = 0) {
   output out: Int
 
-  reaction(startup) -> out {=
-    out.set(id)
-  =}
+  reaction(startup) -> out {= (s, _) => (s, out := id) =}
 }
 
 reactor Counter(n: Int = 10) {
@@ -20,12 +18,10 @@ reactor Counter(n: Int = 10) {
   state count: Int = 0
   state sum: Int = 0
 
-  reaction(in) -> total {=
-    count.update(_ + 1)
-    sum.update(_ + in.get)
-    if count.get == n then
-      total.set(sum.get)
-      requestStop()
+  reaction(in) -> total {= (s, v) =>
+    val count = s.count + 1
+    val sum = s.sum + v.get(in)
+    (s.withCount(count).withSum(sum), Effects.when(count == n)((total := sum) ++ Effects.stop))
   =}
 }
 
@@ -35,16 +31,18 @@ main reactor ActorCreation(n: Int = 10) {
   state made: Int = 0
   state current: {= Option[Actor] =} = {= None =}
 
-  mutation(t) {= v =>
-    val i = v(made)
-    val drop = v(current).fold(Mutation.unit)(a => Mutation.disconnect(a.out, sink.in) *> Mutation.delete(a))
-    if i >= n then drop *> Mutation.effects(current := None)
+  mutation(t) {= (s, _) =>
+    val i = s.made
+    val drop = s.current.fold(Mutation.unit)(a =>
+      Mutation.disconnect(a.out, sink.reactor.in) *> Mutation.delete(a)
+    )
+    if i >= n then (s.withCurrent(None), drop)
     else
-      for
+      val m = for
         _ <- drop
         a <- Mutation.create(s"a$i", Actor(i))
-        _ <- Mutation.connect(a.out, sink.in)
-        _ <- Mutation.effects((made := i + 1) ++ (current := Some(a)))
-      yield ()
+        _ <- Mutation.connect(a.out, sink.reactor.in)
+      yield a
+      (s.withMade(i + 1).withCurrent(Some(m.value)), m)
   =}
 }

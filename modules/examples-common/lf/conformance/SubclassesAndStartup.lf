@@ -4,20 +4,27 @@ target Scala
 reactor Super {
   state count: Int = 0
 
-  reaction(startup) {= count.set(count.get + 1) =}
+  reaction(startup) {= (s, _) => (s.withCount(s.count + 1), Effects.none) =}
 
-  reaction(shutdown) {= if count.get == 0 then throw AssertionError("No startup reaction was invoked!") =}
+  reaction(shutdown) {= (s, _) =>
+    if s.count == 0 then throw AssertionError("No startup reaction was invoked!")
+    (s, Effects.none)
+  =}
 }
 
 reactor SubA(label: String = "SubA") extends Super {
-  reaction(startup) {=
-    if count.get == 0 then throw AssertionError(s"$label: base class startup reaction was not invoked!")
+  reaction(startup) {= (s, _) =>
+    if s.count == 0 then
+      throw AssertionError(s"$label: base class startup reaction was not invoked!")
+    (s, Effects.none)
   =}
 }
 
 reactor SubB(label: String = "SubB") extends Super {
-  reaction(startup) {=
-    if count.get == 0 then throw AssertionError(s"$label: base class startup reaction was not invoked!")
+  reaction(startup) {= (s, _) =>
+    if s.count == 0 then
+      throw AssertionError(s"$label: base class startup reaction was not invoked!")
+    (s, Effects.none)
   =}
 }
 

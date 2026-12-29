@@ -1,20 +1,22 @@
 // Feature 030: a deadline of a base-class reaction holds in the subclass. The base's first
-// reaction takes 5 ms of real time, so its second reaction starts at least 5 ms late: with a 1 ms
-// deadline the handler runs, with a 10 s deadline the body runs. Real time (not fast).
+// reaction takes 5 ms (`@wcet`: an execution time the platform waits after the pure body), so its
+// second reaction starts at least 5 ms late: with a 1 ms deadline the handler runs, with a 10 s
+// deadline the body runs. Real time (not fast).
 target Scala
 
 reactor Base(budget: time = 1 ms) {
   output out: String
 
-  reaction(startup) {= Thread.sleep(5) =}
+  @wcet(5 ms)
+  reaction(startup) {= (s, _) => (s, Effects.none) =}
 
-  reaction(startup) -> out {= out.set("on time") =} deadline(budget) {= out.set("late") =}
+  reaction(startup) -> out {= (s, _) => (s, out := "on time") =} deadline(budget) {= (s, _) => (s, out := "late") =}
 }
 
 reactor Sub extends Base {
   output seen: Int
 
-  reaction(startup) -> seen {= seen.set(1) =}
+  reaction(startup) -> seen {= (s, _) => (s, seen := 1) =}
 }
 
 main reactor InheritedDeadline {

@@ -27,7 +27,8 @@ object Versions:
 trait Common extends ScalaModule with ScalafmtModule:
   override def moduleDir = BuildCtx.workspaceRoot / "modules" / moduleSegments.parts.last
   def scalaVersion = Versions.scala
-  def scalacOptions = Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Werror")
+  def scalacOptions =
+    Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Wsafe-init", "-Werror")
   def repositories = super.repositories() ++ Seq(
     "https://central.sonatype.com/repository/maven-snapshots/"
   )
@@ -179,6 +180,11 @@ trait FeaturesModule extends Common:
   def familyTestDeps: Seq[Dep] = Seq.empty
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(features.test, family(), family().lfs())
+    // Cucumber's DSL registers step closures in the constructor, so the glue class leaks a partly
+    // initialized `this` by design; `-Wsafe-init` cannot accept that.
+    override def scalacOptions = super.scalacOptions() ++ Seq(
+      "-Wconf:msg=Could not verify that the method argument is transitively initialized:s"
+    )
     override def mvnDeps = super.mvnDeps() ++ familyTestDeps
     def forkEnv = Task {
       super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
@@ -199,7 +205,11 @@ object `features-zio` extends FeaturesModule:
 object crosscheck extends Common:
   object test extends CommonTests:
     def moduleDeps = super.moduleDeps ++ Seq(`features-typelevel`.test, `features-zio`.test)
-    def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
+    // `-Wconf`: the Cucumber glue leaks a partly initialized `this`, as in `FeaturesModule.test`.
+    def scalacOptions = super.scalacOptions() ++ Seq(
+      "-experimental",
+      "-Wconf:msg=Could not verify that the method argument is transitively initialized:s"
+    )
     def forkEnv = Task {
       super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
     }

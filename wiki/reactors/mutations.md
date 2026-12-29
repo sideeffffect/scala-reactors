@@ -20,20 +20,25 @@ Code: `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`),
 
 ```scala
 final class Spawner extends Reactor:
-  val t = timer(Duration.Zero, 10.ms)
-  val n = state(0)
-  val sink = child(Sink())
-  mutation(t) { v =>
-    for
-      w <- Mutation.create(s"w${v(n)}", Worker(v(n)))   // typed handle: the Worker itself
-      _ <- Mutation.connect(w.out, sink.in)
-      _ <- Mutation.effects(n := v(n) + 1)              // ordinary effects
-    yield ()
-  }
+  type S <: Rec { val n: Int; def withN(n: Int): S }
+  def initial: S = Rec.of[S](n = 0)
+  val t = Timer(Duration.Zero, 10.ms)
+  val sink = Child(Sink())
+  override def timers = Vector(t)
+  override def children = Vector(sink)
+  override def reactions = Vector(
+    Reaction.mutation[S](on = Vector(t)) { (s, _) =>
+      val m = for
+        w <- Mutation.create(s"w${s.n}", Worker(s.n))  // typed handle: the Worker itself
+        _ <- Mutation.connect(w.out, sink(_.in))
+      yield ()
+      (s.withN(s.n + 1), m)                           // the new state, then the changes
+    }
+  )
 ```
 
-- `mutation(triggers*)` has the same `uses`, `effects` and `named` as `reaction`. The body is
-  `View => Mutation[Any]`: pure, like `reaction(...).pure`.
+- `Reaction.mutation[S](on, uses, effects, label, mode)` has the same parameters as `Reaction`
+  (`Model.scala`). The body is `(S, View) => (S, Mutation[Any])`: pure, like every reaction body.
 - `Mutation[A](value, changes, effects)` is a writer monad. `create(name, r)` returns `r`, so a
   created reactor is its own typed handle (no `getReactor` lookup as in reactor-ts). Other
   constructors: `delete`, `connect` (also `after`, `connectPhysical`), `disconnect`, `effects`,
@@ -175,15 +180,16 @@ Code: `modules/core/src/reactors/DynamicBank.scala` (`DynamicBank`, `Responder`,
 
 ## LF syntax and examples
 
-- `mutation(triggers) -> effects {= v => ... =}` in a `target Scala` file. The code is a
-  `View => Mutation[?]` lambda, like a `@pure` body.
+- `mutation(triggers) -> effects {= (s, v) => ... =}` in a `target Scala` file. The code is a
+  `(S, View) => (S, Mutation[?])` lambda, like a reaction body; created reactors are kept in the
+  state from `m.value`.
 - `modules/examples-common/lf/Sieve.lf` (Savina Sieve) and `ActorCreation.lf` (Savina
   fork-join create: one actor per tick that answers at startup and is deleted at the next tick).
   Feature 027 (`features/027-examples/`) checks their outputs and the Scala → LF round trip;
   feature 028 checks that both runtimes give the reference trace.
-- **Gotcha (round trip):** start a multi-line lambda on the `{=` line (`{= v =>`). The exporter
-  takes the code from `SourceText`, which drops the relative indentation of the body when `v =>`
-  is on its own line. `Code.normalize` then sees a different text.
+- **Gotcha (round trip):** start a multi-line lambda on the `{=` line (`{= (s, v) =>`). The
+  exporter takes the code from `SourceText`, which drops the relative indentation of the body
+  when `(s, v) =>` is on its own line. `Code.normalize` then sees a different text.
 - **Gotcha (name clash):** a top-level `reactors.Gather` in `core` silently replaced a test class
   of the same name in package `reactors` (`StructureSuite`). It compiled, but two tests got empty
   output. Helper reactors of library combinators now live in the companion

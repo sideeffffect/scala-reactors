@@ -81,7 +81,7 @@ The test sends Go, waits 200 ms, sends Stop, waits 200 ms, and stops. It collect
 ## Why it is implemented this way
 
 - The command is an `enum Command` (`Go`, `Stop`). The source uses an `int` (1 or 0).
-- `trainDoorMain` reads stdin on the driver thread of `Run.interactive` and calls `run.schedule`. No thread in a startup reaction is necessary.
+- `trainDoorMain` reads stdin on the driver thread of `Run.interactive` and calls `run.schedule`. No physical source is necessary.
 - `Run.interactive` runs in real time with `keepalive`. A command can come at any time, and deadlines need physical time.
 - Door and train write to `log` output ports, also from the deadline handlers. The test reads the trace, so it sees a missed deadline as a different message.
 - The test checks the gap between tags, not physical times. The gap is exact: 51 ms.

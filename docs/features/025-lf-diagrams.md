@@ -16,9 +16,9 @@ reactions. Each reaction shows its level. Arrows show connections, triggers and 
 
 ```lf
 target Scala
-reactor Src { output out: int  timer t(0, 10 ms)  reaction(t) -> out {= out.set(1) =} }
-reactor Echo { input in: int  output out: int  reaction(in) -> out {= out.set(in.get) =} }
-reactor Dst { input in: int  reaction(in) {= () =} }
+reactor Src { output out: int  timer t(0, 10 ms)  reaction(t) -> out {= (s, _) => (s, out := 1) =} }
+reactor Echo { input in: int  output out: int  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =} }
+reactor Dst { input in: int  reaction(in) {= (s, _) => (s, Effects.none) =} }
 main reactor {
   s = new Src()
   e = new[2] Echo()

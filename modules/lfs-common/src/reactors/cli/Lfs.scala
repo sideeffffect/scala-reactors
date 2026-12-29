@@ -148,7 +148,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
   private def levels(rest: List[String]): Outcome = assembled(rest) { asm =>
     val lines = asm.reactions.map { ri =>
       val dl = ri.inferredDeadline.fold("")(d => s" deadline ${d.show}")
-      s"L${ri.level} ${ri.reaction.fqn}$dl"
+      s"L${ri.level} ${ri.fqn}$dl"
     }
     Outcome(0, lines.mkString("", "\n", "\n"), "")
   }
@@ -291,6 +291,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
     */
   def instantiate(name: String): Either[String, (Reactor, Option[RunConfig])] =
     def obj(n: String): Option[Any] =
+      // `null`: the receiver of a static field in Java reflection.
       try Some(Class.forName(n + "$").getField("MODULE$").get(null))
       catch case _: ReflectiveOperationException => None
     obj(name).filter(_.getClass.getMethods.exists(_.getName == "program")) match

@@ -21,75 +21,101 @@ final class LogicalProbe(
     tick: Option[(Duration, Int)],
     echo: Option[(Duration, Int)]
 ) extends Reactor:
-  val a: Action[Int] = actionNamed[Int]("a", false, minDelay, spacing, policy, "Int")
-  val out: Output[Int] = outputNamed[Int]("out", "Int")
-  reaction(startup).effects(a)(extras.zipWithIndex.foreach((e, i) => a.schedule(i, e)))
-  tick.foreach { (period, count) =>
-    val t = timerNamed("tick", Duration.Zero, Some(period))
-    val n = stateNamed[Int]("n", () => 0, false, "Int", "0")
-    reaction(t).effects(a) {
-      if n.get < count then a.schedule(n.get)
-      n.update(_ + 1)
+  type S <: Rec { val n: Int; def withN(v: Int): S }
+  def initial: S = Rec.of[S](n = 0)
+  val a: Action[Int] = LogicalAction[Int](minDelay, spacing, policy)
+  val out: Output[Int] = Output[Int]
+  private val ticker: Option[(Timer, Int)] =
+    tick.map((period, count) => Timer.named("tick", Duration.Zero, Some(period)) -> count)
+  override def actions = Vector(a)
+  override def outputs = Vector(out)
+  override def timers = ticker.map(_._1).toVector
+  override def reactions =
+    val onStartup = Reaction[S](on = Vector(startup), effects = Vector(a))((s, _) =>
+      (s, Effects.all(extras.zipWithIndex.map((e, i) => a.scheduled(i, e))))
+    )
+    val onTick = ticker.map { (t, count) =>
+      Reaction[S](on = Vector(t), effects = Vector(a))((s, _) =>
+        (s.withN(s.n + 1), Effects.when(s.n < count)(a.scheduled(s.n)))
+      )
     }
-  }
-  reaction(a).effects(a, out) {
-    out.set(a.get)
-    echo.foreach((d, n) => if a.get + 1 < n then a.schedule(a.get + 1, d))
-  }
+    val onA = Reaction[S](on = Vector(a), effects = Vector(a, out)) { (s, v) =>
+      val x = v.get(a)
+      val again = echo.fold(Effects.none)((d, n) => Effects.when(x + 1 < n)(a.scheduled(x + 1, d)))
+      (s, (out := x) ++ again)
+    }
+    (onStartup +: onTick.toVector) :+ onA
 
 /** LF `reaction(startup, a) -> a, out`: counts its runs and schedules `a` with delay 0 until it ran
   * `n` times.
   */
 final class ZeroDelayLoop(n: Int) extends Reactor:
-  val out: Output[Int] = outputNamed[Int]("out", "Int")
-  val a: Action[Int] = actionNamed[Int]("a", false, Duration.Zero, None, Policy.Defer, "Int")
-  val count: State[Int] = stateNamed[Int]("count", () => 0, false, "Int", "0")
-  reaction(startup, a).effects(a, out) {
-    count.update(_ + 1)
-    out.set(count.get)
-    if count.get < n then a.schedule(count.get)
-  }
+  type S <: Rec { val count: Int; def withCount(v: Int): S }
+  def initial: S = Rec.of[S](count = 0)
+  val out: Output[Int] = Output[Int]
+  val a: Action[Int] = LogicalAction[Int]()
+  override def outputs = Vector(out)
+  override def actions = Vector(a)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(startup, a), effects = Vector(a, out)) { (s, _) =>
+      val c = s.count + 1
+      (s.withCount(c), (out := c) ++ Effects.when(c < n)(a.scheduled(c)))
+    }
+  )
 
 /** `logical action a(0, 0, "defer")` and `logical action b`. Startup schedules `a`; the reaction to
   * `a` writes the payload to `out` and, at its first event, schedules `b`; the reaction to `b`
   * schedules `b` again until it ran `hops` times, then `a` with payload 1. All delays are 0.
   */
 final class DeferBehindProbe(hops: Int) extends Reactor:
-  val a: Action[Int] =
-    actionNamed[Int]("a", false, Duration.Zero, Some(Duration.Zero), Policy.Defer, "Int")
-  val b: Action[Int] = actionNamed[Int]("b", false, Duration.Zero, None, Policy.Defer, "Int")
-  val n: State[Int] = stateNamed[Int]("n", () => 0, false, "Int", "0")
-  val out: Output[Int] = outputNamed[Int]("out", "Int")
-  reaction(startup).effects(a)(a.schedule(0))
-  reaction(a).effects(b, out) {
-    out.set(a.get)
-    if a.get == 0 then b.schedule(0)
-  }
-  reaction(b).effects(a, b) {
-    n.update(_ + 1)
-    if n.get < hops then b.schedule(0) else a.schedule(1)
-  }
+  type S <: Rec { val n: Int; def withN(v: Int): S }
+  def initial: S = Rec.of[S](n = 0)
+  val a: Action[Int] = LogicalAction[Int](minSpacing = Some(Duration.Zero))
+  val b: Action[Int] = LogicalAction[Int]()
+  val out: Output[Int] = Output[Int]
+  override def actions = Vector(a, b)
+  override def outputs = Vector(out)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(startup), effects = Vector(a))((s, _) => (s, a.scheduled(0))),
+    Reaction[S](on = Vector(a), effects = Vector(b, out)) { (s, v) =>
+      val x = v.get(a)
+      (s, (out := x) ++ Effects.when(x == 0)(b.scheduled(0)))
+    },
+    Reaction[S](on = Vector(b), effects = Vector(a, b)) { (s, _) =>
+      val n = s.n + 1
+      (s.withN(n), if n < hops then b.scheduled(0) else a.scheduled(1))
+    }
+  )
 
 /** Port of LF `C/ActionIsPresent.lf`: `reaction(startup, a) -> a`. If `a` is absent it schedules
   * `a` with offset 1 ns; it writes `"absent at <tag>"` or `"present at <tag>"`.
   */
-final class ActionPresenceProbe extends Reactor:
-  val a: Action[Int] = actionNamed[Int]("a", false, Duration.Zero, None, Policy.Defer, "Int")
-  val out: Output[String] = outputNamed[String]("out", "String")
-  reaction(startup, a).effects(a, out) {
-    if a.isPresent then out.set(s"present at $elapsedTag")
-    else
-      out.set(s"absent at $elapsedTag")
-      a.schedule(0, Duration.nanos(1))
-  }
+final class ActionPresenceProbe extends Stateless:
+  val a: Action[Int] = LogicalAction[Int]()
+  val out: Output[String] = Output[String]
+  override def actions = Vector(a)
+  override def outputs = Vector(out)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(startup, a), effects = Vector(a, out)) { (s, v) =>
+      if v.present(a) then (s, out := s"present at ${v.elapsedTag}")
+      else (s, (out := s"absent at ${v.elapsedTag}") ++ a.scheduled(0, Duration.nanos(1)))
+    }
+  )
 
 /** A logical action with a `String` payload; the reaction to it writes what it reads. */
-final class PayloadProbe(payload: String, extra: Duration) extends Reactor:
-  val a: Action[String] =
-    actionNamed[String]("a", false, Duration.Zero, None, Policy.Defer, "String")
-  val out: Output[String] = outputNamed[String]("out", "String")
-  reaction(startup).effects(a)(a.schedule(payload, extra))
-  reaction(a).effects(out)(out.set(s"read ${a.get} at ${elapsedTag}"))
+final class PayloadProbe(payload: String, extra: Duration) extends Stateless:
+  val a: Action[String] = LogicalAction[String]()
+  val out: Output[String] = Output[String]
+  override def actions = Vector(a)
+  override def outputs = Vector(out)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(startup), effects = Vector(a))((s, _) =>
+      (s, a.scheduled(payload, extra))
+    ),
+    Reaction[S](on = Vector(a), effects = Vector(out))((s, v) =>
+      (s, out := s"read ${v.get(a)} at ${v.elapsedTag}")
+    )
+  )
 
 object LogicalActionSteps:
   private val Event = """(\d+)@\((\d+ \w+), (\d+)\)""".r

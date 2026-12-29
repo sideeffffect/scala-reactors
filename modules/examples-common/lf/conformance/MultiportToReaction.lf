@@ -8,10 +8,8 @@ reactor Source(width: Int = 1) {
   state s: Int = 0
   output[width] out: Int
 
-  reaction(t) -> out {=
-    for i <- 0 until out.width do
-      out(i).set(s.get)
-      s.set(s.get + 1)
+  reaction(t) -> out {= (s, _) =>
+    (s.withS(s.s + out.width), Effects.all((0 until out.width).map(i => out(i) := s.s + i)))
   =}
 }
 
@@ -19,13 +17,14 @@ main reactor MultiportToReaction {
   state s: Int = 6
   b = new Source(width = 4)
 
-  reaction(b.out) {=
-    val sum = (0 until b.out.width).flatMap(i => if b.out(i).isPresent then Some(b.out(i).get) else None).sum
-    if sum != s.get then throw AssertionError(s"Expected ${s.get}, got $sum.")
-    s.set(s.get + 16)
+  reaction(b.out) {= (s, v) =>
+    val sum = (0 until b.reactor.out.width).flatMap(i => v(b.reactor.out(i))).sum
+    if sum != s.s then throw AssertionError(s"Expected ${s.s}, got $sum.")
+    (s.withS(s.s + 16), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if s.get <= 6 then throw AssertionError("No input received!")
+  reaction(shutdown) {= (s, _) =>
+    if s.s <= 6 then throw AssertionError("No input received!")
+    (s, Effects.none)
   =}
 }

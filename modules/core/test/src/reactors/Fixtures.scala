@@ -2,39 +2,64 @@ package reactors
 
 // Small reactors shared by the tests.
 
-final class Counter(period: Duration = 1.sec) extends Reactor:
-  val out = output[Int]
-  val t = timer(Duration.Zero, period)
-  val count = state(0)
-  reaction(t).effects(out) {
-    count.update(_ + 1)
-    out.set(count.get)
-  }
+/** State shapes of the test reactors. */
+object Shapes:
+  type Count[S] = Rec { val count: Int; def withCount(v: Int): S }
+  type N[S] = Rec { val n: Int; def withN(v: Int): S }
+  type Made[S] = Rec { val made: Boolean; def withMade(v: Boolean): S }
 
-final class Doubler extends Reactor:
-  val in = input[Int]
-  val out = output[Int]
-  reaction(in).effects(out)(out.set(in.get * 2))
+final class Counter(period: Duration = 1.sec) extends Reactor:
+  type S <: Shapes.Count[S]
+  def initial: S = Rec.of[S](count = 0)
+  val out = Output[Int]
+  val t = Timer(Duration.Zero, period)
+  override def outputs = Vector(out)
+  override def timers = Vector(t)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(t), effects = Vector(out)) { (s, _) =>
+      (s.withCount(s.count + 1), out := s.count + 1)
+    }
+  )
+
+final class Doubler extends Stateless:
+  val in = Input[Int]
+  val out = Output[Int]
+  override def inputs = Vector(in)
+  override def outputs = Vector(out)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in) * 2))
+  )
 
 final class Sink extends Reactor:
-  val in = input[Int]
-  val seen = state(Vector.empty[(Tag, Int)])
-  reaction(in)(seen.update(_ :+ (elapsedTag, in.get)))
+  type S <: Rec { val seen: Vector[(Tag, Int)]; def withSeen(v: Vector[(Tag, Int)]): S }
+  def initial: S = Rec.of[S](seen = Vector.empty[(Tag, Int)])
+  val in = Input[Int]
+  override def inputs = Vector(in)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(in)) { (s, v) =>
+      (s.withSeen(s.seen :+ (v.elapsedTag, v.get(in))), Effects.none)
+    }
+  )
 
-final class Pipeline(delay: Option[Duration]) extends Reactor:
-  val c = child(Counter())
-  val d = child(Doubler())
-  val s = child(Sink())
-  delay match
-    case Some(x) => connect(c.out, d.in, x)
-    case None    => connect(c.out, d.in)
-  connect(d.out, s.in)
+final class Pipeline(delay: Option[Duration]) extends Stateless:
+  val c = Child(Counter())
+  val d = Child(Doubler())
+  val s = Child(Sink())
+  override def children = Vector(c, d, s)
+  override def connections =
+    val first = c(_.out) ~> d(_.in)
+    Vector(delay.fold(first)(first.after), d(_.out) ~> s(_.in))
 
-/** Doubles with a pure reaction and counts inputs in pure state. */
+/** Doubles and counts inputs in its state. */
 final class PureDoubler extends Reactor:
-  val in = input[Int]
-  val out = output[Int]
-  val n = state(0)
-  reaction(in).effects(out).pure { v =>
-    v(in).fold(Effects.none)(x => (out := x * 2) ++ (n := v(n) + 1))
-  }
+  type S <: Shapes.N[S]
+  def initial: S = Rec.of[S](n = 0)
+  val in = Input[Int]
+  val out = Output[Int]
+  override def inputs = Vector(in)
+  override def outputs = Vector(out)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>
+      v(in).fold((s, Effects.none))(x => (s.withN(s.n + 1), out := x * 2))
+    }
+  )

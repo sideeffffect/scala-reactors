@@ -7,33 +7,41 @@ import reactors.*
  * reactions. */
 
 /** Adds 1 to its input. */
-final class A extends Reactor:
-  val x = input[Int]
-  val y = output[Int]
-  reaction(x).effects(y)(y.set(x.get + 1))
+final class A extends Stateless:
+  val x = Input[Int]
+  val y = Output[Int]
+
+  override def inputs = Vector(x)
+  override def outputs = Vector(y)
+  override def reactions = Vector(
+    Reaction(on = Vector(x), effects = Vector(y))((s, v) => (s, y := v.get(x) + 1))
+  )
 
 /** Reports its input and sends 1 at startup. `startupFirst` decides the order of its two reactions,
   * and so whether the cycle through [[A]] is a causality loop.
   */
-final class B(startupFirst: Boolean) extends Reactor:
-  val x = input[Int]
-  val y = output[Int]
-  val log = output[Int]
-  private def onStartup() = reaction(startup).effects(y)(y.set(1))
-  private def onInput() = reaction(x).effects(log)(log.set(x.get))
-  if startupFirst then
-    onStartup()
-    onInput()
-  else
-    onInput()
-    onStartup()
+final class B(startupFirst: Boolean) extends Stateless:
+  val x = Input[Int]
+  val y = Output[Int]
+  val log = Output[Int]
+
+  override def inputs = Vector(x)
+  override def outputs = Vector(y, log)
+  override def reactions =
+    val onStartup = Reaction[S](on = Vector(startup), effects = Vector(y))((s, _) => (s, y := 1))
+    val onInput =
+      Reaction[S](on = Vector(x), effects = Vector(log))((s, v) => (s, log := v.get(x)))
+    if startupFirst then Vector(onStartup, onInput) else Vector(onInput, onStartup)
 
 /** `a.y -> b.x` (with `delay`, if given) and `b.y -> a.x`. */
-final class Cycle(startupFirst: Boolean, delay: Option[Duration]) extends Reactor:
-  val a = child(A())
-  val b = child(B(startupFirst))
-  delay.fold(connect(a.y, b.x))(d => connect(a.y, b.x, after = d))
-  connect(b.y, a.x)
+final class Cycle(startupFirst: Boolean, delay: Option[Duration]) extends Stateless:
+  val a = Child(A())
+  val b = Child(B(startupFirst))
+
+  override def children = Vector(a, b)
+  override def connections =
+    val ab = a(_.y) ~> b(_.x)
+    Vector(delay.fold(ab)(ab.after), b(_.y) ~> a(_.x))
 
 /** The handbook's first program: rejected, there is no order that satisfies every precedence. */
 def loop: Cycle = Cycle(startupFirst = false, delay = None)

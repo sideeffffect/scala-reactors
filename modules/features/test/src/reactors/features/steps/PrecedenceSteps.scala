@@ -13,187 +13,234 @@ import scala.util.Try
 /** Reactors and properties of `features/004-precedence-and-levels`. */
 object PrecedenceSteps:
 
-  final class ThreeOnStartup extends Reactor:
-    reaction(startup)(())
-    reaction(startup)(())
-    reaction(startup)(())
+  private def idle[S](t: TriggerRef, mode: Option[Mode[?]] = None): Reaction[S] =
+    Reaction[S](on = Vector(t), mode = mode)((s, _) => (s, Effects.none))
 
-  final class OneOnStartup extends Reactor:
-    reaction(startup)(())
+  final class ThreeOnStartup extends Stateless:
+    override def reactions = Vector(idle[S](startup), idle[S](startup), idle[S](startup))
 
-  final class Unconnected extends Reactor:
-    val a = child(OneOnStartup())
-    val b = child(OneOnStartup())
+  final class OneOnStartup extends Stateless:
+    override def reactions = Vector(idle[S](startup))
 
-  final class Writer extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(1))
+  final class Unconnected extends Stateless:
+    val a = Child(OneOnStartup())
+    val b = Child(OneOnStartup())
+    override def children = Vector(a, b)
+
+  final class Writer extends Stateless:
+    val out = Output[Int]
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := 1))
+    )
 
   /** Triggered by a timer; reads `in` only as a source. */
-  final class UsesReader extends Reactor:
-    val in = input[Int]
-    val t = timer()
-    reaction(t).uses(in)(())
+  final class UsesReader extends Stateless:
+    val in = Input[Int]
+    val t = Timer()
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), uses = Vector(in))((s, _) => (s, Effects.none))
+    )
 
-  final class UsesTop extends Reactor:
-    val w = child(Writer())
-    val r = child(UsesReader())
-    connect(w.out, r.in)
+  final class UsesTop extends Stateless:
+    val w = Child(Writer())
+    val r = Child(UsesReader())
+    override def children = Vector(w, r)
+    override def connections = Vector(w(_.out) ~> r(_.in))
 
-  final class Echo extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    reaction(in).effects(out)(out.set(in.get))
+  final class Echo extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in)))
+    )
 
-  final class EchoRing extends Reactor:
-    val a = child(Echo())
-    val b = child(Echo())
-    connect(a.out, b.in)
-    connect(b.out, a.in)
+  final class EchoRing extends Stateless:
+    val a = Child(Echo())
+    val b = Child(Echo())
+    override def children = Vector(a, b)
+    override def connections = Vector(a(_.out) ~> b(_.in), b(_.out) ~> a(_.in))
 
-  final class SelfEcho extends Reactor:
-    val e = child(Echo())
-    connect(e.out, e.in)
+  final class SelfEcho extends Stateless:
+    val e = Child(Echo())
+    override def children = Vector(e)
+    override def connections = Vector(e(_.out) ~> e(_.in))
 
-  final class Ping extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(0))
-    reaction(in).effects(out)(if in.get < 3 then out.set(in.get + 1))
+  final class Ping extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := 0)),
+      Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>
+        (s, Effects.when(v.get(in) < 3)(out := v.get(in) + 1))
+      }
+    )
 
-  final class PingRing extends Reactor:
-    val a = child(Ping())
-    val b = child(Ping())
-    connect(a.out, b.in, Duration.Zero)
-    connect(b.out, a.in)
+  final class PingRing extends Stateless:
+    val a = Child(Ping())
+    val b = Child(Ping())
+    override def children = Vector(a, b)
+    override def connections =
+      Vector((a(_.out) ~> b(_.in)).after(Duration.Zero), b(_.out) ~> a(_.in))
 
   /** LF `PhysicalConnectionCycle.lf`: `a.out ~> b.in`, `b.out -> a.in`. */
-  final class PhysicalCycle extends Reactor:
-    val a = child(Echo())
-    val b = child(Echo())
-    connectPhysical(a.out, b.in)
-    connect(b.out, a.in)
+  final class PhysicalCycle extends Stateless:
+    val a = Child(Echo())
+    val b = Child(Echo())
+    override def children = Vector(a, b)
+    override def connections = Vector((a(_.out) ~> b(_.in)).asPhysical, b(_.out) ~> a(_.in))
 
   /** Two independent pass-through paths: `in1 -> p -> out1`, `in2 -> q -> out2`. */
-  final class TwoPaths extends Reactor:
-    val in1 = input[Int]
-    val in2 = input[Int]
-    val out1 = output[Int]
-    val out2 = output[Int]
-    val p = child(Echo())
-    val q = child(Echo())
-    connect(in1, p.in)
-    connect(p.out, out1)
-    connect(in2, q.in)
-    connect(q.out, out2)
+  final class TwoPaths extends Stateless:
+    val in1 = Input[Int]
+    val in2 = Input[Int]
+    val out1 = Output[Int]
+    val out2 = Output[Int]
+    val p = Child(Echo())
+    val q = Child(Echo())
+    override def inputs = Vector(in1, in2)
+    override def outputs = Vector(out1, out2)
+    override def children = Vector(p, q)
+    override def connections =
+      Vector(in1 ~> p(_.in), p(_.out) ~> out1, in2 ~> q(_.in), q(_.out) ~> out2)
 
   /** `w -> m.in1`, `m.out1 -> e -> m.in2`: a loop of reactors (m, e, m), not of reactions. */
-  final class FalseLoop extends Reactor:
-    val w = child(Writer())
-    val m = child(TwoPaths())
-    val e = child(Echo())
-    connect(w.out, m.in1)
-    connect(m.out1, e.in)
-    connect(e.out, m.in2)
+  final class FalseLoop extends Stateless:
+    val w = Child(Writer())
+    val m = Child(TwoPaths())
+    val e = Child(Echo())
+    override def children = Vector(w, m, e)
+    override def connections =
+      Vector(w(_.out) ~> m(_.in1), m(_.out1) ~> e(_.in), e(_.out) ~> m(_.in2))
 
   /** A composite with one path `in -> p -> out`, fed back from outside: a true loop. */
-  final class OnePath extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    val p = child(Echo())
-    connect(in, p.in)
-    connect(p.out, out)
+  final class OnePath extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    val p = Child(Echo())
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def children = Vector(p)
+    override def connections = Vector(in ~> p(_.in), p(_.out) ~> out)
 
-  final class TrueLoop extends Reactor:
-    val m = child(OnePath())
-    connect(m.out, m.in)
+  final class TrueLoop extends Stateless:
+    val m = Child(OnePath())
+    override def children = Vector(m)
+    override def connections = Vector(m(_.out) ~> m(_.in))
 
   /** One reaction outside modes, then one in each of two modes. */
   /** With `outsideLast`, the reaction outside modes is declared after the two modal ones. */
-  final class TwoModes(outsideLast: Boolean = false) extends Reactor:
-    val a = initialMode
-    val b = mode
-    if !outsideLast then reaction(startup)(())
-    inMode(a)(reaction(startup)(()))
-    inMode(b)(reaction(startup)(()))
-    if outsideLast then reaction(startup)(())
+  final class TwoModes(outsideLast: Boolean = false) extends Stateless:
+    val a = Mode[Rec](initial = true)
+    val b = Mode[Rec]()
+    override def modes = Vector(a, b)
+    override def reactions =
+      val modal = Vector(idle[S](startup, Some(a)), idle[S](startup, Some(b)))
+      if outsideLast then modal :+ idle[S](startup) else idle[S](startup) +: modal
 
   /** Mode `a` reads `inA` and writes `outB`; mode `b` (or `a` too, if `oneMode`) reads `inB` and
     * writes `outA`. Each reaction switches to the other mode; a 1 ms timer triggers both.
     */
   final class Flip(oneMode: Boolean) extends Reactor:
-    val inA = input[Int]
-    val inB = input[Int]
-    val outA = output[Int]
-    val outB = output[Int]
-    val t = timer(Duration.Zero, 1.ms)
-    val n = state(0)
-    val a = initialMode
-    val b = mode
-    inMode(a)(reaction(t, inA).effects(outB, b.reset) {
-      n.update(_ + 1)
-      outB.set(n.get)
-      setMode(b)
-    })
-    inMode(if oneMode then a else b)(reaction(t, inB).effects(outA, a.reset) {
-      n.update(_ + 1)
-      outA.set(n.get)
-      setMode(a)
-    })
+    type S <: Shapes.N[S]
+    def initial: S = Rec.of[S](n = 0)
+    val inA = Input[Int]
+    val inB = Input[Int]
+    val outA = Output[Int]
+    val outB = Output[Int]
+    val t = Timer(Duration.Zero, 1.ms)
+    val a = Mode[S](initial = true)
+    val b = Mode[S]()
+    override def inputs = Vector(inA, inB)
+    override def outputs = Vector(outA, outB)
+    override def timers = Vector(t)
+    override def modes = Vector(a, b)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t, inA), effects = Vector(outB, b.reset), mode = Some(a)) { (s, _) =>
+        (s.withN(s.n + 1), (outB := s.n + 1) ++ b.reset.effect)
+      },
+      Reaction[S](
+        on = Vector(t, inB),
+        effects = Vector(outA, a.reset),
+        mode = Some(if oneMode then a else b)
+      )((s, _) => (s.withN(s.n + 1), (outA := s.n + 1) ++ a.reset.effect))
+    )
 
   /** `m.outA -> m.inA`, `m.outB -> m.inB`: a loop through the two reactions of `m`. */
-  final class FlipLoop(oneMode: Boolean) extends Reactor:
-    val m = child(Flip(oneMode))
-    connect(m.outA, m.inA)
-    connect(m.outB, m.inB)
+  final class FlipLoop(oneMode: Boolean) extends Stateless:
+    val m = Child(Flip(oneMode))
+    override def children = Vector(m)
+    override def connections = Vector(m(_.outA) ~> m(_.inA), m(_.outB) ~> m(_.inB))
 
   /** Two echoes in modes `x` and `y` of the parent, connected in a ring outside modes. */
   /** lfc ModeLoop: mode `two` reads `in2` (declared first); mode `one` writes `out` at startup. */
-  final class ModalAcrossLoop extends Reactor:
-    val in2 = input[Int]
-    val out = output[Int]
-    val two = mode
-    val one = initialMode
-    inMode(two)(reaction(in2)(()))
-    inMode(one)(reaction(startup).effects(out)(out.set(1)))
+  final class ModalAcrossLoop extends Stateless:
+    val in2 = Input[Int]
+    val out = Output[Int]
+    val two = Mode[Rec]()
+    val one = Mode[Rec](initial = true)
+    override def inputs = Vector(in2)
+    override def outputs = Vector(out)
+    override def modes = Vector(two, one)
+    override def reactions = Vector(
+      idle[S](in2, Some(two)),
+      Reaction[S](on = Vector(startup), effects = Vector(out), mode = Some(one))((s, _) =>
+        (s, out := 1)
+      )
+    )
 
   /** `out` of the modal reactor goes through an echo back to its `in2`, without delay. */
-  final class ModeLoop extends Reactor:
-    val m = childNamed("m", ModalAcrossLoop())
-    val e = childNamed("e", Echo())
-    connect(m.out, e.in)
-    connect(e.out, m.in2)
+  final class ModeLoop extends Stateless:
+    val m = Child(ModalAcrossLoop())
+    val e = Child(Echo())
+    override def children = Vector(m, e)
+    override def connections = Vector(m(_.out) ~> e(_.in), e(_.out) ~> m(_.in2))
 
-  final class EchoesInModes extends Reactor:
-    val x = initialMode
-    val y = mode
-    private def in[R](m: Mode)(r: => R): R =
-      val box = scala.collection.mutable.ArrayBuffer.empty[R]
-      inMode(m)(box += r)
-      box.head
-    val a = in(x)(childNamed("a", Echo()))
-    val b = in(y)(childNamed("b", Echo()))
-    connect(a.out, b.in)
-    connect(b.out, a.in)
+  final class EchoesInModes extends Stateless:
+    val x = Mode[Rec](initial = true)
+    val y = Mode[Rec]()
+    val a = Child(Echo(), mode = Some(x))
+    val b = Child(Echo(), mode = Some(y))
+    override def modes = Vector(x, y)
+    override def children = Vector(a, b)
+    override def connections = Vector(a(_.out) ~> b(_.in), b(_.out) ~> a(_.in))
 
-  final class Work(idx: Int) extends Reactor:
-    val in = input[Int]
-    val out = output[Int]
-    reaction(in).effects(out)(
-      out.set((1 to 1000).foldLeft(in.get + idx)((a, b) => (a * 31 + b) % 1000003))
+  final class Work(idx: Int) extends Stateless:
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>
+        (s, out := (1 to 1000).foldLeft(v.get(in) + idx)((a, b) => (a * 31 + b) % 1000003))
+      }
     )
 
   /** A bank of `n` workers fed by a 1 ms timer; their outputs are summed. */
   final class Fan(n: Int) extends Reactor:
-    val t = timer(Duration.Zero, 1.ms)
-    val count = state(0)
-    val ws = bank(n)(Work(_))
-    val sum = output[Int]
-    reaction(t).effects(ws.ports(_.in)) {
-      count.update(_ + 1)
-      ws.members.foreach(_.in.set(count.get))
-    }
-    reaction(ws.ports(_.out)).effects(sum)(sum.set(ws.members.map(_.out.get).sum))
+    type S <: Shapes.Count[S]
+    def initial: S = Rec.of[S](count = 0)
+    val t = Timer(Duration.Zero, 1.ms)
+    val ws = Bank(n)(Work(_))
+    val sum = Output[Int]
+    override def timers = Vector(t)
+    override def children = Vector(ws)
+    override def outputs = Vector(sum)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(ws.ports(_.in))) { (s, _) =>
+        val c = s.count + 1
+        (s.withCount(c), Effects.all(ws.members.map(_.in := c)))
+      },
+      Reaction[S](on = Vector(ws.ports(_.out)), effects = Vector(sum)) { (s, v) =>
+        (s, sum := ws.members.map(w => v.get(w.out)).sum)
+      }
+    )
 
   val timeout: Duration = 40.ms
   val fast: RunConfig = RunConfig(fast = true, timeout = Some(timeout))
@@ -209,7 +256,7 @@ object PrecedenceSteps:
     NetSpec(Vector.tabulate(n)(_ => ringNode), edges)
 
   def edgeNames(asm: Assembly): Vector[String] =
-    def fqn(rid: Int) = asm.reactions(rid).reaction.fqn
+    def fqn(rid: Int) = asm.reactions(rid).fqn
     asm.precedence.map((a, b) => s"${fqn(a)} -> ${fqn(b)}")
 
   def checkProp(name: String, p: Prop, n: Int = PropertyCheck.DefaultMinSuccessfulTests): Unit =
@@ -308,7 +355,7 @@ trait PrecedenceSteps extends World:
   }
 
   Then("""the levels are {string}""") { (s: String) =>
-    val got = assembly.reactions.map(r => s"${r.reaction.fqn}: ${r.level}")
+    val got = assembly.reactions.map(r => s"${r.fqn}: ${r.level}")
     Steps.equal(got, s.split(", ").toVector, "levels")
   }
 
@@ -347,7 +394,7 @@ trait PrecedenceSteps extends World:
               e => false :| s"${e.getMessage}\n$spec",
               asm =>
                 val id =
-                  asm.reactions.map(r => r.reaction.owner.name.drop(1).toInt -> r.reaction.index)
+                  asm.reactions.map(r => asm.reactors(r.owner).name.drop(1).toInt -> r.index)
                 ((asm.reactions.map(_.level) == id.map(lv)) :| s"levels\n$spec") &&
                 ((asm.precedence.map((a, b) => id(a) -> id(b)).toSet == precedence(spec)) :|
                   s"edges\n$spec")

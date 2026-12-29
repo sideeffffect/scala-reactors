@@ -87,8 +87,8 @@ a.out -> b.in after 1 week
 ```
 
 ```scala
-val t = timer(30.ms, 2.sec)
-connect(a.out, b.in, 1.weeks)
+val t = Timer(30.ms, 2.sec)
+(a(_.out) ~> b(_.in)).after(1.weeks)
 Duration.of(30, "msec") // Some(30.ms)
 ```
 

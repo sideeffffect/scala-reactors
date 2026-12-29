@@ -22,7 +22,7 @@
 -- in LF; its tag does not.
 --
 -- Implementation: modules/core/src/reactors/Supervision.scala (Fault, Directive, RestartScope,
--- Strategy); Model.scala (Reactor.supervise, Reaction.deadlineFault, Reactor.enclave maxwait);
+-- Strategy); Model.scala (Supervisor, Reaction.deadlineFault, Child enclave maxwait);
 -- Engine.scala (raise, raiseTo, tardy, affected, deliver, plan, stopTree, startTree).
 
 ------------------------------------------------------------
@@ -79,10 +79,10 @@ external entity BodyRun {
 -- Entities
 ------------------------------------------------------------
 
--- `supervise(strategy, children*)`: a supervisor of direct children of its owner.
+-- `Supervisor(strategy, children*)`: a supervisor of direct children of its owner.
 entity Supervisor {
     owner: Reactor
-    -- In `supervise` order; dynamic children follow the declared ones (start order).
+    -- In the order of the supervisor's children; dynamic children follow the declared ones (start order).
     children: List<Reactor>
     scope: one_for_one | one_for_all | rest_for_one
     restart_delay: Duration

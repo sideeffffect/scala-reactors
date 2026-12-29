@@ -27,6 +27,10 @@ final case class DagDelta[N](
   * The precedence graph of a reactor program is a `Dag` over reactions (weight 1) and ports (weight
   * 0), so the level of a reaction is the number of reactions on the longest path before it.
   * [[update]] recomputes levels only downstream of the change.
+  *
+  * Kernel: [[update]] and `relevel` use local mutable maps and a queue, because Kahn's algorithm is
+  * a worklist of in-degree counters (not a speed claim: no benchmark exists). They are local to one
+  * call and never escape; the graph itself is immutable.
   */
 final class Dag[N] private (
     val succ: Map[N, Set[N]],

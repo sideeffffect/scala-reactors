@@ -5,7 +5,7 @@
 -- (raw/lingua-franca/lf-handbook-actions.md); reactor-c `lf_schedule_trigger`
 -- (raw/lingua-franca/reactor-c-schedule-trigger.md); LF test LastTimeUpdate.lf (policy update).
 -- Implementation: modules/core/src/reactors/Engine.scala `Scheduler.scheduleAction`, `pileUp`;
--- Model.scala `Action`, `Reactor.logicalAction`, `Policy`.
+-- Model.scala `Action`, `LogicalAction`, `Policy`.
 --
 -- Deviation from reactor-c (aligned with the thesis): with min_spacing, a deferred event that
 -- would take the tag of an event already queued for the same action moves to the next free

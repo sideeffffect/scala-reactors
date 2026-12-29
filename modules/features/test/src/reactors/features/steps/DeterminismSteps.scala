@@ -9,7 +9,6 @@ import reactors.RandomNetworks.{*, given}
 import reactors.features.*
 
 import java.util.concurrent.ThreadLocalRandom
-import java.util.concurrent.locks.LockSupport
 
 /** Programs and properties of `features/029-determinism`. */
 object DeterminismSteps:
@@ -25,10 +24,17 @@ object DeterminismSteps:
     */
   def flatNets(n: Int): Gen[NetSpec] = Gen.resize(n, genNet(maxNodes = n, nested = false))
 
-  /** Real body delays: a quarter of the bodies park for up to 200 µs. */
-  val realDelay: () => Unit = () =>
-    val r = ThreadLocalRandom.current()
-    if r.nextInt(4) == 0 then LockSupport.parkNanos(r.nextLong(200_000L))
+  /** Random real delays, new for each call (a fresh seed): before a quarter of the bodies (by fqn
+    * and tag) the worker parks for up to 200 µs of real time (`BodyTime.Jitter`), so parallel
+    * bodies of a level start, overlap and end in a random order on the real workers. The bodies
+    * stay pure.
+    */
+  def jitter(): BodyTime =
+    val seed = ThreadLocalRandom.current().nextLong()
+    BodyTime.Jitter { (fqn, tag) =>
+      val h = (seed, fqn, tag).##
+      if (h & 3) == 0 then Duration.nanos(((h >>> 2) % 200000).toLong) else Duration.Zero
+    }
 
   /** Per-node firings of a run against the reference simulator; empty when they agree. */
   def againstReference(r: RunResult, spec: NetSpec): Vector[String] =
@@ -38,35 +44,51 @@ object DeterminismSteps:
     }
 
   /** Writes `x` at startup to `out`. */
-  final class Writer(x: Int) extends Reactor:
-    val out = output[Int]
-    reaction(startup).effects(out)(out.set(x))
+  final class Writer(x: Int) extends Stateless:
+    val out = Output[Int]
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := x))
+    )
 
   /** Two writers at startup: independent reactions of one level. */
-  final class TwoWriters extends Reactor:
-    val a = child(Writer(1))
-    val b = child(Writer(2))
+  final class TwoWriters extends Stateless:
+    val a = Child(Writer(1))
+    val b = Child(Writer(2))
+    override def children = Vector(a, b)
 
   /** A timer-triggered writer and a timer-triggered reader that uses the written value. */
   final class WriterReader extends Reactor:
-    val t = timer(Duration.Zero, 1.ms)
-    val n = state(0)
-    val out = output[Int]
-    reaction(t).effects(out) {
-      n.update(_ + 1)
-      out.set(n.get)
-    }
+    type S <: Rec { val n: Int; def withN(v: Int): S }
+    def initial: S = Rec.of[S](n = 0)
+    val t = Timer(Duration.Zero, 1.ms)
+    val out = Output[Int]
+    override def timers = Vector(t)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) =>
+        (s.withN(s.n + 1), out := s.n + 1)
+      )
+    )
 
-  final class UsesReader extends Reactor:
-    val in = input[Int]
-    val t = timer(Duration.Zero, 1.ms)
-    val seen = output[Int]
-    reaction(t).uses(in).effects(seen)(seen.set(in.getOption.getOrElse(-1)))
+  final class UsesReader extends Stateless:
+    val in = Input[Int]
+    val t = Timer(Duration.Zero, 1.ms)
+    val seen = Output[Int]
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def outputs = Vector(seen)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), uses = Vector(in), effects = Vector(seen))((s, v) =>
+        (s, seen := v(in).getOrElse(-1))
+      )
+    )
 
-  final class RaceProne extends Reactor:
-    val w = child(WriterReader())
-    val r = child(UsesReader())
-    connect(w.out, r.in)
+  final class RaceProne extends Stateless:
+    val w = Child(WriterReader())
+    val r = Child(UsesReader())
+    override def children = Vector(w, r)
+    override def connections = Vector(w(_.out) ~> r(_.in))
 
   /** Found by TransportJitterIrrelevant: n3 fires at (3 ms, 0) and (3 ms, 1); both messages go to
     * n2 at (14 ms, 0), so the second piles up to (14 ms, 1).
@@ -226,7 +248,7 @@ trait DeterminismSteps extends World:
       "RepeatedRunsAgree",
       Prop.forAll(nets(30)) { spec =>
         val par =
-          (1 to 3).map(_ => family.runSync(RNet(spec, delay = realDelay), fast.copy(workers = 4)))
+          (1 to 3).map(_ => family.runSync(RNet(spec), fast.copy(workers = 4), jitter()))
         val seq = (1 to 3).map(_ => family.runSync(RNet(spec), fast))
         (par.map(Observer.canonical).distinct.size == 1) :| s"4 workers\n$spec" &&
         (seq.map(Observer.raw).distinct.size == 1) :| s"1 worker\n$spec"
@@ -243,7 +265,7 @@ trait DeterminismSteps extends World:
       Prop.forAll(nets(30)) { spec =>
         Prop.forAllNoShrink(Gen.choose(1, 8)) { w =>
           val one = family.runSync(RNet(spec), fast)
-          val par = family.runSync(RNet(spec, delay = realDelay), fast.copy(workers = w))
+          val par = family.runSync(RNet(spec), fast.copy(workers = w), jitter())
           val (a, b) = (Observer.canonical(par), Observer.canonical(one))
           (a == b) :| s"$w workers: ${Observer.diff(a, b)}\n$spec"
         }
@@ -308,7 +330,7 @@ trait DeterminismSteps extends World:
       "PlacementIrrelevant(enclaves)",
       Prop.forAll(flatNets(n)) { spec =>
         Prop.forAllNoShrink(Gen.choose(1, 4)) { w =>
-          val r = family.runSync(RandomEnclaves(spec, realDelay), fast.copy(workers = w))
+          val r = family.runSync(RandomEnclaves(spec), fast.copy(workers = w), jitter())
           val bad = againstReference(r, spec)
           bad.isEmpty :| s"$w workers\n$spec\n${bad.mkString("\n")}"
         }

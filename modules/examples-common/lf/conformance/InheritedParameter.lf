@@ -6,7 +6,7 @@ reactor Parent(a: Int = 0) {
 reactor T(b: Int = 0) {
   output out: Int
 
-  reaction(startup) -> out {= out.set(b) =}
+  reaction(startup) -> out {= (s, _) => (s, out := b) =}
 }
 
 reactor Child extends Parent {
@@ -19,10 +19,14 @@ main reactor {
   state got: Boolean = false
   c1 = new Child(a = 42)
 
-  reaction(c1.out) {=
-    if c1.out.get != 42 then throw AssertionError(s"Expected 42, got ${c1.out.get}.")
-    got.set(true)
+  reaction(c1.out) {= (s, v) =>
+    if v.get(c1.reactor.out) != 42 then
+      throw AssertionError(s"Expected 42, got ${v.get(c1.reactor.out)}.")
+    (s.withGot(true), Effects.none)
   =}
 
-  reaction(shutdown) {= if !got.get then throw AssertionError("No output received.") =}
+  reaction(shutdown) {= (s, _) =>
+    if !s.got then throw AssertionError("No output received.")
+    (s, Effects.none)
+  =}
 }

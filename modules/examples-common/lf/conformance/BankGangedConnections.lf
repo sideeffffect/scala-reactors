@@ -9,7 +9,7 @@ reactor Through {
   input in: Int
   output out: Int
 
-  reaction(in) -> out {= out.set(in.get) =}
+  reaction(in) -> out {= (s, v) => (s, out := v.get(in)) =}
 }
 
 reactor Bank {
