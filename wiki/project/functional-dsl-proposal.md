@@ -321,9 +321,26 @@ bench) on one branch. Then update [Runtime Implementation](runtime-implementatio
 merged with `main` often; a rewrite script for the mechanical part is worth it.
 
 Done 2026-12-29: the module groups were migrated in parallel on `feat/functional-dsl`, then
-integrated; the three articles above describe the new DSL. Semantics changed only where `sleep`
-or imperative bodies made a scenario impossible (features 002, 007, 009, 023, 024, 033: spec,
-document and scenarios changed together; see the [Migration Guide](functional-dsl-migration.md)).
+integrated; the three articles above describe the new DSL. What changed in the features, against
+`origin/main` e51f844 (checked with `git diff --name-only e51f844 -- features specs`):
+
+- **Spec semantics changed** (spec, document and scenarios together): 002 (invariant
+  `PureReactionsEqualImperativeOnes` removed: every body is pure; "a body does not see its own
+  writes"), 023 (`@wcet` rules `WcetIsBodyCost`, `BadWcetIsError`).
+- **Spec comments only** (deviation notes and implementation pointers; rules unchanged), with the
+  scenarios and the document: 003, 007, 009, 013, 014, 015, 019, 024, 033 (also 006, 010, 011,
+  012: pointers only, no scenario change).
+- **Scenario text only, no spec change**, because the rule is the same and only the test device
+  changed: 003 (error message with the owner's path), 007 (sleep → a cost of the platform; the
+  real-thread stop scenario learns "handled" from the driver's watch), 009 (shared counter →
+  trace order), 013 and 015 (latches → a sender body cost on the real clock with both physical
+  times checked), 014 (latch → a 300 ms cost of the reaction elsewhere), 016 and 017 (shared
+  counter → trace order), 019 (latches → a 400 ms sender cost; the fast-mode default-policy stop
+  is a rule now, see 019 `StopTagFollowsSourceProgress`), 029 (parked bodies → random body costs),
+  022, 023, 024, 025, 026, 033 (LF bodies rewritten as pure lambdas, D3), 028 (conformance
+  programs regenerated).
+
+See the [Migration Guide](functional-dsl-migration.md).
 
 The DSL is not a feature (no Allium spec); feature semantics do not change, except that `sleep`
 leaves the examples that use it. Step definitions in
@@ -341,7 +358,7 @@ leaves the examples that use it. Step definitions in
 | D4b | Inheritance of state | Bounds intersect; no projection code |
 | D4c | Type parameter `Reactor[S]` instead of the member | Rejected 2026-12-22: it needs a concrete `S` in the final class, so only a nominal state; owner keeps the member and the `Selectable` record |
 | D5 | Typed effects | Run-time check now; a typed layer later |
-| D6 | Escape hatch | None: everything pure; physical sources are data; `sleep` dropped. Implemented: execution time is a platform cost `BodyTime.Virtual` (by fqn, also for watchdog handlers), waited by the driver on the real or virtual clock; LF `@wcet` |
+| D6 | Escape hatch | None: everything pure; physical sources are data; `sleep` dropped. Implemented: execution time is a platform cost `BodyTime.Virtual` (by fqn, also for watchdog handlers), waited by the driver on the real or virtual clock; LF `@wcet`. No exception left in tests (2026-12-29): orderings that latches forced come from costs, jitter is a random cost, and a test thread that follows a run uses the driver's `watch` |
 | D7 | Body result | `(S, Effects)` pair |
 | D8 | Migration | One big change |
 | D9 | Kernel | Header comment per mutable class; no mutable type in the public API |

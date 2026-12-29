@@ -102,6 +102,10 @@ D1–D9); the step-by-step mapping from the old API is in the
   watchdog handlers are pure bodies too.
 - `sleep` is removed: execution time is a property of the test platform (`BodyTime.Virtual(cost)`),
   not of the body. Physical inputs are data: a `Source` on a `PhysicalAction`.
+- Output to the outside (console, a test thread that follows the run) is the driver's job: both
+  runtimes have `Runtime.start(main, cfg, bodyTime, watch)` (since 2026-12-29 also
+  runtime-typelevel), whose `watch` sees each port write (relative tag, port fqn, value) when its
+  level commits, on a driver thread (`Driver(s, seen)`). Not for programs with mutations.
 - Each body keeps its **source text** (macro `SourceText.of`) for Scala→LF export.
 - `Duration` is an opaque `Long` (ns) with `10.ms`, `1.sec`, ...; `Tag(time, microstep)`.
 
@@ -247,7 +251,8 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
 
 ## Enclaves (2026-12-02)
 
-- DSL: `enclave(r)`, `enclaveBankNamed(name, width)(make)`. Assembly gives each reactor an
+- DSL: `Child(r, enclave = true, maxwait = ...)`, `Bank(n, enclave = true)(make)` (generated:
+  `Child.named`, `Bank.named`). Assembly gives each reactor an
   enclave id (0 = main, then enclave roots in instance order) and lists `crossEdges`. Errors:
   an enclave inside a mode, a reaction that uses a port of another enclave, a cross-enclave
   connection inside a mode, and a cycle between enclaves without delay (`after 0`, one microstep,

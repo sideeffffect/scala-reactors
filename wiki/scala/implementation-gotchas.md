@@ -157,6 +157,11 @@ has the symptom and the fix.
   program in `beforeAll`, plus times scaled up from the source (×4 or ×10) so the margin is at
   least 100 ms. Federations: `Run.federation` uses `startDelay = 1.sec`, as reactor-c's
   `DELAY_START`.
+- Warm up each program, not one program per suite. The warm-up is per code path: after a
+  `DeadlineTest` run, the first `PeriodicDeadline` run (3 workers, `LevelPool`) still began tag
+  (0, 0) 74 ms late on an idle machine and 247 ms late with 16 busy loops on 16 cores
+  (`literature-zio` `DeadlinesSuite`, 2026-12-29). Measure the lag with a reaction that writes
+  `v.physicalTime - v.tag.time`.
 - Do not drop the cold first run in loops that look for races: it is often the only run that
   shows them ([Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md)).
 

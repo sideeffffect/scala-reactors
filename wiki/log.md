@@ -1105,3 +1105,19 @@
 
 ## [2026-12-29] lint | integrate round 1
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: the migration guide no longer allows `Thread.sleep` in test bodies; proposal P3 and D6 agree with the guide; gotcha links Allium Features.
+
+## [2026-12-29] learn | review round 2: no impure test devices, LF bodies, stale names
+- Test bodies are pure now: latches in 013/014/015/019 programs → a sender body cost on the real clock with both physical times checked (`OnceHost`, `SlowGuardedPipeline`, `SlowElsewhere`); the 007 driver thread learns "handled" from the driver's watch (runtime-typelevel got `Runtime.start(main, cfg, bodyTime, watch)`, `Family.startSync(main, cfg, watch)`); 029 jitter is a random `BodyTime.Virtual` (`DeterminismSteps.jitter`), `RNode` lost `delay`. Gotcha: the test virtual clock does not see the maxwait wake (`Engine.watchdogTimer`). See [Migration Guide](project/functional-dsl-migration.md).
+- LF scenarios 022/023/025/033: bodies `{= () =}`, `println`, `a.schedule`, `w.start()` → pure lambdas (D3).
+- 019: fast-mode default-policy example back ("one tag no later than the timeout"); spec 019 states that in fast mode the stop tag follows the free-running federates.
+- Stale generator and restart names fixed in [LF Tools](project/lf-tools.md), [Deterministic Supervision](project/deterministic-supervision.md), [Feature Interplay](project/feature-interplay.md), [Runtime Implementation](project/runtime-implementation.md); [Literature Examples](project/literature-examples.md) body-time bullet rewritten; [Functional DSL and Model](project/functional-dsl-proposal.md) lists the changed features exactly and the D6 row has no exception.
+
+## [2026-12-29] lint | review round 2
+- Script: `python3 scripts/wiki-lint.py` (67 articles, 0 errors). Heuristic: no wiki claim of `literature.spend`, body latches or `realDelay` left outside historical notes; the deflake skill says latches are no longer allowed in bodies; index rows of Deterministic Supervision, Feature Interplay, Literature Examples and the Migration Guide updated.
+
+## [2026-12-29] learn | integrate round 2: warm-up per program, last impure LF bodies
+- Full `./mill __.test` failed twice in `literature-zio` `DeadlinesSuite` PeriodicDeadline (tag 600 late). Measured: the first PeriodicDeadline run began tag (0, 0) 74 ms late idle, 247 ms under load, even after the `DeadlineTest` warm-up. Fix: `beforeAll` warms up PeriodicDeadline too; 5/5 passed under 16 busy loops (before 1/3 failed). See [Scala Implementation Gotchas](scala/implementation-gotchas.md) "JVM warm-up" and [Migration Guide](project/functional-dsl-migration.md) "Verification done".
+- 022 and 023 `@supervise` scenarios: `{= wd.start() =}` → `{= (s, _) => (s, wd.started()) =}` (D3); [Deterministic Supervision](project/deterministic-supervision.md) names `wd.started()`.
+
+## [2026-12-29] lint | integrate round 2
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the gotcha and the migration guide give the same numbers and link each other; the 2026-12-15 log entry on the same flake stays as history; index row of Scala Implementation Gotchas updated.

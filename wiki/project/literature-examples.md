@@ -51,14 +51,17 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
   [Migration Guide](functional-dsl-migration.md): elements as `val`s, listed in overridden members,
   one `Rec` state per reactor, pure `(S, View) => (S, Effects)` bodies, `mode = Some(m)` instead of
   `inMode`. `relay/Relay.scala` is the reference example.
-- **`spend(d)` replaces `sleep(d)`.** The physical run time of a body (vision analysis, CAL
-  latency, slow startup, slow source) is the subject of the aircraft door, CAL, car brake,
-  deadline and watchdog examples. The zio runtime has no `BodyTime.Virtual` (only the typelevel
-  test kit has it), so `literature.spend` blocks the thread (`Thread.sleep`). It is the one impure
-  call in the example bodies, stated in its header comment; `GetUserInput` with `echo = true`
-  (interactive main only) also prints. Alternative not taken: public `BodyTime` costs in
-  `runtime-zio`; it moves each cost out of the program into the run configuration (open, owner
-  decision).
+- **Body time is a platform cost; no example body is impure (2026-12-29).** The physical run time
+  of a body (vision analysis, CAL latency, slow startup, slow source) is the subject of the
+  aircraft door, CAL, car brake, deadline and watchdog examples. It is not code in the body: each
+  example names the slow reaction (`.named`) and gives its cost with the run, `Run.costs("main.v.vision"
+  -> 50.ms, ...)` (`modules/literature-zio/src/literature/Run.scala`), which is a
+  `BodyTime.Virtual` that runtime-zio takes (`Runtime.run(main, cfg, bodyTime)`,
+  `start`, `runFederation`) and waits on the real clock (for example `CarBrake.analysis(tm)` in
+  the car brake federation). `literature.spend` is gone. Console output is the driver's job:
+  `ReflexGame` bodies write only to the `g.log` port, and the interactive main prints it through a
+  `Runtime.Watch` (`Runtime.start(main, cfg, bodyTime, watch)`). See
+  [Migration Guide](functional-dsl-migration.md), "`sleep` replacement".
 - **Pure random source.** `RandomSource` keeps a SplitMix64 seed in its state instead of a mutable
   `scala.util.Random`.
 - **Physical sources are values.** The car brake pedal (`pedalPresses`) and the reflex keyboard

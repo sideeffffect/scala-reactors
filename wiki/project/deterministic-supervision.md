@@ -102,8 +102,8 @@ reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
   `on_too_many_restarts`, `on_escalated`. Directives `resume|restart|stop|escalate|reset(M)|history(M)`.
 - `@deadline_fault` on a reaction with a handler-less deadline; `@enclave @maxwait(10 ms)` on an
   instance (error without `@enclave`).
-- Generated Scala: `val sup = superviseNamed("sup", Vector(p), Strategy(...)).faults`, emitted
-  after the instances, so supervisor and children must be in the same body (top level or the
+- Generated Scala: `val sup_supervisor = reactors.Supervisor.named("sup", p.members,
+  reactors.Strategy(...))` and `val sup = sup_supervisor.faults`, emitted after the instances, so supervisor and children must be in the same body (top level or the
   same mode). Exporter writes the attribute back (default parameters left out).
 - Example: `modules/examples-common/lf/PrimaryBackup.lf` (crash at 40 ms → restart; hang from
   120 ms → watchdog expiry at 135 ms → backup from 140 ms), test in feature 027
@@ -161,8 +161,10 @@ reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
   version gated the 50 ms message with a latch, but the sender still sent at every tick, and
   under load the 0 ms and 100 ms messages were late too (2 of 20 runs). Since 2026-12-06 the
   sender sends only at 50 ms, and the receiver waits at 100 ms on a second latch until the
-  message is queued: exactly one Tardy fault on any machine. The SwitchToFallbackMode lag oracle
-  reads the lag with `physicalNow` in a second reaction, after `wd.start()` took effect. See
+  message is queued: exactly one Tardy fault on any machine. Since 2026-12-29 (pure bodies) the
+  sender's body costs 300 ms instead, and the scenario checks that the message left after the
+  receiver began 50 ms (both physical times on ports). The SwitchToFallbackMode lag oracle
+  reads the lag with `physicalNow` in a second reaction, after the `wd.started()` effect took effect. See
   [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md).
 - Deadline misses and tardiness depend on physical time: the fault *tag* is defined, *whether*
   it happens is not (as in LF).

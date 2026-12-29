@@ -146,15 +146,18 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - **Banks:** the member lambda's parameter is `bank_index` (the member index, as in C target
   code); an LF parameter reference `bank_index` in an argument means the **parent's** parameter
   and is generated as `this.bank_index`. The lambda parameter is `_` when unused (`-Werror`).
-- `watchdog w(t) -> a {= h =}` → `val w = watchdogNamed("w", t, a) { h }`, emitted after
-  actions; reaction bodies use `w.start()`, `w.stop()`.
-- `@enclave c = new R()` → `enclaveNamed("c", R())`; on a bank, `enclaveBankNamed`. The
-  elaborator (`addChild`/`addBank` with `enclave`) and the exporter (`Attribute("enclave")` when
-  `isEnclave`) handle it too.
+- `watchdog w(t) -> a {= h =}` → `val w = reactors.Watchdog.named("w", t, Vector(a))`, with
+  `.withHandler(reactors.Body.Pure[S]({ h }, ...))` when `h` is not empty; emitted after actions
+  and listed in `override def watchdogs`. Reaction bodies return the effects `w.started()` and
+  `w.stopped`.
+- `@enclave c = new R()` → `val c = reactors.Child.named("c", R(), enclave = true)`; on a bank
+  `reactors.Bank.named("c", n, enclave = true)(_ => R())`. The elaborator and the
+  exporter (`Attribute("enclave")` for a child with `enclave = true`) handle it too.
 - Own extensions for supervision (2026-12-06, `SupervisionLf`): `@supervise(...)` on a
-  `logical action sup: Vector<Fault>` → `superviseNamed("sup", Vector(...), Strategy(...)).faults`;
-  `@deadline_fault` on a reaction → `.deadlineFault(d)`; `@maxwait(d)` with `@enclave` →
-  `enclaveNamed(..., Some(d))`. Elaborator, validator and exporter handle all three. Multi-line
+  `logical action sup: Vector<Fault>` → `val sup_supervisor = reactors.Supervisor.named("sup",
+  children, reactors.Strategy(...))` and `val sup = sup_supervisor.faults`, listed in
+  `override def supervisors`; `@deadline_fault` on a reaction → `.deadlineFault(d)`; `@maxwait(d)`
+  with `@enclave` → `reactors.Child.named(..., enclave = true, maxwait = Some(Duration.nanos(..)))`. Elaborator, validator and exporter handle all three. Multi-line
   code is exported with a leading newline (`LfExporter.body`), or `Code.normalize` flattens it.
   See [Deterministic Supervision](deterministic-supervision.md).
 - `@wcet(5 ms)` / `@wcet(param)` on a reaction (2026-12-29, feature 023): execution time as a
@@ -197,19 +200,22 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 ### Federations (2026-12-06)
 
 - `federated reactor X at host { ... }` → `class X extends Federation(Coordination.Y, Host(..)),
-  X.Body` and `trait Body extends Federation` (it calls the protected `federateNamed`/`link`).
+  X.Body` and `trait Body extends Federation` (its members are `reactors.Federate.named(...)`
+  values and `reactors.Federation.link(...)` connections).
   `Y` from the target property `coordination` (default centralized, as LF, since 2026-12-07;
   decentralized before).
-- `@maxwait(d) a = new A() at user@addr:port;` → `federateNamed("a", A(), Host("addr", port),
-  Some(d))`; `@maxwait(forever)` or none → `None`. The user part of a host is ignored; IPv6 in
+- `@maxwait(d) a = new A() at user@addr:port;` → `reactors.Federate.named("a", A(),
+  Host("addr", port), Some(d))`; `@maxwait(forever)` or none → `None`. The user part of a host is ignored; IPv6 in
   brackets. LF grammar: `at host` needs `;` (`('at' host ';') | ';'?`), both parsers follow it.
-- `@absent_after(d) a.out -> b.in after t` → `link(a.out(_.out), b.in(_.in), Some(t),
-  absentAfter = d)`; `a.out ~> b.in after t` → `linkPhysical(..., Some(t))` (the receiver tags
+- `@absent_after(d) a.out -> b.in after t` → `reactors.Federation.link(a.out(_.out), b.in(_.in),
+  Some(t), absentAfter = d)`; `a.out ~> b.in after t` → `reactors.Federation.linkPhysical(...,
+  Some(t))` (the receiver tags
   the value with its physical time + t). `@absent_after` on `~>` is an error (no effect). Values
   need a given `Codec` (compile error otherwise): it is upstream `serializer "native"` (and
   `custom`); `proto`/`ros2` are errors.
-- `reaction(..) {= =} tardy {= =}` → `.tardy { }` after the body (and after a deadline).
-  `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream backward compatibility): `h` → `.tardy { h }`;
+- `reaction(..) {= b =} tardy {= h =}` → `.withTardy(reactors.Body.Pure[S]({ h }, ...))` after
+  the body (and after a deadline); `h` is a pure lambda `(s, v) => ...` like every body (D3).
+  `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream backward compatibility): `h` → the tardy handler;
   `v` is the `absentAfter` of a link into a port the reaction reads, when the link has no
   `@absent_after` (or `@absent_after(0)`) and coordination is decentralized: the max over the
   reactions of the federate and of the children the port feeds (upstream
@@ -228,7 +234,7 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   `Elaborator.onUnhandledFaultOf(i, federate)` parses it (shared by validator, elaborator and
   generator); outside a federated reactor it is an error, an unknown value or a non-string is
   "unknown policy". The generator adds `onUnhandledFault = OnUnhandledFault.FailFederate` to
-  `federateNamed`; the exporter writes the attribute only for `FailFederate` (the default is
+  `reactors.Federate.named`; the exporter writes the attribute only for `FailFederate` (the default is
   left out, as default arguments are). Before, the exporter dropped the policy silently. Name
   and value style follow `@supervise` (snake case: `scope = "one_for_all"`).
 - PR #4 alignment (done after the merge): `Elaborator.maxwaitOf(i, federate)` reads `@maxwait`

@@ -299,14 +299,32 @@ body. Where it is given:
   "federated reaction x runs before y at the tags ..."). Within one batch the trace lists
   reactions in priority order by construction, so this proves the plan, not the run order of
   the threads.
-- **Remaining test devices** (not yet pure, 2026-12-29): `CountDownLatch` gates in
-  `WatchdogSteps` (`Watcher`/`Slow`: a reaction waits until a handler ran), `SupervisionSteps`
-  (`GatedSender`, `GatedReceiver`, `ShutdownGatedReceiver`), `InterplaySteps` (`GatedOnce`,
-  `GatedGuardedSink`); the `Semaphore` released by the `PhysicalActionSteps` probe body; the
-  random `LockSupport.parkNanos` jitter (`DeterminismSteps.realDelay`) in `RNode` bodies. A cost
-  has a fixed length, so it cannot replace a wait for another thread; the jitter needs the real
-  pool path (`BodyTime.Virtual` in typelevel skips `LevelPool`). Doc 014 lists the watcher latch
-  as a deviation.
+- **No impure test devices left (2026-12-29, review round 2).** The latches, the semaphore and the
+  parked jitter that bodies used are gone:
+  - Orderings that a `CountDownLatch` forced come from a body cost and are checked, not assumed:
+    the sender writes `sent := v.physicalNow - v.startTime` (the end of its body), the receiver
+    writes its physical time at the tag that matters (`began`, `ended` in a shutdown reaction), and
+    the step checks `sent > began`. 013 and 015 (`SupervisionSteps.OnceHost`, 300 ms and 500 ms
+    sender costs), 019 (`InterplaySteps.SlowGuardedPipeline`, 400 ms), 014
+    (`WatchdogSteps.SlowElsewhere`, 300 ms: the loop claims a passed expiry before it begins a
+    later tag, so the expiry tag does not depend on the handler thread). These run on the real
+    clock with margins of 280 ms or more; a machine too loaded for that fails with a message that
+    names both times.
+  - The thread that drives a physical action learns "handled" from the driver's **watch** of
+    port writes, not from the body: `Family.startSync(main, cfg, watch)`, on runtime-typelevel
+    `Runtime.start(main, cfg, bodyTime, watch)` (new, same contract as runtime-zio's `Watch`).
+  - Jitter is a random **cost**: `DeterminismSteps.jitter()` gives a `BodyTime.Virtual` where a
+    quarter of the (fqn, tag) pairs, hashed with a seed new per run, take up to 200 µs. In
+    typelevel a level with costs runs one fiber per reaction (`parTraverseN`), so bodies end in a
+    random order; in zio the level runs on `LevelPool` and then waits its longest cost. `RNode`
+    has no `delay` parameter any more. The `LevelPool` helper path itself is covered by
+    `LevelPoolSuite`.
+  - Gotcha: the virtual clock of the tests (both families) does **not** see the maxwait wake: the
+    engine schedules it on `Engine.watchdogTimer`, a real-clock thread, so under `VirtualClock`
+    or `TestControl` an enclave with maxwait starts its tag only when another event moves the
+    clock (a first try put the receiver's 50 ms tick at 130 ms, the end of the sender's cost).
+    Scenarios about maxwait run in real time. Fix (open): give the driver the maxwait deadline as
+    a wake time, as for timers.
 - **ZIO virtual clock** (`modules/features/test/src/reactors/features/VirtualTime.scala`): each
   enclave keeps its own busy-until time (a cost of one enclave no longer holds up the others), and
   a wake from another enclave counts as progress (else fast mode reports "waits forever").
@@ -391,6 +409,15 @@ precedence, reactions, supervision, timers, watchdogs, warnings):
 - Feature 002: invariant `PureReactionsEqualImperativeOnes` removed (every body is pure since D6,
   so it was vacuous); `StateDeclared` again checks type name and initial source, through the
   generated `HelloWorld.lf` reactor (`LfExtra.State` and its initial `Rec`).
+- Integrate round 2 (2026-12-29): `./mill __.reformat`, `./mill __.checkFormat`, `./mill __.test`.
+  Two full runs failed in `literature-zio` `DeadlinesSuite` PeriodicDeadline (tag 600 missed its
+  100 ms deadline). Cause: JVM warm-up, not the cost model. The first PeriodicDeadline run
+  (3 workers) began tag (0, 0) 74 ms late on an idle machine and 247 ms late under load; the
+  warm-up run in `beforeAll` used only `DeadlineTest`. Fix: `beforeAll` also runs
+  PeriodicDeadline once. 5 of 5 runs then passed with 16 busy loops on 16 cores (before: 1 of 3
+  failed). See [Scala Implementation Gotchas](../scala/implementation-gotchas.md), "JVM warm-up".
+  The last impure LF bodies in scenarios (022 and 023 `{= wd.start() =}`) became
+  `{= (s, _) => (s, wd.started()) =}` (D3).
 
 ## See Also
 

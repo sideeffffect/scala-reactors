@@ -13,8 +13,8 @@ whole federation through stop consensus (default), or fails only that federate
 (`OnUnhandledFault.FailFederate`, reactor-c behaviour). Connections between enclaves and federates stay
 static. Code: `modules/core/src/reactors/Engine.scala` (`Scheduler.commit`, `restructure`,
 `applyChanges`, `finishMutations`, `rebuild`, `remap`, `startTree`, `raise`, `fireWatchdog`),
-`Model.scala` (`Reactor.restoreDeclared`, `Supervisor.supervised`), `Mutation.scala`
-(`Change.Supervise`, `Mutation.supervise`, `StructureLog`), `Assembly.scala`
+`Mutation.scala` (`Restructure.restore`, `Change.Supervise`, `Mutation.supervise`,
+`StructureLog`), `Instance.scala` (`Instance`, `Elaborate.tree`), `Assembly.scala`
 (`supervisorChildren`, `edgeBetween`, `findWatchdog`).
 
 ## Interaction matrix
@@ -67,9 +67,10 @@ fault. The old enclave-bank test compared only milliseconds; the scenario pins t
 
 - **Restart restores the declared structure.** OTP restarts a child from its child spec (the
   `init` of a fresh process); dynamic children of a restarted supervisor are gone. Modal
-  reactors' reset likewise returns a region to its initial state. So `startTree` first calls
-  `Reactor.restoreDeclared` (constructor decls snapshot at the first `seal`), reassembles, then
-  starts the subtree fresh. Dropped dynamic children get no shutdown: they were already stopped
+  reactors' reset likewise returns a region to its initial state. So `startTree` first rebuilds
+  the `Instance` tree with `Restructure.restore` (each declared child kept or elaborated again
+  from its immutable definition with `Elaborate.tree`; dynamic children and mutation-added
+  supervisors dropped), reassembles, then starts the subtree fresh (2026-12-29: no undo code, P5). Dropped dynamic children get no shutdown: they were already stopped
   one microstep earlier (as an OTP shutdown of a dying supervisor's children, without
   `terminate` callbacks guaranteed).
 - **Rest-for-one order = start order** (OTP): declared children first, then dynamic ones.
