@@ -190,7 +190,9 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
 - Deadlines: checked lazily against physical time before a reaction runs; the handler runs
   instead of the body on a violation. A deadline of 0 is always violated (reactor-c).
   `Scheduler.deadlineOf` reads `updatedDeadlines` (set by `updateDeadline`) before
-  `Reaction.deadline`. `Ctx.checkDeadline` runs the handler inside the body.
+  `Reaction.deadline`. `View.deadlineMissed` (implemented by `Engine.Ctx`) reports a violation
+  inside the body (LF `lf_check_deadline`); for LF `invoke = true` the body calls the handler
+  itself.
 - Deadline priority (2026-12-06, `Scheduler.Priority`): `nextBatch` sorts the triggered
   reactions by (inferred deadline, rid), no deadline last, and returns the run with the head's
   level; `commit` uses the same order. Without deadlines nothing changes (one whole level per

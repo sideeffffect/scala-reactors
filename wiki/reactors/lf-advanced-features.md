@@ -75,9 +75,11 @@ reaction(x) -> d {=
     (deadline first, then level). `DeadlinePriority.lf`, `DeadlineInherited.lf`,
     `DeadlineWithAfterDelay.lf` check that order through a global variable.
 - This project (feature 009): the lazy check with the zero case (fixed 2026-12-06; before, a
-  deadline of 0 never fired without lag), `checkDeadline(invokeHandler)`, `updateDeadline(d)`,
-  `sleep(d)`, `physicalNow` (`modules/core/src/reactors/Context.scala`; `Engine.scala`
-  `Ctx.checkDeadline`, `Scheduler.deadlineOf`). Deadline priority since 2026-12-06
+  deadline of 0 never fired without lag), `View.deadlineMissed` (LF `lf_check_deadline`; for
+  `invoke = true` the body calls the handler itself), `Effects.updateDeadline(d)` and
+  `View.physicalNow` (`modules/core/src/reactors/Context.scala`; `Engine.scala` `Ctx`,
+  `Scheduler.deadlineOf`). LF `lf_sleep` has no counterpart: execution time is a property of the
+  platform, `BodyTime.Virtual(cost)` in tests (`Engine.scala` `BodyTime`). Deadline priority since 2026-12-06
   (`Scheduler.Priority`): triggered reactions run by (inferred deadline, level, reaction order);
   `DeadlinePriority.lf`, `DeadlineInherited.lf`, `DeadlineWithAfterDelay.lf` and
   `DeadlineWithBanks.lf` are ported (shared counter in the probe, as the C global). A slow

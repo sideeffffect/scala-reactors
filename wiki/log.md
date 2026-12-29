@@ -1121,3 +1121,36 @@
 
 ## [2026-12-29] lint | integrate round 2
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: the gotcha and the migration guide give the same numbers and link each other; the 2026-12-15 log entry on the same flake stays as history; index row of Scala Implementation Gotchas updated.
+
+## [2026-12-29] learn | review round 3: removed API names in wiki and docs
+- Deadlines: `View.deadlineMissed` (implemented by `Engine.Ctx`) is LF `lf_check_deadline`; for `invoke = true` the body calls the handler itself. `Effects.updateDeadline(d)` is `lf_update_deadline`. LF `lf_sleep` has no counterpart; body time is `BodyTime.Virtual(cost)` in tests. Fixed in [Runtime Implementation](project/runtime-implementation.md) and [LF Advanced Features](reactors/lf-advanced-features.md); note in [Feature Review 2026-12](project/feature-review-2026-12.md).
+- [Functional DSL and Model](project/functional-dsl-proposal.md): 033 moved to "spec semantics changed" (`GeneratorPassesAllow` ensures `.allowing(`).
+- Old-DSL snippets rewritten in the functional DSL: [Deterministic Supervision](project/deterministic-supervision.md) (`Controller`, `Reaction.deadlineFault`, LF `(s, v)` body), [Federation Implementation](project/federation-implementation.md) (`Federate(...)` in `children`, `link` in `connections`, `.tardy((s, v) => ...)`), [Mutations in the Scala Runtime](reactors/mutations.md) (`Reaction.mutation[S]`, `(S, View) => (S, Mutation[Any])`), [Fail on Warning](project/fail-on-warning.md) (`Connection.allowing`; the generator emits `.allowing(`), [LF Tools](project/lf-tools.md) (`Body.Mutate[S]`). [Scala Design Options](project/scala-design-options.md) sketch marked superseded; [Allium Features](project/allium-features.md) `Thread.sleep` bullet made historical.
+- docs: 012 LF mutation example uses a `(s, _) =>` body; 007 names `PhysicalAction(source = Some(Source.callback(...)))` instead of the removed `a.handle`.
+
+## [2026-12-29] lint | review round 3
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: grep of wiki/, docs/ and specs/ for `sleep(`, `checkDeadline`, `ReactionContext`, `inMode`, `.effects(`, `.pure`, `addReaction`, `ReactionBuilder`, `Thread.sleep`, `federate(`, `child(`, `timer(`, `state(`, `allow = Set(`, `a.handle`: remaining hits are LF/C/TS code, other runtimes (reactor-ts `addReaction`, xronos `ReactionContext`), historical notes, the migration guide's old→new table and the proposal's review of the old DSL. Index Updated dates and the Fail on Warning row updated.
+
+## [2026-12-29] learn | generator: no var scope, empty body is the identity
+- `ScalaGenerator.Gen`: the federation context is `Scope.federates: Option[Map[...]]`, passed to `instance`, `connection`, `link`, `absentAfter`; the vars `inFederation` and `federates` are gone. `Elaborator.instantiate` takes `depth` as an argument (limit 64 unchanged); the `var depth` is gone.
+- Empty LF body `{= =}` generates the identity body (spec/doc/scenario 023 `EmptyBodyIsIdentity`; example `modules/examples-common/lf/generator/EmptyBody.lf`; one new row in `features/028-cross-family-conformance/golden/parsers.tsv`, no other row changed). Updated [LF Tools](project/lf-tools.md), [Functional DSL: Migration Guide](project/functional-dsl-migration.md).
+
+## [2026-12-29] lint | generator empty body
+- `python3 scripts/wiki-lint.py`; heuristic: grep wiki/ and docs/ for `Pure[S]({ })`, `inFederation`, `var depth`: no stale claims left.
+
+## [2026-12-29] learn | maxwait wakes on the platform clock; 013/015 Tardy on virtual time
+- `Platform.wakeAfter(ns)(f)` (default `Engine.watchdogTimer`): `Coordinator.maxwaitPassed`, `Coordinator.arm` and the link wait of `Scheduler.ready` use it. Typelevel: `IO.sleep` through the run's `Dispatcher`; test `VirtualClock`: timed queue, earliest time joins the clock jump. Real-time watchdogs stay on `Engine.watchdogTimer`. See [Migration Guide](project/functional-dsl-migration.md), [Scala Implementation Gotchas](scala/implementation-gotchas.md).
+- 013 TardyMessageIsFault (supervised) and 015 MessageCrosses run under the virtual clock now: fault at exactly (300 ms, 1). 013 TardyMessageIsFault.1 (unsupervised) now proves the late delivery: messages of 50 and 100 ms reach the sink at (100 ms, 1) and (100 ms, 2), no fault value in the trace (before, only "counts in order").
+- 019 fast-mode stop race: reactor-c `handle_stop_request_message` counteroffers current tag + 1 microstep and the RTI grants the largest reply, so the race is upstream semantics. Rule `StopTagFollowsSourceProgress` (spec 019), two fast-mode scenarios with platform costs fix each case; doc 019 "Deviations from upstream" explains why the enclave stop lookahead (015) is not extended. See [Skill: Deflake Real-Time Scenarios](skills/deflake-real-time-scenarios.md), [Functional DSL and Model](project/functional-dsl-proposal.md).
+
+## [2026-12-29] learn | deflake loop 013/014/015/019
+- Setup: Cucumber CLI on `features-<family>.test.runClasspath`, 13 scenario targets per JVM (013:207,218; 014:76,83; 015:155; 019:181,182,215,216,231,232,246,257), one cold JVM per run, 8 `yes` burners, load average 10 to 35 on 16 CPUs (other agents built too).
+- Round 1 (old 019 real-time timeout 100 ms): ZIO run 7 failed 019 real-time stop (both coordinations) with final tag (100 ms, 0): 70 ms of slack. Fix: timeout 1 s (970 ms).
+- Round 2 (50 runs each): Typelevel 50/50; ZIO 48/50: 014 WatchdogExpires.1 fired at 320 ms (300 ms watchdog, 280 ms slack) → 1000 ms watchdog, timeout 1100 ms; 019 TardyMessageIsFault.2 "no tardy message" (100 ms latency) → 300 ms latency, timeout 1 s.
+- Round 3 (final texts, 50 runs each): Typelevel 50/50, ZIO 50/50. The four StopTagFollowsSourceProgress examples passed 100 of 100 runs per family (rounds 2 and 3).
+
+## [2026-12-29] lint | maxwait wakes, 019 stop rule, deflake loop
+- `python3 scripts/wiki-lint.py` (67 articles, 0 errors). Heuristic: no wiki claim left that the virtual clock misses maxwait wakes (migration guide, gotchas, deflake skill, deterministic supervision updated); proposal names `StopTagFollowsSourceProgress`, which exists now, and lists 019 under "spec semantics changed"; index rows of the migration guide, gotchas and deflake skill updated.
+
+## [2026-12-29] lint | integrate round 3 (generator, scenarios 013-019, wiki)
+- Integrated the three fix reports. Checks: `./mill __.reformat`; `./mill __.checkFormat && ./mill __.test` (pipefail) green at load average 4.5 to 8; `allium check` specs 019 and 023: no findings; `python3 scripts/wiki-lint.py` clean. Heuristic: [Feature Interplay](project/feature-interplay.md) stop gotcha now names rule `StopTagFollowsSourceProgress` and the reactor-c reason.

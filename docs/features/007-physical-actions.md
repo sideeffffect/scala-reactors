@@ -39,8 +39,9 @@ reaction(a) -> out {= lf_set(out, a->value); =}
 // another thread: lf_schedule_int(a, 0, 42);
 ```
 
-A reaction can also get a thread-safe handle (`a.handle`, `PhysicalHandle`) for a callback, or
-schedule the physical action itself. The tag then comes from the physical time **of the call**
+An event source can feed the action from its own thread: `PhysicalAction[T](source =
+Some(Source.callback(...)))` gets a thread-safe `PhysicalHandle` when its reactor starts. A
+reaction can also schedule the physical action itself. The tag then comes from the physical time **of the call**
 (as reactor-c, which reads `lf_time_physical()` in `lf_schedule_trigger`), not from the end of
 the reaction. A pure body makes its call when it returns (the effect `a.scheduled(v)`), so the
 call time is the start of the body plus its run time: a startup reaction that takes 10 ms and

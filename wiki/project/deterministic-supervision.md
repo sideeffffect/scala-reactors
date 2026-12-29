@@ -16,22 +16,32 @@ with code. Own design (2026-12-06); LF has no supervision, the LF form is an own
 ## API (`modules/core/src/reactors/Supervision.scala`, `Model.scala`)
 
 ```scala
-class Controller extends Reactor:
-  val p = child(Primary())
-  val b = child(Backup())
-  val normal = initialMode
-  val degraded = mode
-  val sup = supervise(
+final class Controller extends Stateless:
+  val p = Child(Primary())
+  val b = Child(Backup())
+  val normal = Mode[Rec](initial = true)
+  val degraded = Mode[Rec]()
+  val sup = Supervisor(
     Strategy.oneForOne
       .intensity(3, 1.sec)                 // logical time
       .restartAfter(10.ms)
-      .watching(p.wd)
+      .watching(p(_.wd))
       .on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset)),
     p
   )
-  val log = output[String]
-  reaction(sup.faults).effects(log)(log.set(sup.faults.get.mkString("; ")))
+  val log = Output[String]
+  override def children = Vector(p, b)
+  override def modes = Vector(normal, degraded)
+  override def supervisors = Vector(sup)
+  override def outputs = Vector(log)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(sup.faults), effects = Vector(log)) { (s, v) =>
+      (s, log := v.get(sup.faults).mkString("; "))
+    }
+  )
 ```
+
+Shape as `Controller` in `modules/core/test/src/reactors/SupervisionPrograms.scala`.
 
 - `Fault` (plain data, no `Throwable`, no physical times): `Crashed(reactor, reaction, error)`
   (`error` = `toString` of the exception), `DeadlineMissed`, `WatchdogExpired`,
@@ -46,7 +56,7 @@ class Controller extends Reactor:
 - `Supervisor.faults` is an ordinary logical action of type `Vector[Fault]` (all faults of one
   tag, in commit order). It can trigger reactions, be stashed by modes, and be scheduled by hand
   to inject faults in tests.
-- `reaction(...){...}.deadlineFault(d)`: a miss is `Fault.DeadlineMissed`; the body does not run.
+- `Reaction[S](...)(body).deadlineFault(d)` (`Model.scala` `Reaction.deadlineFault`): a miss is `Fault.DeadlineMissed`; the body does not run.
 - `enclave(r, maxwait)`: see Tardy below.
 
 ## Semantics (`Engine.scala`: `runOne`, `commit`, `raise`, `raiseTo`, `stopTree`, `startTree`)
@@ -76,7 +86,8 @@ class Controller extends Reactor:
   state writes and schedules are buffered and dropped. Real time: the handler thread passes the
   error through `wdInbox`.
 - **Tardy** (`@maxwait`, real time only): an enclave may start tag t once physical time passes
-  t + maxwait (`Coordinator.maxwaitPassed`; a wake is scheduled on `Engine.watchdogTimer`). A
+  t + maxwait (`Coordinator.maxwaitPassed`; a wake is scheduled through `Platform.wakeAfter`, so a test
+  virtual clock sees it). A
   message for a tag it already passed is delivered one microstep later (old behaviour) and is a
   `Tardy` for each supervised reactor the value reaches inside the enclave through undelayed
   connections. Unsupervised: no error. A message whose delivery tag would be after the
@@ -93,7 +104,7 @@ class Controller extends Reactor:
 @supervise(children = "p", max_restarts = 2, within = 1 sec, watch = "p.alive",
   on_watchdog_expired = "reset(Degraded)")
 logical action sup: Vector<Fault>
-reaction(sup) -> log.msg {= log.msg.set(sup.get.mkString("; ")) =}
+reaction(sup) -> log.msg {= (s, v) => (s, log.reactor.msg := v.get(sup).mkString("; ")) =}
 ```
 
 - Parameters: `children` (instances or banks of the same body), `scope` (`one_for_one`, ...),

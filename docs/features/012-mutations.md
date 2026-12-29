@@ -41,8 +41,10 @@ reactor Spawner {
   timer t(0, 10 ms)
   state n: Int = 0
   sink = new Sink()
-  mutation(t) -> sink.in {= v =>
-    Mutation.create(s"w${v(n)}", Worker(v(n))).flatMap(w => Mutation.connect(w.out, sink.in))
+  mutation(t) -> sink.in {= (s, _) =>
+    val m = Mutation.create(s"w${s.n}", Worker(s.n))
+      .flatMap(w => Mutation.connect(w.out, sink.reactor.in))
+    (s.withN(s.n + 1), m)
   =}
 }
 ```

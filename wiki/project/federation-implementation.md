@@ -25,21 +25,24 @@ and `modules/runtime-zio/src/reactors/zio/Runtime.scala`.
 
 ```scala
 final class Pipeline extends Federation(Coordination.Decentralized):
-  val src   = federate(Source())                          // at = Host.local
-  val relay = federate(Relay(), at = Host("10.0.0.2"))
-  val sink  = federate(Sink(), maxwait = Some(10.ms))     // None = wait forever
-  link(src.out(_.out), relay.in(_.in))                    // needs a given Codec[Int]
-  link(relay.out(_.out), sink.in(_.in), after = Some(5.ms), absentAfter = 2.ms)
+  val src   = Federate(Source())                          // at = Host.local
+  val relay = Federate(Relay(), at = Host("10.0.0.2"))
+  val sink  = Federate(Sink(), maxwait = Some(10.ms))     // None = wait forever
+  override def children = Vector(src, relay, sink)
+  override def connections = Vector(
+    link(src.out(_.out), relay.in(_.in)),                 // needs a given Codec[Int]
+    link(relay.out(_.out), sink.in(_.in), after = Some(5.ms), absentAfter = 2.ms)
+  )
 
 // receiver side
-reaction(in).effects(out)(out.set(in.get))
-  .tardy(log(intendedTag(in)))                            // LF `tardy { =}` handler
+Reaction[S](on = Vector(in), effects = Vector(out, late))((s, v) => (s, out := v.get(in)))
+  .tardy((s, v) => (s, late := v.intendedTag(in).get))   // LF `tardy {= =}` handler
 ```
 
 - `Federation()` without arguments is centralized, as LF (since 2026-12-07; decentralized
   before). The LF generator uses the same default.
-- `federate(r, at, maxwait)` returns a `Federate[R]`. Its ports are reachable only through
-  `out(_.port)` / `in(_.port)`. So `connect(a.out, b.in)` across federates cannot be written by
+- `Federate(r, at, maxwait)` (listed in `children`) is a `Federate[R]`. Its ports are reachable only
+  through `out(_.port)` / `in(_.port)`. So `a.out ~> b.in` across federates cannot be written by
   accident; `Assembly` also rejects a plain connection in a federation ("use `link`").
 - `link` needs a `Codec[T]` at compile time (givens for Int, Long, Double, Boolean, String, Unit;
   `Codec.via` for others). `linkPhysical(from, to, after)` is LF `~> ... after d`: the receiver
@@ -335,7 +338,7 @@ RTI `termination`).
   ended before `Start` and the start failed. Wait for `rti.startTime.isDefined` first. Mutation
   (federate handler off): 7 of 8 rows hang.
 - Full run (2026-12-06, spec 019 rule `UnhandledFaultFailsOnlyItsFederate`):
-  `federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)` (`FederateSpec`). In
+  `Federate(r, onUnhandledFault = OnUnhandledFault.FailFederate)` (`FederateSpec`). In
   `Scheduler.raise` an unhandled fault then throws (as without federates) instead of requesting a
   stop; the driver fails, `runFederate` calls `link.fail()`. `federationResults` (both families)
   no longer cancels the other federates: Typelevel `parTraverse(runFederate(...).attempt)`, ZIO
@@ -367,7 +370,7 @@ Sibling PR #4 (deterministic supervision) adds `Reactor.maxwait: Option[Duration
 `enclave(r, maxwait)`, an engine check `maxwaitPassed(me, t, now)` (start t once physical time
 passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, intended, actual)`.
 
-- **Same type and meaning.** `federate(r, at, maxwait: Option[Duration] = None)`: `None` = wait
+- **Same type and meaning.** `Federate(r, at, maxwait: Option[Duration] = None)`: `None` = wait
   forever; start t once physical time ≥ t.time + maxwait; fast mode ignores it. Same as PR #4.
 - **Difference (reasoned).** PR #4's maxwait guards enclave-to-enclave messages in one process;
   here it guards link inputs, and it also has the intra-tag deadline with `absentAfter`, which
@@ -404,7 +407,8 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   family runs until its step accepted Gather's "missing input" fault at the stop tag only.
 - **Typelevel: a blocking body starved a queued fiber.** `SlowAtRequestedStop` failed 2 of 3
   full runs on Typelevel only: the receiver decided `Await`, the stop grant woke it, and its fiber
-  ran only after the sender's 50 ms (then 500 ms) `sleep` in a reaction body. Found with an
+  ran only after the sender's 50 ms (then 500 ms) `sleep` in a reaction body (bodies no longer
+  sleep since 2026-12-29: body time is a platform cost). Found with an
   in-memory event log (stderr logging hid it) and a parallel ZIO suite as load (1 in 13 runs).
   The fiber sat in the local queue of the compute worker that then blocked in `Thread.sleep`.
   Fix: `runtime-typelevel` `Driver.runOne` runs real-time bodies with `IO.blocking`

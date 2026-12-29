@@ -28,14 +28,14 @@ warned, and its extra channels stayed silently unconnected
 - One kind enum, shared by core and LF tools: `reactors.Warning` (core), each case with a stable
   `id` (kebab case). Assembly reports warnings with a kind; LF `Diagnostic` carries
   `kind: Option[Warning]` and `Severity.Info | Warning | Error`.
-- DSL per site: `connect(a, b, after = ..., allow = Set(Warning.WidthMismatch))` (and any other
-  declaration that can warn). `Assembly.of` throws `AssemblyError` when a warning is not allowed,
+- DSL per site: `(a ~> b).after(d).allowing(Warning.WidthMismatch)` (`Connection.allowing`, and any
+  other declaration that can warn). `Assembly.of` throws `AssemblyError` when a warning is not allowed,
   or when an allow suppresses nothing. A non-throwing report stays for tools and tests that test a
   warning itself.
 - LF per site: `@allow("id", ...)` on the statement that causes the warning: connection,
   instantiation, reaction, declaration, reactor, `import`, `target`. Unknown id: error. Unused
-  allow: error. The Scala generator emits `allow = ...` for `@allow` on connections; the exporter
-  writes `@allow` back, so round trips keep it.
+  allow: error. The Scala generator emits `.allowing(...)` for `@allow` on connections; the
+  exporter writes `@allow` back, so round trips keep it.
 - `lfs`: exit code 1 when a warning is not allowed; info lines never change the exit code.
 - The same width mismatch must be reported once (the validator's own width check and assembly's
   gave two lines for one connection).
@@ -73,7 +73,7 @@ warned, and its extra channels stayed silently unconnected
   `reassemble` is strict (a mutation that warns is rejected). LF: `Allows`
   (`modules/lf/src/reactors/tools/Allows.scala`) applies `@allow` per tool (`Validator.kinds`,
   `Elaborator.kinds`, `ScalaGenerator.kinds`). `lfs check` exit 1 on a warning (no `ok`);
-  `gen-scala` (file and tree) exit 1; the generator writes `allow = Set(Warning.X)` for assembly
+  `gen-scala` (file and tree) exit 1; the generator writes `.allowing(Warning.X)` for assembly
   kinds; `LfExporter` writes `@allow`. Feature 033 rules `WarningFailsTool`, `InfoNeverFails`,
   `AllowSuppressesAtSite`, `UnusedAllowIsError`, `UnknownAllowIdIsError`,
   `GeneratorPassesAllow`, `ExporterWritesAllow`; example

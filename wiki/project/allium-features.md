@@ -242,7 +242,8 @@ mentions ...`.
 - Physical-time scenarios use `Family.runVirtual` (virtual clock: Typelevel `TestControl`, ZIO
   `VirtualClock` over the shared engine) and the steps of `VirtualClockSteps`
   ("the program runs under a virtual clock in real time with ... timeout ...", outside script).
-- The virtual clock cannot make a reaction take time: a body's `Thread.sleep` does not move it.
+- The virtual clock cannot make a reaction take time: a body's `Thread.sleep` did not move it.
+  Since 2026-12-29 bodies are pure; body time is a platform cost (`BodyTime.Virtual(cost)`).
   To force a physical-time outcome in real time, gate it on the other side's progress. The
   `TardyMessageIsFault` scenario (013, `SupervisionSteps.GatedTardyHost`) makes the sender enclave
   wait on a `CountDownLatch` at 50 ms that the receiver enclave opens when `maxwait` lets it begin

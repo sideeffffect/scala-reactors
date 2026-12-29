@@ -31,7 +31,10 @@ core, no magic":
   comment (LF parser `Cursor`, `Elaborator` (`private[tools]`; others call the pure
   `Elaborator.linearize`, `Elaborator.instantiate` and `Elaborator.assemble`, which return the
   result with its `Vector[Diagnostic]`), `ScalaGenerator.Gen`, `LfProgram`, `SupervisionLf.parse`,
-  the zio `Driver`, JMH `@Param` fields). `Assembly` checks return their errors and warnings as
+  the zio `Driver`, JMH `@Param` fields). No tool keeps a dynamic scope in a `var`: the
+  generator's federation context is the field `Scope.federates` (`None` outside a `federated
+  reactor`), and the `Elaborator` passes the nesting `depth` as an argument of `instantiate`
+  (limit 64). `Assembly` checks return their errors and warnings as
   values (folds), not builders. Public APIs expose no mutable type, except fresh wire bytes
   (`Codec.encode`/`decode`, `Frame.Msg` payload, `Frame.toBytes`, `Transport.framed`:
   `Array[Byte]`) and JVM entry points (`main(args: Array[String])`).
@@ -319,12 +322,17 @@ body. Where it is given:
     random order; in zio the level runs on `LevelPool` and then waits its longest cost. `RNode`
     has no `delay` parameter any more. The `LevelPool` helper path itself is covered by
     `LevelPoolSuite`.
-  - Gotcha: the virtual clock of the tests (both families) does **not** see the maxwait wake: the
-    engine schedules it on `Engine.watchdogTimer`, a real-clock thread, so under `VirtualClock`
-    or `TestControl` an enclave with maxwait starts its tag only when another event moves the
-    clock (a first try put the receiver's 50 ms tick at 130 ms, the end of the sender's cost).
-    Scenarios about maxwait run in real time. Fix (open): give the driver the maxwait deadline as
-    a wake time, as for timers.
+  - Gotcha (fixed 2026-12-29): the virtual clock of the tests (both families) did **not** see
+    the maxwait wake: the engine scheduled it on `Engine.watchdogTimer`, a real-clock thread, so
+    under `VirtualClock` or `TestControl` an enclave with maxwait started its tag only when
+    another event moved the clock (a first try put the receiver's 50 ms tick at 130 ms, the end
+    of the sender's cost). Fix: `Platform.wakeAfter(ns)(f)` (default `Engine.watchdogTimer`);
+    `Coordinator.maxwaitPassed`, `Coordinator.arm` (link maxwait) and the per-level link wait of
+    `Scheduler.ready` use it. Typelevel: `IO.sleep` through the run's `Dispatcher` (follows
+    `TestControl`); `VirtualClock`: a timed queue whose earliest time joins the next clock jump.
+    The 013 Tardy and 015 MessageCrosses scenarios run under the virtual clock now, with exact
+    tags. Real-time watchdogs stay on `Engine.watchdogTimer` (their thread must not depend on a
+    pool that a body may hold).
 - **ZIO virtual clock** (`modules/features/test/src/reactors/features/VirtualTime.scala`): each
   enclave keeps its own busy-until time (a cost of one enclave no longer holds up the others), and
   a wake from another enclave counts as progress (else fast mode reports "waits forever").

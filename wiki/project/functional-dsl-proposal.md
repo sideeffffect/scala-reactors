@@ -326,17 +326,20 @@ integrated; the three articles above describe the new DSL. What changed in the f
 
 - **Spec semantics changed** (spec, document and scenarios together): 002 (invariant
   `PureReactionsEqualImperativeOnes` removed: every body is pure; "a body does not see its own
-  writes"), 023 (`@wcet` rules `WcetIsBodyCost`, `BadWcetIsError`).
+  writes"), 023 (`@wcet` rules `WcetIsBodyCost`, `BadWcetIsError`), 033 (`GeneratorPassesAllow`
+  ensures `.allowing(` instead of `allow = Set(`: the generated DSL connection changed), 019 (rule
+  `StopTagFollowsSourceProgress`: in fast mode the stop tag of a federation follows how far the
+  free-running federates have run, reactor-c's counteroffer; it states the old behaviour, which
+  made a fast-mode check flaky, with two scenarios that fix each case).
 - **Spec comments only** (deviation notes and implementation pointers; rules unchanged), with the
-  scenarios and the document: 003, 007, 009, 013, 014, 015, 019, 024, 033 (also 006, 010, 011,
+  scenarios and the document: 003, 007, 009, 013, 014, 015, 019, 024 (also 006, 010, 011,
   012: pointers only, no scenario change).
 - **Scenario text only, no spec change**, because the rule is the same and only the test device
   changed: 003 (error message with the owner's path), 007 (sleep → a cost of the platform; the
   real-thread stop scenario learns "handled" from the driver's watch), 009 (shared counter →
-  trace order), 013 and 015 (latches → a sender body cost on the real clock with both physical
-  times checked), 014 (latch → a 300 ms cost of the reaction elsewhere), 016 and 017 (shared
-  counter → trace order), 019 (latches → a 400 ms sender cost; the fast-mode default-policy stop
-  is a rule now, see 019 `StopTagFollowsSourceProgress`), 029 (parked bodies → random body costs),
+  trace order), 013 and 015 (latches → a sender body cost with both physical times checked, under
+  the virtual clock since it sees maxwait wakes, `Platform.wakeAfter`), 014 (latch → a 300 ms cost of the reaction elsewhere), 016 and 017 (shared
+  counter → trace order), 019 (latches → a 400 ms sender cost), 029 (parked bodies → random body costs),
   022, 023, 024, 025, 026, 033 (LF bodies rewritten as pure lambdas, D3), 028 (conformance
   programs regenerated).
 
