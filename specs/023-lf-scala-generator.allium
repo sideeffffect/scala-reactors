@@ -125,6 +125,16 @@ entity TardyReaction {
     generates_tardy: Boolean
 }
 
+-- A reaction, mutation, deadline handler or tardy handler whose body is empty (`{= =}`, only
+-- white space between the delimiters).
+entity EmptyBody {
+    file: LfFile
+    -- The generated body is the identity: `(s, _) => (s, Effects.none)`, or
+    -- `(s, _) => (s, Mutation.unit)` for a mutation. The state is unchanged and there are no
+    -- effects (and no changes).
+    generates_identity: Boolean
+}
+
 -- A reaction with `STP(v) {= =}` or `STAA(v) {= =}` (upstream, kept for backward compatibility).
 entity StpReaction {
     file: LfFile
@@ -261,6 +271,13 @@ rule FederateKeepsUnhandledFaultPolicy {
     when: federate: Federate.created
     requires: federate.on_unhandled_fault = "fail_federate"
     ensures: federate.generated_on_unhandled_fault = "FailFederate"
+}
+
+-- An empty body does nothing, as an empty reaction body upstream (a C function with no
+-- statements): the generated body is the identity, so the Scala source type-checks.
+rule EmptyBodyIsIdentity {
+    when: body: EmptyBody.created
+    ensures: body.generates_identity = true
 }
 
 -- A `tardy` handler is generated after the body.

@@ -540,3 +540,30 @@ Feature: LF to Scala generator
       | on time |
     And the example port "main.n.got" carries the values:
       | tardy |
+
+  @obligation:rule-success.EmptyBodyIsIdentity
+  Scenario: rule EmptyBodyIsIdentity — an empty body is the identity; a program with empty bodies compiles and runs, with the state unchanged and no effects
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor R {
+        output o: int
+        reaction(startup) -> o {= =} deadline(1 sec) {=  =}
+        mutation(startup) {= =}
+      }
+      main reactor { r = new R() }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator reports no errors
+    And the generated Scala contains these lines:
+      """
+      (s, _) => (s, reactors.Effects.none)
+      }, " "))
+      .withDeadline(reactors.Deadline(1.sec, Some(reactors.Body.Pure[S]({
+      (s, _) => (s, reactors.Mutation.unit)
+      """
+    # Generated and compiled by the family's examples module: `got` is 5 + 1, so the empty reactions
+    # before it left the state 5 and the empty startup reaction sent nothing.
+    When the example "generator/EmptyBody" runs
+    Then the example port "main.q.got" carries the values:
+      | 6 |

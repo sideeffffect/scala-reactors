@@ -68,14 +68,13 @@ object DynReactor:
     case _                    => r.startup
 
 /** Builds runtime structure from LF classes. Collects diagnostics instead of failing early. The
-  * diagnostics builder, the depth counter and the connection sites are local to one elaboration (a
-  * tool, not the model): the reactors it returns are immutable. Private to `tools`: others use the
-  * pure functions of the companion ([[Elaborator.linearize]], [[Elaborator.instantiate]],
+  * diagnostics builder and the connection sites are local to one elaboration (a tool, not the
+  * model): the reactors it returns are immutable. Private to `tools`: others use the pure functions
+  * of the companion ([[Elaborator.linearize]], [[Elaborator.instantiate]],
   * [[Elaborator.assemble]]), which return the result with its diagnostics.
   */
 private[tools] final class Elaborator(prog: LfProgram):
   private val diags = Vector.newBuilder[Diagnostic]
-  private var depth = 0
   private val sites = java.util.IdentityHashMap[Connection, (String, ast.Pos)]()
 
   def diagnostics: Vector[Diagnostic] = diags.result()
@@ -149,16 +148,23 @@ private[tools] final class Elaborator(prog: LfProgram):
             Vector.empty
       } :+ c
 
-  /** Instantiates a class with argument values. */
-  def instantiate(c: ClassRef, args: Map[String, Value], bankIndex: Option[Int]): DynReactor =
-    depth += 1
-    if depth > 64 then
-      depth -= 1
+  /** Instantiates a class with argument values; `depth` is its nesting depth (0 at the top). */
+  def instantiate(
+      c: ClassRef,
+      args: Map[String, Value],
+      bankIndex: Option[Int],
+      depth: Int = 0
+  ): DynReactor =
+    if depth >= 64 then
       throw AssemblyError(Vector(s"instantiation too deep at ${c.name}: recursive reactor?"))
-    try build(c, args, bankIndex)
-    finally depth -= 1
+    build(c, args, bankIndex, depth)
 
-  private def build(c: ClassRef, args: Map[String, Value], bankIndex: Option[Int]): DynReactor =
+  private def build(
+      c: ClassRef,
+      args: Map[String, Value],
+      bankIndex: Option[Int],
+      depth: Int
+  ): DynReactor =
     val chain = linearize(c, c.file)
     val params = chain.flatMap(_.cls.params)
     val defaults = params.foldLeft(Map.empty[String, Value]) { (env, p) =>
@@ -184,7 +190,7 @@ private[tools] final class Elaborator(prog: LfProgram):
     def modeOf(p: DynParts, n: Option[String]): Option[Mode[?]] = n.flatMap(p.modes.get)
     val p1 = members.foldLeft(p0) {
       case (p, (k, mn, i: ast.Instantiation)) =>
-        instance(p, k, i, env, modeOf(p, mn)).fold(p)(ch =>
+        instance(p, k, i, env, modeOf(p, mn), depth).fold(p)(ch =>
           p.copy(children = p.children + (i.name -> ch))
         )
       case (p, _) => p
@@ -319,7 +325,8 @@ private[tools] final class Elaborator(prog: LfProgram):
       k: ClassRef,
       i: ast.Instantiation,
       env: Map[String, Value],
-      mode: Option[Mode[?]]
+      mode: Option[Mode[?]],
+      depth: Int
   ): Option[Child[DynReactor]] =
     prog.classesOf(k.file).get(i.reactorClass) match
       case None =>
@@ -341,11 +348,15 @@ private[tools] final class Elaborator(prog: LfProgram):
         Elaborator.onUnhandledFaultOf(i, federate).foreach(_.left.foreach(err(_, k.file, i.pos)))
         i.width match
           case None =>
-            Some(Child.named(i.name, instantiate(cls, args, None), enclave, maxwait, mode))
+            Some(
+              Child.named(i.name, instantiate(cls, args, None, depth + 1), enclave, maxwait, mode)
+            )
           case Some(w) =>
             val n = width(w, p, env, k.file, i.pos)
             Some(
-              Bank.named(i.name, n, enclave, maxwait, mode)(j => instantiate(cls, args, Some(j)))
+              Bank.named(i.name, n, enclave, maxwait, mode)(j =>
+                instantiate(cls, args, Some(j), depth + 1)
+              )
             )
 
   /** Resolves a port reference. */

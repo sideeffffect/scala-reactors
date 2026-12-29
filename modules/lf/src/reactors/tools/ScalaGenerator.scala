@@ -391,18 +391,16 @@ object ScalaGenerator:
 
     // Scopes
 
-    /** Names visible in one reactor body: which instances are banks, which names are modes. */
+    /** Names visible in one reactor body: which instances are banks, which names are modes, and, in
+      * a `federated reactor`, its federates by name (`None` outside a federation).
+      */
     private final case class Scope(
         banks: Set[String],
         modes: Set[String],
-        timersActions: Set[String]
-    )
-
-    /** True while generating the body of a `federated reactor`. */
-    private var inFederation = false
-
-    /** The federates of the `federated reactor` being generated, by name. */
-    private var federates = Map.empty[String, ast.Instantiation]
+        timersActions: Set[String],
+        federates: Option[Map[String, ast.Instantiation]] = None
+    ):
+      def inFederation: Boolean = federates.isDefined
 
     /** The coordination, computed once (a bad value is reported once). */
     private lazy val coordinationCase: String = coordination
@@ -549,15 +547,16 @@ object ScalaGenerator:
         case _                      => ()
       }
       val memberAll = flat.map(_._2)
+      val federated = r.kind == ast.ReactorKind.Federated
       val scope = Scope(
         memberAll.collect { case i: ast.Instantiation if i.width.isDefined => i.name }.toSet,
         memberAll.collect { case m: ast.Mode => m.name.getOrElse("") }.toSet,
         memberAll.collect {
           case t: ast.Timer  => t.name
           case a: ast.Action => a.name
-        }.toSet
+        }.toSet,
+        Option.when(federated)(all.collect { case i: ast.Instantiation => i.name -> i }.toMap)
       )
-      val federated = r.kind == ast.ReactorKind.Federated
       if !federated then
         r.host.foreach(_ => warn(reactors.Warning.HostIgnored, "`at host` is ignored", r.pos))
       if federated then
@@ -638,13 +637,7 @@ object ScalaGenerator:
         val lfType = p.tpe.fold("")(TypeText.of)
         extras += s"reactors.LfExtra.Param(${lit(p.name)}, ${lit(lfType)}, ${lit(src)}, ${ident(p.name)})"
       }
-      inFederation = federated
-      federates =
-        if federated then all.collect { case i: ast.Instantiation => i.name -> i }.toMap
-        else Map.empty
       body(2, r, flat, scope, extras)
-      inFederation = false
-      federates = Map.empty
       if out.length == header then // empty body: drop the ":"
         out.setLength(header - 2)
         out ++= "\n"
@@ -782,7 +775,7 @@ object ScalaGenerator:
       val children = Vector.newBuilder[String]
       ms.foreach {
         case (mode, i: ast.Instantiation) =>
-          instance(ind, i, mode, extras).foreach(children += _)
+          instance(ind, i, mode, s, extras).foreach(children += _)
         case _ => ()
       }
       // Supervisors after their children.
@@ -841,9 +834,15 @@ object ScalaGenerator:
       }
       Option.when(kv.nonEmpty)(kv.mkString("Map(", ", ", ")"))
 
-    /** `reactors.Body.<kind>[S]({ code }, "code")`, as lines. */
+    /** `reactors.Body.<kind>[S]({ code }, "code")`, as lines. An empty body (`{= =}`) is the
+      * identity: the state is unchanged, with no effects (and no changes, for a mutation).
+      */
     private def bodyExpr(kind: String, code: ast.Code): List[String] =
-      val lines = reactors.Code.dedent(code.raw).split("\n", -1).toList
+      val src =
+        if !code.raw.trim.isEmpty then code.raw
+        else if kind == "Mutate" then "(s, _) => (s, reactors.Mutation.unit)"
+        else "(s, _) => (s, reactors.Effects.none)"
+      val lines = reactors.Code.dedent(src).split("\n", -1).toList
       (s"reactors.Body.$kind[S]({" :: lines.map(l => if l.isEmpty then l else "  " + l)) :+
         s"}, ${lit(code.raw)})"
 
@@ -878,10 +877,11 @@ object ScalaGenerator:
         ind: Int,
         i: ast.Instantiation,
         mode: Option[String],
+        s: Scope,
         extras: collection.mutable.Builder[String, Vector[String]]
     ): Option[String] =
       checkName(i.name, i.pos)
-      if !inFederation then
+      if !s.inFederation then
         i.host.foreach(_ => warn(reactors.Warning.HostIgnored, "`at host` is ignored", i.pos))
       val cls = classOf(i.reactorClass)
       val generic = cls.forall(_.typeParams.nonEmpty)
@@ -915,10 +915,10 @@ object ScalaGenerator:
       def opts: String =
         (Option.when(enclave)("enclave = true").toList ++ maxwait.toList ++
           modeArg(mode).map(m => s"mode = $m").toList).map(", " + _).mkString
-      if !inFederation then
+      if !s.inFederation then
         Elaborator.onUnhandledFaultOf(i, federate = false).foreach(_.left.foreach(err(_, i.pos)))
       i.width match
-        case None if inFederation =>
+        case None if s.inFederation =>
           if enclave then
             warn(
               reactors.Warning.EnclaveOnFederate,
@@ -941,7 +941,7 @@ object ScalaGenerator:
           )
           argSources()
           Some(ident(i.name))
-        case Some(_) if inFederation =>
+        case Some(_) if s.inFederation =>
           err("a bank of federates is not supported", i.pos)
           None
         case None =>
@@ -1021,12 +1021,15 @@ object ScalaGenerator:
           Some(sv)
 
     private def connection(c: ast.Connection, s: Scope, mode: Option[String]): Option[String] =
-      if inFederation then link(c) else Some(localConnection(c, s, mode))
+      s.federates.fold(Some(localConnection(c, s, mode)))(link(c, _))
 
     /** A connection between federates: `reactors.Federation.link`, with a `Codec` and
       * `@absent_after`.
       */
-    private def link(c: ast.Connection): Option[String] =
+    private def link(
+        c: ast.Connection,
+        federates: Map[String, ast.Instantiation]
+    ): Option[String] =
       c.serializer.map(_.stripPrefix("\"").stripSuffix("\"")).foreach { s =>
         if !Set("native", "custom")(s.toLowerCase) then
           err(
@@ -1051,7 +1054,7 @@ object ScalaGenerator:
               Some(s"reactors.Federation.linkPhysical($a, $b${after.fold("")(d => s", Some($d)")})")
             case (Some(a), Some(b)) =>
               Some(
-                s"reactors.Federation.link($a, $b, ${after.fold("None")(d => s"Some($d)")}${absentAfter(c, r)})"
+                s"reactors.Federation.link($a, $b, ${after.fold("None")(d => s"Some($d)")}${absentAfter(c, r, federates)})"
               )
             case _ =>
               err("a link connects an output of one federate to an input of another", c.pos)
@@ -1064,7 +1067,11 @@ object ScalaGenerator:
       * `@absent_after` of the link if it is not zero; else, with decentralized coordination, the
       * largest STP/STAA value of the reactions that react to the port.
       */
-    private def absentAfter(c: ast.Connection, dst: ast.VarRef): String =
+    private def absentAfter(
+        c: ast.Connection,
+        dst: ast.VarRef,
+        federates: Map[String, ast.Instantiation]
+    ): String =
       val zero = (p: ast.AttrParam) =>
         p.value match
           case Some(ast.Time.Interval(0, _)) => true

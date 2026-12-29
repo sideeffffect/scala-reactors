@@ -65,8 +65,14 @@ object PipelineMain:
   federated reactor becomes `reactors.Federate.named("a", A(), Host.local, None, onUnhandledFault =
   OnUnhandledFault.FailFederate)` ([019](019-feature-interplay.md)). `"stop_federation"` and no
   attribute leave the argument out (the default).
-- **TardyHandlerIsGenerated**: `tardy {= =}` after a reaction body becomes
-  `.withTardy(reactors.Body.Pure[S]({ }, ...))`.
+- **EmptyBodyIsIdentity**: an empty body (`{= =}`, only white space inside) of a reaction, a
+  deadline handler or a tardy handler becomes the identity
+  `reactors.Body.Pure[S]({ (s, _) => (s, reactors.Effects.none) }, " ")`: the state is unchanged
+  and there are no effects. An empty mutation body becomes `(s, _) => (s, reactors.Mutation.unit)`.
+  The source string keeps the LF text. Upstream, an empty body is a reaction that does nothing; a
+  literal `{ }` would not type-check as a body.
+- **TardyHandlerIsGenerated**: `tardy {= h =}` after a reaction body becomes
+  `.withTardy(reactors.Body.Pure[S]({ h }, ...))`.
 - **StpHandlerIsTardy**: `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream keeps them for backward
   compatibility) also become `.withTardy(...)` with `h`. The value `v` goes to the links (below).
 - **FederationHoldsOnlyFederates**: a federated reactor holds federates, connections, preambles

@@ -122,7 +122,11 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   `w.started()`, `M.reset.effect`, `Effects.stop`, `Effects.when(c)(e)`, `e1 ++ e2`). An unused
   parameter is `_` (`-Wunused:all`). A child port is `c.reactor.p` (bank: `b(i).p`). A mutation
   body returns `(newState, Mutation[...])`. A body cannot read its own writes. `@pure` is no
-  longer needed (every body is pure) and the generator ignores it.
+  longer needed (every body is pure) and the generator ignores it. An empty body `{= =}`
+  (reaction, deadline or tardy handler) generates the identity `(s, _) => (s,
+  reactors.Effects.none)`; an empty mutation body `(s, _) => (s, reactors.Mutation.unit)` (feature
+  023 `EmptyBodyIsIdentity`, example `generator/EmptyBody.lf`, 2026-12-29). Before, `{ }` was
+  emitted and did not type-check. An empty watchdog handler still generates no handler.
 - Generated code: per LF class `X`, `object X { type Shape[S] = Rec { val n: Int; def withN(v:
   Int): S }; trait Body { type S <: X.Shape[S] ... } }`; elements are `val`s built with
   `reactors.Input.named`, `reactors.Timer.named`, ... and listed in overridden members
@@ -349,8 +353,8 @@ Upstream sources: `LFValidator` (`checkReactor`, `checkParameter`, `checkImport`
 
 - `lfc` compatibility: the Scala target is not upstream; LF tools from lf-lang reject it.
 - Mutations work since
-  2026-12-06: `mutation(...) {= v => ... =}` generates `mutation(...) { v => ... }`, whose body
-  returns a `Mutation`. The exporter writes `mutation` back, the elaborator gives the validator a
+  2026-12-06. Since 2026-12-29 `mutation(...) {= (s, v) => ... =}` generates
+  `Body.Mutate[S]`, whose body returns `(S, Mutation[?])`. The exporter writes `mutation` back, the elaborator gives the validator a
   mutation (so L7 loops are found), and the "TypeScript only" warning is gone for `target Scala`
   ([Mutations in the Scala Runtime](../reactors/mutations.md)).
 - Federations run since 2026-12-06: see [Federation Implementation](federation-implementation.md).
