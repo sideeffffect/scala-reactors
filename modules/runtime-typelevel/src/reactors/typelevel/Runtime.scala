@@ -54,21 +54,55 @@ object Runtime:
   ): Resource[IO, Running] =
     Resource.eval(IO(Assembly.of(main))).flatMap(start(_, cfg, bodyTime))
 
-  private def start(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): Resource[IO, Running] =
+  /** As `start`; `watch` sees each port write when its level commits (console output of an
+    * interactive program, or a test driver that follows the run, outside the pure bodies). Not for
+    * programs with mutations: their port ids change.
+    */
+  def start(
+      main: Reactor,
+      cfg: RunConfig,
+      bodyTime: BodyTime,
+      watch: Watch
+  ): Resource[IO, Running] =
+    Resource.eval(IO(Assembly.of(main))).flatMap { asm =>
+      if asm.hasMutations then
+        Resource.raiseError[IO, Running, Throwable](
+          ReactorError("a watch cannot follow a program with mutations")
+        )
+      else start(asm, cfg, bodyTime, Some(watch))
+    }
+
+  /** Sees a port write of a running program: the tag relative to the start time, the port's fully
+    * qualified name and the value. Runs on a driver thread: keep it short, do not block.
+    */
+  type Watch = (Tag, String, Any) => Unit
+
+  private def start(
+      asm: Assembly,
+      cfg: RunConfig,
+      bodyTime: BodyTime,
+      watch: Option[Watch] = None
+  ): Resource[IO, Running] =
     for
       dispatcher <- Dispatcher.parallel[IO](await = false)
       startTime <- Resource.eval(now)
       prog <- Resource.eval(
         IO(Engine.program(asm, cfg, startTime, platform(dispatcher, bodyTime)))
       )
-      running <- launch(prog)
+      running <- launch(prog, watch)
     yield running
 
-  private def launch(prog: Engine.Program): Resource[IO, Running] =
+  private def launch(prog: Engine.Program, watch: Option[Watch]): Resource[IO, Running] =
+    val seen = watch.map(w =>
+      (t: Tag, p: Int, v: Any) => w(t.relativeTo(prog.startTime), prog.asm.portFqn(p), v)
+    )
     Resource
       .make(IO.unit)(_ => IO(prog.release()))
       .flatMap(_ =>
-        prog.schedulers.parTraverse(s => onOwnThreads(s)(Driver(s).loop)).map(prog.merge).background
+        prog.schedulers
+          .parTraverse(s => onOwnThreads(s)(Driver(s, seen).loop))
+          .map(prog.merge)
+          .background
       )
       .map { fiber =>
         new Running:
@@ -138,7 +172,7 @@ object Runtime:
             _ <- now.flatMap(t => IO(link.hello(t)))
             startTime <- IO.async_[Long](cb => link.onStart(cb))
             _ <- IO(prog.start(startTime))
-            r <- launch(prog).use(_.join)
+            r <- launch(prog, None).use(_.join)
           yield r
         }
     }
@@ -203,7 +237,7 @@ object Runtime:
     def submitBlocking(f: Long => Unit): Unit = fire(now.flatMap(t => IO.blocking(f(t))))
 
   /** The loop of one enclave, as described in [[Engine]]. */
-  private final class Driver(s: Scheduler):
+  private final class Driver(s: Scheduler, seen: Option[(Tag, Int, Any) => Unit]):
 
     def loop: IO[RunResult] =
       IO(s.resetSignal()) *> now.flatMap(t => IO(s.next(t)).map(t -> _)).flatMap {
@@ -226,7 +260,7 @@ object Runtime:
     private def finish(t: Tag): IO[RunResult] = processTag(t, last = true) *> IO(s.finishRun(t))
 
     private def processTag(g: Tag, last: Boolean): IO[Unit] =
-      now.flatMap(t => IO(s.beginTag(g, t, last))) *> runLevels *> now.flatMap(t =>
+      now.flatMap(t => IO(s.beginTag(g, t, last))) *> runLevels(g) *> now.flatMap(t =>
         IO(s.endOfTag(g, t))
       )
 
@@ -251,7 +285,7 @@ object Runtime:
       * `BodyTime.Virtual` keeps one fiber per reaction: bodies with a virtual cost overlap in
       * virtual time.
       */
-    private def runLevels: IO[Unit] = ready *> IO(s.nextBatch()).flatMap { batch =>
+    private def runLevels(g: Tag): IO[Unit] = ready *> IO(s.nextBatch()).flatMap { batch =>
       if batch.isEmpty then IO.unit
       else
         val exec = pool match
@@ -259,8 +293,12 @@ object Runtime:
           case None    =>
             if s.workers > 1 && batch.size > 1 then IO.parTraverseN(s.workers)(batch)(runOne)
             else batch.traverse(runOne)
-        exec.flatMap(bufs => now.flatMap(t => IO(s.commit(bufs, t)))) *> runLevels
+        exec.flatMap(bufs => now.flatMap(t => IO(s.commit(bufs, t))) *> IO(watched(g, bufs))) *>
+          runLevels(g)
     }
+
+    private def watched(g: Tag, bufs: Vector[(Int, Buffer)]): Unit =
+      seen.foreach(f => bufs.foreach((_, b) => if b.fault.isEmpty then b.ports.foreach(f(g, _, _))))
 
     /** Waits until physical time reaches `t`. True if woken early by an external event. */
     private def waitUntil(t: Long): IO[Boolean] =

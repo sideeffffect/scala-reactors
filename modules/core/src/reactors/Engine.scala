@@ -935,12 +935,15 @@ object Engine:
       b
 
   /** Kernel: the mutable state of one enclave (event queue, element values, reactor states, modes,
-    * watchdogs). Mutable for speed: the per-tag loop runs millions of times. Only its driver loop
-    * changes it, except the inboxes (concurrent queues), watchdog generations (atomics) and state
-    * writes of real-time watchdog handlers (under the owner's lock). Private to `reactors`: only
-    * the drivers (`reactors.typelevel`, `reactors.zio`, test drivers) call it. Its methods return
-    * tags, ids, [[RunResult]]s and fresh [[Buffer]]s; a `Buffer` is mutable, and the driver that
-    * gets it owns it until it hands it back to [[commit]].
+    * watchdogs). Mutable for speed: the per-tag loop runs once per reaction, and the whole run of a
+    * trivial reaction costs 0.4 to 1.4 µs with the driver (JMH `ReactionBench`,
+    * `./mill bench.runJmh -f 1 'ReactionBench.(zio|typelevelReal)'`; results in
+    * `wiki/project/runtime-implementation.md`, "Benchmarks"), so a copy of the state per step would
+    * be a large share. Only its driver loop changes it, except the inboxes (concurrent queues),
+    * watchdog generations (atomics) and state writes of real-time watchdog handlers (under the
+    * owner's lock). Private to `reactors`: only the drivers (`reactors.typelevel`, `reactors.zio`,
+    * test drivers) call it. Its methods return tags, ids, [[RunResult]]s and fresh [[Buffer]]s; a
+    * `Buffer` is mutable, and the driver that gets it owns it until it hands it back to [[commit]].
     */
   private[reactors] final class Scheduler(
       asm0: Assembly,

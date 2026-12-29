@@ -28,8 +28,9 @@ final case class DagDelta[N](
   * 0), so the level of a reaction is the number of reactions on the longest path before it.
   * [[update]] recomputes levels only downstream of the change.
   *
-  * Kernel: [[update]] and `relevel` use local mutable maps and queues (Kahn's algorithm) for speed,
-  * since every mutation re-levels the graph; they never escape, and the graph itself is immutable.
+  * Kernel: [[update]] and `relevel` use local mutable maps and a queue, because Kahn's algorithm is
+  * a worklist of in-degree counters (not a speed claim: no benchmark exists). They are local to one
+  * call and never escape; the graph itself is immutable.
   */
 final class Dag[N] private (
     val succ: Map[N, Set[N]],
