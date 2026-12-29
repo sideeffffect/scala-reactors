@@ -12,7 +12,7 @@ class ReflexGameSuite extends munit.FunSuite:
 
   test("a key before the first prompt is cheating: the game stops") {
     val g = ReflexGame(2.sec, 3.sec, seed = 7, stdin = false)
-    val r = Run.interactive(g, 5.sec)(run => run.schedule(g.u.key, '\n'))
+    val r = Run.interactive(g, 5.sec)(run => run.schedule(g.u(_.key), '\n'))
     assertEquals(r.valuesOf("main.g.log").map(_._2), Vector("YOU CHEATED!", "No attempts."))
   }
 
@@ -21,8 +21,8 @@ class ReflexGameSuite extends munit.FunSuite:
     val r = Run.interactive(g, 5.sec) { run =>
       for _ <- 1 to 3 do
         Thread.sleep(gap)
-        run.schedule(g.u.key, '\n')
-      run.schedule(g.u.key, Eof)
+        run.schedule(g.u(_.key), '\n')
+      run.schedule(g.u(_.key), Eof)
     }
     val log = r.valuesOf("main.g.log")
     val prompts = log.collect { case (t, s: String) if s.endsWith("Hit Return or Enter!") => t }
@@ -45,7 +45,7 @@ class ReflexGameSuite extends munit.FunSuite:
       Run
         .interactive(g, 5.sec) { run =>
           Thread.sleep(gap)
-          run.schedule(g.u.key, Eof)
+          run.schedule(g.u(_.key), Eof)
         }
         .valuesOf("main.g.log")
         .head

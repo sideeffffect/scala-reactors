@@ -1,7 +1,8 @@
 package literature.carbrake
 
-import literature.Run
+import literature.{Run, spend}
 import reactors.*
+import reactors.Federation.{link, linkPhysical}
 
 /* LF playground `car-brake/` (CarBrake.lf, CarBrake2.lf, CarBrake3.lf; Christian Menard, Edward A.
  * Lee); Lee et al., "Consistency vs. Availability in Distributed Cyber-Physical Systems", TECS
@@ -25,57 +26,82 @@ object Timing:
   val source: Timing = Timing(20.ms, 33.ms, 10.ms, 3.ms, 25.ms, 20.ms)
 
 /** A frame every `framePeriod` from `firstFrame` (source: 33 ms from 20 ms). */
-final class Camera(tm: Timing) extends Reactor:
-  val frame = output[Boolean]
-  val t = timer(tm.firstFrame, tm.framePeriod)
-  reaction(t).effects(frame)(frame.set(true))
+final class Camera(tm: Timing) extends Stateless:
+  val frame = Output[Boolean]
+  val t = Timer(tm.firstFrame, tm.framePeriod)
+
+  override def outputs = Vector(frame)
+  override def timers = Vector(t)
+  override def reactions = Vector(
+    Reaction(on = Vector(t), effects = Vector(frame))((s, _) => (s, frame := true))
+  )
 
 /** Analyses each frame for `analysis` of physical time (source: 10 ms); asks to brake on every
   * tenth frame.
   */
 final class BrakingAssistant(tm: Timing) extends Reactor:
-  val frame = input[Boolean]
-  val triggerBrake = output[Boolean]
-  val counter = state(0)
-  reaction(frame).effects(triggerBrake) {
-    sleep(tm.analysis)
-    if counter.get % 10 == 0 then triggerBrake.set(true)
-    counter.update(_ + 1)
-  }
+  type S <: Rec { val counter: Int; def withCounter(c: Int): S }
+  def initial: S = Rec.of[S](counter = 0)
 
-final class Vision(tm: Timing) extends Reactor:
-  val triggerBrake = output[Boolean]
-  val camera = child(Camera(tm))
-  val assistant = child(BrakingAssistant(tm))
-  connect(camera.frame, assistant.frame)
-  connect(assistant.triggerBrake, triggerBrake)
+  val frame = Input[Boolean]
+  val triggerBrake = Output[Boolean]
 
-/** Brakes on the pedal (source deadline 3 ms) and on the assistant (25 ms). A thread presses the
-  * pedal at the physical times `presses` after the start: the physical action gets those tags.
+  override def inputs = Vector(frame)
+  override def outputs = Vector(triggerBrake)
+  override def reactions = Vector(
+    Reaction(on = Vector(frame), effects = Vector(triggerBrake)) { (s, _) =>
+      spend(tm.analysis)
+      (s.withCounter(s.counter + 1), Effects.when(s.counter % 10 == 0)(triggerBrake := true))
+    }
+  )
+
+final class Vision(tm: Timing) extends Stateless:
+  val triggerBrake = Output[Boolean]
+  val camera = Child(Camera(tm))
+  val assistant = Child(BrakingAssistant(tm))
+
+  override def outputs = Vector(triggerBrake)
+  override def children = Vector(camera, assistant)
+  override def connections = Vector(
+    camera(_.frame) ~> assistant(_.frame),
+    assistant(_.triggerBrake) ~> triggerBrake
+  )
+
+/** The driver: a thread that presses the pedal at the physical times `presses` after the start
+  * time. The physical action gets those tags.
   */
-final class Braking(presses: Vector[Duration], tm: Timing) extends Reactor:
-  val brakeAssistant = input[Boolean]
-  val log = output[String]
-  val pedal = physicalAction[Unit]()
-  reaction(startup) {
-    val h = pedal.handle
-    val start = startTime
-    val t = Thread { () =>
+def pedalPresses(presses: Vector[Duration]): Source[Unit] = Source.callback { h =>
+  val t = Thread { () =>
+    try
       presses.foreach { p =>
-        val wait = (start + p.toNanos - System.currentTimeMillis * 1000000L) / 1000000L
+        val wait = (h.startTime + p.toNanos - System.currentTimeMillis * 1000000L) / 1000000L
         if wait > 0 then Thread.sleep(wait)
         h.schedule(())
       }
-    }
-    t.setDaemon(true)
-    t.start()
+    catch case _: InterruptedException => ()
   }
-  reaction(pedal)
-    .effects(log)(log.set("manual"))
-    .deadline(tm.pedalDeadline)(log.set("manual: DEADLINE MISSED"))
-  reaction(brakeAssistant)
-    .effects(log)(log.set("automatic"))
-    .deadline(tm.autoDeadline)(log.set("automatic: DEADLINE MISSED"))
+  t.setDaemon(true)
+  t.start()
+  () => t.interrupt()
+}
+
+/** Brakes on the pedal (source deadline 3 ms) and on the assistant (25 ms). */
+final class Braking(presses: Vector[Duration], tm: Timing) extends Stateless:
+  val brakeAssistant = Input[Boolean]
+  val log = Output[String]
+  val pedal = PhysicalAction[Unit](source = Some(pedalPresses(presses)))
+
+  override def inputs = Vector(brakeAssistant)
+  override def outputs = Vector(log)
+  override def actions = Vector(pedal)
+  override def reactions = Vector(
+    Reaction[S](on = Vector(pedal), effects = Vector(log))((s, _) => (s, log := "manual"))
+      .deadline(tm.pedalDeadline)((s, _) => (s, log := "manual: DEADLINE MISSED")),
+    Reaction[S](on = Vector(brakeAssistant), effects = Vector(log))((s, _) =>
+      (s, log := "automatic")
+    )
+      .deadline(tm.autoDeadline)((s, _) => (s, log := "automatic: DEADLINE MISSED"))
+  )
 
 /** How `vision.triggerBrake` reaches `braking.brakeAssistant`. */
 enum Wiring:
@@ -94,13 +120,15 @@ enum Wiring:
 
 final class CarBrake(wiring: Wiring, presses: Vector[Duration], tm: Timing = Timing.source)
     extends Federation:
-  val braking = federate(Braking(presses, tm))
-  val vision = federate(Vision(tm))
-  wiring match
+  val braking = Federate(Braking(presses, tm))
+  val vision = Federate(Vision(tm))
+
+  override def children = Vector(braking, vision)
+  override def connections = Vector(wiring match
     case Wiring.Logical  => link(vision.out(_.triggerBrake), braking.in(_.brakeAssistant))
     case Wiring.Physical => linkPhysical(vision.out(_.triggerBrake), braking.in(_.brakeAssistant))
     case Wiring.After    =>
-      link(vision.out(_.triggerBrake), braking.in(_.brakeAssistant), after = Some(tm.after))
+      link(vision.out(_.triggerBrake), braking.in(_.brakeAssistant), after = Some(tm.after)))
 
 @main def carBrakeMain(): Unit =
   val presses = Vector.tabulate(9)(k => (1005 * (k + 1)).ms)

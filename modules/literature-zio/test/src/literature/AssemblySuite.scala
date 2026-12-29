@@ -39,14 +39,17 @@ class AssemblySuite extends munit.FunSuite:
   }
 
   test("a width mismatch fails assembly") {
-    final class Pair extends Reactor:
-      val out = multiOutput[Int](2)
-    final class Triple extends Reactor:
-      val in = multiInput[Int](3)
-    final class Main extends Reactor:
-      val p = child(Pair())
-      val t = child(Triple())
-      connect(p.out, t.in)
+    final class Pair extends Stateless:
+      val out = MultiPort.output[Int](2)
+      override def outputs = Vector(out)
+    final class Triple extends Stateless:
+      val in = MultiPort.input[Int](3)
+      override def inputs = Vector(in)
+    final class Main extends Stateless:
+      val p = Child(Pair())
+      val t = Child(Triple())
+      override def children = Vector(p, t)
+      override def connections = Vector(p(_.out) ~> t(_.in))
     assertEquals(Assembly.lenient(Main()).warnings.size, 1)
     intercept[AssemblyError](Assembly.of(Main()))
   }

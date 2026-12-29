@@ -1,65 +1,86 @@
 package literature.watchdog
 
-import literature.Run
+import literature.{Run, spend}
 import reactors.*
+import reactors.Federation.link
 
 /* Asch et al., "Software-Defined Watchdog Timers for Cyber-Physical Systems", 2025, Fig. 1 and 3;
  * LF playground `watchdog/Watchdog.lf` (the source and checker; its watcher differs, see README). */
 
 /** Counts 1, 2, 3, ... every 500 ms from 500 ms; every fourth value takes 300 ms to produce. */
 final class SometimesSlowSource extends Reactor:
-  val out = output[Int]
-  val t = timer(500.ms, 500.ms)
-  val count = state(1)
-  reaction(t).effects(out) {
-    if count.get % 4 == 0 then sleep(300.ms)
-    out.set(count.get)
-    count.update(_ + 1)
-  }
+  type S <: Rec { val count: Int; def withCount(c: Int): S }
+  def initial: S = Rec.of[S](count = 1)
+
+  val out = Output[Int]
+  val t = Timer(500.ms, 500.ms)
+
+  override def outputs = Vector(out)
+  override def timers = Vector(t)
+  override def reactions = Vector(
+    Reaction(on = Vector(t), effects = Vector(out)) { (s, _) =>
+      if s.count % 4 == 0 then spend(300.ms)
+      (s.withCount(s.count + 1), out := s.count)
+    }
+  )
 
 /** Fig. 3: forwards inputs that are on time (deadline 250 ms). Each start arms the watchdog for 500
   * + 250 ms: if no good input comes by then, the reaction to `dog` sends a backup value at the
   * expiration, a predictable logical time.
   */
 final class Watcher extends Reactor:
-  val in = input[Int]
-  val out = output[Int]
-  val log = output[String]
-  val next = state(1)
-  val dog = watchdog(500.ms)(())
+  type S <: Rec { val next: Int; def withNext(n: Int): S }
+  def initial: S = Rec.of[S](next = 1)
 
-  reaction(startup).effects(dog)(dog.start(250.ms))
-  reaction(in)
-    .effects(dog, out, log) {
-      dog.start(250.ms)
-      out.set(in.get)
-      next.set(in.get + 1)
-    }
-    .deadline(250.ms)(log.set(s"late input ${in.get}, ignored"))
-  reaction(dog).effects(out, dog, log) {
-    log.set(s"watchdog expired: backup output ${next.get}")
-    out.set(next.get)
-    next.update(_ + 1)
-    dog.start()
-  }
-  reaction(shutdown).effects(dog)(dog.stop())
+  val in = Input[Int]
+  val out = Output[Int]
+  val log = Output[String]
+  val dog = Watchdog(500.ms)
+
+  override def inputs = Vector(in)
+  override def outputs = Vector(out, log)
+  override def watchdogs = Vector(dog)
+  override def reactions = Vector(
+    Reaction(on = Vector(startup), effects = Vector(dog))((s, _) => (s, dog.started(250.ms))),
+    Reaction[S](on = Vector(in), effects = Vector(dog, out, log)) { (s, v) =>
+      (s.withNext(v.get(in) + 1), dog.started(250.ms) ++ (out := v.get(in)))
+    }.deadline(250.ms)((s, v) => (s, log := s"late input ${v.get(in)}, ignored")),
+    Reaction(on = Vector(dog), effects = Vector(out, dog, log)) { (s, _) =>
+      (
+        s.withNext(s.next + 1),
+        (log := s"watchdog expired: backup output ${s.next}") ++ (out := s.next) ++ dog.started()
+      )
+    },
+    Reaction(on = Vector(shutdown), effects = Vector(dog))((s, _) => (s, dog.stopped))
+  )
 
 /** Expects 1, 2, 3, ... with no gap; `log` reports each value and whether it was the next one. */
 final class Checker extends Reactor:
-  val in = input[Int]
-  val log = output[(Int, Boolean)]
-  val count = state(1)
-  reaction(in).effects(log) {
-    log.set((in.get, in.get == count.get))
-    count.update(_ + 1)
-  }
+  type S <: Rec { val count: Int; def withCount(c: Int): S }
+  def initial: S = Rec.of[S](count = 1)
+
+  val in = Input[Int]
+  val log = Output[(Int, Boolean)]
+
+  override def inputs = Vector(in)
+  override def outputs = Vector(log)
+  override def reactions = Vector(
+    Reaction(on = Vector(in), effects = Vector(log)) { (s, v) =>
+      val x = v.get(in)
+      (s.withCount(s.count + 1), log := ((x, x == s.count)))
+    }
+  )
 
 /** Three federates, so the slow source does not block the watcher's physical clock. */
 final class WatchdogDemo extends Federation:
-  val s = federate(SometimesSlowSource())
-  val w = federate(Watcher())
-  val c = federate(Checker())
-  link(s.out(_.out), w.in(_.in))
-  link(w.out(_.out), c.in(_.in))
+  val s = Federate(SometimesSlowSource())
+  val w = Federate(Watcher())
+  val c = Federate(Checker())
+
+  override def children = Vector(s, w, c)
+  override def connections = Vector(
+    link(s.out(_.out), w.in(_.in)),
+    link(w.out(_.out), c.in(_.in))
+  )
 
 @main def watchdogMain(): Unit = Run.print(Run.federation(WatchdogDemo(), 5.sec))

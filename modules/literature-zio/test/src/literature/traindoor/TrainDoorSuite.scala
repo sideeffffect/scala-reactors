@@ -9,7 +9,7 @@ class TrainDoorSuite extends munit.FunSuite:
   override def beforeAll(): Unit =
     val m = TrainDoorWithDeadlines()
     val _ = Run.interactive(m, 2.sec) { run =>
-      run.schedule(m.controller.command, Command.Go)
+      run.schedule(m.controller(_.command), Command.Go)
       Thread.sleep(100)
       run.stop()
     }
@@ -29,7 +29,7 @@ class TrainDoorSuite extends munit.FunSuite:
 
   test("simplest: door and train react at one tag, so their order is only logical") {
     val m = TrainDoorSimplest()
-    val log = play(m, m.controller.command)
+    val log = play(m, m.controller(_.command))
     assertEquals(
       log.map(_._2),
       Vector("Door locked.", "Train moving.", "Door unlocked.", "Train stopped.")
@@ -40,7 +40,7 @@ class TrainDoorSuite extends munit.FunSuite:
 
   test("with after and deadlines: lock, 51 ms, move; stop, 51 ms, unlock") {
     val m = TrainDoorWithDeadlines()
-    val log = play(m, m.controller.command)
+    val log = play(m, m.controller(_.command))
     assertEquals(
       log.map(_._2),
       Vector("Locking the door.", "Train moving.", "Train stopped.", "Door unlocked.")

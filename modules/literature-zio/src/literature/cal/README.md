@@ -33,7 +33,7 @@ flowchart LR
     t2(("timer 0, period")) --> s2R["count"]
   end
   subgraph c1["federate c1: Process"]
-    cR["sleep latency, pass on"]
+    cR["spend latency, pass on"]
   end
   subgraph a["federate a: Actuate"]
     aR1["reaction 1: in1"]
@@ -57,7 +57,7 @@ sequenceDiagram
   Note over S,A: tolerance None: one tag for in1 and in2
   S->>C: tag 0: s1 value 1
   S->>A: tag 0: s2 value 1 on in2
-  Note over C: sleeps 140 ms
+  Note over C: spends 140 ms
   C->>A: tag 0: in1 = 1, about 140 ms late
   Note over A: in1 reaction, then in2 reaction with lag 140 ms or more
   Note over A: 140 ms > 120 ms deadline: PANIC

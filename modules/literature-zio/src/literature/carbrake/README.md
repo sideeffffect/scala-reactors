@@ -32,7 +32,7 @@ flowchart LR
     subgraph vision ["vision: Vision"]
       t(("timer t (firstFrame, framePeriod)"))
       camR["Camera reaction: frame"]
-      asR["BrakingAssistant reaction: sleep analysis"]
+      asR["BrakingAssistant reaction: spend analysis"]
       t --> camR
       camR -- "frame" --> asR
     end
@@ -93,9 +93,10 @@ Frame 0 (counter 0) is the only frame in the run that asks to brake.
 - Two federates, as in the LF source: the wirings only differ when vision and braking do not share
   one event queue. `Run.federation` runs them in one JVM in real time.
 - `Wiring` picks `link`, `link(after = ...)` or `linkPhysical`. One class covers the three LF files.
-- The pedal is a `physicalAction`. A daemon thread schedules it at fixed physical offsets from the
-  start time. This replaces the source's keyboard thread, so the test is repeatable.
-- `sleep(tm.analysis)` blocks the assistant for real physical time, as the vision algorithm does.
+- The pedal is a `PhysicalAction` whose source is data: `pedalPresses(presses)`. The engine starts
+  the source with the reactor; its daemon thread schedules the action at fixed physical offsets
+  from the start time (`PhysicalHandle.startTime`). This replaces the source's keyboard thread, so the test is repeatable.
+- `spend(tm.analysis)` blocks the assistant for real physical time, as the vision algorithm does.
 - `Timing.scaled(10)`: the source pedal deadline is 3 ms. That is too small for JVM jitter. Each
   time ×10 keeps the behaviour and gives each deadline at least 30 ms of slack.
 - Braking writes to a `log` output port, not to `println`. The test reads it with

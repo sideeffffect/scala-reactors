@@ -48,7 +48,7 @@ flowchart LR
     uR -- "out to userResponse" --> gU
     gU -- "another to another" --> pN
   end
-  stdin(["stdin thread or test"]) -. "key.handle or run.schedule" .-> uK
+  stdin(["stdin thread or test"]) -. "keyboard source or run.schedule" .-> uK
   gP --> glog(["g.log"])
   gU --> glog
   gD --> glog
@@ -81,18 +81,18 @@ The test reads `main.g.log` with `RunResult.valuesOf`.
 
 ## Why it is implemented this way
 
-- The random generator is a seeded `Random` in reactor state. The prompt tags are logical, so the same seed gives the same prompts. The test checks this.
-- With `stdin = true`, the startup reaction starts a daemon thread that reads the keyboard. The thread calls `key.handle.schedule(...)`. A `PhysicalHandle` is safe to use from other threads.
+- The random generator is SplitMix64, a pure function; its seed is a field of the reactor state. The prompt tags are logical, so the same seed gives the same prompts. The test checks this.
+- With `stdin = true`, the source of `key` is `keyboard`, a value. The engine starts it with the reactor: a daemon thread reads the keyboard and calls `schedule` on its `PhysicalHandle`, which is safe to use from other threads.
 - With `stdin = false`, the test schedules `g.u.key` from outside with `Running.schedule`.
 - `Run.interactive` runs in real time with `keepalive`. An empty event queue does not end the program, because a key can still come.
-- `GetUserInput` writes each message to a `log` output port. The test reads the trace. With `echo`, it also prints, for a human player.
+- `GetUserInput` writes each message to a `log` output port. The test reads the trace. With `echo`, it also prints, for a human player: the one side effect of the game's bodies.
 - The test timing margins are wide (a key every 400 ms, prompts at most 200 ms later). Under parallel test load, a key from the test thread arrived up to 100 ms late, and tighter margins were flaky.
 
 ## Deviations from the source
 
 - The source seeds `rand()` with the current time. Here the seed is a parameter. `reflexMain` uses `System.nanoTime`.
 - The source uses millisecond steps for the random delay. Here the delay has nanosecond steps.
-- The source `User` reads the keyboard with `lf_async` inside a reaction. Here a thread in the startup reaction reads it, as the README of the playground and the TECS paper describe.
+- The source `User` reads the keyboard with `lf_async` inside a reaction. Here the thread of the `keyboard` source reads it, as the README of the playground and the TECS paper describe.
 - The source prints the prompt in `RandomSource`. Here `GetUserInput` logs it, so all messages are on one port.
 - The source checks `prompt_time == 0`. Here `promptTime` is an `Option`.
 
