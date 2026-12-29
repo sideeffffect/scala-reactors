@@ -1049,3 +1049,9 @@
 
 ## [2026-12-22] lint | D4c
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: decision table, P2 subsection and index row agree.
+
+## [2026-12-29] learn | functional DSL implemented in core
+- `core` migrated to the functional model (branch `feat/functional-dsl`): new [Functional DSL: Migration Guide](project/functional-dsl-migration.md); proposal status updated; Scala gotchas (expected type through `.named`, `-Wsafe-init` fixes, F-bounded `S`) in [Scala Implementation Gotchas](scala/implementation-gotchas.md). Smoke runs: interplay values equal feature 019; 150 random networks equal the reference simulator.
+
+## [2026-12-29] lint | functional DSL migration guide
+- Script: `python3 scripts/wiki-lint.py` (0 errors). Heuristic: index row added; proposal links the guide; Runtime Implementation and Literature Examples still describe the old DSL, correct until the other modules migrate (stated in the proposal's See Also).

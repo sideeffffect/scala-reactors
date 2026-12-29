@@ -44,7 +44,7 @@ object Runtime:
     start(asm, cfg, BodyTime.Real)
 
   /** As [[start]]. `BodyTime.Virtual` under `TestControl`: synchronous body code takes no virtual
-    * time; `sleep` in a body becomes an `IO.sleep` after it.
+    * time; the virtual cost of a body becomes an `IO.sleep` after it.
     */
   private[reactors] def start(
       main: Reactor,
@@ -226,19 +226,20 @@ object Runtime:
         if ok then IO.unit else awaitSignal *> ready
       }
 
-    /** Runs one reaction, then waits the virtual time its body slept (`BodyTime.Virtual`). A body
-      * in real time runs on the enclave's own threads ([[onOwnThreads]]), so it may block.
+    /** Runs one reaction, then waits the virtual cost of its body (`BodyTime.Virtual`). A body in
+      * real time runs on the enclave's own threads ([[onOwnThreads]]), so it may block.
       */
     private def runOne(rid: Int): IO[(Int, Buffer)] =
       now.flatMap(t => IO(s.runOne(rid, t))).flatTap { (_, b) =>
-        IO.sleep(FiniteDuration(b.slept, TimeUnit.NANOSECONDS)).whenA(b.slept > 0)
+        IO.sleep(FiniteDuration(b.cost, TimeUnit.NANOSECONDS)).whenA(b.cost > 0)
       }
 
     /** Real time: a level is one step on this thread, with helpers if `workers > 1`. */
     private val pool = Option.when(s.realBodies)(LevelPool(s.workers))
 
     /** A level in real time runs on [[pool]] (it blocks this own thread while helpers finish).
-      * `BodyTime.Virtual` keeps one fiber per reaction: bodies that sleep overlap in virtual time.
+      * `BodyTime.Virtual` keeps one fiber per reaction: bodies with a virtual cost overlap in
+      * virtual time.
       */
     private def runLevels: IO[Unit] = ready *> IO(s.nextBatch()).flatMap { batch =>
       if batch.isEmpty then IO.unit

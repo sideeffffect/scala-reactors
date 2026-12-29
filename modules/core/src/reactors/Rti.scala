@@ -18,7 +18,7 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   private val n = asm.federates.size
   private val centralized = fed.coordination == Coordination.Centralized
 
-  private def federateOfPort(p: Int): Int = asm.federateOf(asm.ports(p).owner)
+  private def federateOfPort(p: Int): Int = asm.federateOf(asm.portOwner(p))
 
   /** Logical upstream federates of each federate, with the link delay. */
   private val upstream: Vector[Vector[(Int, Option[Duration])]] =
@@ -62,7 +62,9 @@ final class Rti(asm: Assembly, transport: Transport, startDelay: Duration, finis
   private var over = false
 
   // Joined under the lock: a frame that comes at once waits for the constructor.
-  private val endpoint: Endpoint = synchronized(transport.join(Transport.Rti, receive))
+  private val endpoint: Endpoint = synchronized(
+    transport.join(Transport.Rti, (receive(_, _): @unchecked))
+  )
 
   /** The start time, once all federates have joined. */
   def startTime: Option[Long] = synchronized(start)

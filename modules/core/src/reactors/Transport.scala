@@ -187,6 +187,9 @@ object Transport:
 /** Frames between nodes of one JVM, with injected latency `latency(from, to, frame)` (physical
   * time, real clock). Order per pair is kept even when latencies differ. `serialize` sends each
   * frame through its binary form.
+  *
+  * Kernel: mutable maps guarded by `synchronized`, because nodes on several threads share one
+  * transport. Only frames (immutable values) leave it.
   */
 final class InMemoryTransport(
     latency: (Int, Int, Frame) => Duration = (_, _, _) => Duration.Zero,

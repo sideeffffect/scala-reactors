@@ -5,7 +5,7 @@
 
 ## Overview
 
-Status: **owner decisions taken (2026-12-22, see "Owner decisions"); not implemented.**
+Status: **owner decisions taken (2026-12-22, see "Owner decisions"); `core` implemented 2026-12-29 (see [Migration Guide](functional-dsl-migration.md)); other modules not migrated.**
 
 The owner asked for a critical review of the DSL and the model. The trigger was the statement
 `reaction(dbl)(count.update(_ * 2))` in a class body: a `Unit`-looking expression whose only
@@ -342,7 +342,8 @@ adapter (D8).
 
 ## See Also
 
-- [Runtime Implementation](runtime-implementation.md): the DSL as built today
+- [Functional DSL: Migration Guide](functional-dsl-migration.md): the implemented API and old-to-new recipes
+- [Runtime Implementation](runtime-implementation.md): the old DSL (until all modules migrate)
 - [Scala 3 Reactor Runtime: Design Options](scala-design-options.md): option C (pure reactions)
 - [Scala 3 Features for a Reactor DSL](../scala/scala3-features-for-reactor-dsl.md): the type
   member and `Selectable` gotchas found here

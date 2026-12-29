@@ -1,6 +1,6 @@
 # Scala Implementation Gotchas
 
-> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03; features 031–032, 2026-12-06; literature-zio timing tests, 2026-12-19
+> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03; features 031–032, 2026-12-06; literature-zio timing tests, 2026-12-19; functional DSL migration of `core`, 2026-12-29
 > Raw: none (first-hand experience)
 
 ## Overview
@@ -158,6 +158,18 @@ has the symptom and the fix.
   `DELAY_START`.
 - Do not drop the cold first run in loops that look for races: it is often the only run that
   shows them ([Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md)).
+
+## Functional DSL (2026-12-29)
+
+- The expected type does not reach a call that a method chain follows: in
+  `override def reactions = Vector(Reaction(...){ (s, v) => s.n }.named("x"))` the body's `s` is
+  `Any`. Write `Reaction[S](...)` / `Reaction.mutation[S](...)` explicitly
+  ([Migration Guide](../project/functional-dsl-migration.md)).
+- `-Wsafe-init` rejects passing `this` (or a method of `this`) to another object in a constructor:
+  a `MultiPort` whose channels point back to it needs `lazy val channels`; a constructor that
+  registers `receive` with a transport needs `(receive(_, _): @unchecked)`.
+- `type S <: Rec { val n: Int; def withN(v: Int): S }` (self reference in the bound of an abstract
+  type member) compiles under `-Werror`; an alias `type Shape[S] = Rec {...}` helps reuse.
 
 ## See Also
 

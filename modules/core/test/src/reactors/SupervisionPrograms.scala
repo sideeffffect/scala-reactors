@@ -4,158 +4,226 @@ package reactors
 object SupervisionPrograms:
 
   /** Counts the ticks of a 10 ms timer and outputs the count; throws at the logical times in
-    * `failAt` (relative to the start), at microstep 0.
+    * `failAt` (relative to the start), at microstep 0. A throw keeps the old state.
     */
   final class Worker(failAt: Set[Duration]) extends Reactor:
-    val t = timer(Duration.Zero, 10.ms)
-    val n = state(0)
-    val out = output[Int]
-    reaction(t).effects(out) {
-      n.update(_ + 1)
-      // Microstep 0 only: a restart at (t, 1) replays the tick at t.
-      if failAt(elapsed) && tag.microstep == 0 then throw IllegalStateException("boom")
-      out.set(n.get)
+    type S <: Shapes.N[S]
+    def initial: S = Rec.of[S](n = 0)
+    val t = Timer(Duration.Zero, 10.ms)
+    val out = Output[Int]
+    override def timers = Vector(t)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out)) { (s, v) =>
+        // Microstep 0 only: a restart at (t, 1) replays the tick at t.
+        if failAt(v.elapsed) && v.tag.microstep == 0 then throw IllegalStateException("boom")
+        (s.withN(s.n + 1), out := s.n + 1)
+      }
+    )
+
+  /** Outputs the faults of `sup` on `log`. */
+  private def logFaults[S](sup: Supervisor, log: Output[Vector[Fault]]): Reaction[S] =
+    Reaction[S](on = Vector(sup.faults), effects = Vector(log)) { (s, v) =>
+      (s, log := v.get(sup.faults))
     }
 
   /** Three workers under one supervisor; `log` outputs the faults. */
-  final class Team(strategy: Strategy, failA: Set[Duration], failB: Set[Duration]) extends Reactor:
-    val a = child(new Worker(failA))
-    val b = child(new Worker(failB))
-    val c = child(new Worker(Set.empty))
-    val sup = supervise(strategy, a, b, c)
-    val log = output[Vector[Fault]]
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+  final class Team(strategy: Strategy, failA: Set[Duration], failB: Set[Duration])
+      extends Stateless:
+    val a = Child(new Worker(failA))
+    val b = Child(new Worker(failB))
+    val c = Child(new Worker(Set.empty))
+    val sup = Supervisor(strategy, a, b, c)
+    val log = Output[Vector[Fault]]
+    override def children = Vector(a, b, c)
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log)
+    override def reactions = Vector(logFaults(sup, log))
 
   /** A team under an outer supervisor. */
-  final class Nested(inner: Strategy, outer: Strategy, failA: Set[Duration]) extends Reactor:
-    val team = child(Team(inner, failA, Set.empty))
-    val sup = supervise(outer, team)
-    val log = output[Vector[Fault]]
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+  final class Nested(inner: Strategy, outer: Strategy, failA: Set[Duration]) extends Stateless:
+    val team = Child(Team(inner, failA, Set.empty))
+    val sup = Supervisor(outer, team)
+    val log = Output[Vector[Fault]]
+    override def children = Vector(team)
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log)
+    override def reactions = Vector(logFaults(sup, log))
 
   /** Kicks a watchdog on each tick until `hangAt`, then stops kicking and outputting. With
     * `recordLag` (real time only), `lag` is the physical lag (ns) of each kick behind its tag, read
     * with `physicalNow` by a second reaction: a real-time start takes effect when the body returns,
     * so `physicalTime` (read before the body) would understate the lag.
     */
-  final class Primary(hangAt: Duration, timeout: Duration, recordLag: Boolean) extends Reactor:
-    val t = timer(Duration.Zero, 10.ms)
-    val wd = watchdog(timeout)(())
-    val out = output[Int]
-    val lag = output[Long]
-    reaction(t).effects(out, wd) {
-      if elapsed < hangAt then
-        wd.start()
-        out.set(1)
-    }
-    if recordLag then
-      reaction(t).effects(lag)(if elapsed < hangAt then lag.set(physicalNow - tag.time))
+  final class Primary(hangAt: Duration, timeout: Duration, recordLag: Boolean) extends Stateless:
+    val t = Timer(Duration.Zero, 10.ms)
+    val wd = Watchdog(timeout)
+    val out = Output[Int]
+    val lag = Output[Long]
+    override def timers = Vector(t)
+    override def watchdogs = Vector(wd)
+    override def outputs = Vector(out, lag)
+    override def reactions =
+      Vector(
+        Reaction[S](on = Vector(t), effects = Vector(out, wd)) { (s, v) =>
+          (s, Effects.when(v.elapsed < hangAt)(wd.started() ++ (out := 1)))
+        }
+      ) ++ Vector(
+        Reaction[S](on = Vector(t), effects = Vector(lag)) { (s, v) =>
+          (s, Effects.when(v.elapsed < hangAt)(lag := v.physicalNow - v.tag.time))
+        }
+      ).filter(_ => recordLag)
 
-  final class Backup extends Reactor:
-    val t = timer(Duration.Zero, 10.ms)
-    val out = output[Int]
-    reaction(t).effects(out)(out.set(2))
+  final class Backup extends Stateless:
+    val t = Timer(Duration.Zero, 10.ms)
+    val out = Output[Int]
+    override def timers = Vector(t)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := 2))
+    )
 
   /** Forwards the primary in mode `normal`; a watchdog expiry switches to the backup. */
   final class Controller(hangAt: Duration, timeout: Duration = 25.ms, recordLag: Boolean = false)
-      extends Reactor:
-    val p = child(Primary(hangAt, timeout, recordLag))
-    val b = child(Backup())
-    val normal = initialMode
-    val degraded = mode
-    val sup = supervise(
+      extends Stateless:
+    val p = Child(Primary(hangAt, timeout, recordLag))
+    val b = Child(Backup())
+    val normal = Mode[Rec](initial = true)
+    val degraded = Mode[Rec]()
+    val sup = Supervisor(
       Strategy.oneForOne
-        .watching(p.wd)
+        .watching(p(_.wd))
         .on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset)),
       p
     )
-    val out = output[Int]
-    val log = output[Vector[Fault]]
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
-    inMode(normal) {
-      reaction(p.out).effects(out)(out.set(p.out.get))
-    }
-    inMode(degraded) {
-      reaction(b.out).effects(out)(out.set(b.out.get))
-    }
+    val out = Output[Int]
+    val log = Output[Vector[Fault]]
+    override def children = Vector(p, b)
+    override def modes = Vector(normal, degraded)
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(out, log)
+    override def reactions = Vector(
+      logFaults(sup, log),
+      Reaction[S](on = Vector(p(_.out)), effects = Vector(out), mode = Some(normal)) { (s, v) =>
+        (s, out := v.get(p(_.out)))
+      },
+      Reaction[S](on = Vector(b(_.out)), effects = Vector(out), mode = Some(degraded)) { (s, v) =>
+        (s, out := v.get(b(_.out)))
+      }
+    )
 
-  /** A watchdog whose handler throws. */
+  /** A watchdog whose handler writes state, then throws: the write is lost. */
   final class BadHandler extends Reactor:
-    val n = state(0)
-    val wd = watchdog(5.ms) {
-      n.set(99)
+    type S <: Shapes.N[S]
+    def initial: S = Rec.of[S](n = 0)
+    val wd = Watchdog(5.ms).onExpiry[S] { (s, _) =>
+      val _ = s.withN(99)
       throw IllegalStateException("handler")
     }
-    val out = output[Int]
-    reaction(startup).effects(wd)(wd.start())
-    reaction(wd).effects(out)(out.set(n.get))
+    val out = Output[Int]
+    override def watchdogs = Vector(wd)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(startup), effects = Vector(wd))((s, _) => (s, wd.started())),
+      Reaction[S](on = Vector(wd), effects = Vector(out))((s, _) => (s, out := s.n))
+    )
 
-  final class HandlerHost extends Reactor:
-    val h = child(BadHandler())
-    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), h)
-    val log = output[Vector[Fault]]
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
-    val t = timer(20.ms)
-    reaction(t)(())
+  final class HandlerHost extends Stateless:
+    val h = Child(BadHandler())
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), h)
+    val log = Output[Vector[Fault]]
+    val t = Timer(20.ms)
+    override def children = Vector(h)
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log)
+    override def timers = Vector(t)
+    override def reactions = Vector(
+      logFaults(sup, log),
+      Reaction[S](on = Vector(t))((s, _) => (s, Effects.none))
+    )
 
   /** A sender that blocks once for `block` ms; a receiver with a 10 ms `deadlineFault`. */
-  final class Slow(block: Long) extends Reactor:
-    val t = timer(Duration.Zero, 50.ms)
-    val out = output[Int]
+  final class Slow(block: Long) extends Stateless:
+    val t = Timer(Duration.Zero, 50.ms)
+    val out = Output[Int]
     // Physical time (ns since start) at which `out` is sent (real-time tests).
-    val sent = output[Long]
-    reaction(t).effects(out, sent) {
-      if elapsed == 50.ms then Thread.sleep(block)
-      sent.set(Engine.wallNanos() - tag.time + elapsed.toNanos)
-      out.set(1)
-    }
+    val sent = Output[Long]
+    override def timers = Vector(t)
+    override def outputs = Vector(out, sent)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(t), effects = Vector(out, sent)) { (s, v) =>
+        // Test only: a long real computation (it blocks the thread).
+        if v.elapsed == 50.ms then Thread.sleep(block)
+        (s, (sent := Engine.wallNanos() - v.tag.time + v.elapsed.toNanos) ++ (out := 1))
+      }
+    )
 
   final class Receiver extends Reactor:
-    val in = input[Int]
-    val n = state(0)
-    val out = output[Int]
-    reaction(in)
-      .effects(out) {
-        n.update(_ + 1)
-        out.set(n.get)
-      }
-      .deadlineFault(10.ms)
+    type S <: Shapes.N[S]
+    def initial: S = Rec.of[S](n = 0)
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(out))((s, _) =>
+        (s.withN(s.n + 1), out := s.n + 1)
+      )
+        .deadlineFault(10.ms)
+    )
 
-  final class DeadlineHost(block: Long) extends Reactor:
-    val s = child(Slow(block))
-    val r = child(Receiver())
-    connect(s.out, r.in)
-    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), r)
-    val log = output[Vector[Fault]]
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+  final class DeadlineHost(block: Long) extends Stateless:
+    val s = Child(Slow(block))
+    val r = Child(Receiver())
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), r)
+    val log = Output[Vector[Fault]]
+    override def children = Vector(s, r)
+    override def connections = Vector(s(_.out) ~> r(_.in))
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log)
+    override def reactions = Vector(logFaults(sup, log))
 
   final class TardySink extends Reactor:
-    val in = input[Int]
-    val n = state(0)
-    val out = output[Int]
-    reaction(in).effects(out) {
-      n.update(_ + 1)
-      out.set(n.get)
-    }
+    type S <: Shapes.N[S]
+    def initial: S = Rec.of[S](n = 0)
+    val in = Input[Int]
+    val out = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S](on = Vector(in), effects = Vector(out))((s, _) =>
+        (s.withN(s.n + 1), out := s.n + 1)
+      )
+    )
 
   /** An enclave with its own 50 ms timer; its supervised child consumes the input. */
-  final class TardyReceiver extends Reactor:
-    val in = input[Int]
-    val t = timer(Duration.Zero, 50.ms)
-    val k = child(TardySink())
-    connect(in, k.in)
-    val sup = supervise(Strategy.oneForOne.otherwise(Directive.Resume), k)
-    val log = output[Vector[Fault]]
-    reaction(sup.faults).effects(log)(log.set(sup.faults.get))
+  final class TardyReceiver extends Stateless:
+    val in = Input[Int]
+    val t = Timer(Duration.Zero, 50.ms)
+    val k = Child(TardySink())
+    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), k)
+    val log = Output[Vector[Fault]]
     // Physical lag (ns) of the start of each tick behind its tag (real-time tests).
-    val lag = output[Long]
-    reaction(t).effects(lag)(lag.set(physicalTime - tag.time))
+    val lag = Output[Long]
+    override def inputs = Vector(in)
+    override def timers = Vector(t)
+    override def children = Vector(k)
+    override def connections = Vector(in ~> k(_.in))
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log, lag)
+    override def reactions = Vector(
+      logFaults(sup, log),
+      Reaction[S](on = Vector(t), effects = Vector(lag)) { (s, v) =>
+        (s, lag := v.physicalTime - v.tag.time)
+      }
+    )
 
   /** A sender enclave that blocks at 50 ms; the receiver enclave may wait at most `maxwait`. */
-  final class TardyHost(block: Long, maxwait: Option[Duration]) extends Reactor:
-    val s = enclaveNamed("s", Slow(block))
-    val r = enclaveNamed("r", TardyReceiver(), maxwait)
-    connect(s.out, r.in)
+  final class TardyHost(block: Long, maxwait: Option[Duration]) extends Stateless:
+    val s = Child(Slow(block), enclave = true)
+    val r = Child(TardyReceiver(), enclave = true, maxwait = maxwait)
+    override def children = Vector(s, r)
+    override def connections = Vector(s(_.out) ~> r(_.in))
 
   /** Fast-mode programs whose traces must not depend on the runtime or the worker count. */
   val deterministic: Vector[(String, () => Reactor)] = Vector(

@@ -27,7 +27,8 @@ object Versions:
 trait Common extends ScalaModule with ScalafmtModule:
   override def moduleDir = BuildCtx.workspaceRoot / "modules" / moduleSegments.parts.last
   def scalaVersion = Versions.scala
-  def scalacOptions = Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Werror")
+  def scalacOptions =
+    Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all", "-Wsafe-init", "-Werror")
   def repositories = super.repositories() ++ Seq(
     "https://central.sonatype.com/repository/maven-snapshots/"
   )
