@@ -1174,3 +1174,9 @@
 
 ## [2026-12-29] lint | publishing
 - `python3 scripts/wiki-lint.py`. Heuristic: grep of wiki/ for `publish`: build-tool-decision now links the new article; no contradictions.
+
+## [2026-12-29] learn | Release 0.1.0 now
+- Owner overrode the wait: 0.1.0 on the zio-blocks snapshot, published locally. Added the `REACTORS_ALLOW_SNAPSHOT_DEPS` override and the local publish procedure (personal credentials from `liquibase-doobie` Actions variables) to [Publishing to Maven Central](project/publishing.md).
+
+## [2026-12-29] lint | release 0.1.0
+- `python3 scripts/wiki-lint.py`. Heuristic: the article's "waits" decision is now marked as overridden; no other article claims a release date.
