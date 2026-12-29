@@ -1,13 +1,15 @@
 package literature.watchdog
 
-import literature.{Run, spend}
+import literature.Run
 import reactors.*
 import reactors.Federation.link
 
 /* Asch et al., "Software-Defined Watchdog Timers for Cyber-Physical Systems", 2025, Fig. 1 and 3;
  * LF playground `watchdog/Watchdog.lf` (the source and checker; its watcher differs, see README). */
 
-/** Counts 1, 2, 3, ... every 500 ms from 500 ms; every fourth value takes 300 ms to produce. */
+/** Counts 1, 2, 3, ... every 500 ms from 500 ms. Every fourth value takes 300 ms to produce: a cost
+  * of the platform ([[WatchdogDemo.slowSource]]), not code in the body.
+  */
 final class SometimesSlowSource extends Reactor:
   type S <: Rec { val count: Int; def withCount(c: Int): S }
   def initial: S = Rec.of[S](count = 1)
@@ -18,10 +20,9 @@ final class SometimesSlowSource extends Reactor:
   override def outputs = Vector(out)
   override def timers = Vector(t)
   override def reactions = Vector(
-    Reaction(on = Vector(t), effects = Vector(out)) { (s, _) =>
-      if s.count % 4 == 0 then spend(300.ms)
+    Reaction[S](on = Vector(t), effects = Vector(out))((s, _) =>
       (s.withCount(s.count + 1), out := s.count)
-    }
+    ).named("produce")
   )
 
 /** Fig. 3: forwards inputs that are on time (deadline 250 ms). Each start arms the watchdog for 500
@@ -83,4 +84,11 @@ final class WatchdogDemo extends Federation:
     link(w.out(_.out), c.in(_.in))
   )
 
-@main def watchdogMain(): Unit = Run.print(Run.federation(WatchdogDemo(), 5.sec))
+object WatchdogDemo:
+  /** Value k is produced at 500 ms × k; every fourth one (each 2 s) takes 300 ms. */
+  val slowSource: BodyTime = BodyTime.Virtual((fqn, t) =>
+    if fqn == "main.s.produce" && t.time % 2.sec.toNanos == 0 then 300.ms else Duration.Zero
+  )
+
+@main def watchdogMain(): Unit =
+  Run.print(Run.federation(WatchdogDemo(), 5.sec, WatchdogDemo.slowSource))

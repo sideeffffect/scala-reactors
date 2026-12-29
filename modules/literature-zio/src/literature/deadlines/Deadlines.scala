@@ -1,6 +1,6 @@
 package literature.deadlines
 
-import literature.{Run, spend}
+import literature.Run
 import reactors.*
 
 /* LF handbook, "Deadlines" (Deadline and DeadlineTest); LF playground `deadlines/PeriodicDeadline.lf`
@@ -23,11 +23,11 @@ final class WithDeadline(deadline: Duration = 10.ms) extends Stateless:
       }
   )
 
-/** The handbook's `DeadlineTest`: the second input is set by a reaction that then takes `work` of
-  * physical time. The value of an output is known only when the reaction that sets it returns, so
-  * it is late.
+/** The handbook's `DeadlineTest`: the second input is set by a reaction `work` that then takes
+  * physical time ([[DeadlineTest.work]], a cost of the platform). The value of an output is known
+  * only when the reaction that sets it returns, so it is late.
   */
-final class DeadlineTest(deadline: Duration = 10.ms, work: Duration = 20.ms) extends Stateless:
+final class DeadlineTest(deadline: Duration = 10.ms) extends Stateless:
   val a = LogicalAction[Unit]()
   val d = Child(WithDeadline(deadline))
   val log = Output[String]
@@ -39,10 +39,7 @@ final class DeadlineTest(deadline: Duration = 10.ms, work: Duration = 20.ms) ext
     Reaction(on = Vector(startup), effects = Vector(d(_.x), a)) { (s, _) =>
       (s, (d(_.x) := 0) ++ a.scheduled(()))
     },
-    Reaction(on = Vector(a), effects = Vector(d(_.x))) { (s, _) =>
-      spend(work)
-      (s, d(_.x) := 0)
-    },
+    Reaction[S](on = Vector(a), effects = Vector(d(_.x)))((s, _) => (s, d(_.x) := 0)).named("work"),
     Reaction(on = Vector(d(_.d)), effects = Vector(log)) { (s, _) =>
       (s, log := "Deadline reactor produced an output.")
     }
@@ -53,8 +50,10 @@ final class DeadlineTest(deadline: Duration = 10.ms, work: Duration = 20.ms) ext
 /** The state of a sensor: the next value. */
 type Counting[S] = Rec { val count: Int; def withCount(c: Int): S }
 
-/** Takes `startupTime` at startup, then counts every `period` from `offset`. */
-final class OffsetSensor(offset: Duration, period: Duration, startupTime: Duration) extends Reactor:
+/** Its `startup` reaction takes long ([[PeriodicDeadline.startup]]); it counts every `period` from
+  * `offset`.
+  */
+final class OffsetSensor(offset: Duration, period: Duration) extends Reactor:
   type S <: Counting[S]
   def initial: S = Rec.of[S](count = 0)
 
@@ -64,17 +63,15 @@ final class OffsetSensor(offset: Duration, period: Duration, startupTime: Durati
   override def outputs = Vector(y)
   override def timers = Vector(t)
   override def reactions = Vector(
-    Reaction(on = Vector(startup)) { (s, _) =>
-      spend(startupTime)
-      (s, Effects.none)
-    },
+    Reaction[S](on = Vector(startup))((s, _) => (s, Effects.none)).named("startup"),
     Reaction(on = Vector(t), effects = Vector(y))((s, _) =>
       (s.withCount(s.count + 1), y := s.count)
     )
   )
 
-/** Takes `startupTime` at startup, then starts counting at the physical time it is done. */
-final class StartupSensor(period: Duration, startupTime: Duration) extends Reactor:
+/** Its `startup` reaction takes long; it starts counting at the physical time that reaction ends.
+  */
+final class StartupSensor(period: Duration) extends Reactor:
   type S <: Counting[S]
   def initial: S = Rec.of[S](count = 0)
 
@@ -84,10 +81,9 @@ final class StartupSensor(period: Duration, startupTime: Duration) extends React
   override def outputs = Vector(y)
   override def actions = Vector(a)
   override def reactions = Vector(
-    Reaction(on = Vector(startup), effects = Vector(a)) { (s, v) =>
-      spend(startupTime)
+    Reaction[S](on = Vector(startup), effects = Vector(a)) { (s, v) =>
       (s, a.scheduled((), Duration.nanos(v.physicalNow - v.startTime)))
-    },
+    }.named("startup"),
     Reaction(on = Vector(a), effects = Vector(y, a)) { (s, _) =>
       (s.withCount(s.count + 1), (y := s.count) ++ a.scheduled((), period))
     }
@@ -115,24 +111,25 @@ final class Actuator(deadline: Duration) extends Stateless:
       .deadline(deadline)((s, _) => (s, log := false))
   )
 
-/** Three chains. 1: naive, misses deadlines while startup runs. 2: timer offset = startup time. 3:
-  * starts at the physical time startup ends. Needs 3 workers: the three startups run in parallel,
-  * as on reactor-c's thread pool.
+/** Three chains. 1: naive, misses deadlines while startup runs. 2: timer offset = `startupTime`,
+  * the expected startup time. 3: starts at the physical time startup ends. Run it with
+  * [[PeriodicDeadline.startup]] and 3 workers: the three startups run in parallel, as on
+  * reactor-c's thread pool.
   */
 final class PeriodicDeadline(
     period: Duration,
     startupTime: Duration,
     deadline: Duration = 30.ms
 ) extends Stateless:
-  val s1 = Child(OffsetSensor(Duration.Zero, period, startupTime))
+  val s1 = Child(OffsetSensor(Duration.Zero, period))
   val c1 = Child(Compute())
   val a1 = Child(Actuator(deadline))
 
-  val s2 = Child(OffsetSensor(startupTime, period, startupTime))
+  val s2 = Child(OffsetSensor(startupTime, period))
   val c2 = Child(Compute())
   val a2 = Child(Actuator(deadline))
 
-  val s3 = Child(StartupSensor(period, startupTime))
+  val s3 = Child(StartupSensor(period))
   val c3 = Child(Compute())
   val a3 = Child(Actuator(deadline))
 
@@ -146,6 +143,22 @@ final class PeriodicDeadline(
     c3(_.y) ~> a3(_.x)
   )
 
+object DeadlineTest:
+  /** The reaction `work` takes `d` of physical time (handbook: 20 ms). */
+  def work(d: Duration = 20.ms): BodyTime = Run.costs("main.work" -> d)
+
+object PeriodicDeadline:
+  /** The startup reaction of each sensor takes `d` of physical time. */
+  def startup(d: Duration): BodyTime =
+    Run.costs(Vector("s1", "s2", "s3").map(s => s"main.$s.startup" -> d)*)
+
 @main def deadlinesMain(): Unit =
-  Run.print(Run.realTime(DeadlineTest(), 1.sec))
-  Run.print(Run.realTime(PeriodicDeadline(500.ms, 2.sec), 5.sec, workers = 3))
+  Run.print(Run.realTime(DeadlineTest(), 1.sec, bodyTime = DeadlineTest.work()))
+  Run.print(
+    Run.realTime(
+      PeriodicDeadline(500.ms, 2.sec),
+      5.sec,
+      workers = 3,
+      bodyTime = PeriodicDeadline.startup(2.sec)
+    )
+  )

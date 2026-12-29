@@ -32,7 +32,7 @@ flowchart LR
   subgraph WatchdogDemo ["WatchdogDemo (centralized federation)"]
     subgraph s ["s: SometimesSlowSource"]
       t(("timer t (500 ms, 500 ms)"))
-      sR["reaction: out = count (every 4th: spend 300 ms)"]
+      sR["reaction produce: out = count (every 4th: 300 ms)"]
       t --> sR
     end
     subgraph w ["w: Watcher"]
@@ -70,7 +70,7 @@ sequenceDiagram
   S->>W: 3 at 1500 ms (on time)
   W->>C: 3
   Note over W: restart dog: expiration 1500 + 500 + 250 = 2250 ms
-  Note over S: value 4: spend 300 ms
+  Note over S: value 4: takes 300 ms
   S->>W: 4 at 2000 ms, lag at least 300 ms
   Note over W: deadline 250 ms missed: "late input 4, ignored"
   Note over W: tag (2250 ms, 0): dog expired
@@ -94,7 +94,9 @@ All tags have microstep 0. The late inputs are 300 ms late: 50 ms of slack over 
 
 ## Why it is implemented this way
 
-- Three federates, as in the paper: the source's `spend(300.ms)` must not block the watcher's clock.
+- Three federates, as in the paper: the source's slow values must not block the watcher's clock.
+- The source's body is pure. The 300 ms of every fourth value is a cost of the platform, given with
+  the run: `WatchdogDemo.slowSource` (`BodyTime.Virtual`, by reaction and tag: every 2 s).
 - `Run.federation`: real time. Deadlines and watchdogs depend on physical time, so fast mode would
   hide the problem.
 - `watchdog(500.ms)(())`: the handler is empty. In the paper the handler cannot produce outputs, so a

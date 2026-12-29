@@ -39,6 +39,20 @@ class ReflexGameSuite extends munit.FunSuite:
     assertEquals(log.last._2, s"Average response time: ${ms.sum / 3}")
   }
 
+  test("the driver's watch sees each log line at its tag, as the trace has it") {
+    val g = game()
+    val seen = java.util.concurrent.ConcurrentLinkedQueue[(Tag, Any)]()
+    val r =
+      Run.interactive(g, 5.sec, (t, port, v) => if port == "main.g.log" then seen.add(t -> v)) {
+        run =>
+          Thread.sleep(gap)
+          run.schedule(g.u(_.key), '\n')
+          run.schedule(g.u(_.key), Eof)
+      }
+    assertEquals(seen.toArray.toVector, r.valuesOf("main.g.log"))
+    assert(seen.size >= 2, seen.toString)
+  }
+
   test("prompts are reproducible: the same seed gives the same first prompt delay") {
     def firstPrompt(): Tag =
       val g = game()

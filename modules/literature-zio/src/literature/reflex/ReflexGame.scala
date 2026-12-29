@@ -2,6 +2,7 @@ package literature.reflex
 
 import literature.Run
 import reactors.*
+import reactors.zio.Runtime
 
 /* Lohstroh et al., TECS 2021, Sec. 3.6, Fig. 10-11; LF playground `reflex-game/ReflexGame.lf`
  * (Edward A. Lee, Marten Lohstroh), after Berry and Gonthier's Esterel version (1992). */
@@ -77,10 +78,10 @@ final class User(stdin: Boolean) extends Stateless:
     Reaction(on = Vector(key), effects = Vector(out))((s, v) => (s, out := v.get(key)))
   )
 
-/** Measures the logical time from a prompt to the next key; a key before any prompt is cheating.
-  * `log` reports to the program; with `echo` it also prints at once, for a human player.
+/** Measures the logical time from a prompt to the next key; a key before any prompt is cheating. It
+  * reports on `log`; the driver shows it to a human player ([[reflexMain]]).
   */
-final class GetUserInput(echo: Boolean) extends Reactor:
+final class GetUserInput extends Reactor:
   type S <: Rec {
     val promptTime: Option[Long]; def withPromptTime(t: Option[Long]): S
     val totalMs: Long; def withTotalMs(ms: Long): S
@@ -93,12 +94,7 @@ final class GetUserInput(echo: Boolean) extends Reactor:
   val another = Output[Int]
   val log = Output[String]
 
-  /** `log := m`. With `echo`, also prints `m` at once: console output for a human player, the one
-    * side effect of this game; the tests run with `echo = false`.
-    */
-  private def say(m: String): Effects =
-    if echo then println(m)
-    log := m
+  private def say(m: String): Effects = log := m
 
   override def inputs = Vector(prompt, userResponse)
   override def outputs = Vector(another, log)
@@ -132,7 +128,7 @@ final class GetUserInput(echo: Boolean) extends Reactor:
 final class ReflexGame(minTime: Duration, maxTime: Duration, seed: Long, stdin: Boolean)
     extends Stateless:
   val p = Child(RandomSource(minTime, maxTime, seed))
-  val g = Child(GetUserInput(echo = stdin))
+  val g = Child(GetUserInput())
   val u = Child(User(stdin))
 
   override def children = Vector(p, g, u)
@@ -142,7 +138,9 @@ final class ReflexGame(minTime: Duration, maxTime: Duration, seed: Long, stdin: 
     u(_.out) ~> g(_.userResponse)
   )
 
+/** The bodies only write `g.log`; the driver prints each value when its tag commits. */
 @main def reflexMain(): Unit =
   println("Watch for the prompt, then hit Return or Enter. Type Control-D (EOF) to quit.")
   val game = ReflexGame(2.sec, 8.sec, System.nanoTime, stdin = true)
-  val _ = Run.interactive(game, 10.minutes)(_ => ())
+  val show: Runtime.Watch = (_, port, v) => if port == "main.g.log" then println(v)
+  val _ = Run.interactive(game, 10.minutes, show)(_ => ())

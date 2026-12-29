@@ -1,6 +1,6 @@
 package literature.cal
 
-import literature.{Run, spend}
+import literature.Run
 import reactors.*
 import reactors.Federation.link
 
@@ -23,18 +23,18 @@ final class Sense(period: Duration) extends Reactor:
     )
   )
 
-/** Passes its input through, but takes `latency` of physical time to do it (L; source: 35 ms). */
-final class Process(latency: Duration) extends Stateless:
+/** Passes its input through. It takes physical time to do it (L; source: 35 ms): a cost of the
+  * platform ([[Cal.latency]]), not code in the body.
+  */
+final class Process extends Stateless:
   val in = Input[Int]
   val out = Output[Int]
 
   override def inputs = Vector(in)
   override def outputs = Vector(out)
   override def reactions = Vector(
-    Reaction(on = Vector(in), effects = Vector(out)) { (s, v) =>
-      spend(latency)
-      (s, out := v.get(in))
-    }
+    Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in)))
+      .named("process")
   )
 
 /** Reports both inputs. The second reaction has a deadline (the availability requirement A; source:
@@ -61,12 +61,11 @@ final class Actuate(deadline: Duration) extends Stateless:
 final class Cal(
     period: Duration,
     tolerance: Option[Duration],
-    latency: Duration = 35.ms,
     deadline: Duration = 30.ms
 ) extends Federation:
   val s1 = Federate(Sense(period))
   val s2 = Federate(Sense(period))
-  val c1 = Federate(Process(latency))
+  val c1 = Federate(Process())
   val a = Federate(Actuate(deadline))
 
   override def children = Vector(s1, s2, c1, a)
@@ -76,6 +75,10 @@ final class Cal(
     link(s2.out(_.out), a.in(_.in2))
   )
 
+object Cal:
+  /** `c1` takes `l` of physical time per input (L; source: 35 ms). */
+  def latency(l: Duration = 35.ms): BodyTime = Run.costs("main.c1.process" -> l)
+
 @main def calMain(): Unit =
-  Run.print(Run.federation(Cal(1.sec, Some(200.ms)), 5.sec))
-  Run.print(Run.federation(Cal(1.sec, None), 5.sec))
+  Run.print(Run.federation(Cal(1.sec, Some(200.ms)), 5.sec, Cal.latency()))
+  Run.print(Run.federation(Cal(1.sec, None), 5.sec, Cal.latency()))

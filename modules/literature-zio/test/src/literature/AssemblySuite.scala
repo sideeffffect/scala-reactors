@@ -27,7 +27,7 @@ class AssemblySuite extends munit.FunSuite:
     "traindoor.TrainDoorWithDeadlines" -> (() => traindoor.TrainDoorWithDeadlines()),
     "watchdog.WatchdogDemo" -> (() => watchdog.WatchdogDemo()),
     "cal.Cal" -> (() => cal.Cal(1.sec, Some(50.ms))),
-    "aircraftdoor.AircraftDoor" -> (() => aircraftdoor.AircraftDoor(50.ms, None))
+    "aircraftdoor.AircraftDoor" -> (() => aircraftdoor.AircraftDoor(None))
   ) ++ carbrake.Wiring.values.map(w =>
     s"carbrake.CarBrake($w)" -> (() => carbrake.CarBrake(w, Vector(100.ms)))
   )

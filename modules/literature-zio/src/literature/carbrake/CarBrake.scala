@@ -1,6 +1,6 @@
 package literature.carbrake
 
-import literature.{Run, spend}
+import literature.Run
 import reactors.*
 import reactors.Federation.{link, linkPhysical}
 
@@ -36,10 +36,10 @@ final class Camera(tm: Timing) extends Stateless:
     Reaction(on = Vector(t), effects = Vector(frame))((s, _) => (s, frame := true))
   )
 
-/** Analyses each frame for `analysis` of physical time (source: 10 ms); asks to brake on every
-  * tenth frame.
+/** Analyses each frame; asks to brake on every tenth frame. The analysis takes `analysis` of
+  * physical time (source: 10 ms): a cost of the platform ([[CarBrake.analysis]]).
   */
-final class BrakingAssistant(tm: Timing) extends Reactor:
+final class BrakingAssistant extends Reactor:
   type S <: Rec { val counter: Int; def withCounter(c: Int): S }
   def initial: S = Rec.of[S](counter = 0)
 
@@ -49,16 +49,15 @@ final class BrakingAssistant(tm: Timing) extends Reactor:
   override def inputs = Vector(frame)
   override def outputs = Vector(triggerBrake)
   override def reactions = Vector(
-    Reaction(on = Vector(frame), effects = Vector(triggerBrake)) { (s, _) =>
-      spend(tm.analysis)
+    Reaction[S](on = Vector(frame), effects = Vector(triggerBrake)) { (s, _) =>
       (s.withCounter(s.counter + 1), Effects.when(s.counter % 10 == 0)(triggerBrake := true))
-    }
+    }.named("analyse")
   )
 
 final class Vision(tm: Timing) extends Stateless:
   val triggerBrake = Output[Boolean]
   val camera = Child(Camera(tm))
-  val assistant = Child(BrakingAssistant(tm))
+  val assistant = Child(BrakingAssistant())
 
   override def outputs = Vector(triggerBrake)
   override def children = Vector(camera, assistant)
@@ -130,8 +129,13 @@ final class CarBrake(wiring: Wiring, presses: Vector[Duration], tm: Timing = Tim
     case Wiring.After    =>
       link(vision.out(_.triggerBrake), braking.in(_.brakeAssistant), after = Some(tm.after)))
 
+object CarBrake:
+  /** The assistant's analysis of each frame takes `tm.analysis` of physical time. */
+  def analysis(tm: Timing = Timing.source): BodyTime =
+    Run.costs("main.vision.assistant.analyse" -> tm.analysis)
+
 @main def carBrakeMain(): Unit =
   val presses = Vector.tabulate(9)(k => (1005 * (k + 1)).ms)
   for w <- Wiring.values do
     println(s"--- $w")
-    Run.print(Run.federation(CarBrake(w, presses), 10.sec))
+    Run.print(Run.federation(CarBrake(w, presses), 10.sec, CarBrake.analysis()))

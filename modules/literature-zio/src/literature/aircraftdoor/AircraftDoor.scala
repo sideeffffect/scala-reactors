@@ -1,6 +1,6 @@
 package literature.aircraftdoor
 
-import literature.{Run, spend}
+import literature.Run
 import reactors.*
 import reactors.Federation.link
 
@@ -19,20 +19,19 @@ final class Cockpit(at: Duration) extends Stateless:
     Reaction(on = Vector(press), effects = Vector(open))((s, _) => (s, open := true))
   )
 
-/** Checks the porthole camera for the ramp, which takes `visionTime` of physical time, and reports
-  * at the same tag.
+/** Checks the porthole camera for the ramp and reports at the same tag. The vision algorithm takes
+  * physical time: a cost of the platform ([[AircraftDoor.vision]]), not code in the body.
   */
-final class Camera(visionTime: Duration) extends Stateless:
+final class Camera extends Stateless:
   val checkRamp = Input[Boolean]
   val rampPresent = Output[Boolean]
 
   override def inputs = Vector(checkRamp)
   override def outputs = Vector(rampPresent)
   override def reactions = Vector(
-    Reaction(on = Vector(checkRamp), effects = Vector(rampPresent)) { (s, _) =>
-      spend(visionTime)
+    Reaction[S](on = Vector(checkRamp), effects = Vector(rampPresent))((s, _) =>
       (s, rampPresent := true)
-    }
+    ).named("vision")
   )
 
 /** Two services. `disarm` is listed first, so at one tag it runs before `open`. Opening an armed
@@ -62,10 +61,9 @@ final class Door extends Reactor:
 /** Three federates with decentralized coordination. `maxwait`: how long the door waits for its
   * inputs at a tag before it assumes they are absent. `None` is LF `@maxwait(forever)`.
   */
-final class AircraftDoor(visionTime: Duration, maxwait: Option[Duration])
-    extends Federation(Coordination.Decentralized):
+final class AircraftDoor(maxwait: Option[Duration]) extends Federation(Coordination.Decentralized):
   val c = Federate(Cockpit(100.ms))
-  val v = Federate(Camera(visionTime))
+  val v = Federate(Camera())
   val d = Federate(Door(), maxwait = maxwait)
 
   override def children = Vector(c, v, d)
@@ -75,6 +73,10 @@ final class AircraftDoor(visionTime: Duration, maxwait: Option[Duration])
     link(v.out(_.rampPresent), d.in(_.disarm))
   )
 
+object AircraftDoor:
+  /** The camera's vision algorithm takes `visionTime` of physical time (LF: `lf_sleep`). */
+  def vision(visionTime: Duration): BodyTime = Run.costs("main.v.vision" -> visionTime)
+
 @main def aircraftDoorMain(): Unit =
-  Run.print(Run.federation(AircraftDoor(50.ms, maxwait = None), 1.sec))
-  Run.print(Run.federation(AircraftDoor(50.ms, maxwait = Some(10.ms)), 1.sec))
+  Run.print(Run.federation(AircraftDoor(maxwait = None), 1.sec, AircraftDoor.vision(50.ms)))
+  Run.print(Run.federation(AircraftDoor(maxwait = Some(10.ms)), 1.sec, AircraftDoor.vision(50.ms)))
