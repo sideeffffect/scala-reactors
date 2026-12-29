@@ -11,10 +11,10 @@ target Scala {
 reactor Slow {
   output out: Int
 
-  reaction(startup) -> out {=
+  reaction(startup) -> out {= (s, _) =>
     val t0 = System.nanoTime()
     while System.nanoTime() - t0 < 300000000L do ()
-    out.set(1)
+    (s, out := 1)
   =}
 }
 
@@ -23,13 +23,9 @@ reactor Waits(stp: time = 2 sec) {
   input in: Int
   output got: String
 
-  reaction(startup) {= () =}
+  reaction(startup) {= (s, _) => (s, Effects.none) =}
 
-  reaction(in) -> got {=
-    got.set("on time")
-  =} STP(stp) {=
-    got.set("tardy")
-  =}
+  reaction(in) -> got {= (s, _) => (s, got := "on time") =} STP(stp) {= (s, _) => (s, got := "tardy") =}
 }
 
 // STAA(0): the link does not wait, so the value is tardy and the handler runs.
@@ -37,13 +33,9 @@ reactor NoWait {
   input in: Int
   output got: String
 
-  reaction(startup) {= () =}
+  reaction(startup) {= (s, _) => (s, Effects.none) =}
 
-  reaction(in) -> got {=
-    got.set("on time")
-  =} STAA(0) {=
-    got.set("tardy")
-  =}
+  reaction(in) -> got {= (s, _) => (s, got := "on time") =} STAA(0) {= (s, _) => (s, got := "tardy") =}
 }
 
 federated reactor StpFallback {

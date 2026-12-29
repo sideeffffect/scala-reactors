@@ -7,9 +7,9 @@ reactor R1 {
   logical action a2
   output[2] out: Int
 
-  reaction(startup) -> out {= out(0).set(42) =}
+  reaction(startup) -> out {= (s, _) => (s, out(0) := 42) =}
 
-  reaction(startup) -> out {= out(1).set(43) =}
+  reaction(startup) -> out {= (s, _) => (s, out(1) := 43) =}
 }
 
 reactor R4 {
@@ -20,23 +20,25 @@ reactor R4 {
   input[2] in3: Int
   state received: Int = 0
 
-  reaction(in) {=
-    if in.values.flatten.size != 3 then throw AssertionError(s"in = ${in.values}")
-    received.set(received.get + 1)
+  reaction(in) {= (s, v) =>
+    if v.values(in).flatten.size != 3 then throw AssertionError(s"in = ${v.values(in)}")
+    (s.withReceived(s.received + 1), Effects.none)
   =}
 
-  reaction(in2) {=
-    if in2.values.flatten.size != 3 then throw AssertionError(s"in2 = ${in2.values}")
-    received.set(received.get + 1)
+  reaction(in2) {= (s, v) =>
+    if v.values(in2).flatten.size != 3 then throw AssertionError(s"in2 = ${v.values(in2)}")
+    (s.withReceived(s.received + 1), Effects.none)
   =}
 
-  reaction(in3) {=
-    if in3.values.flatten.size != 2 then throw AssertionError(s"in3 = ${in3.values}")
-    received.set(received.get + 1)
+  reaction(in3) {= (s, v) =>
+    if v.values(in3).flatten.size != 2 then throw AssertionError(s"in3 = ${v.values(in3)}")
+    (s.withReceived(s.received + 1), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if received.get != 3 then throw AssertionError(s"Expected 3 reactions, got ${received.get}.")
+  reaction(shutdown) {= (s, _) =>
+    if s.received != 3 then
+      throw AssertionError(s"Expected 3 reactions, got ${s.received}.")
+    (s, Effects.none)
   =}
 }
 
@@ -47,17 +49,14 @@ reactor R2 {
   r4 = new[2] R4()
   r1.out -> r4.in
 
-  reaction(startup) -> r4.in2, r4.in3 {=
-    r4(0).in2(0).set(44)
-    r4(1).in2(0).set(45)
-    r4(0).in2(1).set(46)
-    r4(1).in2(1).set(47)
-    r4(0).in2(2).set(48)
-    r4(1).in2(2).set(49)
-    r4(0).in3(0).set(50)
-    r4(1).in3(0).set(51)
-    r4(0).in3(1).set(52)
-    r4(1).in3(1).set(53)
+  reaction(startup) -> r4.in2, r4.in3 {= (s, _) =>
+    (
+      s,
+      (r4(0).in2(0) := 44) ++ (r4(1).in2(0) := 45) ++ (r4(0).in2(1) := 46) ++
+        (r4(1).in2(1) := 47) ++ (r4(0).in2(2) := 48) ++ (r4(1).in2(2) := 49) ++
+        (r4(0).in3(0) := 50) ++ (r4(1).in3(0) := 51) ++ (r4(0).in3(1) := 52) ++
+        (r4(1).in3(1) := 53)
+    )
   =}
 }
 

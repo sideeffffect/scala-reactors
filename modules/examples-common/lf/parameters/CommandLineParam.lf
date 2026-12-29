@@ -11,10 +11,7 @@ reactor Source(period: time = 1 sec, value: Double = 3.14159) {
   output out: Double
   state count: Int = 0
 
-  reaction(t) -> out {=
-    count.set(count.get + 1)
-    out.set(value)
-  =}
+  reaction(t) -> out {= (s, _) => (s.withCount(s.count + 1), out := value) =}
 }
 
 reactor Print(expected: Int = 6, value: Double = 3.14159) {
@@ -22,15 +19,15 @@ reactor Print(expected: Int = 6, value: Double = 3.14159) {
   output total: Int
   state count: Int = 0
 
-  reaction(in) {=
-    count.set(count.get + 1)
-    if in.get != value then throw AssertionError(s"Expected $value but got ${in.get}.")
+  reaction(in) {= (s, v) =>
+    if v.get(in) != value then throw AssertionError(s"Expected $value but got ${v.get(in)}.")
+    (s.withCount(s.count + 1), Effects.none)
   =}
 
-  reaction(shutdown) -> total {=
-    if count.get != expected then
-      throw AssertionError(s"Expected $expected firings but got ${count.get}.")
-    total.set(count.get)
+  reaction(shutdown) -> total {= (s, _) =>
+    if s.count != expected then
+      throw AssertionError(s"Expected $expected firings but got ${s.count}.")
+    (s, total := s.count)
   =}
 }
 

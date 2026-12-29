@@ -6,21 +6,22 @@ target Scala {
 reactor Source(check_override: Int = 0, bank_index: Int = 0) {
   output out: Int
 
-  reaction(startup) -> out {= out.set(bank_index * check_override) =}
+  reaction(startup) -> out {= (s, _) => (s, out := bank_index * check_override) =}
 }
 
 reactor Destination(port_width: Int = 3) {
   input[port_width] in: Int
   state received: Boolean = false
 
-  reaction(in) {=
+  reaction(in) {= (s, v) =>
     for i <- 0 until in.width do
-      if in(i).get != i then throw AssertionError(s"Expected $i, got ${in(i).get}.")
-    received.set(true)
+      if v.get(in(i)) != i then throw AssertionError(s"Expected $i, got ${v.get(in(i))}.")
+    (s.withReceived(true), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw AssertionError("Destination received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError("Destination received no input!")
+    (s, Effects.none)
   =}
 }
 

@@ -55,7 +55,7 @@ object SupervisionLf:
     case switchRe(k, m) => Some(Dir.Switch(m, k == "history"))
     case _              => None
 
-  def toDirective(d: Dir, mode: String => Option[Mode]): Either[String, Directive] = d match
+  def toDirective(d: Dir, mode: String => Option[Mode[?]]): Either[String, Directive] = d match
     case Dir.Resume       => Right(Directive.Resume)
     case Dir.Restart      => Right(Directive.Restart)
     case Dir.Stop         => Right(Directive.Stop)
@@ -97,6 +97,7 @@ object SupervisionLf:
 
   /** The spec of an `@supervise` attribute, or the problems with it. */
   def parse(a: ast.Attribute): Either[Vector[String], Spec] =
+    // Local accumulators of the attribute walk (a tool, not the model); they do not escape.
     val errs = Vector.newBuilder[String]
     var spec = Spec(Vector.empty)
     def str(n: String, v: Option[ast.Literal | ast.Time]): Option[String] = v match
@@ -169,17 +170,15 @@ object SupervisionLf:
 
   /** The spec of a supervisor in `owner`, or why it cannot be written in LF. */
   def specOf(owner: Reactor, s: Supervisor): Either[String, Spec] =
-    val banks = owner.decls.collect { case Decl.ChildDecl(n, _, ms, true) => n -> ms }
     def nameOf(c: Reactor): Either[String, String] =
-      if c.bankIndex.isEmpty then Right(c.name)
-      else
-        banks
-          .collectFirst { case (n, ms) if ms.exists(_ eq c) => n -> ms }
-          .toRight(s"${c.fqn}: unknown bank")
-          .flatMap((n, ms) =>
-            if ms.forall(m => s.children.exists(_ eq m)) then Right(n)
-            else Left(s"supervisor ${s.fqn}: single bank members cannot be supervised in LF")
-          )
+      owner.children.find(_.members.exists(_ eq c)) match
+        case Some(b: Bank[?]) =>
+          if b.members.forall(m => s.children.exists(_ eq m)) then Right(b.name)
+          else Left(s"supervisor ${s.name}: single bank members cannot be supervised in LF")
+        case Some(k) => Right(k.name)
+        case None    => Left(s"supervisor ${s.name}: $c is not a child of $owner")
+    def watchdogOwner(w: Watchdog): Option[Reactor] =
+      owner.children.flatMap(_.members).find(_.watchdogs.exists(_ eq w))
     val st = s.strategy
     for
       children <- s.children.foldLeft[Either[String, Vector[String]]](Right(Vector.empty))(
@@ -188,9 +187,10 @@ object SupervisionLf:
       watch <- st.watched.foldLeft[Either[String, Vector[(String, String)]]](Right(Vector.empty))(
         (acc, w) =>
           acc.flatMap(v =>
-            if !w.owner.parent.exists(_ eq owner) then
-              Left(s"supervisor ${s.fqn}: watchdog ${w.fqn} is not in a direct child")
-            else nameOf(w.owner).map(n => v :+ (n -> w.name))
+            watchdogOwner(w) match
+              case None =>
+                Left(s"supervisor ${s.name}: watchdog ${w.name} is not in a direct child")
+              case Some(c) => nameOf(c).map(n => v :+ (n -> w.name))
           )
       )
     yield Spec(

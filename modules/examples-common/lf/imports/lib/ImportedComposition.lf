@@ -6,7 +6,7 @@ reactor Gain {
   input x: Int
   output y: Int
 
-  reaction(x) -> y {= y.set(x.get * 2) =}
+  reaction(x) -> y {= (s, v) => (s, y := v.get(x) * 2) =}
 }
 
 reactor ImportedComposition {

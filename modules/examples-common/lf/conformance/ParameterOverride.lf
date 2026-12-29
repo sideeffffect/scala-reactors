@@ -1,7 +1,10 @@
 target Scala
 
 reactor A(x: Int = 0) {
-  reaction(startup) {= if x != 1 then throw AssertionError(s"x is $x. Should be 1.") =}
+  reaction(startup) {= (s, _) =>
+    if x != 1 then throw AssertionError(s"x is $x. Should be 1.")
+    (s, Effects.none)
+  =}
 }
 
 reactor B(x: Int = 1) extends A {

@@ -10,7 +10,7 @@ import Counter from "lib/Counter.lf"
 reactor Doubler extends Counter {
   output twice: Int
 
-  reaction(t) -> twice {= twice.set(n.get * 2) =}
+  reaction(t) -> twice {= (s, _) => (s, twice := s.n * 2) =}
 }
 
 main reactor ImportedBase {

@@ -7,14 +7,15 @@ reactor Destination(width: Int = 1) {
   state s: Int = 6
   input[width] in: Int
 
-  reaction(in) {=
-    val sum = in.values.flatten.sum
-    if sum != s.get then throw AssertionError(s"Expected ${s.get}, got $sum.")
-    s.set(s.get + 16)
+  reaction(in) {= (s, v) =>
+    val sum = v.values(in).flatten.sum
+    if sum != s.s then throw AssertionError(s"Expected ${s.s}, got $sum.")
+    (s.withS(s.s + 16), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if s.get <= 6 then throw AssertionError("Destination received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if s.s <= 6 then throw AssertionError("Destination received no input!")
+    (s, Effects.none)
   =}
 }
 
@@ -23,12 +24,11 @@ main reactor MultiportFromReaction(width: Int = 4) {
   state s: Int = 0
   b = new Destination(width = width)
 
-  reaction(t) -> b.in {=
-    for i <- 0 until b.in.width do
-      if b.in(i).isPresent then throw AssertionError(s"b.in[$i] is present before set.")
-      b.in(i).set(s.get)
-      if !b.in(i).isPresent then throw AssertionError(s"b.in[$i] is absent after set.")
-      if b.in(i).get != s.get then throw AssertionError(s"b.in[$i] does not read back.")
-      s.set(s.get + 1)
+  reaction(t) -> b.in {= (s, v) =>
+    // A pure body cannot read its own writes: the read-back checks of upstream do not apply.
+    for i <- 0 until b.reactor.in.width do
+      if v.present(b.reactor.in(i)) then throw AssertionError(s"b.in[$i] is present before set.")
+    val n = b.reactor.in.width
+    (s.withS(s.s + n), Effects.all((0 until n).map(i => b.reactor.in(i) := s.s + i)))
   =}
 }

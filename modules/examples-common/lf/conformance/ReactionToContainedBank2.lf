@@ -12,9 +12,8 @@ reactor ReactionToContainedBank(width: Int = 2) {
 
   test = new[width] TestCount(num_inputs = 11)
 
-  reaction(t) -> test.in {=
-    for i <- 0 until width do test(i).in.set(count.get)
-    count.set(count.get + 1)
+  reaction(t) -> test.in {= (s, _) =>
+    (s.withCount(s.count + 1), Effects.all((0 until width).map(i => test(i).in := s.count)))
   =}
 }
 

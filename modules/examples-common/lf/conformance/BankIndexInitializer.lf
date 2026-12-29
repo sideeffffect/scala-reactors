@@ -8,23 +8,25 @@ preamble {=
 reactor Source(bank_index: Int = 0, value: Int = 0) {
   output out: Int
 
-  reaction(startup) -> out {= out.set(value) =}
+  reaction(startup) -> out {= (s, _) => (s, out := value) =}
 }
 
 reactor Sink(width: Int = 4) {
   input[width] in: Int
   state received: Boolean = false
 
-  reaction(in) {=
-    for idx <- 0 until in.width do
-      if in(idx).isPresent then
-        received.set(true)
-        if in(idx).get != 4 - idx then
-          throw AssertionError(s"Expected ${4 - idx}, got ${in(idx).get}.")
+  reaction(in) {= (s, v) =>
+    val present = (0 until in.width).filter(idx => v.present(in(idx)))
+    present.foreach { idx =>
+      if v.get(in(idx)) != 4 - idx then
+        throw AssertionError(s"Expected ${4 - idx}, got ${v.get(in(idx))}.")
+    }
+    (if present.nonEmpty then s.withReceived(true) else s, Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw AssertionError("Sink received no data.")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError("Sink received no data.")
+    (s, Effects.none)
   =}
 }
 

@@ -6,23 +6,22 @@ reactor Node(num_nodes: Int = 4, bank_index: Int = 0) {
   state received: Int = 0
   state triggered: Boolean = false
 
-  reaction(startup) -> out {=
-    out((bank_index + 1) % num_nodes).set(bank_index)
-  =}
+  reaction(startup) -> out {= (s, _) => (s, out((bank_index + 1) % num_nodes) := bank_index) =}
 
-  reaction(in) {=
-    triggered.set(true)
-    val present = in.presentChannels
-    present.foreach(i => received.set(in(i).get))
+  reaction(in) {= (s, v) =>
+    val present = v.presentChannels(in)
+    val received = present.lastOption.fold(s.received)(i => v.get(in(i)))
     val expected = if bank_index == 0 then num_nodes - 1 else bank_index - 1
     if present.size != 1 then
       throw AssertionError(s"Received ${present.size} messages, but expecting only one!")
-    if received.get != expected then
-      throw AssertionError(s"Received ${received.get}, but expected $expected!")
+    if received != expected then
+      throw AssertionError(s"Received $received, but expected $expected!")
+    (s.withTriggered(true).withReceived(received), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !triggered.get then throw AssertionError("Received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if !s.triggered then throw AssertionError("Received no input!")
+    (s, Effects.none)
   =}
 }
 

@@ -9,10 +9,9 @@ reactor Source(sequence: {= Vector[Int] =} = {0, 1, 2}) {
   state count: Int = 0
   logical action next
 
-  reaction(startup, next) -> out, next {=
-    out.set(sequence(count.get))
-    count.set(count.get + 1)
-    if count.get < sequence.size then next.schedule(())
+  reaction(startup, next) -> out, next {= (s, _) =>
+    val count = s.count + 1
+    (s.withCount(count), (out := sequence(s.count)) ++ Effects.when(count < sequence.size)(next.scheduled(())))
   =}
 }
 
@@ -21,13 +20,15 @@ reactor Print {
   state count: Int = 1
   state received: Int = 0
 
-  reaction(in) {=
-    received.set(received.get + 1)
-    if in.get != count.get then throw AssertionError(s"Expected ${count.get}.")
-    count.set(count.get + 1)
+  reaction(in) {= (s, v) =>
+    if v.get(in) != s.count then throw AssertionError(s"Expected ${s.count}.")
+    (s.withReceived(s.received + 1).withCount(s.count + 1), Effects.none)
   =}
 
-  reaction(shutdown) {= if received.get == 0 then throw AssertionError("No data received.") =}
+  reaction(shutdown) {= (s, _) =>
+    if s.received == 0 then throw AssertionError("No data received.")
+    (s, Effects.none)
+  =}
 }
 
 main reactor ArrayAsParameter {

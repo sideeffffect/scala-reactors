@@ -9,10 +9,7 @@ reactor Sender {
   timer t(0, 50 msec)
   state cnt: Int = 0
 
-  reaction(t) -> out {=
-    out.set(cnt.get)
-    cnt.set(cnt.get + 1)
-  =}
+  reaction(t) -> out {= (s, _) => (s.withCnt(s.cnt + 1), out := s.cnt) =}
 }
 
 reactor Receiver {
@@ -20,16 +17,19 @@ reactor Receiver {
   state last: Long = 0
   state cnt: Int = 0
 
-  reaction(in) {=
-    val now = elapsed.toNanos
-    if in.get != cnt.get then throw AssertionError(s"recv=${in.get} exp=${cnt.get}")
-    if now != 0 && now - last.get != 50.ms.toNanos then throw AssertionError(s"now=$now last=${last.get}")
-    if elapsedTag.microstep != 0 then throw AssertionError(s"Microstep at $elapsedTag.")
-    last.set(now)
-    cnt.set(cnt.get + 1)
+  reaction(in) {= (s, v) =>
+    val now = v.elapsed.toNanos
+    if v.get(in) != s.cnt then throw AssertionError(s"recv=${v.get(in)} exp=${s.cnt}")
+    if now != 0 && now - s.last != 50.ms.toNanos then
+      throw AssertionError(s"now=$now last=${s.last}")
+    if v.elapsedTag.microstep != 0 then throw AssertionError(s"Microstep at ${v.elapsedTag}.")
+    (s.withLast(now).withCnt(s.cnt + 1), Effects.none)
   =}
 
-  reaction(shutdown) {= if cnt.get != 41 then throw AssertionError(s"Got ${cnt.get} events.") =}
+  reaction(shutdown) {= (s, _) =>
+    if s.cnt != 41 then throw AssertionError(s"Got ${s.cnt} events.")
+    (s, Effects.none)
+  =}
 }
 
 main reactor {

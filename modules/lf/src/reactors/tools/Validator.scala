@@ -181,15 +181,12 @@ object Validator:
         .distinct
     val graph = all.map(c => key(c) -> children(c)).toMap
     def reach(from: Key): Set[Key] =
-      var seen = Set.empty[Key]
-      var todo = graph.getOrElse(from, Vector.empty).toList
-      while todo.nonEmpty do
-        val k = todo.head
-        todo = todo.tail
-        if !seen(k) then
-          seen += k
-          todo = graph.getOrElse(k, Vector.empty).toList ++ todo
-      seen
+      @scala.annotation.tailrec
+      def go(todo: List[Key], seen: Set[Key]): Set[Key] = todo match
+        case Nil                => seen
+        case k :: ks if seen(k) => go(ks, seen)
+        case k :: ks            => go(graph.getOrElse(k, Vector.empty).toList ++ ks, seen + k)
+      go(graph.getOrElse(from, Vector.empty).toList, Set.empty)
     val reachable = graph.keys.map(k => k -> reach(k)).toMap
     val inCycle = graph.keys.filter(k => reachable(k)(k)).toSet
     def cycleOf(k: Key): Vector[String] =
@@ -689,22 +686,24 @@ object Validator:
       classes: Map[String, ClassRef],
       i: ast.Instantiation
   ): Vector[String] =
-    var seen = Set.empty[(String, String)]
-    val bad = Vector.newBuilder[String]
-    def visit(k: ClassRef): Unit =
-      if !seen((k.file, k.name)) then
-        seen += ((k.file, k.name))
+    // (seen classes, findings so far), threaded through the depth-first walk.
+    type Acc = (Set[(String, String)], Vector[String])
+    def visit(acc: Acc, k: ClassRef): Acc =
+      val (seen, bad) = acc
+      if seen((k.file, k.name)) then acc
+      else
         val ms = elab.linearize(k, k.file).flatMap(_.cls.members)
         val states = ms.collect { case s: ast.StateVar => s }
-        if states.nonEmpty && !hasResetReaction(ms) then
-          states.filterNot(_.reset).foreach(s => bad += s"${s.name} in ${k.name}")
+        val found =
+          if states.nonEmpty && !hasResetReaction(ms) then
+            states.filterNot(_.reset).map(s => s"${s.name} in ${k.name}")
+          else Vector.empty
         val vis = prog.classesOf(k.file)
-        allMembers(ms.toList).foreach {
-          case j: ast.Instantiation => vis.get(j.reactorClass).foreach(visit)
-          case _                    => ()
-        }
-    classes.get(i.reactorClass).foreach(visit)
-    bad.result()
+        allMembers(ms.toList)
+          .collect { case j: ast.Instantiation => vis.get(j.reactorClass) }
+          .flatten
+          .foldLeft[Acc]((seen + ((k.file, k.name)), bad ++ found))(visit)
+    classes.get(i.reactorClass).fold(Vector.empty[String])(visit((Set.empty, Vector.empty), _)._2)
 
   /** Upstream `checkUnspecifiedTransitionType`: reset and history differ for this mode. */
   private def transitionMatters(
@@ -718,19 +717,21 @@ object Validator:
       case cn: ast.Connection                             => cn.delay.isDefined
       case _                                              => false
     }
-    var seen = Set.empty[(String, String)]
-    def deep(k: ClassRef): Boolean =
-      if seen((k.file, k.name)) then false
-      else
-        seen += ((k.file, k.name))
+    // `seen` holds the classes on the current path: a cycle does not count (and is an error
+    // elsewhere).
+    def deep(seen: Set[(String, String)], k: ClassRef): Boolean =
+      !seen((k.file, k.name)) && {
         val ms = elab.linearize(k, k.file).flatMap(_.cls.members)
+        val inner = seen + ((k.file, k.name))
         ms.exists(_.isInstanceOf[ast.Mode]) || local(allMembers(ms.toList)) ||
         allMembers(ms.toList).exists {
-          case j: ast.Instantiation => prog.classesOf(k.file).get(j.reactorClass).exists(deep)
-          case _                    => false
+          case j: ast.Instantiation =>
+            prog.classesOf(k.file).get(j.reactorClass).exists(deep(inner, _))
+          case _ => false
         }
+      }
     local(m.members) || m.members.exists {
-      case i: ast.Instantiation => classes.get(i.reactorClass).exists(deep)
+      case i: ast.Instantiation => classes.get(i.reactorClass).exists(deep(Set.empty, _))
       case _                    => false
     }
 

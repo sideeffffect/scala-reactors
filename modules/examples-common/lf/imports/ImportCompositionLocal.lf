@@ -8,7 +8,7 @@ reactor Gain {
   input x: Int
   output y: Int
 
-  reaction(x) -> y {= y.set(x.get * 2) =}
+  reaction(x) -> y {= (s, v) => (s, y := v.get(x) * 2) =}
 }
 
 reactor ImportedComposition {
@@ -27,16 +27,18 @@ reactor Receiver {
   state received: Boolean = false
   output seen: Int
 
-  reaction(startup) -> a.x {= a.x.set(42) =}
+  reaction(startup) -> a.x {= (s, _) => (s, a.reactor.x := 42) =}
 
-  reaction(a.y) -> seen {=
-    if elapsed != 55.ms then throw AssertionError(s"Received at $elapsed, expected 55 ms.")
-    if a.y.get != 42 * 2 * 2 then throw AssertionError(s"Received ${a.y.get}.")
-    received.set(true)
-    seen.set(a.y.get)
+  reaction(a.y) -> seen {= (s, v) =>
+    if v.elapsed != 55.ms then throw AssertionError(s"Received at ${v.elapsed}, expected 55 ms.")
+    if v.get(a.reactor.y) != 42 * 2 * 2 then throw AssertionError(s"Received ${v.get(a.reactor.y)}.")
+    (s.withReceived(true), seen := v.get(a.reactor.y))
   =}
 
-  reaction(shutdown) {= if !received.get then throw AssertionError("Nothing received.") =}
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError("Nothing received.")
+    (s, Effects.none)
+  =}
 }
 
 main reactor ImportCompositionLocal {

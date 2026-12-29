@@ -5,13 +5,14 @@ reactor E(id: Int = 0) {
   logical action a(1 sec): Int
   state cnt: Int = 0
 
-  reaction(startup) -> a {= if id == 0 then a.schedule(0) =}
+  reaction(startup) -> a {= (s, _) => (s, Effects.when(id == 0)(a.scheduled(0))) =}
 
-  reaction(a) {= cnt.set(cnt.get + 1) =}
+  reaction(a) {= (s, _) => (s.withCnt(s.cnt + 1), Effects.none) =}
 
-  reaction(shutdown) {=
+  reaction(shutdown) {= (s, _) =>
     val exp = if id == 0 then 1 else 0
-    if cnt.get != exp then throw AssertionError(s"Enclave $id: cnt ${cnt.get}.")
+    if s.cnt != exp then throw AssertionError(s"Enclave $id: cnt ${s.cnt}.")
+    (s, Effects.none)
   =}
 }
 

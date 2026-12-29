@@ -6,23 +6,26 @@ reactor Source {
   logical action foo: Int
   output y: Int
 
-  reaction(foo) -> y {= y.set(foo.get) =}
+  reaction(foo) -> y {= (s, v) => (s, y := v.get(foo)) =}
 }
 
 reactor SourceExtended extends Source {
-  reaction(startup) -> foo {= foo.schedule(42) =}
+  reaction(startup) -> foo {= (s, _) => (s, foo.scheduled(42)) =}
 }
 
 reactor Test {
   input x: Int
   state count: Int = 0
 
-  reaction(x) {=
-    count.set(count.get + 1)
-    if x.get != 42 then throw AssertionError(s"Expected 42, got ${x.get}.")
+  reaction(x) {= (s, v) =>
+    if v.get(x) != 42 then throw AssertionError(s"Expected 42, got ${v.get(x)}.")
+    (s.withCount(s.count + 1), Effects.none)
   =}
 
-  reaction(shutdown) {= if count.get == 0 then throw AssertionError("No data received.") =}
+  reaction(shutdown) {= (s, _) =>
+    if s.count == 0 then throw AssertionError("No data received.")
+    (s, Effects.none)
+  =}
 }
 
 main reactor {

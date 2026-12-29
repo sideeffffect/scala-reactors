@@ -6,9 +6,9 @@ target Scala
 reactor Source(execution_time: time = 100 ms) {
   output out: Int
 
-  reaction(startup) -> out {=
+  reaction(startup) -> out {= (s, _) =>
     Thread.sleep(execution_time.toNanos / 1000000L)
-    out.set(42)
+    (s, out := 42)
   =}
 }
 
@@ -17,12 +17,12 @@ reactor Print(deadline_time: time = 50 ms, expect_violation: Int = 1) {
   output violated: Int
   state violation_detected: Int = 0
 
-  reaction(in) {= () =} deadline(deadline_time) {= violation_detected.set(1) =}
+  reaction(in) {= (s, _) => (s, Effects.none) =} deadline(deadline_time) {= (s, _) => (s.withViolation_detected(1), Effects.none) =}
 
-  reaction(shutdown) -> violated {=
-    if violation_detected.get != expect_violation then
-      throw AssertionError(s"Expected expect_violation=$expect_violation but got ${violation_detected.get}.")
-    violated.set(violation_detected.get)
+  reaction(shutdown) -> violated {= (s, _) =>
+    if s.violation_detected != expect_violation then
+      throw AssertionError(s"Expected expect_violation=$expect_violation but got ${s.violation_detected}.")
+    (s, violated := s.violation_detected)
   =}
 }
 

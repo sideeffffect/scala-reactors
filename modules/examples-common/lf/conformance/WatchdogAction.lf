@@ -8,31 +8,33 @@ reactor Watcher(timeout: time = 1500 ms) {
   output d: Int
   state count: Int = 0
   logical action a
-  watchdog poodle(timeout) -> a {=
-    count.set(count.get + 1)
-    a.schedule()
+  watchdog poodle(timeout) -> a {= (s, _) =>
+    (s.withCount(s.count + 1), a.scheduled(()))
   =}
 
-  reaction(t) -> poodle, d {=
-    if elapsed < 2.sec then poodle.start()
-    d.set(42)
+  reaction(t) -> poodle, d {= (s, v) =>
+    (s, Effects.when(v.elapsed < 2.sec)(poodle.started()) ++ (d := 42))
   =}
 
-  reaction(a) -> d {=
-    if elapsedTag != Tag(2500.ms.toNanos, 1) then throw AssertionError(s"Action at $elapsedTag.")
-    d.set(1)
+  reaction(a) -> d {= (s, v) =>
+    if v.elapsedTag != Tag(2500.ms.toNanos, 1) then throw AssertionError(s"Action at ${v.elapsedTag}.")
+    (s, d := 1)
   =}
 
-  reaction(shutdown) {= if count.get != 1 then throw AssertionError(s"Expired ${count.get} times.") =}
+  reaction(shutdown) {= (s, _) =>
+    if s.count != 1 then throw AssertionError(s"Expired ${s.count} times.")
+    (s, Effects.none)
+  =}
 }
 
 main reactor {
   state got: {= List[Int] =} = {= Nil =}
   w = new Watcher()
 
-  reaction(w.d) {= got.set(got.get :+ w.d.get) =}
+  reaction(w.d) {= (s, v) => (s.withGot(s.got :+ v.get(w.reactor.d)), Effects.none) =}
 
-  reaction(shutdown) {=
-    if got.get != List(42, 42, 1, 42) then throw AssertionError(s"Got ${got.get}.")
+  reaction(shutdown) {= (s, _) =>
+    if s.got != List(42, 42, 1, 42) then throw AssertionError(s"Got ${s.got}.")
+    (s, Effects.none)
   =}
 }

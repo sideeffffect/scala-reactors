@@ -6,15 +6,18 @@ target Scala
 reactor Base(budget: time = 1 ms) {
   output out: String
 
-  reaction(startup) {= Thread.sleep(5) =}
+  reaction(startup) {= (s, _) =>
+    Thread.sleep(5)
+    (s, Effects.none)
+  =}
 
-  reaction(startup) -> out {= out.set("on time") =} deadline(budget) {= out.set("late") =}
+  reaction(startup) -> out {= (s, _) => (s, out := "on time") =} deadline(budget) {= (s, _) => (s, out := "late") =}
 }
 
 reactor Sub extends Base {
   output seen: Int
 
-  reaction(startup) -> seen {= seen.set(1) =}
+  reaction(startup) -> seen {= (s, _) => (s, seen := 1) =}
 }
 
 main reactor InheritedDeadline {

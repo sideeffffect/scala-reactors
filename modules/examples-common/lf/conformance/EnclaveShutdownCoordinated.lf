@@ -6,13 +6,15 @@ reactor E1 {
   timer t(0, 100 msec)
   output out: Long
 
-  reaction(t) -> out {=
-    cnt.set(cnt.get + 1)
-    out.set(elapsed.toNanos)
-    if cnt.get == 5 then requestStop()
+  reaction(t) -> out {= (s, v) =>
+    val cnt = s.cnt + 1
+    (s.withCnt(cnt), (out := v.elapsed.toNanos) ++ Effects.when(cnt == 5)(Effects.stop))
   =}
 
-  reaction(shutdown) {= if cnt.get != 5 then throw AssertionError("E1 shut down prematurely.") =}
+  reaction(shutdown) {= (s, _) =>
+    if s.cnt != 5 then throw AssertionError("E1 shut down prematurely.")
+    (s, Effects.none)
+  =}
 }
 
 reactor E2 {
@@ -20,13 +22,14 @@ reactor E2 {
   input in: Long
   timer t(50 msec, 100 msec)
 
-  reaction(in) {=  =}
+  reaction(in) {= (s, _) => (s, Effects.none) =}
 
-  reaction(t) {= cnt.set(cnt.get + 1) =}
+  reaction(t) {= (s, _) => (s.withCnt(s.cnt + 1), Effects.none) =}
 
-  reaction(shutdown) {=
-    if cnt.get != 4 then throw AssertionError(s"E2 shut down with cnt ${cnt.get}.")
-    if elapsedTag != Tag(400.ms.toNanos, 1) then throw AssertionError(s"Stopped at $elapsedTag.")
+  reaction(shutdown) {= (s, v) =>
+    if s.cnt != 4 then throw AssertionError(s"E2 shut down with cnt ${s.cnt}.")
+    if v.elapsedTag != Tag(400.ms.toNanos, 1) then throw AssertionError(s"Stopped at ${v.elapsedTag}.")
+    (s, Effects.none)
   =}
 }
 

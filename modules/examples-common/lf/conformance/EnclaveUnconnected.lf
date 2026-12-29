@@ -9,7 +9,7 @@ import EnclaveSink, EnclaveSource from "lib/SimpleEnclave.lf"
 reactor NormalSink {
   input in: Int
 
-  reaction(in) {=  =}
+  reaction(in) {= (s, _) => (s, Effects.none) =}
 }
 
 reactor NormalSource {

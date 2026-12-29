@@ -5,8 +5,5 @@ reactor Count(period: time = 1 sec) {
   timer t(0, period)
   state n: Int = 0
 
-  reaction(t) -> y {=
-    n.set(n.get + 1)
-    y.set(n.get)
-  =}
+  reaction(t) -> y {= (s, _) => (s.withN(s.n + 1), y := s.n + 1) =}
 }

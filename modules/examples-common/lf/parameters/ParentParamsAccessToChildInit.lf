@@ -13,7 +13,7 @@ preamble {=
 reactor Child(bank_index: Int = 0, parent_index: Int = 0, value: Int = 0) {
   output out: String
 
-  reaction(startup) -> out {= out.set(s"$parent_index/$bank_index:$value") =}
+  reaction(startup) -> out {= (s, _) => (s, out := s"$parent_index/$bank_index:$value") =}
 }
 
 reactor Parent(bank_index: Int = 0, n_parents: Int = 0, n_children: Int = 1) {

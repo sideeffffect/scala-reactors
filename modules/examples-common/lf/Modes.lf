@@ -9,15 +9,15 @@ reactor Modal {
 
   initial mode One {
     timer t1(0, 100 ms)
-    reaction(t1) -> out {= out.set("one") =}
-    reaction(next) -> reset(Two) {= setMode(Two) =}
+    reaction(t1) -> out {= (s, _) => (s, out := "one") =}
+    reaction(next) -> reset(Two) {= (s, _) => (s, Two.reset.effect) =}
   }
 
   mode Two {
     // Upstream scopes timers on the reactor level, not modes: a second name.
     timer t2(0, 100 ms)
-    reaction(t2) -> out {= out.set("two") =}
-    reaction(next) -> history(One) {= setMode(One) =}
+    reaction(t2) -> out {= (s, _) => (s, out := "two") =}
+    reaction(next) -> history(One) {= (s, _) => (s, One.history.effect) =}
   }
 }
 
@@ -25,5 +25,5 @@ main reactor Modes {
   m = new Modal()
   timer t(250 ms, 250 ms)
 
-  reaction(t) -> m.next {= m.next.set(()) =}
+  reaction(t) -> m.next {= (s, _) => (s, m.reactor.next := ()) =}
 }

@@ -6,20 +6,21 @@ target Scala {
 reactor Source {
   output out: Int
 
-  reaction(startup) -> out {= out.set(42) =}
+  reaction(startup) -> out {= (s, _) => (s, out := 42) =}
 }
 
 reactor Destination(bank_index: Int = 0) {
   input in: Int
   state received: Boolean = false
 
-  reaction(in) {=
-    if in.get != 42 then throw AssertionError(s"Expected 42, got ${in.get}.")
-    received.set(true)
+  reaction(in) {= (s, v) =>
+    if v.get(in) != 42 then throw AssertionError(s"Expected 42, got ${v.get(in)}.")
+    (s.withReceived(true), Effects.none)
   =}
 
-  reaction(shutdown) {=
-    if !received.get then throw AssertionError(s"Destination $bank_index received no input!")
+  reaction(shutdown) {= (s, _) =>
+    if !s.received then throw AssertionError(s"Destination $bank_index received no input!")
+    (s, Effects.none)
   =}
 }
 
