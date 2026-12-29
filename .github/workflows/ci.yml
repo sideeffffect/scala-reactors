@@ -2,6 +2,8 @@ name: CI
 on:
   push:
     branches: [main]
+  release:
+    types: [published]
   pull_request:
 jobs:
   build-and-test:
@@ -16,3 +18,43 @@ jobs:
       - run: ./mill __.checkFormat
       - run: ./mill __.test
       - run: python3 scripts/wiki-lint.py
+
+  # Publishes the libraries (ReactorsPublish in publish.mill) to Maven Central. A published GitHub
+  # release (tag vX.Y.Z) publishes X.Y.Z; a push to main publishes a -SNAPSHOT. The version comes from
+  # git (Dynver), so every event on one commit has the same version: the concurrency group keeps two
+  # runs from uploading it at once.
+  publish:
+    needs: [build-and-test]
+    if: github.event_name != 'pull_request'
+    concurrency:
+      group: publish-${{ github.sha }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: coursier/cache-action@v6
+      # Mill wants the PGP key base64-encoded; accept an ASCII-armored key too.
+      - name: Publish
+        run: |
+          set -euo pipefail
+          key="${PUBLISH_SECRET_KEY#base64:}"
+          if printf '%s' "$key" | grep -q -- '-----BEGIN PGP'; then
+            MILL_PGP_SECRET_BASE64="$(printf '%s\n' "$key" | base64 -w0)"
+          else
+            MILL_PGP_SECRET_BASE64="$key"
+          fi
+          export MILL_PGP_SECRET_BASE64
+          echo "Publishing version $(./mill --ticker false show publishVersion | tail -1 | tr -d '"')"
+          ./mill --ticker false mill.javalib.SonatypeCentralPublishModule/publishAll \
+            --publishArtifacts __.publishArtifacts
+        env:
+          MILL_SONATYPE_USERNAME: ${{ secrets.PUBLISH_USER }}
+          MILL_SONATYPE_PASSWORD: ${{ secrets.PUBLISH_PASSWORD }}
+          PUBLISH_SECRET_KEY: ${{ secrets.PUBLISH_SECRET_KEY }}
+          MILL_PGP_PASSPHRASE: ${{ secrets.PUBLISH_SECRET_KEY_PASSWORD }}
