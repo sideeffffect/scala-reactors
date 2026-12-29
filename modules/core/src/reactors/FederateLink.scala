@@ -1,5 +1,7 @@
 package reactors
 
+import language.experimental.captureChecking
+
 import scala.collection.mutable
 
 /** The network side of one federate in this process: joins the transport, says hello to the RTI
@@ -13,7 +15,7 @@ import scala.collection.mutable
   */
 private[reactors] final class FederateLink(val asm: Assembly, val me: Int, transport: Transport):
   if me < 0 || me >= asm.federates.size then throw ReactorError(s"no federate $me in ${asm.main}")
-  val federation: Federation = asm.federation.get
+  val federation: Federation ^ {} = Untracked(asm.federation.get)
   val spec: FederateSpec = asm.federates(me).federateSpec.get
   private var start: Option[Long] = None
   private var onStartCbs = Vector.empty[Either[ReactorError, Long] -> Unit]

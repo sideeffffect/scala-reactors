@@ -1,6 +1,9 @@
 package reactors
 
+import language.experimental.captureChecking
+
 /** Kinds of [[Fault]], for the rules of a [[Strategy]]. */
+@caps.assumeSafe
 enum FaultKind:
   case Crashed, DeadlineMissed, WatchdogExpired, Tardy, TooManyRestarts, Escalated
 
@@ -8,6 +11,7 @@ enum FaultKind:
   * `Throwable`, no physical times), so equal faults compare equal across runs and runtimes.
   * `reactor` is the fully qualified name of the reactor where the fault happened.
   */
+@caps.assumeSafe
 enum Fault:
   def reactor: String
 
@@ -50,6 +54,7 @@ enum Fault:
     case _: Escalated       => FaultKind.Escalated
 
 /** What a supervisor does with a fault of one of its children. */
+@caps.assumeSafe
 enum Directive:
   /** Keep the child and its state; only the failed reaction's effects are lost. */
   case Resume
@@ -68,9 +73,10 @@ enum Directive:
   case Escalate
 
   /** Fallback: the supervisor's owner takes the mode transition at the end of the fault's tag. */
-  case Switch(transition: ModeTransition)
+  case Switch(transition: ModeTransition^{})
 
 /** Which children a `Restart` or `Stop` affects (Erlang/OTP restart strategies). */
+@caps.assumeSafe
 enum RestartScope:
   /** Only the child that failed. */
   case OneForOne
@@ -94,7 +100,7 @@ final case class Strategy(
     restartDelay: Duration = Duration.Zero,
     maxRestarts: Int = 1,
     within: Duration = Duration.nanos(5000000000L),
-    watched: Vector[Watchdog] = Vector.empty
+    watched: Vector[Watchdog^{}] = Vector.empty[Watchdog^{}]
 ):
   /** The directive for `f`. */
   def decide(f: Fault): Directive =
@@ -114,8 +120,10 @@ final case class Strategy(
   def intensity(n: Int, period: Duration): Strategy = copy(maxRestarts = n, within = period)
 
   /** Expiry of these watchdogs (in supervised children) is a [[Fault.WatchdogExpired]]. */
-  def watching(ws: Watchdog*): Strategy = copy(watched = watched ++ ws)
+  def watching[C^](ws: (Watchdog^{C})*): Strategy =
+    copy(watched = watched ++ ws.map(w => Untracked(w)))
 
+@caps.assumeSafe
 object Strategy:
   val oneForOne: Strategy = Strategy()
   val oneForAll: Strategy = Strategy(scope = RestartScope.OneForAll)

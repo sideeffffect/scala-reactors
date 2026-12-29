@@ -1,10 +1,13 @@
 package reactors
 
+import language.experimental.captureChecking
+
 import scala.quoted.*
 
 /** Name of the enclosing `val`, captured at compile time. */
 final case class ValName(value: String)
 
+@caps.assumeSafe
 object ValName:
   inline given ValName = ${ valNameImpl }
 
@@ -23,6 +26,7 @@ object ValName:
 /** Short source form of a Scala type, for LF export. */
 final case class TypeName[T](value: String)
 
+@caps.assumeSafe
 object TypeName:
   inline given [T]: TypeName[T] = ${ typeNameImpl[T] }
 
@@ -32,6 +36,7 @@ object TypeName:
     '{ TypeName[T](${ Expr(shown) }) }
 
 /** Source text of a code argument, captured at compile time. */
+@caps.assumeSafe
 object SourceText:
   inline def of[A](inline a: A): String = ${ sourceImpl('a) }
 
@@ -54,6 +59,7 @@ object SourceText:
     Expr(if text.trim.startsWith("{") then Code.strip(text) else Code.dedent(text))
 
 /** Helpers for captured code. */
+@caps.assumeSafe
 object Code:
 
   /** Removes outer braces and a common indentation. */

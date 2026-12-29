@@ -1,5 +1,7 @@
 package reactors
 
+import language.experimental.captureChecking
+
 import scala.collection.mutable
 
 /** Runtime infrastructure of a federation (reactor-c `rti_common.c`). In both coordinations it

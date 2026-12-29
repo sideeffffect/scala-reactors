@@ -1,5 +1,7 @@
 package reactors
 
+import language.experimental.captureChecking
+
 /** Command-line flags of generated `main` objects, after LF: `-f`, `-o 2 sec`, `-k`, `-w n`,
   * `--trace`, and `--<param> value [unit]` for parameters of the main reactor. Each runtime module
   * has an `LfMain` that uses them.

@@ -1,0 +1,214 @@
+package reactors
+
+import language.experimental.captureChecking
+
+import scala.annotation.experimental
+import scala.quoted.*
+
+/** The state fields a reaction body may read (`val x` of its footprint type) and write (`def withX`),
+  * recorded by [[ReactionBuilder.state]] for the engine.
+  */
+final case class Footprint(reads: Set[String], writes: Set[String])
+
+@caps.assumeSafe
+object Footprint:
+  /** The fields of a structural record type `F` (see [[Rec]]). */
+  inline def of[F]: Footprint = ${ ofImpl[F] }
+
+  private def ofImpl[F: Type](using Quotes): Expr[Footprint] =
+    import quotes.reflect.*
+    val rec = TypeRepr.of[Rec].typeSymbol
+    def lower(n: String): String =
+      if n.isEmpty then n else Character.toLowerCase(n.charAt(0)).toString + n.substring(1)
+    def walk(t: TypeRepr): (Set[String], Set[String]) = t match
+      case Refinement(parent, n, info) =>
+        val (r, w) = walk(parent)
+        info match
+          case _: MethodType | _: PolyType =>
+            if n.startsWith("with") && n.length > 4 then (r, w + lower(n.substring(4))) else (r, w)
+          case _ => (r + n, w)
+      case AndType(a, b) =>
+        val (r1, w1) = walk(a)
+        val (r2, w2) = walk(b)
+        (r1 ++ r2, w1 ++ w2)
+      case tr: TypeRef if tr.typeSymbol == rec => (Set.empty, Set.empty)
+      case tr: TypeRef                         =>
+        val d = tr.dealias
+        if d != tr then walk(d)
+        else
+          tr.qualifier.memberType(tr.typeSymbol) match
+            case tb: TypeBounds => walk(tb.hi)
+            case _              => report.errorAndAbort("state: cannot read the fields of the footprint")
+      case tb: TypeBounds => walk(tb.hi)
+      case other          =>
+        val d = other.dealias.simplified
+        if d != other then walk(d)
+        else report.errorAndAbort("state: the footprint must be a structural Rec type")
+    val (reads, writes) = walk(TypeRepr.of[F])
+    '{ Footprint(${ Expr(reads) }, ${ Expr(writes) }) }
+
+/** Immutable builder of a typed reaction: `Reaction[S].on(t).uses(u).effects(e) { (s, v) => ... }`.
+  *
+  * Each `on`, `uses` and `effects` (1 to 4 elements) returns a builder whose capture set `C` grows by
+  * exactly its arguments; `effects` also grows `E`. The body is a pure function with capture set `C`
+  * that returns `Effects^{E}`: an undeclared element in the body, or an effect on an element that
+  * is not among the effects, does not compile. Arguments must be paths (fields of the reactor,
+  * `m.reset`, `sup.faults`), so that the capture set names them.
+  *
+  * `F`: the footprint type ([[state]]). Checked exceptions: [[throws]]. Deadline and tardy
+  * handlers see the whole state `S`. The builder registers nothing.
+  */
+@caps.assumeSafe
+final class ReactionBuilder[S, F, C^, E^] private[reactors] (
+    on: Vector[TriggerRef^{}],
+    uses: Vector[SourceRef^{}],
+    effs: Vector[EffectRef^{}],
+    label: Option[String],
+    mode: Option[Mode[?]^{}],
+    footprint: Option[Footprint],
+    deadline: Option[Deadline[S]],
+    tardy: Option[Body[S]]
+):
+  /** Triggers: the body may use them. */
+  def on(t1: TriggerRef^): ReactionBuilder[S, F, {C, t1}, E] =
+    ReactionBuilder(on ++ Vector(Untracked(t1)), uses, effs, label, mode, footprint, deadline, tardy)
+  def on(t1: TriggerRef^, t2: TriggerRef^): ReactionBuilder[S, F, {C, t1, t2}, E] =
+    ReactionBuilder(on ++ Vector(Untracked(t1), Untracked(t2)), uses, effs, label, mode, footprint, deadline, tardy)
+  def on(t1: TriggerRef^, t2: TriggerRef^, t3: TriggerRef^): ReactionBuilder[S, F, {C, t1, t2, t3}, E] =
+    ReactionBuilder(on ++ Vector(Untracked(t1), Untracked(t2), Untracked(t3)), uses, effs, label, mode, footprint, deadline, tardy)
+  def on(t1: TriggerRef^, t2: TriggerRef^, t3: TriggerRef^, t4: TriggerRef^): ReactionBuilder[S, F, {C, t1, t2, t3, t4}, E] =
+    ReactionBuilder(on ++ Vector(Untracked(t1), Untracked(t2), Untracked(t3), Untracked(t4)), uses, effs, label, mode, footprint, deadline, tardy)
+  /** Sources: the body may read them. */
+  def uses(s1: SourceRef^): ReactionBuilder[S, F, {C, s1}, E] =
+    ReactionBuilder(on, uses ++ Vector(Untracked(s1)), effs, label, mode, footprint, deadline, tardy)
+  def uses(s1: SourceRef^, s2: SourceRef^): ReactionBuilder[S, F, {C, s1, s2}, E] =
+    ReactionBuilder(on, uses ++ Vector(Untracked(s1), Untracked(s2)), effs, label, mode, footprint, deadline, tardy)
+  def uses(s1: SourceRef^, s2: SourceRef^, s3: SourceRef^): ReactionBuilder[S, F, {C, s1, s2, s3}, E] =
+    ReactionBuilder(on, uses ++ Vector(Untracked(s1), Untracked(s2), Untracked(s3)), effs, label, mode, footprint, deadline, tardy)
+  def uses(s1: SourceRef^, s2: SourceRef^, s3: SourceRef^, s4: SourceRef^): ReactionBuilder[S, F, {C, s1, s2, s3, s4}, E] =
+    ReactionBuilder(on, uses ++ Vector(Untracked(s1), Untracked(s2), Untracked(s3), Untracked(s4)), effs, label, mode, footprint, deadline, tardy)
+  /** Effects: the body may use them and return effects on them. */
+  def effects(e1: EffectRef^): ReactionBuilder[S, F, {C, e1}, {E, e1}] =
+    ReactionBuilder(on, uses, effs ++ Vector(Untracked(e1)), label, mode, footprint, deadline, tardy)
+  def effects(e1: EffectRef^, e2: EffectRef^): ReactionBuilder[S, F, {C, e1, e2}, {E, e1, e2}] =
+    ReactionBuilder(on, uses, effs ++ Vector(Untracked(e1), Untracked(e2)), label, mode, footprint, deadline, tardy)
+  def effects(e1: EffectRef^, e2: EffectRef^, e3: EffectRef^): ReactionBuilder[S, F, {C, e1, e2, e3}, {E, e1, e2, e3}] =
+    ReactionBuilder(on, uses, effs ++ Vector(Untracked(e1), Untracked(e2), Untracked(e3)), label, mode, footprint, deadline, tardy)
+  def effects(e1: EffectRef^, e2: EffectRef^, e3: EffectRef^, e4: EffectRef^): ReactionBuilder[S, F, {C, e1, e2, e3, e4}, {E, e1, e2, e3, e4}] =
+    ReactionBuilder(on, uses, effs ++ Vector(Untracked(e1), Untracked(e2), Untracked(e3), Untracked(e4)), label, mode, footprint, deadline, tardy)
+
+  /** LF reaction name. */
+  def named(n: String): ReactionBuilder[S, F, C, E] =
+    ReactionBuilder(on, uses, effs, Some(n), mode, footprint, deadline, tardy)
+
+  /** The reaction belongs to mode `m` of its reactor. */
+  def inMode(m: Mode[?]^): ReactionBuilder[S, F, C, E] =
+    ReactionBuilder(on, uses, effs, label, Some(Untracked(m)), footprint, deadline, tardy)
+
+  /** Footprint: the body sees the state as `F2`, so it reads only the `val`s of `F2` and writes only
+    * the fields with a `withX` in `F2`. The field names are recorded on the reaction.
+    */
+  inline def state[F2](using ev: S <:< F2): ReactionBuilder[S, F2, C, E] =
+    withFootprint[F2](Footprint.of[F2])
+
+  private[reactors] def withFootprint[F2](fp: Footprint): ReactionBuilder[S, F2, C, E] =
+    ReactionBuilder(on, uses, effs, label, mode, Some(fp), deadline, tardy)
+
+  /** The body may throw `X` (`saferExceptions`): it gets a `CanThrow[X]`. A throw is a fault, as
+    * any exception. Experimental (as `CanThrow`); call it last, before the body.
+    */
+  @experimental
+  def throws[X <: Exception](using t: TypeName[X]): ThrowingBuilder[S, F, C, E, X] =
+    ThrowingBuilder(this, Vector(t.value))
+
+  /** LF `deadline(d) {= handler =}`: the handler runs instead of the body when the deadline is
+    * missed.
+    */
+  inline def deadline(d: Duration)(
+      handler: (S, View) ->{C} (S, Effects^{E})
+  ): ReactionBuilder[S, F, C, E] =
+    withDeadline(Deadline(d, Some(handlerBody(handler, SourceText.of(handler)))))
+
+  /** LF `deadline(d)` without a handler: a scheduling hint only. */
+  def deadlineHint(d: Duration): ReactionBuilder[S, F, C, E] = withDeadline(Deadline(d, None))
+
+  /** LF `deadline(d)` whose violation is a [[Fault.DeadlineMissed]] for the supervisor. */
+  def deadlineFault(d: Duration): ReactionBuilder[S, F, C, E] =
+    withDeadline(Deadline(d, None, fault = true))
+
+  private[reactors] def withDeadline(d: Deadline[S]): ReactionBuilder[S, F, C, E] =
+    ReactionBuilder(on, uses, effs, label, mode, footprint, Some(d), tardy)
+
+  /** LF `tardy {= handler =}`: runs instead of the body for a tardy input. */
+  inline def tardy(handler: (S, View) ->{C} (S, Effects^{E})): ReactionBuilder[S, F, C, E] =
+    withTardy(handlerBody(handler, SourceText.of(handler)))
+
+  private[reactors] def handlerBody(h: (S, View) ->{C} (S, Effects^{E}), code: String): Body[S] =
+    // Checked at the call site (capture set and effects).
+    Body.Pure[S](h.asInstanceOf[(S, View) -> (S, Effects)], code)
+
+  private[reactors] def withTardy(b: Body[S]): ReactionBuilder[S, F, C, E] =
+    ReactionBuilder(on, uses, effs, label, mode, footprint, deadline, Some(b))
+
+  /** The reaction with this body. */
+  inline def apply(body: (F, View) ->{C} (S, Effects^{E})): Reaction[S] =
+    pure(body, SourceText.of(body))
+
+  /** A mutation with this body (LF `mutation`): it may also create, delete, connect and disconnect.
+    * Effects inside the [[Mutation]] are checked at run time.
+    */
+  inline def mutation(body: (F, View) ->{C} (S, Mutation[Any])): Reaction[S] =
+    mutate(body, SourceText.of(body))
+
+  private[reactors] def pure(body: (F, View) ->{C} (S, Effects^{E}), code: String): Reaction[S] =
+    // Checked at the call site: the capture set and the effects. The kernel runs the body as a
+    // plain function of the whole state (`S <: F`).
+    reaction(Vector.empty, Body.Pure[S](body.asInstanceOf[(S, View) -> (S, Effects)], code))
+
+  private[reactors] def mutate(body: (F, View) ->{C} (S, Mutation[Any]), code: String): Reaction[S] =
+    reaction(Vector.empty, Body.Mutate[S](body.asInstanceOf[(S, View) -> (S, Mutation[Any])], code))
+
+  private[reactors] def reaction(xs: Vector[String], b: Body[S]): Reaction[S] =
+    new Reaction[S](on, uses, effs, label, mode, b, deadline, tardy, Map.empty, footprint, xs)
+
+@caps.assumeSafe
+object ReactionBuilder:
+  private[reactors] def start[S]: ReactionBuilder[S, S, {}, {}] =
+    ReactionBuilder(Vector.empty, Vector.empty, Vector.empty, None, None, None, None, None)
+
+/** Immutable builder of a typed watchdog handler: `Watchdog(5.ms).handler[S].effects(a) { ... }`.
+  * As [[ReactionBuilder]]: the handler may use only `uses` and `effects` and return effects only on
+  * `effects`. The result is a copy of the watchdog with the handler and these effects.
+  */
+@caps.assumeSafe
+final class WatchdogHandler[S, C^, E^] private[reactors] (
+    watchdog: Watchdog^{},
+    uses: Vector[SourceRef^{}],
+    effs: Vector[EffectRef^{}]
+):
+  /** Sources: the handler may read them. */
+  def uses(s1: SourceRef^): WatchdogHandler[S, {C, s1}, E] =
+    WatchdogHandler(watchdog, uses ++ Vector(Untracked(s1)), effs)
+  def uses(s1: SourceRef^, s2: SourceRef^): WatchdogHandler[S, {C, s1, s2}, E] =
+    WatchdogHandler(watchdog, uses ++ Vector(Untracked(s1), Untracked(s2)), effs)
+  def uses(s1: SourceRef^, s2: SourceRef^, s3: SourceRef^): WatchdogHandler[S, {C, s1, s2, s3}, E] =
+    WatchdogHandler(watchdog, uses ++ Vector(Untracked(s1), Untracked(s2), Untracked(s3)), effs)
+  def uses(s1: SourceRef^, s2: SourceRef^, s3: SourceRef^, s4: SourceRef^): WatchdogHandler[S, {C, s1, s2, s3, s4}, E] =
+    WatchdogHandler(watchdog, uses ++ Vector(Untracked(s1), Untracked(s2), Untracked(s3), Untracked(s4)), effs)
+  /** Effects: the handler may use them and return effects on them. */
+  def effects(e1: EffectRef^): WatchdogHandler[S, {C, e1}, {E, e1}] =
+    WatchdogHandler(watchdog, uses, effs ++ Vector(Untracked(e1)))
+  def effects(e1: EffectRef^, e2: EffectRef^): WatchdogHandler[S, {C, e1, e2}, {E, e1, e2}] =
+    WatchdogHandler(watchdog, uses, effs ++ Vector(Untracked(e1), Untracked(e2)))
+  def effects(e1: EffectRef^, e2: EffectRef^, e3: EffectRef^): WatchdogHandler[S, {C, e1, e2, e3}, {E, e1, e2, e3}] =
+    WatchdogHandler(watchdog, uses, effs ++ Vector(Untracked(e1), Untracked(e2), Untracked(e3)))
+  def effects(e1: EffectRef^, e2: EffectRef^, e3: EffectRef^, e4: EffectRef^): WatchdogHandler[S, {C, e1, e2, e3, e4}, {E, e1, e2, e3, e4}] =
+    WatchdogHandler(watchdog, uses, effs ++ Vector(Untracked(e1), Untracked(e2), Untracked(e3), Untracked(e4)))
+
+  /** The watchdog with this handler. */
+  inline def apply(handler: (S, View) ->{C} (S, Effects^{E})): Watchdog =
+    build(handler, SourceText.of(handler))
+
+  private[reactors] def build(h: (S, View) ->{C} (S, Effects^{E}), code: String): Watchdog =
+    // Checked at the call site (capture set and effects).
+    watchdog.withHandler(Body.Pure[S](h.asInstanceOf[(S, View) -> (S, Effects)], code), effs)

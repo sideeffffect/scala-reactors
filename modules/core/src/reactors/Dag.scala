@@ -1,5 +1,7 @@
 package reactors
 
+import language.experimental.captureChecking
+
 import scala.collection.mutable
 
 /** A change to a [[Dag]]: nodes (with weights) and edges to remove and add. Removing a node also

@@ -1,5 +1,7 @@
 package reactors
 
+import language.experimental.captureChecking
+
 import reactors.Engine.Buffer
 
 import java.util.concurrent.{ForkJoinPool, LinkedBlockingQueue, ThreadFactory, ThreadPoolExecutor}

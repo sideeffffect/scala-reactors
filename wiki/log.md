@@ -1484,3 +1484,9 @@
 
 ## [2026-12-30] lint | capture checking in core
 - `python3 scripts/wiki-lint.py`. Heuristic: the design article's Plan step 2 is now partly done; the status section says what. No contradiction with [Safe Mode and Capture Checking](scala/safe-mode-and-capture-checking.md) except its "`-experimental` spreads" note, which holds for `@assumeSafe` only on older compilers; noted in the status section.
+
+## [2026-12-30] learn | elements as capabilities, builder (step 2b)
+- Per-file capture checking in `core` (kernel excluded); elements are `SharedCapability`; immutable builder `Reaction[S].on(..).effects(..)` with `.state[F]` footprints, `.throws[E]`, deadline/tardy handlers; old API kept. Recorded in [Functional DSL with a Capability Layer](project/functional-capability-layer.md) ("Step 2b", deviations). New register rows S2-1–S2-8 in [Capture-Checking Compiler Issues](scala/capture-checking-compiler-issues.md), linked to related open issues (#27561, #27579, #27557, #27574, #26586); none filed (owner rule). Key workaround: `R^{caps.fresh}` for factories of capability instances. `./mill __.test` green (1779 tasks).
+
+## [2026-12-30] lint | step 2b
+- `python3 scripts/wiki-lint.py`. Heuristic: the step 2a bullet said capture checking is on for all of `core`; rewritten to the per-file state. Register date in the index updated.

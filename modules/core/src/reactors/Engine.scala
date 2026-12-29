@@ -55,7 +55,7 @@ trait Platform:
     * enclaves so at a `maxwait` expiry; a virtual clock of a test kit must see these waits.
     * Default: [[Engine.watchdogTimer]], on the real clock.
     */
-  def wakeAfter(ns: Long)(f: () -> Unit): Unit =
+  def wakeAfter(ns: Long)(f: () => Unit): Unit =
     val _ = Engine.watchdogTimer.schedule((() => f()): Runnable, ns, TimeUnit.NANOSECONDS)
 
 /** How a reaction body spends physical time: what [[View.physicalNow]] (LF `lf_time_physical`)
@@ -927,7 +927,7 @@ object Engine:
     /** Side effects outside the tag (physical schedules, real-time watchdogs), run when the body
       * returns.
       */
-    private[reactors] val after: mutable.ArrayBuffer[() -> Unit] = mutable.ArrayBuffer.empty
+    private[reactors] val after: mutable.ArrayBuffer[() => Unit] = mutable.ArrayBuffer.empty
 
     /** Set if the reaction failed under a supervisor; then it has no other effects. */
     private[reactors] var fault: Option[Fault] = None
@@ -1114,7 +1114,7 @@ object Engine:
       asm.modes.foreach(m => if active(m :: asm.chainOf(asm.ownerOf(m))) then everActive += m)
 
     // Physical sources: started with their reactor, stopped at the end of the run or on deletion.
-    private val sourceStops = mutable.LinkedHashMap.empty[Action[?], () -> Unit]
+    private val sourceStops = mutable.LinkedHashMap.empty[Action[?], () => Unit]
 
     private def startSources(owners: Set[Path]): Unit =
       asm.actions.indices.foreach { i =>
@@ -1223,7 +1223,7 @@ object Engine:
     // Wake signal: a flag plus the callback of a waiting driver. Any thread may wake the loop
     // directly (in cats-effect, going through a `Dispatcher` raced with its release).
     private val woken = AtomicBoolean(false)
-    private val waiter = AtomicReference[() -> Unit](null)
+    private val waiter = AtomicReference[() => Unit](null)
 
     def wakeUnsafe(): Unit =
       woken.set(true)
@@ -1233,12 +1233,12 @@ object Engine:
     def resetSignal(): Unit = woken.set(false)
 
     /** Calls `cb` once after a wake since the last `resetSignal` (at once if one happened). */
-    def onWake(cb: () -> Unit): Unit =
+    def onWake(cb: () => Unit): Unit =
       waiter.set(cb)
       if woken.get then Option(waiter.getAndSet(null)).foreach(_())
 
     /** Unregisters `cb` if it has not been called. */
-    def cancelWake(cb: () -> Unit): Unit =
+    def cancelWake(cb: () => Unit): Unit =
       val _ = waiter.compareAndSet(cb, null)
 
     private def drainRemote(now: Long, midTag: Boolean): Unit =
@@ -1338,7 +1338,7 @@ object Engine:
       * drive the loop inline, and the loop may need the write lock.
       */
     private def fireWatchdog(w: Watchdog, g: Long, exp: Long)(now: Long): Unit =
-      var later: () -> Unit = () => ()
+      var later: () => Unit = () => ()
       val woke =
         try
           structure.readLock().lock()
@@ -1420,7 +1420,7 @@ object Engine:
         i: Int,
         t: Tag,
         physNow: Long
-    ): (Option[String], () -> Unit, Vector[Phys]) =
+    ): (Option[String], () => Unit, Vector[Phys]) =
       val w = asm.watchdogs(i)
       val owner = asm.watchdogOwner(i)
       val oid = asm.reactorId(owner)
@@ -1428,12 +1428,12 @@ object Engine:
         s"watchdog ${asm.fqn(w)} handler cannot $what"
       )
       try
-        w.handler match
+        w.expiryHandler match
           case Some(Body.Pure(f, _)) =>
             val view = HandlerView(w, t, physNow)
             val (s2, effects) = f(stateVal(oid), view)
             handlerCost(w, t)
-            val ops = Vector.newBuilder[() -> Unit]
+            val ops = Vector.newBuilder[() => Unit]
             val queued = Vector.newBuilder[Phys]
             effects.items.foreach {
               case Effect.Schedule(a, v, extra) =>

@@ -129,8 +129,8 @@ All on the pinned nightly, scratchpad probes, 2026-12-29:
 
 Step 2 (core), 2026-12-30:
 
-- **Capture checking on for all of `core`** (`build.mill`: `-language:experimental.captureChecking`
-  for `core` only). It does **not** need `-experimental` on this nightly, and so does not spread to
+- **Capture checking per file, not per module** (2b, below). First it was on for all of `core`
+  (`build.mill`: `-language:experimental.captureChecking`). It does **not** need `-experimental` on this nightly, and so does not spread to
   the users of `core`; `@caps.assumeSafe` also compiles without it (probe 2026-12-30). The 31
   errors were all "an impure function value stored in a field": fixed with pure arrows in the
   signatures (`Body.Pure`/`Mutate`, `Mode.onReset`, `Reactor.onReset`, `Source.start`,
@@ -139,6 +139,46 @@ Step 2 (core), 2026-12-30:
   callers see no change (`->` and `=>` are the same type without capture checking).
 - Under capture checking the warning "Catching Throwable" is not reported, so the `@nowarn` in
   `LevelPool.Job.work` became an unused-`@nowarn` error; removed.
+
+Step 2b (elements as capabilities and the builder), 2026-12-30:
+
+- **Per-file capture checking.** Each DSL file of `core` starts with
+  `import language.experimental.captureChecking`; the kernel (`Assembly`, `Engine`, `Instance`,
+  `MutationKernel`, `DynamicBank`) does not. Capability elements in kernel collections give about
+  190 errors (register S2-2); the kernel gets capture checking with E5 (step 3). The flag in
+  `build.mill` is gone.
+- **Elements are capabilities (E2, G1).** `TriggerRef`, `SourceRef`, `EffectRef`, `Reactor`,
+  `Mode`, `Supervisor` extend `caps.SharedCapability`. Description classes (`Reaction`, `Child`,
+  `Connection`, `Effect`, `Mutation.Change`, ...) store **pure views** `X^{}`, made by
+  `Untracked` (`Model.scala`, a commented `unsafeAssumePure`). `port := v: Effects^{port}`,
+  `action.scheduled(v): Effects^{action}`, `watchdog.started/stopped: Effects^{watchdog}`,
+  `Effects.mode(t): Effects^{t}`, `a ++ b: Effects^{a, b}`, `Effects.all[C^]`/`when[C^]`.
+- **Builder** (`Builder.scala`, `Throwing.scala`): `Reaction[S].on(..).uses(..).effects(..)`
+  (1–4 arguments each, the capture-set parameter grows exactly), `.named`, `.inMode`,
+  `.state[F]` (needs `S <:< F`; macro `Footprint.of[F]`: `val x` read, `def withX` write; stored
+  in `Reaction.footprint`), `.deadline(d)(h)`, `.deadlineHint`, `.deadlineFault`, `.tardy(h)`,
+  `.apply(body)`, `.mutation(body)`, `.throws[E]` (last; gives a `ThrowingBuilder`). Watchdog
+  handler: `wd.handler[S].uses(..).effects(..) { (s, v) => ... }`.
+- **Old API stays** (`Reaction(on = Vector(...))(body)`, `Reaction.mutation`, `Reaction.declared`,
+  `Watchdog.onExpiry`): not capture-checked, removed when all modules use the builder.
+
+Deviations from the design, with reasons:
+
+- **Deadline and tardy handlers see the whole state `S`**, not the footprint `F`: they run outside
+  the parallel reaction step.
+- **`.throws[E]` is `@experimental` and comes last.** `CanThrow` is experimental, and the
+  `saferExceptions` import makes its whole file experimental (S2-8); a separate class keeps the
+  rest of the builder non-experimental.
+- **Mutation effects (`Mutation.effects(e)`) are checked at run time only**: the mutation result
+  type is `Mutation[Any]`, without a capture set.
+- **Child ports through a field.** A typed body names a child's port as `sub.out` for
+  `val sub: Sub = Sub()` and `Child.named("c", sub)`; `c(_.out)` and `c.reactor.out` are not paths
+  (S2-6). `Reactor.children` is `Vector[Child[?]]` (S2-5); `Bank(n)(make)` takes
+  `Int => R^{caps.fresh}` (S2-1).
+- **`DynamicBank` stays on the old API**: the builder used from the same compilation run as
+  `Builder.scala` fails (P3-F13).
+- **E7 (`consume` children) skipped**: `consume` needs separation checking (step 3), and the
+  children are pure views already; the elaboration check stays.
 
 ## See Also
 

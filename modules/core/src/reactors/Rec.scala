@@ -1,5 +1,7 @@
 package reactors
 
+import language.experimental.captureChecking
+
 import scala.language.dynamics
 import scala.quoted.*
 
@@ -43,6 +45,7 @@ final class Rec private[reactors] (private val fields: Map[String, Any]) extends
   * named arguments against the structural bound of `S`: every field given once, with a conforming
   * type, none missing. `Rec.of[Rec]()` is the empty record.
   */
+@caps.assumeSafe
 object Rec extends Dynamic:
 
   /** The record without fields: the state of a stateless reactor. */

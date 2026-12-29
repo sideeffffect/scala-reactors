@@ -11,7 +11,7 @@ trait Responder[O] extends Reactor:
   * Responses of one tag leave on [[out]] in slot order; a responder is deleted one microstep after
   * its response. Built from one mutation, one reaction and a logical action.
   */
-final class DynamicBank[I, O](capacity: Int, make: I -> Responder[O]) extends Reactor:
+final class DynamicBank[I, O](capacity: Int, make: I => Responder[O]) extends Reactor:
   require(capacity > 0, "capacity must be positive")
   type S <: DynamicBank.Shape[I, O, S]
   def initial: S = Rec.of[S](

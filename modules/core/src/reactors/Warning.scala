@@ -1,9 +1,12 @@
 package reactors
 
+import language.experimental.captureChecking
+
 /** Kinds of warnings, of the runtime's assembly and of the LF tools. `id` is stable kebab case: an
   * allow names it (`allow = Set(Warning.WidthMismatch)`, LF `@allow("width-mismatch")`) and
   * messages show it (`warning[width-mismatch]: ...`).
   */
+@caps.assumeSafe
 enum Warning(val id: String):
 
   /** A connection whose sides have different widths: extra channels stay unconnected. */
@@ -54,6 +57,7 @@ enum Warning(val id: String):
   /** A target property that the Scala generator does not use. */
   case TargetPropertyIgnored extends Warning("target-property-ignored")
 
+@caps.assumeSafe
 object Warning:
 
   /** The kind with this id. */

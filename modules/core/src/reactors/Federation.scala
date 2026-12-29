@@ -1,5 +1,7 @@
 package reactors
 
+import language.experimental.captureChecking
+
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets.UTF_8
 
@@ -7,6 +9,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 final case class Host(address: String, port: Int = Host.DefaultPort):
   override def toString: String = s"$address:$port"
 
+@caps.assumeSafe
 object Host:
   /** Default RTI port of reactor-c. */
   val DefaultPort: Int = 15045
@@ -15,6 +18,7 @@ object Host:
   val local: Host = Host("localhost", 0)
 
 /** LF target property `coordination`. */
+@caps.assumeSafe
 enum Coordination:
   /** Federates talk directly; `maxwait` and `absent_after` bound the waits (PTIDES style). */
   case Decentralized
@@ -27,6 +31,7 @@ trait Codec[T]:
   def encode(v: T): Array[Byte]
   def decode(bytes: Array[Byte]): T
 
+@caps.assumeSafe
 object Codec:
   def apply[T](using c: Codec[T]): Codec[T] = c
 
@@ -49,6 +54,7 @@ object Codec:
   given Codec[Unit] = instance(_ => Array.emptyByteArray, _ => ())
 
 /** What a fault that no supervisor handles does in a federate. */
+@caps.assumeSafe
 enum OnUnhandledFault:
   /** The whole federation stops at one tag (stop consensus; feature 019, this project's default).
     */
@@ -112,6 +118,7 @@ abstract class Federation(
     val rti: Host = Host("localhost", Host.DefaultPort)
 ) extends Stateless
 
+@caps.assumeSafe
 object Federation:
 
   /** LF `@absent_after(a) from -> to after d` between two federates. `after = None` keeps the tag.
