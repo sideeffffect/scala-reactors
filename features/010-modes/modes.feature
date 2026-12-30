@@ -49,11 +49,10 @@ Feature: Modes
     Then the modal program is rejected with an error containing "mode main.c.x does not belong to main"
 
   @obligation:rule-failure.ReactionRequestsMode.2
-  Scenario: rule ReactionRequestsMode — a reaction must declare the transition as an effect
+  Scenario: rule ReactionRequestsMode — a reaction that returns an undeclared transition does not compile
     Given a modal reactor with the modes "one (initial), two"
     And at 5 ms mode "one" switches to mode "two" without declaring the transition
-    When the program runs in fast mode with timeout 10 ms
-    Then the modal program is rejected with an error containing "without declaring it"
+    Then the program does not compile, with an error that contains "Effects^{Undeclared.this.two.reset}"
 
   @obligation:rule-success.ModeSwitchesAtEndOfTag @obligation:derived.Mode.is_active
   @obligation:invariant.InactiveModesAreSuspended
