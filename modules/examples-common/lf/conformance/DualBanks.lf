@@ -5,7 +5,7 @@ reactor Base(bank_index: Int = 0) {
   state received: Boolean = false
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError(s"Bank member $bank_index received no input.")
+    if !s.received then throw IllegalStateException(s"Bank member $bank_index received no input.")
     (s, Effects.none)
   =}
 }

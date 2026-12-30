@@ -122,6 +122,8 @@ final case class LinkSpec(codec: Codec[Any], absentAfter: Duration)
   * ports or state of its own. Run it with a runtime's `runFederation` (all federates in one JVM) or
   * `runFederate` (one). Coordination is centralized by default, as LF.
   */
+// Safe code (generated LF federations) extends it.
+@caps.assumeSafe
 abstract class Federation(
     val coordination: Coordination = Coordination.Centralized,
     val rti: Host = Host("localhost", Host.DefaultPort)

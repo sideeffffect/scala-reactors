@@ -6,7 +6,7 @@ reactor Base(bank_index: Int = 0) {
 
   reaction(shutdown) {= (s, _) =>
     if !s.received then
-      throw AssertionError(s"Bank member $bank_index did not receive all inputs.")
+      throw IllegalStateException(s"Bank member $bank_index did not receive all inputs.")
     (s, Effects.none)
   =}
 }

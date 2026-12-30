@@ -16,21 +16,21 @@ reactor EnclaveSink(
   reaction(in) {= (s, v) =>
     val expected = v.elapsed.toNanos - afterDelay.toNanos
     if v.get(in) != expected then
-      throw AssertionError(s"EnclaveSink got ${v.get(in)}, expected $expected.")
-    if s.inCnt != s.tCnt then throw AssertionError(s"inCnt ${s.inCnt} != tCnt ${s.tCnt}.")
+      throw IllegalStateException(s"EnclaveSink got ${v.get(in)}, expected $expected.")
+    if s.inCnt != s.tCnt then throw IllegalStateException(s"inCnt ${s.inCnt} != tCnt ${s.tCnt}.")
     (s.withInCnt(s.inCnt + 1), Effects.none)
   =}
 
   reaction(t) {= (s, _) =>
-    if s.inCnt != s.tCnt + 1 then throw AssertionError("In did not fire before timer.")
+    if s.inCnt != s.tCnt + 1 then throw IllegalStateException("In did not fire before timer.")
     (s.withTCnt(s.tCnt + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
     val expectedT = ((duration.toNanos - timerOffset.toNanos) / timerPeriod.toNanos + 1).toInt
     if s.inCnt != expectedInputs then
-      throw AssertionError(s"inCnt ${s.inCnt}, expected $expectedInputs.")
-    if s.tCnt != expectedT then throw AssertionError(s"tCnt ${s.tCnt}, expected $expectedT.")
+      throw IllegalStateException(s"inCnt ${s.inCnt}, expected $expectedInputs.")
+    if s.tCnt != expectedT then throw IllegalStateException(s"tCnt ${s.tCnt}, expected $expectedT.")
     (s, Effects.none)
   =}
 }

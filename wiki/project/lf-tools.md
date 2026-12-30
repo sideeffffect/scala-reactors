@@ -120,19 +120,46 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   2026-12-29): `s` is the state record (`s.n`, `s.withN(x)`), `v` the `View` (`v.get(in)`,
   `v(in)`, `v.present(p)`, `v.elapsed`); effects are values (`out := x`, `a.scheduled(x, d)`,
   `w.started()`, `M.reset.effect`, `Effects.stop`, `Effects.when(c)(e)`, `e1 ++ e2`). An unused
-  parameter is `_` (`-Wunused:all`). A child port is `c.reactor.p` (bank: `b(i).p`). A mutation
+  parameter is `_` (`-Wunused:all`). A child port is `c.p` (bank: `b(i).p`; was `c.reactor.p`
+  before 2026-12-30). A mutation
   body returns `(newState, Mutation[...])`. A body cannot read its own writes. `@pure` is no
   longer needed (every body is pure) and the generator ignores it. An empty body `{= =}`
   (reaction, deadline or tardy handler) generates the identity `(s, _) => (s,
   reactors.Effects.none)`; an empty mutation body `(s, _) => (s, reactors.Mutation.unit)` (feature
   023 `EmptyBodyIsIdentity`, example `generator/EmptyBody.lf`, 2026-12-29). Before, `{ }` was
   emitted and did not type-check. An empty watchdog handler still generates no handler.
+- **Capability-typed output** (2026-12-30, design step 5,
+  [functional-capability-layer](functional-capability-layer.md); feature 023
+  `GeneratedCodeIsCaptureChecked`, `FootprintIsInferred`, `UndeclaredEffectDoesNotCompile`):
+  - Two files per LF file with a main reactor: `X.scala` (classes; `import
+    language.experimental.captureChecking`, `import language.experimental.safe`) and
+    `X.main.scala` (the `XMain` object, not safe: `LfMain` and `println` are not safe code).
+    `ScalaGenerator.generateFiles` returns `Generated(source, main)`; `lfs` writes both (026).
+  - Reaction: `reactors.Reaction[S].on(..).uses(..).effects(..)` (LF order, groups of 4), then
+    `.named`, `.inMode`, `.state[F]`, deadline (`.deadlineWithCode(d, lfText) { h }` /
+    `.deadlineHint(d)` / `.deadlineFault(d)`), `.tardyWithCode(lfText) { h }`, for a mutation
+    `.connects(c.p, ..)` (ports of static children it rewires: capture set only, 012), then
+    `.withCode(lfText) { body }` / `.mutationWithCode(lfText) { body }` / `.declared` (no body).
+    `withCode` takes the LF text as a string: the inline builder would capture the generated text.
+  - Footprint (E4): `.state[reactors.Rec { val x: T; def withX(v: T): S }]` when every use of the
+    state parameter is `s.x` or `s.withX(..)` of a state variable (`ScalaGenerator.footprint`,
+    syntactic, over-approximates). Otherwise no `.state`. 78 of 133 example files (118 reactions) get one.
+  - Element fields have types (`Output[T]`, `reactors.Timer`, `reactors.Action[T]`,
+    `reactors.Mode[S]`, `reactors.Watchdog`, `reactors.Supervisor`, `reactors.Federate[C]`,
+    `reactors.Bank[C]`). Mixed `Vector`s get an explicit element type (else "Capability any
+    outlives its scope"). A single child is two fields: `val c: C = C(..)` and
+    `val c_child: reactors.Child.One[C] = reactors.Child.named("c", c, ..)`, so `c.p` is a tracked
+    path (`c.reactor.p` is not, see the compiler-issues register).
+  - LF methods and preambles go to the companion `object X`; subclasses import the base helpers in
+    `trait Body`. A method is a function of its arguments.
+  - Multi connections: `reactors.Connection.of(l..)(r..)`. Bank and federate selectors
+    `b.ports(_.p)`, `f.out(_.o)` are extensions with a dependent selector `(r: R^) -> PortSet[T]^{r}`.
 - Generated code: per LF class `X`, `object X { type Shape[S] = Rec { val n: Int; def withN(v:
   Int): S }; trait Body { type S <: X.Shape[S] ... } }`; elements are `val`s built with
   `reactors.Input.named`, `reactors.Timer.named`, ... and listed in overridden members
   (`override def reactions = super.reactions ++ Vector(...)`); `initial` is
-  `reactors.Rec.of[S](n = (0: Int), ...)` over the whole inheritance chain. Bodies are
-  `reactors.Body.Pure[S]({code}, "raw LF text")`. Export metadata (LF expressions of parameters,
+  `reactors.Rec.of[S](n = (0: Int), ...)` over the whole inheritance chain. Reactions are the
+  typed builder (see "Capability-typed output" below). Export metadata (LF expressions of parameters,
   widths, delays, state declarations) is `lfSources` maps and `lfExtras`
   (`LfExtra.Param/State/Source/Method/Preamble`), so the exporter can reproduce the LF.
 - `LfExporter.body` keeps the code text as written: a lambda head may follow `{=` on the first
@@ -150,8 +177,8 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - **Banks:** the member lambda's parameter is `bank_index` (the member index, as in C target
   code); an LF parameter reference `bank_index` in an argument means the **parent's** parameter
   and is generated as `this.bank_index`. The lambda parameter is `_` when unused (`-Werror`).
-- `watchdog w(t) -> a {= h =}` → `val w = reactors.Watchdog.named("w", t, Vector(a))`, with
-  `.withHandler(reactors.Body.Pure[S]({ h }, ...))` when `h` is not empty; emitted after actions
+- `watchdog w(t) -> a {= h =}` → `val w: reactors.Watchdog = reactors.Watchdog.named("w",
+  t).handler[S].effects(a).withCode(lfText) { h }` when `h` or `a` is there; emitted after actions
   and listed in `override def watchdogs`. Reaction bodies return the effects `w.started()` and
   `w.stopped`.
 - `@enclave c = new R()` → `val c = reactors.Child.named("c", R(), enclave = true)`; on a bank
@@ -190,7 +217,8 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
 - **Conformance suite** (feature 027, `features/027-examples/`; was `ExamplesContract`, deleted
   2026-12-06; run by `features-typelevel` and `features-zio` on their runtime): LF tests of the C
   target ported to `target Scala` in `modules/examples-common/lf/conformance/` (multiports and banks,
-  inheritance, generics, watchdogs, enclaves). Each program checks itself (`throw AssertionError`); the suite
+  inheritance, generics, watchdogs, enclaves). Each program checks itself (`throw
+  IllegalStateException`; `AssertionError` until 2026-12-30, which safe mode rejects); the suite
   runs every program (generated at build time) in fast mode, on each runtime. Status 2026-12-02: 86 programs pass: 68 from multiports, banks,
   inheritance and generics (all 57 C `multiport/` tests except `BankInitialization`, which tests
   the C helper `initialize_from_file`), 5 watchdog ports and 13 enclave ports (`Enclave*.lf`,
@@ -217,7 +245,7 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
   the value with its physical time + t). `@absent_after` on `~>` is an error (no effect). Values
   need a given `Codec` (compile error otherwise): it is upstream `serializer "native"` (and
   `custom`); `proto`/`ros2` are errors.
-- `reaction(..) {= b =} tardy {= h =}` → `.withTardy(reactors.Body.Pure[S]({ h }, ...))` after
+- `reaction(..) {= b =} tardy {= h =}` → `.tardyWithCode(lfText) { h }` before
   the body (and after a deadline); `h` is a pure lambda `(s, v) => ...` like every body (D3).
   `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream backward compatibility): `h` → the tardy handler;
   `v` is the `absentAfter` of a link into a port the reaction reads, when the link has no

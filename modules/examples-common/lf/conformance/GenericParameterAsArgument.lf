@@ -1,14 +1,14 @@
 target Scala
 
 // Upstream needs a default for each parameter; `???` runs only when no argument is given.
-reactor Child<T1, In, Out>(f: {= In => Out =} = {= ??? =}) {
+reactor Child<T1, In, Out>(f: {= In -> Out =} = {= ??? =}) {
   input in: In
   output out: Out
 
   reaction(in) -> out {= (s, v) => (s, out := f(v.get(in))) =}
 }
 
-reactor Super<T1, T2, T3, In, Out>(f: {= In => Out =} = {= ??? =}) {
+reactor Super<T1, T2, T3, In, Out>(f: {= In -> Out =} = {= ??? =}) {
   input in: In
   output out: Out
   c = new Child<T3, In, Out>(f = f)
@@ -19,10 +19,10 @@ reactor Super<T1, T2, T3, In, Out>(f: {= In => Out =} = {= ??? =}) {
 main reactor {
   cc = new Super<Long, Double, Char, Int, String>(f = {= (i: Int) => s"<$i>" =})
 
-  reaction(startup) -> cc.in {= (s, _) => (s, cc.reactor.in := 42) =}
+  reaction(startup) -> cc.in {= (s, _) => (s, cc.in := 42) =}
 
   reaction(cc.out) {= (s, v) =>
-    if v.get(cc.reactor.out) != "<42>" then throw AssertionError(s"Got ${v.get(cc.reactor.out)}.")
+    if v.get(cc.out) != "<42>" then throw IllegalStateException(s"Got ${v.get(cc.out)}.")
     (s, Effects.none)
   =}
 }

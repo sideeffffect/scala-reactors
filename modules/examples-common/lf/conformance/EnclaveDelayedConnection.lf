@@ -19,14 +19,14 @@ reactor Receiver {
 
   reaction(in) {= (s, v) =>
     val now = v.elapsed.toNanos
-    if v.get(in) != s.cnt then throw AssertionError(s"recv=${v.get(in)} exp=${s.cnt}")
+    if v.get(in) != s.cnt then throw IllegalStateException(s"recv=${v.get(in)} exp=${s.cnt}")
     if now != 50.ms.toNanos && now - s.last != 50.ms.toNanos then
-      throw AssertionError(s"now=$now last=${s.last}")
+      throw IllegalStateException(s"now=$now last=${s.last}")
     (s.withLast(now).withCnt(s.cnt + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.cnt != 40 then throw AssertionError(s"Expected 40 events, got ${s.cnt}.")
+    if s.cnt != 40 then throw IllegalStateException(s"Expected 40 events, got ${s.cnt}.")
     (s, Effects.none)
   =}
 }

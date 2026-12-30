@@ -12,7 +12,7 @@ reactor E1 {
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.cnt != 5 then throw AssertionError("E1 shut down prematurely.")
+    if s.cnt != 5 then throw IllegalStateException("E1 shut down prematurely.")
     (s, Effects.none)
   =}
 }
@@ -27,8 +27,8 @@ reactor E2 {
   reaction(t) {= (s, _) => (s.withCnt(s.cnt + 1), Effects.none) =}
 
   reaction(shutdown) {= (s, v) =>
-    if s.cnt != 4 then throw AssertionError(s"E2 shut down with cnt ${s.cnt}.")
-    if v.elapsedTag != Tag(400.ms.toNanos, 1) then throw AssertionError(s"Stopped at ${v.elapsedTag}.")
+    if s.cnt != 4 then throw IllegalStateException(s"E2 shut down with cnt ${s.cnt}.")
+    if v.elapsedTag != Tag(400.ms.toNanos, 1) then throw IllegalStateException(s"Stopped at ${v.elapsedTag}.")
     (s, Effects.none)
   =}
 }

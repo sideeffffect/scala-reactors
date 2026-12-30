@@ -339,7 +339,7 @@ Feature: Warnings
       }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "(a.reactor.o ~> b.reactor.i).allowing(Warning.WidthMismatch)"
+    Then the generated Scala contains "(a.o ~> b.i).allowing(Warning.WidthMismatch)"
 
   # Generated, compiled and run: modules/examples-common/lf/generator/AllowedMismatch.lf, built by
   # the family's examples module (as in 027-examples).
@@ -365,7 +365,7 @@ Feature: Warnings
       }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "(a.reactor.o ~> b.reactor.i)"
+    Then the generated Scala contains "(a.o ~> b.i)"
     And the generated Scala does not contain "allowing("
 
   @obligation:rule-success.ExporterWritesAllow

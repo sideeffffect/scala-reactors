@@ -83,8 +83,8 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      val s = reactors.Federate.named("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
-      val d = reactors.Federate.named("d", Dst(), Host("::1", 15102), None)
+      val s: reactors.Federate[Src] = reactors.Federate.named("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
+      val d: reactors.Federate[Dst] = reactors.Federate.named("d", Dst(), Host("::1", 15102), None)
       """
 
   @obligation:rule-success.TardyHandlerIsGenerated
@@ -101,7 +101,7 @@ Feature: LF to Scala generator
       }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains ".withTardy(reactors.Body.Pure[S]({"
+    Then the generated Scala contains ".tardyWithCode(\" (s, _) => (s, Effects.none) \") {"
 
   @obligation:rule-success.FederatedReactorBecomesFederation @obligation:rule-failure.CoordinationDefaultsToCentralized.1
   Scenario: rule FederatedReactorBecomesFederation, CoordinationDefaultsToCentralized — the target property coordination: decentralized
@@ -126,7 +126,7 @@ Feature: LF to Scala generator
       federated reactor { a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = reactors.Federate.named(\"a\", A(), Host.local, None)"
+    Then the generated Scala contains "val a: reactors.Federate[A] = reactors.Federate.named(\"a\", A(), Host.local, None)"
 
   @obligation:rule-success.FederateKeepsUnhandledFaultPolicy
   Scenario: rule FederateKeepsUnhandledFaultPolicy — @on_unhandled_fault("fail_federate") gives OnUnhandledFault.FailFederate
@@ -138,8 +138,8 @@ Feature: LF to Scala generator
       federated reactor { @maxwait(10 ms) @on_unhandled_fault("fail_federate") a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = reactors.Federate.named(\"a\", A(), Host.local, Some(10.ms), onUnhandledFault = OnUnhandledFault.FailFederate)"
-    And the generated Scala contains "val b = reactors.Federate.named(\"b\", B(), Host.local, None)"
+    Then the generated Scala contains "val a: reactors.Federate[A] = reactors.Federate.named(\"a\", A(), Host.local, Some(10.ms), onUnhandledFault = OnUnhandledFault.FailFederate)"
+    And the generated Scala contains "val b: reactors.Federate[B] = reactors.Federate.named(\"b\", B(), Host.local, None)"
 
   @obligation:rule-failure.FederateKeepsUnhandledFaultPolicy.1
   Scenario: rule FederateKeepsUnhandledFaultPolicy — "stop_federation" and no attribute give the default policy
@@ -151,7 +151,7 @@ Feature: LF to Scala generator
       federated reactor { @on_unhandled_fault("stop_federation") a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = reactors.Federate.named(\"a\", A(), Host.local, None)"
+    Then the generated Scala contains "val a: reactors.Federate[A] = reactors.Federate.named(\"a\", A(), Host.local, None)"
     And the generated Scala does not contain "onUnhandledFault"
 
   @obligation:rule-success.FederationHoldsOnlyFederates @obligation:rule-entity-creation.FederationHoldsOnlyFederates.1
@@ -198,7 +198,7 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      reactors.Child.named("a", A(), enclave = true, maxwait = Some(Duration.nanos(20000000L)))
+      reactors.Child.named("a", a, enclave = true, maxwait = Some(Duration.nanos(20000000L)))
       reactors.Bank.named("b", 2, enclave = true, maxwait = Some(Duration.nanos(5000000L)))
       """
 
@@ -211,7 +211,7 @@ Feature: LF to Scala generator
       main reactor { @enclave a = new A() }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = reactors.Child.named(\"a\", A(), enclave = true)"
+    Then the generated Scala contains "val a_child: reactors.Child.One[A] = reactors.Child.named(\"a\", a, enclave = true)"
 
   @obligation:rule-success.SuperviseIsGenerated
   Scenario: rule SuperviseIsGenerated — @supervise becomes Supervisor.named with the strategy
@@ -233,10 +233,10 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      val sup_supervisor = reactors.Supervisor.named("sup", a.members ++ b.members, reactors.Strategy(
+      val sup_supervisor: reactors.Supervisor = reactors.Supervisor.named("sup", a_child.members ++ b.members, reactors.Strategy(
       RestartScope.RestForOne
-      Vector(a.reactor.wd) ++ b.members.map(_.wd)
-      FaultKind.WatchdogExpired -> Directive.Switch(Down.reset)
+      .watching(a.wd).watching(b.members.map(_.wd)*)
+      FaultKind.WatchdogExpired -> Directive.switch(Down.reset)
       """
 
   @obligation:rule-failure.SuperviseIsGenerated.1
@@ -388,7 +388,7 @@ Feature: LF to Scala generator
       }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "reactors.Child.named(\"src\", Src(), enclave = true)"
+    Then the generated Scala contains "reactors.Child.named(\"src\", src, enclave = true)"
     And the generated Scala contains "val config: RunConfig = RunConfig()"
     And the Scala generator says nothing about keepalive
 
@@ -418,7 +418,7 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      .withTardy(reactors.Body.Pure[S]({
+      .tardyWithCode(" (s, _) => (s, Effects.stop) ") {
       (s, _) => (s, Effects.stop)
       reactors.Federation.link(s.out(_.out), w.in(_.in), None, absentAfter = Duration.nanos(200000000L))
       reactors.Federation.link(s.out(_.out), r.in(_.in), None, absentAfter = Duration.nanos(60000000L))
@@ -557,9 +557,10 @@ Feature: LF to Scala generator
     Then the Scala generator reports no errors
     And the generated Scala contains these lines:
       """
+      .deadlineWithCode(1.sec, "  ") {
       (s, _) => (s, reactors.Effects.none)
-      }, " "))
-      .withDeadline(reactors.Deadline(1.sec, Some(reactors.Body.Pure[S]({
+      .withCode(" ") {
+      .mutationWithCode(" ") {
       (s, _) => (s, reactors.Mutation.unit)
       """
     # Generated and compiled by the family's examples module: `got` is 5 + 1, so the empty reactions
@@ -567,3 +568,82 @@ Feature: LF to Scala generator
     When the example "generator/EmptyBody" runs
     Then the example port "main.q.got" carries the values:
       | 6 |
+
+  @obligation:rule-success.GeneratedCodeIsCaptureChecked
+  Scenario: rule GeneratedCodeIsCaptureChecked — the reactor classes are capture-checked and in safe mode and compile; the main object is in its own file
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src { output out: Int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: Int  reaction(in) {= (s, _) => (s, Effects.none) =} }
+      main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
+      """
+    When the Scala generator generates the program
+    Then the generated reactor classes are capture-checked and in safe mode
+    And the generated main object "PipelineMain" is in its own file, outside safe mode
+    And the generated reactor classes compile
+
+  @obligation:rule-success.FootprintIsInferred @obligation:rule-failure.NoFootprintWhenUnknown.1
+  Scenario: rule FootprintIsInferred, NoFootprintWhenUnknown — a body that only reads and updates state variables gets the narrowest footprint
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Counter {
+        output o: Int
+        state n: Int = 0
+        state label: String = "c"
+        reaction(startup) -> o {= (s, _) => (s.withN(s.n + 1), o := s.n) =}
+      }
+      main reactor Top { c = new Counter() }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains ".state[reactors.Rec { val n: Int; def withN(v: Int): S }]"
+    And the generated reactor classes compile
+
+  @obligation:rule-success.NoFootprintWhenUnknown @obligation:rule-failure.FootprintIsInferred.1
+  Scenario: rule NoFootprintWhenUnknown, FootprintIsInferred — a body that returns the state unchanged or does not name it gets no footprint
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Quiet {
+        output o: Int
+        state n: Int = 0
+        reaction(startup) -> o {= (s, _) => (s, o := s.n) =}
+        reaction(startup) {= (_, _) => throw IllegalStateException("never") =}
+      }
+      main reactor Top { q = new Quiet() }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala does not contain ".state["
+    And the generated reactor classes compile
+
+  @obligation:rule-success.UndeclaredEffectDoesNotCompile
+  Scenario: rule UndeclaredEffectDoesNotCompile — a body that writes a port its reaction does not declare does not compile
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Leaky {
+        output out: Int
+        output other: Int
+        reaction(startup) -> out {= (s, _) => (s, other := 1) =}
+      }
+      main reactor Top { l = new Leaky() }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator reports no errors
+    And the generated reactor classes do not compile, with an error that mentions "other"
+
+  @obligation:rule-failure.UndeclaredEffectDoesNotCompile.1
+  Scenario: rule UndeclaredEffectDoesNotCompile — a body that writes only declared ports compiles
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Tidy {
+        output out: Int
+        output other: Int
+        reaction(startup) -> out, other {= (s, _) => (s, (out := 1) ++ (other := 2)) =}
+      }
+      main reactor Top { t = new Tidy() }
+      """
+    When the Scala generator generates the program
+    Then the generated reactor classes compile

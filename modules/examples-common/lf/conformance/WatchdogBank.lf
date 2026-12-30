@@ -9,7 +9,7 @@ reactor WithWatchdog {
   reaction(watch) {= (s, _) => (s.withCnt(s.cnt + 1), Effects.none) =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.cnt != 1 then throw AssertionError("Watchdog did not time out.")
+    if s.cnt != 1 then throw IllegalStateException("Watchdog did not time out.")
     (s, Effects.none)
   =}
 }

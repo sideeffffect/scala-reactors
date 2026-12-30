@@ -25,5 +25,5 @@ main reactor Modes {
   m = new Modal()
   timer t(250 ms, 250 ms)
 
-  reaction(t) -> m.next {= (s, _) => (s, m.reactor.next := ()) =}
+  reaction(t) -> m.next {= (s, _) => (s, m.next := ()) =}
 }

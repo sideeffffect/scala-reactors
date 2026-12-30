@@ -8,12 +8,12 @@ reactor T(expected: Int = 0) {
   state received: Boolean = false
 
   reaction(z) {= (s, v) =>
-    if v.get(z) != expected then throw AssertionError(s"Expected $expected, got ${v.get(z)}.")
+    if v.get(z) != expected then throw IllegalStateException(s"Expected $expected, got ${v.get(z)}.")
     (s.withReceived(true), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError("No input received")
+    if !s.received then throw IllegalStateException("No input received")
     (s, Effects.none)
   =}
 }
@@ -28,7 +28,7 @@ reactor D {
 main reactor {
   d = new D()
 
-  reaction(startup) -> d.y {= (s, _) => (s, d.reactor.y(0) := 42) =}
+  reaction(startup) -> d.y {= (s, _) => (s, d.y(0) := 42) =}
 
-  reaction(startup) -> d.y {= (s, _) => (s, d.reactor.y(1) := 43) =}
+  reaction(startup) -> d.y {= (s, _) => (s, d.y(1) := 43) =}
 }

@@ -2,7 +2,7 @@ target Scala
 
 reactor A(x: Int = 0) {
   reaction(startup) {= (s, _) =>
-    if x != 1 then throw AssertionError(s"x is $x. Should be 1.")
+    if x != 1 then throw IllegalStateException(s"x is $x. Should be 1.")
     (s, Effects.none)
   =}
 }

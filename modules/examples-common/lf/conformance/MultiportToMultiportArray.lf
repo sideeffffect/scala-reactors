@@ -23,14 +23,14 @@ reactor Destination {
 
   reaction(in) {= (s, v) =>
     for i <- 0 until in.width do
-      if !v.present(in(i)) then throw AssertionError(s"Channel $i is absent.")
+      if !v.present(in(i)) then throw IllegalStateException(s"Channel $i is absent.")
     val sum = (0 until in.width).map(i => v.get(in(i)).sum).sum
-    if sum != s.s then throw AssertionError(s"Expected ${s.s}, got $sum.")
+    if sum != s.s then throw IllegalStateException(s"Expected ${s.s}, got $sum.")
     (s.withS(s.s + 36), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.s <= 15 then throw AssertionError("Destination received no input!")
+    if s.s <= 15 then throw IllegalStateException("Destination received no input!")
     (s, Effects.none)
   =}
 }

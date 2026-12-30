@@ -5,19 +5,19 @@ main reactor {
   state phase: String = "invalid"
   timer t(1 sec)
   watchdog watch(1 msec) {= (s, _) =>
-    if s.phase != "startup done" then throw AssertionError(s"Handler in phase ${s.phase}.")
+    if s.phase != "startup done" then throw IllegalStateException(s"Handler in phase ${s.phase}.")
     (s.withPhase("handler done"), Effects.none)
   =}
 
   reaction(startup) -> watch {= (s, _) => (s.withPhase("startup done"), watch.started()) =}
 
   reaction(watch) {= (s, _) =>
-    if s.phase != "handler done" then throw AssertionError("Watchdog handler not finished.")
+    if s.phase != "handler done" then throw IllegalStateException("Watchdog handler not finished.")
     (s.withPhase("reaction done"), Effects.none)
   =}
 
   reaction(t) {= (s, _) =>
-    if s.phase != "reaction done" then throw AssertionError("Watchdog did not expire.")
+    if s.phase != "reaction done" then throw IllegalStateException("Watchdog did not expire.")
     (s, Effects.none)
   =}
 }

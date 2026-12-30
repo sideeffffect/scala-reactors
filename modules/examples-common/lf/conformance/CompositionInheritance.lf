@@ -25,12 +25,12 @@ reactor Test {
 
   reaction(x) {= (s, v) =>
     val count = s.count + 1
-    if v.get(x) != count then throw AssertionError(s"Expected $count, got ${v.get(x)}.")
+    if v.get(x) != count then throw IllegalStateException(s"Expected $count, got ${v.get(x)}.")
     (s.withCount(count), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.count == 0 then throw AssertionError("No data received.")
+    if s.count == 0 then throw IllegalStateException("No data received.")
     (s, Effects.none)
   =}
 }

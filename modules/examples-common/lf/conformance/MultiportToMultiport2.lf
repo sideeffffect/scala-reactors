@@ -16,13 +16,13 @@ reactor Destination(width: Int = 2) {
   reaction(in) {= (s, v) =>
     val present = v.presentChannels(in)
     present.foreach { i =>
-      if v.get(in(i)) != i % 3 then throw AssertionError(s"Expected ${i % 3}, got ${v.get(in(i))}.")
+      if v.get(in(i)) != i % 3 then throw IllegalStateException(s"Expected ${i % 3}, got ${v.get(in(i))}.")
     }
     (if present.nonEmpty then s.withReceived(true) else s, Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError("No input.")
+    if !s.received then throw IllegalStateException("No input.")
     (s, Effects.none)
   =}
 }

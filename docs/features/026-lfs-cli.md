@@ -116,7 +116,9 @@ Rules **CheckAccepts**, **CheckRejects**, **LevelsListed**, **DiagramDrawn**,
 `gen-scala f.lf` generates one Scala source for the file and one for each imported file
 ([LF → Scala generator](023-lf-scala-generator.md)). The package is `--package p`, by default
 `generated`. With `--out dir` the files are written as `dir/<Name>.scala` and their paths are
-printed; without it the sources are printed. The generated `main` calls the `LfMain` of the
+printed; without it the sources are printed. A file with a main or federated reactor also gets
+`dir/<Name>.main.scala` with the main object: the classes are capture-checked and in safe mode,
+and a program entry point stays outside safe mode ([023](023-lf-scala-generator.md)). The generated `main` calls the `LfMain` of the
 tool's family: `reactors.typelevel.LfMain.run(...)` or `reactors.zio.LfMain.run(...)`
 (invariant **GeneratedMainUsesOwnRuntime**).
 

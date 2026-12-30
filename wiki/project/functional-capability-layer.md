@@ -262,6 +262,41 @@ Step 3a, separation checking (E5), 2026-12-30:
   callback), `Frame.Msg.payload` (a frame owns its bytes). `FederateLink.attach` takes a pure
   delivery function instead of the coordinator.
 
+Step 5 (LF tools), 2026-12-30 (branch `pr8-generator`, agent G):
+
+- **Generated Scala is capture-checked and in safe mode** (feature 023
+  `GeneratedCodeIsCaptureChecked`; [LF Tools](lf-tools.md)). The main object moves to its own file
+  `X.main.scala` without safe mode (E3): `LfMain` and `println` are not safe code. All 133
+  generated example files compile under `-Werror` and the tpolecat flags.
+- **Reactions use the builder** with the LF text passed as a string: `withCode(code)(body)`,
+  `mutationWithCode`, `deadlineWithCode`, `tardyWithCode`, watchdog `withCode`, and `declared` (no
+  body). The inline `apply` would record the generated text, not the LF text.
+- **Footprint inference (E4)** in the generator: `.state[Rec { val x: T; def withX(v: T): S }]`
+  when every use of `s` is a field read or update (feature 023 `FootprintIsInferred`,
+  `NoFootprintWhenUnknown`). 118 reactions in 78 example files.
+- **An undeclared write does not compile** (feature 023 `UndeclaredEffectDoesNotCompile`; the
+  scenario compiles generated code with `reactors.Compile`, `COMPILE_CLASSPATH` in
+  `FeaturesModule.test`).
+
+Core additions for step 5 (outside the generator, needed by it):
+
+- `Bank.ports` and `Federate.out/in` became extensions with a dependent selector (register S5-1).
+- `Connection.of[C^](left*)(right*)` for multi connections; `LfExtra.source/method/state`
+  factories that take tracked values.
+- `ReactionBuilder.connects(p..)` returns `Connecting`, which only allows `mutation`: the ports
+  join the capture set, not the dependencies (012: a mutation may rewire static children).
+- `Mutation.create` returns a pure handle `Mutation[R^{}]` (register S5-5).
+- `@caps.assumeSafe` on `Federation` (register S5-4).
+
+Deviations and limits:
+
+- LF methods are companion functions of their arguments; they cannot see the state or elements
+  (A1/A6: a call of an own method is charged `this`).
+- A single child is two fields (`c`, `c_child`), so `c.p` is a tracked path (S5-2, S5-3). Bank
+  member ports `b(i).p` stay untracked (run-time check).
+- The footprint covers the main body only; deadline and tardy handlers see all of `S`, as in the
+  builder.
+
 ## See Also
 
 - [Functional DSL and Model](functional-dsl-proposal.md): the base design (D1–D9)

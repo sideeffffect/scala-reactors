@@ -20,13 +20,13 @@ main reactor {
   c1 = new Child(a = 42)
 
   reaction(c1.out) {= (s, v) =>
-    if v.get(c1.reactor.out) != 42 then
-      throw AssertionError(s"Expected 42, got ${v.get(c1.reactor.out)}.")
+    if v.get(c1.out) != 42 then
+      throw IllegalStateException(s"Expected 42, got ${v.get(c1.out)}.")
     (s.withGot(true), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.got then throw AssertionError("No output received.")
+    if !s.got then throw IllegalStateException("No output received.")
     (s, Effects.none)
   =}
 }

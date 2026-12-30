@@ -24,13 +24,13 @@ reactor E2 {
 
   reaction(in) {= (s, v) =>
     if v.get(in) != s.cnt then
-      throw AssertionError(s"Received ${v.get(in)}, expected ${s.cnt}.")
+      throw IllegalStateException(s"Received ${v.get(in)}, expected ${s.cnt}.")
     (s.withReceived(s.received + 1), Effects.none)
   =}
 
   reaction(t) {= (s, _) =>
     if s.cnt != s.received - 1 then
-      throw AssertionError(s"cnt ${s.cnt}, received ${s.received}.")
+      throw IllegalStateException(s"cnt ${s.cnt}, received ${s.received}.")
     (s.withCnt(s.cnt + 1), Effects.none)
   =}
 }

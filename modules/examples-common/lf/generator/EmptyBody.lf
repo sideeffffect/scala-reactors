@@ -19,5 +19,5 @@ reactor Quiet {
 main reactor EmptyBody {
   q = new Quiet()
 
-  reaction(startup) -> q.in {= (s, _) => (s, q.reactor.in := 1) =}
+  reaction(startup) -> q.in {= (s, _) => (s, q.in := 1) =}
 }
