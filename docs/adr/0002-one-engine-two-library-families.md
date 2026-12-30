@@ -12,12 +12,12 @@ parser. A module depends on one family or on none. Only `crosscheck` (tests) and
 
 ## Context
 
-The runtime supports two effect systems. Both must give the same trace for the same program,
+We want to support both the Typelevel and the ZIO ecosystem. This gives a potentially broader user
+base, and integration with other libraries of each ecosystem (project owner, 2026-12-30).
+
+So the runtime supports two effect systems. Both must give the same trace for the same program,
 because determinism is the purpose of the project. The Typelevel driver must keep the virtual
 time of `TestControl`. zio-blocks has no parser library.
-
-The wiki records this decision and the rejected engine designs. It does not record why the
-project supports two families.
 
 ## Alternatives
 
@@ -29,6 +29,7 @@ project supports two families.
 
 ## Consequences
 
+- Users of either ecosystem can use the project without the libraries of the other one.
 - Semantics are written once. A driver only reads the clock, waits and calls the engine.
 - Each family is a check of the other: feature 028 compares both with one stored reference.
 - Every feature scenario runs twice, so the tests take longer.

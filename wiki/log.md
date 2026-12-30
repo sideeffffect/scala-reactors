@@ -1685,3 +1685,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | Architecture Decision Records
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: no contradiction found; open: no recorded reason for two library families.
+
+## [2026-12-30] learn | Why two library families
+- Owner: support both ecosystems (broader user base, integration with their libraries). Updated: ADR 0002, [Runtime Implementation](project/runtime-implementation.md), [Architecture Decision Records](project/architecture-decision-records.md). Closes the open point of the entry above.
+
+## [2026-12-30] lint | Why two library families
+- `python3 scripts/wiki-lint.py` 0 errors.

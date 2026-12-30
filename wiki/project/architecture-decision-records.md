@@ -41,7 +41,7 @@ The change rule is the conflict. A feature document must follow the code (1:1:1 
 - The ADR owns the reason. Wiki articles keep the research, probes, benchmarks and history, and
   link to the ADR.
 - The first six ADRs (2026-12-30) are retrospective: they were written from decisions that the wiki
-  had recorded. Open: the wiki has no recorded reason for the support of two library families
+  had recorded. The reason for two library families was missing; the owner gave it on 2026-12-30
   ([ADR 0002](../../docs/adr/0002-one-engine-two-library-families.md)).
 
 ## See Also

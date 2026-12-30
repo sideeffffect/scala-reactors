@@ -22,6 +22,9 @@ are ported and deleted.
 
 ## Engine and drivers
 
+- Why two library families (owner, 2026-12-30): support both ecosystems, for a potentially broader
+  user base and integration with other libraries of each ecosystem
+  ([ADR 0002](../../docs/adr/0002-one-engine-two-library-families.md)).
 - Decision (2026-12-02, owner): one shared engine, one small driver per effect system, instead
   of two full schedulers (duplicated coordinator with 4 fixed races) or one thread-based engine
   with thin adapters (loses `TestControl` virtual time).
