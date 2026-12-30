@@ -199,6 +199,28 @@ Step 2c (core test reactors), 2026-12-30:
   transition), `Supervisor(strategy, children: Child[?]*)`, companions with `@caps.assumeSafe`
   for the annotated enums (an annotation on an `enum` does not cover its cases).
 
+Step 2d (tests of the builder), 2026-12-30:
+
+- `modules/core/test/src/reactors/BuilderSuite.scala` (13 tests) with `BuilderPrograms.scala`
+  (capture-checked, safe mode, every builder option). Positive: label, mode, footprint
+  (`Footprint(Set("hits"), Set("hits"))` for `.state[HitsOnly[S]]`), deadline handler, hint and
+  fault, tardy handler, `uses`, watchdog handler, body text, elaboration. The migrated test reactors
+  run on both runtimes in the feature suites.
+- Compile-fail snippets (`Compile.scala`: the Scala 3 compiler on the test classpath,
+  `COMPILE_CLASSPATH` in `build.mill`), each with its expected message: undeclared port
+  (`Effects^{X.this.out}`), undeclared effect through `++`, captured `var` (`->{n}`), reactor
+  method call (`->{..., X.this}`), `println` and `asInstanceOf` in safe mode, `.state[F]` with
+  `F` not a supertype of `S` ("Cannot prove"), undeclared checked exception ("The capability to
+  throw exception Other is missing").
+- **`saferExceptions` tracks checked exceptions only**: a `RuntimeException` (e.g.
+  `IllegalArgumentException`) needs no `CanThrow`, so `.throws[E]` checks only `Exception`s that
+  are not `RuntimeException`s.
+- **Body shape of `.throws`**: `(F, View) ->{C} (CanThrow[X] ?->{C} (S, Effects^{E}))`. With the
+  `CanThrow` outside (`CanThrow[X] ?=> (F, View) ->{C} ...`) the inner lambda captures the
+  `CanThrow` parameter and fails "Reference `x$1` is not included in the allowed capture set".
+- Watchdog handlers may only have actions as effects; the builder accepts any `EffectRef`, the
+  elaboration rejects others ("effect out is not an action").
+
 ## See Also
 
 - [Functional DSL and Model](functional-dsl-proposal.md): the base design (D1–D9)

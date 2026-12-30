@@ -54,7 +54,14 @@ trait Common extends TpolecatModule with ScalafmtModule:
   * the test programs and generators that the feature steps use.
   */
 object core extends Common with ReactorsPublish:
-  object test extends CommonTests
+  object test extends CommonTests:
+    // Compile-fail tests (`Compile.scala`) run the compiler on snippets.
+    override def mvnDeps =
+      super.mvnDeps() ++ Seq(mvn"org.scala-lang::scala3-compiler:${Versions.scala}")
+    def forkEnv = Task {
+      val cp = runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator)
+      super.forkEnv() ++ Map("COMPILE_CLASSPATH" -> cp)
+    }
 
 /** Reactor runtime on cats-effect and fs2: drives the engine with one fiber per enclave. */
 object `runtime-typelevel` extends Common with ReactorsPublish:

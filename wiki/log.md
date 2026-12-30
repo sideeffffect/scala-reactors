@@ -1496,3 +1496,9 @@
 
 ## [2026-12-30] lint | step 2c
 - `python3 scripts/wiki-lint.py`. Heuristic: no contradictions; register rows S2-9/S2-10 linked from the design article.
+
+## [2026-12-30] learn | builder tests and compile-fail snippets (step 2d)
+- `BuilderSuite` (13 tests): positive records and 8 compile-fail cases with their exact messages; `Compile.scala` back (scala3-compiler on the core test classpath). Learned: `saferExceptions` tracks checked exceptions only; `.throws` body needs `CanThrow` inside the result (`(F, View) ->{C} (CanThrow[X] ?->{C} ...)`). Recorded in [Functional DSL with a Capability Layer](project/functional-capability-layer.md), "Step 2d". `./mill __.test` green (1781 tasks).
+
+## [2026-12-30] lint | step 2d
+- `python3 scripts/wiki-lint.py`. Heuristic: the design's `.throws[E]` text says "CanThrow faults"; the status section now states the checked-only limit.
