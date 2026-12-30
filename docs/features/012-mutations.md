@@ -20,15 +20,15 @@ run-time state. Any number of workers gives the same trace.
 final class Spawner extends Reactor:
   type S <: Rec { val n: Int; def withN(n: Int): S }
   def initial: S = Rec.of[S](n = 0)
-  val t = Timer(Duration.Zero, 10.ms)
-  val sink = Child(Sink())
+  val t: Timer = Timer(Duration.Zero, 10.ms)
+  val sink: Sink = Sink()                              // the child, in a field
   override def timers = Vector(t)
-  override def children = Vector(sink)
+  override def children = Vector(Child.named("sink", sink))
   override def reactions = Vector(
-    Reaction.mutation(on = Vector(t)) { (s, _) =>
+    Reaction[S].on(t).connects(sink.in).mutation { (s, _) =>
       val m = for
         w <- Mutation.create(s"w${s.n}", Worker(s.n)) // the created reactor is its own handle
-        _ <- Mutation.connect(w.out, sink(_.in))
+        _ <- Mutation.connect(w.out, sink.in)
       yield ()
       (s.withN(s.n + 1), m)                            // the new state, then the changes
     }
@@ -43,7 +43,7 @@ reactor Spawner {
   sink = new Sink()
   mutation(t) -> sink.in {= (s, _) =>
     val m = Mutation.create(s"w${s.n}", Worker(s.n))
-      .flatMap(w => Mutation.connect(w.out, sink.reactor.in))
+      .flatMap(w => Mutation.connect(w.out, sink.in))
     (s.withN(s.n + 1), m)
   =}
 }
@@ -99,7 +99,9 @@ A change that breaks the program fails the run with an error that names the muta
 
 - a child name that is already taken;
 - deleting a reactor that is not a direct child, or a member of a bank;
-- an own output as a destination that the mutation does not declare as an effect;
+- an own output as a destination that the mutation does not declare as an effect (with the
+  typed builder, `Reaction[S].on(...).mutation { ... }`, such a mutation does not compile: capture
+  checking rejects the undeclared port in the body; the run-time check stays for the untyped API);
 - a connection that closes a causality loop, or a second source for a port;
 - disconnecting a connection that does not exist.
 
@@ -176,7 +178,9 @@ defines the semantics. This runtime deviates where the argument is recorded in
 - **Declaration rule.** The thesis lets a mutation connect only ports among its sources and
   effects or of reactors it created. Here only an own output as a destination must be declared.
   By rule L7, declaring a child output as a source is always a causality loop, so the thesis rule
-  would forbid wiring static children at all.
+  would forbid wiring static children at all. With the typed builder the body may use only the
+  ports it names: a child port that it connects is named with `connects(p)`, which adds no
+  dependency (`Rewire`, `Sieve`).
 - **Global acyclicity.** The check after a change is "the new program has no causality loop", not
   "the causality interface is unchanged": the runtime reanalyses the whole program.
 - **Created reactors start at the creation tag**, as in the thesis (not one microstep later).

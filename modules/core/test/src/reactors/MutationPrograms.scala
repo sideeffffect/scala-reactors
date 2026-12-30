@@ -4,8 +4,8 @@ import language.experimental.captureChecking
 import language.experimental.safe
 
 /* Programs with mutations: used by the scenarios of features/012-mutations and by the interplay
- * and supervision tests. Capture-checked, safe mode; `Rewire`, `Sieve`, `Undeclared` and `BankTop` are in
- * `MutationDynamicPrograms.scala`. */
+ * and supervision tests. Capture-checked, safe mode. A mutation that connects an undeclared own output does not
+ * compile (scenario of rule ConnectionAdded in features/012-mutations). */
 
 /** Writes `id * 10` at startup and `in + id` on each input. */
 final class Worker(id: Int) extends Stateless:
@@ -149,3 +149,80 @@ final class Requests(reqs: Vector[Int]) extends Reactor:
       (s.withI(s.i + 1), Effects.when(s.i < reqs.size)(out := reqs(s.i)))
     }
   )
+
+/** Connects a generator to a new worker at startup, disconnects it at the third tick. The mutation
+  * names the child port it connects with `connects` (no dependency, features/012).
+  */
+final class Rewire extends Reactor:
+  type S <: Rec { val w: Option[Worker ^ {}]; def withW(v: Option[Worker ^ {}]): S }
+  def initial: S = Rec.of[S](w = Option.empty[Worker ^ {}])
+  val gR: Ticker = Ticker(10.ms)
+  val g: Child.One[Ticker] = Child(gR)
+  val t: Timer = Timer(20.ms)
+  override def children = Vector(g)
+  override def timers = Vector(t)
+  override def reactions = Vector(
+    Reaction[S]
+      .on(startup)
+      .named("wire")
+      .connects(gR.out)
+      .mutation { (s, _) =>
+        s.w match
+          case Some(_) => (s, Mutation.unit)
+          case None    =>
+            val m = Mutation.create("w", Worker(1)).flatMap { x =>
+              Mutation.connect(gR.out, x.in).map(_ => x)
+            }
+            (s.withW(Some(m.value)), m)
+      },
+    Reaction[S]
+      .on(t)
+      .named("unwire")
+      .connects(gR.out)
+      .mutation { (s, _) =>
+        (s, s.w.fold(Mutation.unit)(x => Mutation.disconnect(gR.out, x.in)))
+      }
+  )
+
+/** Sieve of Eratosthenes with a chain of filters that grows at run time (Savina `Sieve`). A number
+  * that passes every filter is prime; a mutation one microstep later appends a filter for it.
+  */
+final class Sieve extends Reactor:
+  type S <: Rec { val last: Option[Filter ^ {}]; def withLast(v: Option[Filter ^ {}]): S }
+  def initial: S = Rec.of[S](last = Option.empty[Filter ^ {}])
+  val numbersR: Numbers = Numbers(2)
+  val foundR: Found = Found()
+  val numbers: Child.One[Numbers] = Child(numbersR)
+  val found: Child.One[Found] = Child(foundR)
+  val prime: Action[Int] = LogicalAction[Int]()
+  override def children = Vector(numbers, found)
+  override def actions = Vector(prime)
+  override def connections = Vector(numbersR.out ~> foundR.in)
+  override def reactions = Vector(
+    Reaction[S].on(foundR.out).effects(prime) { (s, v) =>
+      (s, prime.scheduled(v.get(foundR.out)))
+    },
+    Reaction[S].on(prime).connects(numbersR.out, foundR.in).mutation { (s, v) =>
+      val p = v(prime).getOrElse(0)
+      // One branch per tail (the last filter or the numbers): a value of either port type would
+      // mix their capture sets.
+      val m = for
+        f <- Mutation.create(s"f$p", Filter(p))
+        _ <- s.last match
+          case Some(l) => Mutation.disconnect(l.out, foundR.in) *> Mutation.connect(l.out, f.in)
+          case None    =>
+            Mutation.disconnect(numbersR.out, foundR.in) *> Mutation.connect(numbersR.out, f.in)
+        _ <- Mutation.connect(f.out, foundR.in)
+      yield f
+      (s.withLast(Some(m.value)), m)
+    }
+  )
+
+/** Sends 3, 0, 2, 1, 0, 4, 0 to a dynamic bank of capacity 2. */
+final class BankTop extends Stateless:
+  val reqsR: Requests = Requests(Vector(3, 0, 2, 1, 0, 4, 0))
+  val bankR: DynamicBank[Int, Int] = DynamicBank[Int, Int](2, Doubling(_))
+  val reqs: Child.One[Requests] = Child(reqsR)
+  val bank: Child.One[DynamicBank[Int, Int]] = Child(bankR)
+  override def children = Vector(reqs, bank)
+  override def connections = Vector(reqsR.out ~> bankR.in)

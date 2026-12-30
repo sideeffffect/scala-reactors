@@ -194,7 +194,10 @@ gantt
 
 - **ModalReactorStarts**: at start, the initial mode is active. Exactly one initial mode.
 - **ReactionRequestsMode**: a reaction requests a mode of its own reactor that it declares as an
-  effect. The last request of the tag wins.
+  effect. The last request of the tag wins. A body that returns an undeclared transition does not
+  compile: a transition (`m.reset`, `m.history`) is a capability, and its effect
+  `Effects^{m.reset}` is not within the declared effects (as in LF, where an undeclared mode is not
+  in scope). A target in another reactor is an assembly error.
 - **ModeSwitchesAtEndOfTag**: after the tag, the old mode stops (its events are suspended with
   their remaining delay); the new mode is entered at the next microstep.
 - **ResetEntry**: drop the events, restart the timers, reset `reset state`, reset nested modal

@@ -1538,3 +1538,13 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 - `withX` of a footprint type returns the whole state, so chained updaters write outside `.state[F]`; `Rec.merge` dropped them. Fix: run-time `Rec.stray` check (`ReactorError`) and generator over-approximation (any `.withX(`). 028 golden regenerated (10 files). See [level-parallel-footprints](scheduling/level-parallel-footprints.md).
 
 ## [2026-12-30] lint | wiki-lint 0 errors; heuristic: no contradictions (the "run time does not check it again" claim was corrected)
+
+## [2026-12-30] ingest | step 6 compiler notes
+- [Step 6 migration](../raw/scala/2026-12-30-step6-handwritten-migration.md) (raw): probes S6-1–S6-8 and the upstream search log.
+
+## [2026-12-30] learn | hand-written reactors on the typed builder (step 6)
+- All hand-written reactors (features steps, core tests, literature-zio, bench, examples-common test) are capture-checked and in safe mode; only `DynamicBank` stays (P3-F13). Literature drivers in `XMain.scala`. Bank parents migrate with `Bank.ports` plus the new `Bank.views` (S6-1); a written bank port is a `BankPorts` field. Compile-fail scenarios for 002, 010, 012, 014, 011 (011: only a write through a named member is static, S6-2; deviation in doc and spec 011). Footprints for `StateReset`, `RandomSource`, `HeartbeatBully.Node`. Recorded in [Functional DSL with a Capability Layer](project/functional-capability-layer.md) "Step 6", register rows S6-1–S6-7 and three tooling rows in [Capture-Checking Compiler Issues](scala/capture-checking-compiler-issues.md), [Literature Examples](project/literature-examples.md). `gh search issues` found no exact upstream issue (document only).
+
+## [2026-12-30] lint | step 6
+- `python3 scripts/wiki-lint.py`. Heuristic: the step 2c list of old-API files was outdated (now marked "until step 6"); S5-3 workaround updated for `Bank.views`; doc 012 `sink.reactor.in` fixed (9d32500).
+

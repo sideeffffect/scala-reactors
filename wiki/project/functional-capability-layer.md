@@ -186,7 +186,8 @@ Step 2c (core test reactors), 2026-12-30:
   `FedReactors.scala`, `SupervisionReactors.scala`, `InterplayReactors.scala`,
   `MutationPrograms.scala` (`modules/core/test/src/reactors/`). Mutation bodies are checked too:
   a mutation that connects a child port must declare it.
-- **Stay on the old API, without capture checking**, each with a header comment:
+- **Stayed on the old API until step 6** (all migrated since, see step 6 below), each with a
+  header comment:
   `FedPrograms` (federations: `Federate.out(_.port)` selectors, S2-6), `SupervisionPrograms` and
   `InterplayPrograms` (`deterministic` tables of factories, S2-9; `DynamicBank`; mutations that use
   a supervisor or a child port), `MutationDynamicPrograms` (`Rewire`, `Sieve`, `BankTop`, and
@@ -262,6 +263,33 @@ Step 3a, separation checking (E5), 2026-12-30:
   callback), `Frame.Msg.payload` (a frame owns its bytes). `FederateLink.attach` takes a pure
   delivery function instead of the coordinator.
 
+Step 6 (hand-written reactors), 2026-12-30 (branch `pr8-handwritten`, agent H):
+
+- **Every hand-written reactor is on the builder, capture-checked and in safe mode**: features
+  steps (`*Reactors.scala` next to each `*Steps.scala`; bank parents included), core tests
+  (`FedReactors`, `InterplayReactors`, `MutationPrograms`, `RandomReactors`, `ModeReactors`),
+  `DeterminismNetworks`, literature-zio (15 examples), `bench` (`BenchReactors.scala`),
+  examples-common test `ResilientDsl`. Only `DynamicBank` (core library, P3-F13) stays on the old
+  API. Files without capture checking now hold only data: factory tables (`deterministic`,
+  `programs`; S2-9), step definitions, drivers.
+- **Drivers apart (E3)**: literature `X.scala` holds the reactors; `XMain.scala` (no safe mode)
+  holds the `@main`, the costs (`*Costs`, `BodyTime.Virtual`) and threads (`keyboard`,
+  `pedalPresses`), which a reactor takes as a `Source[T]` parameter.
+- **Compile-fail scenarios** for run-time checks that became static: 002 (undeclared read and
+  write), 010 (undeclared mode transition), 012 (`ConnectionAdded.1`), 014 (undeclared watchdog
+  start and stop), 011 (`ReactionWritesBankInputs.2`, write through a named member; S6-2).
+- **Footprints** where reactions use disjoint fields: `StateReset` (010), `RandomSource`
+  (reflex), `HeartbeatBully.Node`. A body that returns `s` unchanged cannot take a footprint (it
+  must return `S`).
+- **Small core additions**: `Elements.map/tabulate` (pure views of made elements, S2-9),
+  `Federate.port(p)`, `Bank.views` (S6-1), `ReactionBuilder.supervises(sup)` (a mutation body
+  that calls `Mutation.supervise`; no dependency).
+- **Patterns**: a child is two fields (`val xR: X = X(); val x: Child.One[X] = Child(xR)`) and
+  bodies use `xR.p`; a bank port that a body writes is a field (`BankPorts`) declared and written
+  through `channels`; helpers go to the companion (S6-7); explicit type arguments for folds and
+  `collect` (S6-3, S6-6). Compiler issues S6-1–S6-7 are in the
+  [register](../scala/capture-checking-compiler-issues.md).
+
 Step 5 (LF tools), 2026-12-30 (branch `pr8-generator`, agent G):
 
 - **Generated Scala is capture-checked and in safe mode** (feature 023
@@ -293,7 +321,8 @@ Deviations and limits:
 - LF methods are companion functions of their arguments; they cannot see the state or elements
   (A1/A6: a call of an own method is charged `this`).
 - A single child is two fields (`c`, `c_child`), so `c.p` is a tracked path (S5-2, S5-3). Bank
-  member ports `b(i).p` stay untracked (run-time check).
+  member ports `b(i).p` stay untracked (run-time check); hand-written code declares a `BankPorts`
+  field and writes its `channels` (step 6).
 - The footprint covers the main body only; deadline and tardy handlers see all of `S`, as in the
   builder.
 

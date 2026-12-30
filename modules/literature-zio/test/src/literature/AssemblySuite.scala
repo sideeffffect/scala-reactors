@@ -20,7 +20,7 @@ class AssemblySuite extends munit.FunSuite:
     "causality.reordered" -> (() => causality.reordered),
     "modal.ModalActions" -> (() => modal.ModalActions()),
     "bully.HeartbeatBully" -> (() => bully.HeartbeatBully()),
-    "reflex.ReflexGame" -> (() => reflex.ReflexGame(1.sec, 2.sec, 7, false)),
+    "reflex.ReflexGame" -> (() => reflex.ReflexGame(1.sec, 2.sec, 7)),
     "deadlines.DeadlineTest" -> (() => deadlines.DeadlineTest()),
     "deadlines.PeriodicDeadline" -> (() => deadlines.PeriodicDeadline(500.ms, 2.sec)),
     "traindoor.TrainDoorSimplest" -> (() => traindoor.TrainDoorSimplest()),
@@ -29,7 +29,7 @@ class AssemblySuite extends munit.FunSuite:
     "cal.Cal" -> (() => cal.Cal(1.sec, Some(50.ms))),
     "aircraftdoor.AircraftDoor" -> (() => aircraftdoor.AircraftDoor(None))
   ) ++ carbrake.Wiring.values.map(w =>
-    s"carbrake.CarBrake($w)" -> (() => carbrake.CarBrake(w, Vector(100.ms)))
+    s"carbrake.CarBrake($w)" -> (() => carbrake.CarBrake(w, carbrake.pedalPresses(Vector(100.ms))))
   )
 
   programs.foreach { (name, make) =>
@@ -39,19 +39,8 @@ class AssemblySuite extends munit.FunSuite:
   }
 
   test("a width mismatch fails assembly") {
-    final class Pair extends Stateless:
-      val out = MultiPort.output[Int](2)
-      override def outputs = Vector(out)
-    final class Triple extends Stateless:
-      val in = MultiPort.input[Int](3)
-      override def inputs = Vector(in)
-    final class Main extends Stateless:
-      val p = Child(Pair())
-      val t = Child(Triple())
-      override def children = Vector(p, t)
-      override def connections = Vector(p(_.out) ~> t(_.in))
-    assertEquals(Assembly.lenient(Main()).warnings.size, 1)
-    intercept[AssemblyError](Assembly.of(Main()))
+    assertEquals(Assembly.lenient(SuiteReactors.WidthMismatch()).warnings.size, 1)
+    intercept[AssemblyError](Assembly.of(SuiteReactors.WidthMismatch()))
   }
 
   test("the causality loop does not assemble") {

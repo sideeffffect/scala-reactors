@@ -2,7 +2,6 @@ package reactors.features
 
 import reactors.*
 import reactors.Engine.Next
-import reactors.RandomNetworks.*
 
 import java.util.concurrent.ConcurrentLinkedQueue
 import scala.collection.mutable
@@ -196,33 +195,3 @@ object ScheduleExplorer:
         if !progress then throw ReactorError("schedule explorer: no enclave can make progress")
     finally prog.release()
     prog.merge(results.toVector.sortBy(_._1).map(_._2))
-
-/** A random network as a federation: one federate per node, one link per edge. */
-final class RandomFederation(spec: NetSpec, coord: Coordination) extends Federation(coord):
-  val nodes: Vector[Federate[RNode]] = spec.nodes.zipWithIndex.map { (s, j) =>
-    Federate.named(
-      s"n$j",
-      RNode(j, s, spec.inEdges(j).size, None),
-      Host.local,
-      None
-    )
-  }
-  override def children = nodes
-  override def connections = spec.nodes.indices.toVector.flatMap { j =>
-    spec.inEdges(j).zipWithIndex.map { (e, c) =>
-      Federation.link(nodes(e.from).out(_.out), nodes(j).in(_.ins(c)), e.delay.map(_.ns))
-    }
-  }
-
-/** A random network with each node in its own enclave. */
-final class RandomEnclaves(spec: NetSpec) extends Stateless:
-  val nodes: Vector[Child.One[RNode]] = spec.nodes.zipWithIndex.map { (s, j) =>
-    Child.named(s"n$j", RNode(j, s, spec.inEdges(j).size, None), enclave = true)
-  }
-  override def children = nodes
-  override def connections = spec.nodes.indices.toVector.flatMap { j =>
-    spec.inEdges(j).zipWithIndex.map { (e, c) =>
-      val conn = nodes(e.from)(_.out) ~> nodes(j)(_.ins(c))
-      e.delay.fold(conn)(d => conn.after(d.ns))
-    }
-  }

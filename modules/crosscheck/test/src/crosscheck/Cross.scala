@@ -3,7 +3,8 @@ package crosscheck
 import cats.effect.IO
 import cats.effect.unsafe.implicits.global
 import reactors.*
-import reactors.FedPrograms.{norm, Pipeline as FedPipeline, PipelineTwin}
+import reactors.FedPrograms.norm
+import reactors.FedReactors.{Pipeline as FedPipeline, PipelineTwin}
 import reactors.features.{AllSteps, Family, FeatureRunner, Repo, Steps}
 import _root_.zio.blocks.async.*
 import reactors.zio.given

@@ -43,8 +43,10 @@ reaction(w) -> fired {= lf_set(fired, self->handled); =}
 | stop | `w.stop()` or pure `w.stopped` | `lf_watchdog_stop(w)` | disarmed |
 | react | `reaction(w)` | `reaction(w)` | runs at the expiry tag |
 
-A reaction must declare the watchdog as an effect to start or stop it. The handler may read and
-write the state of its reactor and schedule the actions it declares (`Watchdog(d, Vector(a)).onExpiry(...)`).
+A reaction must declare the watchdog as an effect to start or stop it. With the typed builder
+(`Reaction[S].on(t).effects(w) { ... }`) an undeclared use does not compile. The handler may read
+and write the state of its reactor and schedule the actions it declares
+(`Watchdog(d).handler[S].effects(a) { ... }`).
 It may not write ports or change modes.
 
 ## Life of a watchdog
@@ -126,7 +128,7 @@ CPU load the first expiry came at 150 ms instead of 350 ms (1 of 30 runs with 64
   the old expiration.
 - **WatchdogStops**: the watchdog is disarmed.
 - **UndeclaredWatchdogUseFailsRun**: a reaction that starts or stops a watchdog it does not
-  declare as an effect fails the run.
+  declare as an effect fails the run (untyped API); with the typed builder it does not compile.
 - **WatchdogExpires**: the expiration is reached and the watchdog was not restarted or stopped.
   The handler runs, then the watchdog is present at (expiration, 0). An armed watchdog is no
   event: without keepalive and without other events the program stops first (reactor-c).

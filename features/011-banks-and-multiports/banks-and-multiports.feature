@@ -233,10 +233,9 @@ Feature: Banks and multiports
     Then the bank program is rejected with an error containing "cannot be an effect of this reaction"
 
   @obligation:rule-failure.ReactionWritesBankInputs.2
-  Scenario: rule ReactionWritesBankInputs — a reaction must declare the bank port it writes
+  Scenario: rule ReactionWritesBankInputs — a body that writes an undeclared bank port does not compile
     Given a reaction that writes the inputs of a child bank without declaring them
-    When the program runs in fast mode with timeout 10 ms
-    Then the bank program is rejected with an error containing "which is not among its effects"
+    Then the program does not compile, with an error that contains "Effects^{m.in}"
 
   # Ported from LF test/C/src/multiport/Sparse.lf: each tag writes the higher channel first.
   @obligation:invariant.PresentChannelsInOrder

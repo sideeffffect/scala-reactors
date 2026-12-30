@@ -12,6 +12,7 @@ import java.util.concurrent.ThreadLocalRandom
 
 /** Programs and properties of `features/029-determinism`. */
 object DeterminismSteps:
+  export DeterminismReactors.*
 
   val timeout: Duration = 40.ms
   val fast: RunConfig = RunConfig(fast = true, timeout = Some(timeout))
@@ -42,53 +43,6 @@ object DeterminismSteps:
     exp.keys.toVector.sorted.collect {
       case j if got.get(j) != exp.get(j) => s"n$j:\n${got.getOrElse(j, "")}\n---\n${exp(j)}"
     }
-
-  /** Writes `x` at startup to `out`. */
-  final class Writer(x: Int) extends Stateless:
-    val out = Output[Int]
-    override def outputs = Vector(out)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := x))
-    )
-
-  /** Two writers at startup: independent reactions of one level. */
-  final class TwoWriters extends Stateless:
-    val a = Child(Writer(1))
-    val b = Child(Writer(2))
-    override def children = Vector(a, b)
-
-  /** A timer-triggered writer and a timer-triggered reader that uses the written value. */
-  final class WriterReader extends Reactor:
-    type S <: Rec { val n: Int; def withN(v: Int): S }
-    def initial: S = Rec.of[S](n = 0)
-    val t = Timer(Duration.Zero, 1.ms)
-    val out = Output[Int]
-    override def timers = Vector(t)
-    override def outputs = Vector(out)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) =>
-        (s.withN(s.n + 1), out := s.n + 1)
-      )
-    )
-
-  final class UsesReader extends Stateless:
-    val in = Input[Int]
-    val t = Timer(Duration.Zero, 1.ms)
-    val seen = Output[Int]
-    override def inputs = Vector(in)
-    override def timers = Vector(t)
-    override def outputs = Vector(seen)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(t), uses = Vector(in), effects = Vector(seen))((s, v) =>
-        (s, seen := v(in).getOrElse(-1))
-      )
-    )
-
-  final class RaceProne extends Stateless:
-    val w = Child(WriterReader())
-    val r = Child(UsesReader())
-    override def children = Vector(w, r)
-    override def connections = Vector(w(_.out) ~> r(_.in))
 
   /** Found by TransportJitterIrrelevant: n3 fires at (3 ms, 0) and (3 ms, 1); both messages go to
     * n2 at (14 ms, 0), so the second piles up to (14 ms, 1).

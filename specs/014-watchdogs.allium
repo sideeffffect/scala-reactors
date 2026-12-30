@@ -88,6 +88,9 @@ rule WatchdogStops {
 }
 
 -- A reaction that starts or stops a watchdog it does not declare as an effect fails the run.
+-- With the typed builder (`Reaction[S].on(..).effects(w)`) such a reaction does not compile:
+-- capture checking rejects `w.started()` in a body that does not declare `w`. The run-time check
+-- stays for the untyped API.
 rule UndeclaredWatchdogUseFailsRun {
     when: ReactionUsesWatchdog(reaction, watchdog)
     requires: watchdog not in reaction.watchdog_effects

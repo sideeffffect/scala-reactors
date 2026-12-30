@@ -132,6 +132,8 @@ rule ModalReactorStarts {
 -- A reaction requests a transition with `lf_set_mode` (`setMode` in Scala). The target must be a
 -- mode of the reaction's reactor, and the reaction must declare it as an effect (`reset(M)`, the
 -- default, or `history(M)`). Several requests at one tag: the last one, in reaction order, wins.
+-- An undeclared target does not compile: the typed builder admits only effects on declared
+-- transitions (see the document).
 rule ReactionRequestsMode {
     when: ReactionSetsMode(reaction, target, history)
     requires: target.reactor = reaction.reactor

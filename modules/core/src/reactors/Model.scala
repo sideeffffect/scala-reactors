@@ -25,6 +25,16 @@ private[reactors] object Untracked:
   def all[A](as: Vector[A^]): Vector[A^{}] = as.asInstanceOf[Vector[A^{}]]
   def opt[A](a: Option[A^]): Option[A^{}] = a.asInstanceOf[Option[A^{}]]
 
+/** Elements made from data (a timer per spec, a port per index). A vector of new capabilities does
+  * not type (S2-9), so these are pure views: a body may name them, untracked by the compiler.
+  */
+@caps.assumeSafe
+object Elements:
+  def map[X, A](xs: Vector[X])(make: X => A^{caps.fresh}): Vector[A^{}] =
+    xs.map(x => Untracked(make(x)))
+  def tabulate[A](n: Int)(make: Int => A^{caps.fresh}): Vector[A^{}] =
+    Vector.tabulate(n)(i => Untracked(make(i)))
+
 /** A named element of a reactor definition. An element is a plain value: it has no owner and no
   * path. A reactor lists its elements in its members ([[Reactor.inputs]], [[Reactor.timers]], ...);
   * elaboration ([[Elaborate]]) maps each element to the instance that lists it. Identity is the
@@ -658,6 +668,11 @@ object Bank:
         case _                                => "?"
       BankPorts(b, portName, sets.flatMap(s => Untracked.all(s.channels)))
 
+    /** The members as pure views. In capture-checked code, `members` of a field of type `Bank[R]`
+      * has the field's root capability in `R`; this extension does not.
+      */
+    def views: Vector[R^{}] = Untracked.all(b.members.asInstanceOf[Vector[R^]])
+
   /** `val b = Bank(4)(i => Worker(i))`. `enclave`: every member is an enclave. */
   def apply[R <: Reactor](
       width: Int,
@@ -694,6 +709,11 @@ final class Federate[+R <: Reactor] private[reactors] (
   def memberName(i: Int): String = name
   def bankIndex(i: Int): Option[Int] = None
   override def federateSpec: Option[FederateSpec] = Some(spec)
+  /** Capture-checked code: a port of the federate's reactor, named through a field that holds the
+    * reactor (`src.port(source.out)` for `val source: Src = Src()` and `Federate(source)`).
+    */
+  def port[T](p: Output[T]^): Federate.Out[T] = Federate.Out(Untracked(p))
+  def port[T](p: Input[T]^): Federate.In[T] = Federate.In(Untracked(p))
   override def toString: String = s"federate $name at ${spec.host}"
 
 @caps.assumeSafe
