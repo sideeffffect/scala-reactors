@@ -15,6 +15,9 @@ trait World extends ScalaDsl with EN:
   var result: Option[RunResult] = None
   var failure: Option[Throwable] = None
 
+  /** A Scala source that must not compile (a check that the compiler makes, not the run). */
+  var snippet: Option[String] = None
+
   /** The execution time of the bodies of `program` (a cost of the platform, by fqn). */
   var programBodyTime: BodyTime = BodyTime.Real
 
@@ -46,6 +49,11 @@ trait World extends ScalaDsl with EN:
 
   Then("""the run ends at the tag \({duration}, {int})""") { (d: Duration, m: Int) =>
     Steps.equal(run.finalTag, Tag(d.toNanos, m.toLong), "final tag")
+  }
+
+  Then("""the program does not compile, with an error that contains {string}""") { (m: String) =>
+    val errs = Compile.errors(snippet.getOrElse(sys.error("no snippet: a Given step must set one")))
+    Steps.check(errs.exists(_.contains(m)), s"no compile error contains '$m': $errs")
   }
 
   Then("""the run succeeds""") { () =>

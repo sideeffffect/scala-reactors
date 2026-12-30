@@ -8,64 +8,10 @@ import reactors.*
 import reactors.RandomNetworks.*
 import reactors.features.{Steps, World}
 
-/** Writes its bank index on `out` at startup. LF `bank_index` is the constructor index. */
-final class BankIndexSource(index: Int) extends Stateless:
-  val out: Output[Int] = Output[Int]
-  override def outputs = Vector(out)
-  override def reactions = Vector(
-    Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := index))
-  )
-
-/** Writes `value` on `out` at startup. */
-final class BankValueSource(value: Int) extends Stateless:
-  val out: Output[Int] = Output[Int]
-  override def outputs = Vector(out)
-  override def reactions = Vector(
-    Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) => (s, out := value))
-  )
-
-/** At startup writes `10 * index + j` on each channel `j` of `out` that is in `only`. */
-final class BankMultiSource(index: Int, width: Int, only: Set[Int]) extends Stateless:
-  val out: MultiPort[Int] = MultiPort.output[Int](width)
-  override def outputs = Vector(out)
-  override def reactions = Vector(
-    Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) =>
-      (s, Effects.all((0 until width).filter(only).map(j => out(j) := 10 * index + j)))
-    )
-  )
-
-/** Reads a multiport: writes the channel values (`-` when absent) and the present channels. */
-final class BankGather(width: Int) extends Stateless:
-  val in: MultiPort[Int] = MultiPort.input[Int](width)
-  val got: Output[String] = Output[String]
-  val present: Output[String] = Output[String]
-  override def inputs = Vector(in)
-  override def outputs = Vector(got, present)
-  override def reactions = Vector(
-    Reaction[S](on = Vector(in), effects = Vector(got, present)) { (s, v) =>
-      (
-        s,
-        (got := v.values(in).map(_.fold("-")(_.toString)).mkString(", ")) ++
-          (present := v.presentChannels(in).mkString(", "))
-      )
-    }
-  )
-
-/** A member of a mesh: sends `10 * idx + j` on channel `j`, writes what it receives. */
-final class BankNode(idx: Int, n: Int) extends Stateless:
-  val in: MultiPort[Int] = MultiPort.input[Int](n)
-  val out: MultiPort[Int] = MultiPort.output[Int](n)
-  val got: Output[String] = Output[String]
-  override def inputs = Vector(in)
-  override def outputs = Vector(out, got)
-  override def reactions = Vector(
-    Reaction[S](on = Vector(startup), effects = Vector(out))((s, _) =>
-      (s, Effects.all((0 until n).map(j => out(j) := 10 * idx + j)))
-    ),
-    Reaction[S](on = Vector(in), effects = Vector(got))((s, v) =>
-      (s, got := v.values(in).map(_.fold("-")(_.toString)).mkString(", "))
-    )
-  )
+/* Bank parents stay on the old API, without capture checking: a selector `b.ports(_.in)` and a
+ * write through `b.members` do not type under capture checking (S2-11 in
+ * `wiki/scala/capture-checking-compiler-issues.md`). The other reactors are in `BankReactors.scala`;
+ * `BankOfNetworks` holds generated networks ([[RandomNetworks]]). */
 
 /** A bank `b` of sources and a multiport reader `g`, connected (or broadcast) as the steps say. */
 final class BankTopology(
@@ -94,9 +40,9 @@ final class BankOfNetworks(spec: NetSpec, k: Int) extends Stateless:
   val b: Bank[RNet] = Bank(k)(_ => RNet(spec))
   override def children = Vector(b)
 
-/** A child that holds a bank of [[BankUpstream.TestCount]]. */
+/** A child that holds a bank of [[BankUpstreamReactors.TestCount]]. */
 final class BankHolder extends Stateless:
-  val test: Bank[BankUpstream.TestCount] = Bank(2)(_ => BankUpstream.TestCount())
+  val test: Bank[BankUpstreamReactors.TestCount] = Bank(2)(_ => BankUpstreamReactors.TestCount())
   override def children = Vector(test)
 
 /** A reaction that writes the inputs of the bank of its child [[BankHolder]]. */
@@ -111,7 +57,7 @@ final class BankGrandchildWriter extends Stateless:
 
 /** A reaction that writes the inputs of its child bank without declaring them. */
 final class BankUndeclaredWriter extends Stateless:
-  val test: Bank[BankUpstream.TestCount] = Bank(2)(_ => BankUpstream.TestCount())
+  val test: Bank[BankUpstreamReactors.TestCount] = Bank(2)(_ => BankUpstreamReactors.TestCount())
   override def children = Vector(test)
   override def reactions = Vector(
     Reaction[S](on = Vector(startup))((s, _) => (s, Effects.all(test.members.map(_.in := 1))))

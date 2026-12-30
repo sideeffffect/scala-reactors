@@ -24,6 +24,16 @@ private[reactors] object Untracked:
   def all[A](as: Vector[A^]): Vector[A^{}] = as.asInstanceOf[Vector[A^{}]]
   def opt[A](a: Option[A^]): Option[A^{}] = a.asInstanceOf[Option[A^{}]]
 
+/** Elements made from data (a timer per spec, a port per index). A vector of new capabilities does
+  * not type (S2-9), so these are pure views: a body may name them, untracked by the compiler.
+  */
+@caps.assumeSafe
+object Elements:
+  def map[X, A](xs: Vector[X])(make: X => A^{caps.fresh}): Vector[A^{}] =
+    xs.map(x => Untracked(make(x)))
+  def tabulate[A](n: Int)(make: Int => A^{caps.fresh}): Vector[A^{}] =
+    Vector.tabulate(n)(i => Untracked(make(i)))
+
 /** A named element of a reactor definition. An element is a plain value: it has no owner and no
   * path. A reactor lists its elements in its members ([[Reactor.inputs]], [[Reactor.timers]], ...);
   * elaboration ([[Elaborate]]) maps each element to the instance that lists it. Identity is the
@@ -688,6 +698,13 @@ final class Federate[+R <: Reactor] private[reactors] (
   override def federateSpec: Option[FederateSpec] = Some(spec)
   def out[T](select: R => Output[T]): Federate.Out[T] = Federate.Out(Untracked(select(reactor)))
   def in[T](select: R => Input[T]): Federate.In[T] = Federate.In(Untracked(select(reactor)))
+
+  /** Capture-checked code: a port of the federate's reactor, named through a field that holds the
+    * reactor (`src.port(source.out)` for `val source: Src = Src()` and
+    * `Federate.named("src", source, ...)`); a selector does not type there (S2-6).
+    */
+  def port[T](p: Output[T]^): Federate.Out[T] = Federate.Out(Untracked(p))
+  def port[T](p: Input[T]^): Federate.In[T] = Federate.In(Untracked(p))
   override def toString: String = s"federate $name at ${spec.host}"
 
 @caps.assumeSafe
@@ -718,7 +735,10 @@ object Federate:
   final class In[T] private[reactors] (val port: Input[T]^{})
 
 @caps.assumeSafe
-object Connection
+object Connection:
+  /** LF `a, b -> c, d` from capture-checked code (the case-class fields are pure views). */
+  def between(left: Vector[PortSet[?]^], right: Vector[PortSet[?]^]): Connection =
+    Connection(Untracked.all(left), Untracked.all(right))
 
 /** A connection statement: LF `left -> right`. Channels are paired at assembly. `delay`: LF `after
   * d`; `physical`: LF `~>`; `iterated`: LF `(left)+ -> right`; `allow`: warnings this statement may
