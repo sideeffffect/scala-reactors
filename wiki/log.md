@@ -1566,3 +1566,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | DynamicBank move
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the stale `reactors.cap.DynamicBank` row in project setup was fixed.
+
+## [2026-12-30] learn | Old reaction API removed
+- `Reaction(on = ...)(body)`, `Reaction.mutation`, `Reaction.declared` and `Watchdog.onExpiry` removed from `Model.scala`; the two last `onExpiry` users (feature steps) use `.handler[S]`. `Reaction.of` is `private[reactors]` (LF `Elaborator` only, unchecked). Clean `./mill __.test` green. Updated: [design article](project/functional-capability-layer.md).
+
+## [2026-12-30] lint | Old API removal
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the "Old API stays" line was false; replaced.

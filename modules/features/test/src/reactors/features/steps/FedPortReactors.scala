@@ -1067,7 +1067,7 @@ object FedPortReactors:
   final class SlowWatchdog extends Stateless:
     val out: Output[Int] = Output[Int]
     val t: Timer = Timer(Duration.Zero, 10.ms)
-    val wd: Watchdog = Watchdog(5.ms).onExpiry[Rec]((s, _) => (s, Effects.none))
+    val wd: Watchdog = Watchdog(5.ms).handler[Rec]((s, _) => (s, Effects.none))
     override def outputs = Vector(out)
     override def timers = Vector(t)
     override def watchdogs = Vector(wd)

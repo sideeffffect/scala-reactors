@@ -159,8 +159,10 @@ Step 2b (elements as capabilities and the builder), 2026-12-30:
   in `Reaction.footprint`), `.deadline(d)(h)`, `.deadlineHint`, `.deadlineFault`, `.tardy(h)`,
   `.apply(body)`, `.mutation(body)`, `.throws[E]` (last; gives a `ThrowingBuilder`). Watchdog
   handler: `wd.handler[S].uses(..).effects(..) { (s, v) => ... }`.
-- **Old API stays** (`Reaction(on = Vector(...))(body)`, `Reaction.mutation`, `Reaction.declared`,
-  `Watchdog.onExpiry`): not capture-checked, removed when all modules use the builder.
+- **Old API removed (2026-12-30, branch `pr8-cleanup`).** `Reaction(on = Vector(...))(body)`,
+  `Reaction.mutation`, `Reaction.declared` and `Watchdog.onExpiry` are gone from `Model.scala`;
+  no module used them. `Reaction.of` stays, `private[reactors]`, only for reactions built from
+  data (the LF `Elaborator`); it is unchecked. Mapping: [Migration Guide](functional-dsl-migration.md).
 
 Deviations from the design, with reasons:
 
