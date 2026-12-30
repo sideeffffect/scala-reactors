@@ -46,8 +46,9 @@ external entity Program {
 -- A source file with reactor code.
 external entity SourceFile {
     compiles: Boolean
-    -- `import language.experimental.safe`: reactor code (E3). Entry points and drivers
-    -- (`@main`, threads, printing) stay in files without it.
+    -- `import language.experimental.safe`: reactor code, and also code that
+    -- configures and runs programs (SafeCodeRunsPrograms). Code that needs unsafe operations
+    -- (threads, printing) stays in files without it.
     safe_mode: Boolean
 }
 
@@ -114,6 +115,12 @@ external entity Operation {
     -- without a seed, or of `math.random`. Safe mode accepts them (register S9-2,
     -- scala/scala3#27877). A call in a helper that the body calls is not seen.
     reads_clock_or_randomness: Boolean
+}
+
+-- A use of a runtime (`Runtime`, `LfMain`, a `Running` handle) in user code.
+external entity RuntimeUse {
+    file: SourceFile
+    in_reaction_body: Boolean
 }
 
 ------------------------------------------------------------
@@ -194,6 +201,16 @@ rule ReactorCodeIsSafe {
     when: BodyCalls(operation)
     requires: operation.safe or not operation.reaction.owner.file.safe_mode
     ensures: operation.reaction.owner.file.compiles = true
+}
+
+-- Users write whole programs in safe mode: configuration (`RunConfig`, `BodyTime`), assembly
+-- (`Assembly.of`) and the runtimes of both families are `@assumeSafe`. A body may not use a
+-- runtime: it would act outside the tags of its own program. As BodyReadsNoClockOrRandomness, this
+-- sees only the body itself.
+rule SafeCodeRunsPrograms {
+    when: CodeUsesRuntime(use)
+    requires: not use.in_reaction_body
+    ensures: use.file.compiles = true
 }
 
 -- A static hole: a write through a path that the compiler does not track compiles. The engine

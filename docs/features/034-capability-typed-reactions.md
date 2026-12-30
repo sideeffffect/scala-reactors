@@ -81,9 +81,33 @@ Feature 002 has the undeclared read and write, 010 the undeclared mode transitio
 undeclared connection in a mutation, 013 the undeclared checked exception, 014 the undeclared
 watchdog start and stop, 035 the footprint.
 
-Safe mode is for reactor code: generated LF code, `library`, literature examples, feature and test
-reactors. Entry points and drivers (`@main`, threads, printing, costs) live in files without
-safe mode (E3); there `println` compiles.
+## Whole programs in safe mode
+
+You can write a whole program in safe mode, `main` included:
+
+```scala
+import language.experimental.safe
+import reactors.*
+
+final class Hello extends Stateless:
+  val out: Output[Int] = Output[Int]
+  override def outputs = Vector(out)
+  override def reactions = Vector(Reaction[S].on(startup).effects(out)((s, v) => (s, out := 1)))
+
+@main def hello(): Unit =
+  reactors.typelevel.LfMain.run(Hello(), RunConfig(fast = true), Array.empty[String])
+```
+
+`RunConfig`, `BodyTime`, `Assembly.of`, `Runtime` and `LfMain` are usable from safe code, on both
+runtimes. A reaction body may not use a runtime: that does not compile.
+
+Three limits:
+
+- **Other libraries.** Safe mode rejects the functions of a library that does not support it. So
+  `IOApp` (cats-effect) and `.block` (zio-blocks) need a small file without safe mode, or use `LfMain`.
+- **Printing and threads.** `println` and threads need a file without safe mode.
+- **The compiler.** Safe mode needs the Scala nightly that built the library. The zio runtime also
+  needs the flag `-experimental`, because zio-blocks does.
 
 ## Static holes and the run-time check
 
@@ -162,6 +186,8 @@ is a property of the implementation's types. A program cannot observe it, so it 
   body does not compile.
 - **ReactorCodeIsSafe**: an unsafe operation in safe mode does not compile; outside safe mode it
   does.
+- **SafeCodeRunsPrograms**: safe code may configure, assemble and run programs; a reaction body may
+  not use a runtime.
 - **UndeclaredWriteFailsAtRunTime**: a write through an untracked path compiles; the engine
   rejects it at run time when the port is not an effect.
 - **ReactorAtOnePlace**: one reactor object at two places is an elaboration error.

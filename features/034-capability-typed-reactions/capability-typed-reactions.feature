@@ -155,6 +155,16 @@ Feature: Capability-typed reactions
       | calls println in safe mode      | method println                      |
       | calls asInstanceOf in safe mode | Cannot use asInstanceOf in safe mode |
 
+  @obligation:rule-success.SafeCodeRunsPrograms
+  Scenario: rule SafeCodeRunsPrograms — a program and its main compile in safe mode
+    Given a program in safe mode that its own main runs
+    Then the program compiles
+
+  @obligation:rule-failure.SafeCodeRunsPrograms.1
+  Scenario: rule SafeCodeRunsPrograms — a reaction body that runs a program does not compile
+    Given a program in safe mode whose reaction body runs a program
+    Then the program does not compile, with an error that contains "a reaction body may not use a runtime"
+
   @obligation:rule-success.UndeclaredWriteFailsAtRunTime
   Scenario: rule UndeclaredWriteFailsAtRunTime — a declared write through an untracked path takes effect
     Given a parent that writes 5 to the input of its child through a view from Elements, declaring the input as an effect

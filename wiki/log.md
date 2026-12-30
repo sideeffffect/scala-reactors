@@ -1633,3 +1633,12 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | Recheck and unused features
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the "no check exists" statement in the design article is replaced; the register rows S9-2 to S9-4 agree with feature 034.
+
+## [2026-12-30] ingest | User code in safe mode
+- [Can users write their whole program in safe mode?](../raw/scala/2026-12-30-user-code-in-safe-mode.md) (raw): probes before and after, how `assumeSafe` works for libraries.
+
+## [2026-12-30] learn | Whole programs in safe mode
+- Safe code could write reactors but not configure, assemble or run them; fixed for both runtimes. Updated: [design article](project/functional-capability-layer.md), [safe mode](scala/safe-mode-and-capture-checking.md) (procedure for libraries). Feature 034 `SafeCodeRunsPrograms`.
+
+## [2026-12-30] lint | User code in safe mode
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the E3 statement on entry points is replaced in the design article and in feature 034.

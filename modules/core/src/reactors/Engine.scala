@@ -10,6 +10,10 @@ import scala.util.control.NonFatal
 
 import caps.unsafe.unsafeAssumePure
 
+// Companions of the case classes and of `BodyTime`: safe code may use the constructors.
+@caps.assumeSafe
+object RunConfig
+
 /** Run options. Names follow LF target properties, except `stopLookahead`: in fast mode a stop
   * requested at tag g takes effect at g delayed by it (0: one microstep), and no enclave runs a tag
   * at or after another live enclave's earliest tag delayed by it (feature 015).
@@ -23,14 +27,19 @@ final case class RunConfig(
     stopLookahead: Duration = Duration.Zero
 )
 
+@caps.assumeSafe
+object TraceEntry
+
 /** One executed reaction: relative tag, reaction name and the port values it set. */
 final case class TraceEntry(tag: Tag, reaction: String, writes: Vector[(String, Any)]):
   override def toString: String =
     val w = writes.map((p, v) => s"$p=$v").mkString(", ")
     s"$tag $reaction${if w.isEmpty then "" else s" [$w]"}"
 
-/** Result of a run. Tags are relative to the start time. */
-/** `unhandled`: faults without a supervisor in a federate; they stop the whole federation. */
+@caps.assumeSafe
+object RunResult
+
+/** Result of a run. Tags are relative to the start time. `unhandled`: faults without a supervisor in a federate; they stop the whole federation. */
 final case class RunResult(
     startTime: Long,
     finalTag: Tag,
@@ -65,6 +74,10 @@ trait Platform:
     // a scheduler or coordinator, so it is not a `Wake` of shared capabilities only.
     val r: Runnable = (() => f()).unsafeAssumePure
     val _ = Engine.watchdogTimer.schedule(r, ns, TimeUnit.NANOSECONDS)
+
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object BodyTime
 
 /** How a reaction body spends physical time: what [[View.physicalNow]] (LF `lf_time_physical`)
   * reads, and how long the driver waits after a body.

@@ -123,6 +123,21 @@ object CapabilitySteps:
        |  def initial: S = Rec.of[S](x = $value)""".stripMargin
   )
 
+  /** A whole program in one file in safe mode, `main` included, on the runtime `rt`. */
+  def runs(rt: String, inBody: Boolean): String =
+    val run = s"$rt.LfMain.run(Hello(), RunConfig(fast = true), Array.empty[String])"
+    val value = if inBody then s"{ $run; 1 }" else "1"
+    Compile.checked(
+      s"""final class Hello extends Stateless:
+         |  val out: Output[Int] = Output[Int]
+         |  override def outputs = Vector(out)
+         |  override def reactions =
+         |    Vector(Reaction[S].on(startup).effects(out)((s, v) => (s, out := $value)))
+         |
+         |def result = $rt.Runtime.run(Hello(), RunConfig(timeout = Some(1.sec)))
+         |@main def hello(): Unit = $run""".stripMargin
+    )
+
   val states: Map[String, String] = Map(
     "has a pure function and a pure reactor" ->
       reactorS("(Int -> Int, Option[Leaf^{}])", "((i: Int) => i + 1, None)"),
@@ -139,6 +154,14 @@ trait CapabilitySteps extends World:
 
   Given("""a capture-checked reaction whose body {string}""") { (what: String) =>
     snippet = Some(snippets.getOrElse(what, sys.error(s"no snippet '$what'")))
+  }
+
+  Given("""a program in safe mode that its own main runs""") { () =>
+    snippet = Some(runs(family.runtimePackage, inBody = false))
+  }
+
+  Given("""a program in safe mode whose reaction body runs a program""") { () =>
+    snippet = Some(runs(family.runtimePackage, inBody = true))
   }
 
   Given("""a reactor with a port that carries {string}""") { (what: String) =>
@@ -194,7 +217,9 @@ trait CapabilitySteps extends World:
   }
 
   Then("""the program compiles""") { () =>
-    val errs = Compile.errors(snippet.getOrElse(sys.error("no snippet")))
+    // zio-blocks is compiled with `-experimental`, so its users need the flag.
+    val options = if family.name == "zio" then Seq("-experimental") else Seq.empty
+    val errs = Compile.errors(snippet.getOrElse(sys.error("no snippet")), options)
     Steps.equal(errs, Vector.empty, "compile errors")
   }
 

@@ -353,6 +353,7 @@ final class Assembly private (
       v
     )
 
+@caps.assumeSafe
 object Assembly:
 
   /** Nodes (reactions weigh 1, ports 0) and edges that one reactor adds to the precedence DAG.

@@ -150,6 +150,19 @@ Making an existing library usable from safe code (3.10.1; [E26–E31](../../raw/
 - In a macro, `Symbol.fullName` of a module member has a `$` (`scala.Predef$.println`,
   `java.nio.file.Files$.readString`); packages and objects come as separate `Ref`s.
 
+### Make a library usable from safe code
+
+([raw](../../raw/scala/2026-12-30-user-code-in-safe-mode.md))
+
+1. Tag each public object with `@caps.assumeSafe`; for a case class or an enum, write the companion
+   explicitly and tag it.
+2. Do this in a capture-checked file. Other experimental imports mark the definitions
+   `@experimental` for all users.
+3. If the implementation cannot be capture-checked, put it in a trait, and let a tagged object in a
+   small capture-checked file extend the trait.
+4. Test with one user file per task against only the published classpath. Tests inside the project
+   did not show the gap, because their drivers are not in safe mode.
+
 ## Related Features (stable or experimental)
 
 | Feature | Flag / import | Status 2026-12 | Use for invariants |

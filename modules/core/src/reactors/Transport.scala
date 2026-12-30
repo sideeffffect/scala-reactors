@@ -163,6 +163,7 @@ trait Endpoint:
 trait Transport:
   def join(me: Int, deliver: (Int, Frame) -> Unit): Endpoint
 
+@caps.assumeSafe
 object Transport:
   /** A transport between the nodes of one JVM; see [[InMemoryTransport]]. */
   def inMemory(

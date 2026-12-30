@@ -451,6 +451,14 @@ calls in a body, and the types of ports, actions and state fields. The user hits
 declaration. Helpers, type parameters and private fields are not seen
 ([raw](../../raw/scala/2026-12-30-nightly-recheck-and-missed-features.md)).
 
+**Users write whole programs in safe mode** (owner requirement, 2026-12-30; it replaces the E3 rule that
+entry points stay outside). `RunConfig`, `BodyTime`, `Assembly`, `Path`, `Transport`, `Runtime` and
+`LfMain` are `@assumeSafe`. The macros reject a runtime in a reaction body (`SafeGaps.scala`, feature
+034 `SafeCodeRunsPrograms`). `IOApp` and zio-blocks `.block` are not ours, so safe code cannot call
+them. In `runtime-typelevel` the tagged objects are in the capture-checked `Safe.scala` and inherit
+from traits in `Runtime.scala`
+([raw](../../raw/scala/2026-12-30-user-code-in-safe-mode.md)).
+
 **Lesson:** a capability class in a public type is checked only if each function that gives it out
 says so in its result type. `X^{}` in a result removes the check without a warning. Search the
 public API for `^{}` and for a missing `^` in a review.

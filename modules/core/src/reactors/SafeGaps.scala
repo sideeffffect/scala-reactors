@@ -18,6 +18,13 @@ private[reactors] object SafeGaps:
     "scala.collection.Iterator"
   )
 
+  private val runtimes =
+    for
+      family <- Set("zio", "typelevel")
+      // The Typelevel objects inherit their methods from `RuntimeOps` and `LfMainOps`.
+      name <- Set("Runtime", "RuntimeOps", "LfMain", "LfMainOps", "Running")
+    yield s"reactors.$family.$name"
+
   private def changes(className: String): Boolean =
     lazyTypes(className) || className.startsWith("scala.collection.mutable.") ||
       className.startsWith("java.util.concurrent.atomic.") ||
@@ -60,10 +67,11 @@ private[reactors] object SafeGaps:
             }
     go(t, Set.empty)
 
-  /** Fails at a call in a reaction body that reads a clock or an unseeded random source. A call in
-    * a helper that the body calls is not seen.
+  /** Fails at a call in a reaction body that reads a clock or an unseeded random source, or that
+    * uses a runtime (safe code may call it, to run a program). A call in a helper that the body
+    * calls is not seen.
     */
-  def rejectClocksAndRandomness(using Quotes)(body: quotes.reflect.Term): Unit =
+  def rejectImpureCalls(using Quotes)(body: quotes.reflect.Term): Unit =
     import quotes.reflect.*
     def has(s: Symbol, name: String): Boolean = s.fullName.stripSuffix("$") == name
     def impure(r: Ref): Boolean =
@@ -72,7 +80,8 @@ private[reactors] object SafeGaps:
       def ofRandom = r.tpe match
         case TermRef(q, _) => has(q.termSymbol, "scala.util.Random")
         case _             => false
-      if owner.startsWith("java.time.") then
+      if runtimes(owner) then true
+      else if owner.startsWith("java.time.") then
         (s.name == "now" && !s.signature.paramSigs.contains("java.time.Clock")) ||
         (owner == "java.time.Clock" && (s.name.startsWith("system") || s.name.startsWith("tick")))
       else if s.name == "random" then
@@ -83,6 +92,12 @@ private[reactors] object SafeGaps:
       override def traverseTree(tree: Tree)(owner: Symbol): Unit =
         tree match
           case r: Ref if impure(r) =>
+            if runtimes(r.symbol.maybeOwner.fullName.stripSuffix("$")) then
+              report.errorAndAbort(
+                s"a reaction body may not use a runtime: ${r.show(using Printer.TreeShortCode)}. " +
+                  "Run a program outside the bodies; `Effects.stop` stops this one",
+                r.pos
+              )
             report.errorAndAbort(
               s"a reaction body may not call ${r.show(using Printer.TreeShortCode)}: a run would " +
                 "not be deterministic. Use the view (`v.tag`, `v.physicalNow`), a physical action, " +

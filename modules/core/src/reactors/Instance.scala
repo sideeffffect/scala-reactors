@@ -18,6 +18,7 @@ final case class Path(segments: Vector[String]) derives CanEqual:
   def contains(p: Path): Boolean = p.segments.startsWith(segments)
   override def toString: String = fqn
 
+@caps.assumeSafe
 object Path:
   val main: Path = Path(Vector("main"))
 

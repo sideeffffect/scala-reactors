@@ -54,7 +54,7 @@ object SourceText:
 
   private def sourceImpl[A](a: Expr[A])(using Quotes): Expr[String] =
     import quotes.reflect.*
-    SafeGaps.rejectClocksAndRandomness(a.asTerm)
+    SafeGaps.rejectImpureCalls(a.asTerm)
     // Without braces the first line keeps its column: nested lines keep their relative indent.
     def src(t: Term): Option[String] =
       t.pos.sourceCode.filter(_.trim.nonEmpty).map { c =>
