@@ -19,8 +19,8 @@ generators, loaders) for the step definitions; the other modules have no test mo
 
 | Module | Depends on | Content |
 |---|---|---|
-| `core` | none (test: library, scala3-compiler, `COMPILE_CLASSPATH`; helpers `RandomNetworks`, `Fixtures`, `*Programs`) | the DSL `reactors.cap` ([Capability DSL](capability-dsl.md)), `BodyCheck`, assembly, effect-free engine ([Runtime Implementation](../project/runtime-implementation.md)) |
-| `library` | core | reactors written in the DSL (`reactors.cap.DynamicBank`); a separate module because of compiler issue P3-F13 |
+| `core` | none (test: library, scala3-compiler, `COMPILE_CLASSPATH`; helpers `RandomNetworks`, `Fixtures`, `*Programs`) | the functional DSL and typed builder, assembly, effect-free engine ([Runtime Implementation](../project/runtime-implementation.md)) |
+| `library` | core | reactors of the library on the typed builder (`reactors.DynamicBank`; capture-checked, separation-checked, safe); a separate module because of compiler issue P3-F13 (again since 2026-12-30; examples-common test also depends on it) |
 | `runtime-typelevel` | core, cats-effect, fs2 | engine driver on `IO`, `Running`, `LfMain` |
 | `runtime-zio` | core, zio-blocks-next async/scope/streams; `-experimental` | engine driver on `Async` ([ZIO Blocks](zio-blocks.md)) |
 | `lfsyntax` | none (test helpers: `AstGen`, `ParserUnderTest`, vendored corpus) | LF AST, formatter, `LfParser` trait, keywords |

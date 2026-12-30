@@ -55,6 +55,7 @@ trait Common extends TpolecatModule with ScalafmtModule:
   */
 object core extends Common with ReactorsPublish:
   object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(library)
     // Compile-fail tests (`Compile.scala`) run the compiler on snippets.
     override def mvnDeps =
       super.mvnDeps() ++ Seq(mvn"org.scala-lang::scala3-compiler:${Versions.scala}")
@@ -62,6 +63,13 @@ object core extends Common with ReactorsPublish:
       val cp = runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator)
       super.forkEnv() ++ Map("COMPILE_CLASSPATH" -> cp)
     }
+
+/** Reactors built with the typed builder that belong to the library (`DynamicBank`). After `core`:
+  * the builder used from the compilation run of `Builder.scala` fails (register P3-F13); from
+  * TASTy it compiles.
+  */
+object library extends Common with ReactorsPublish:
+  def moduleDeps = Seq(core)
 
 /** Reactor runtime on cats-effect and fs2: drives the engine with one fiber per enclave. */
 object `runtime-typelevel` extends Common with ReactorsPublish:
@@ -128,7 +136,7 @@ object `lfs-zio` extends LfsModule:
 object `examples-common` extends Common:
   def lfSources = Task.Source(moduleDir / "lf")
   object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(lf)
+    def moduleDeps = super.moduleDeps ++ Seq(lf, library)
 
 /** The programs of `examples-common`, compiled to Scala at build time by one `lfs-*` tool
   * (`gen-scala --tree`, into `Task.dest`) and run on the runtime of the same library family.

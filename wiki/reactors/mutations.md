@@ -166,10 +166,10 @@ Code: `modules/core/src/reactors/Dag.scala` (`Dag`, `DagDelta`),
 
 ## Dynamic bank (spawn per request)
 
-Code: `modules/core/src/reactors/DynamicBank.scala` (`DynamicBank`, `Responder`,
+Code: `modules/library/src/reactors/DynamicBank.scala` (module `library`, typed builder) (`DynamicBank`, `Responder`,
 `DynamicBank.Gather`).
 
-- `DynamicBank[I, O](capacity, make: I => Responder[O])`. Each value on `in` creates
+- `DynamicBank[I, O](capacity, make: I -> Responder[O]^{caps.fresh})` (a pure factory of fresh responders, as `Bank.apply`). Each value on `in` creates
   `make(request)` in a free slot. When all slots are busy, requests wait in FIFO order.
   Responses of one tag leave on `out: Output[Vector[O]]` in slot order. A responder is deleted
   one microstep after it responds, and its slot is reused.

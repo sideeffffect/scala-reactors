@@ -176,7 +176,7 @@ Deviations from the design, with reasons:
   (S2-6). `Reactor.children` is `Vector[Child[?]]` (S2-5); `Bank(n)(make)` takes
   `Int => R^{caps.fresh}` (S2-1).
 - **`DynamicBank` stays on the old API**: the builder used from the same compilation run as
-  `Builder.scala` fails (P3-F13).
+  `Builder.scala` fails (P3-F13). Step 3a: moved to the module `library` on the builder (below).
 - **E7 (`consume` children) skipped**: `consume` needs separation checking (step 3), and the
   children are pure views already; the elaboration check stays. Step 3a result below: not
   possible statically (S3-2).
@@ -240,7 +240,8 @@ Step 3a (kernel capture-checked), 2026-12-30:
   `unsafeAssumePure` at the Java boundaries (timer `Runnable`s, the `PhysicalHandle` given to a
   source), each with a comment.
 - `DynamicBank.scala` stays unchecked: retried, P3-F13 still blocks the builder in the
-  compilation run of `Builder.scala`. It holds no kernel state.
+  compilation run of `Builder.scala`. It holds no kernel state. Later on 2026-12-30: moved to the module `library` on
+  the builder ("Step 3a, `DynamicBank`" below).
 
 Step 3a, separation checking (E5), 2026-12-30:
 
@@ -263,6 +264,13 @@ Step 3a, separation checking (E5), 2026-12-30:
   `Rti` and `FederateLink` fields (lock-guarded objects that a transport calls through a stored
   callback), `Frame.Msg.payload` (a frame owns its bytes). `FederateLink.attach` takes a pure
   delivery function instead of the coordinator.
+
+Step 3a, `DynamicBank` (P3-F13), 2026-12-30: on the typed builder, capture-checked,
+separation-checked and safe, in the new module `library` (after `core`; `core.test` and
+`examples-common.test` depend on it). In `core` it compiles incrementally but fails from a clean
+build (P3-F13: "References {C, E} are not all included in the allowed capture set {}"); an
+explicit builder type does not help. `make` is now `I -> Responder[O]^{caps.fresh}` (pure, fresh results, as `Bank.apply`); `Responder.response` is a `val` (a `def` result is `fresh` and does not match the implementers' `val`). `core` has no
+old-API reactor left.
 
 Step 3a, E7 (`consume` children), 2026-12-30: **not possible statically, run-time check kept.**
 Probes (S3-2 in the [register](../scala/capture-checking-compiler-issues.md)): `consume r: R^`

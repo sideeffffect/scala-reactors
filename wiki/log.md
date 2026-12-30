@@ -1560,3 +1560,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | E7
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the step 2 "E7 skipped" note now points to the step 3a result.
+
+## [2026-12-30] learn | DynamicBank on the typed builder, module `library`
+- In `core`, the builder version compiles incrementally but fails from a clean build (P3-F13); moved to the new module `library` (cc, sep, safe), `make: I -> Responder[O]^{caps.fresh}`. `core` has no old-API reactor left. Updated: [design article](project/functional-capability-layer.md), [register](scala/capture-checking-compiler-issues.md) P3-F13, [project setup](scala/project-setup.md), [mutations](reactors/mutations.md); AGENTS.md module list.
+
+## [2026-12-30] lint | DynamicBank move
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the stale `reactors.cap.DynamicBank` row in project setup was fixed.
