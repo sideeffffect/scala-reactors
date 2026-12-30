@@ -1,7 +1,7 @@
 # Capture-Checking Compiler Issues and Upstream Status
 
-> Sources: first-hand compile probes on Scala 3.10.1, 3.10.2-RC3 and nightlies 2026-11-19 to 2026-12-18 (pinned 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY); read-only search of scala/scala3 issues and PRs, 2026-12-19; step 2 probes in `core` (S2-1–S2-10) and search, 2026-12-30
-> Raw: [Upstream search, phases 1 and 2a](../../raw/scala/2026-12-19-upstream-cc-issue-search.md); [Phase 2b compiler findings F1–F7](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port, P3-F8–P3-F14](../../raw/scala/2026-12-19-phase3-port.md); [Phase 4 features, P4-F1–P4-F2](../../raw/scala/2026-12-19-phase4-features.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2a probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
+> Sources: first-hand compile probes on Scala 3.10.1, 3.10.2-RC3 and nightlies 2026-11-19 to 2026-12-18 (pinned 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY); read-only search of scala/scala3 issues and PRs, 2026-12-19; step 2 probes in `core` (S2-1–S2-10) and search, 2026-12-30; step 6 migration probes (S6-1–S6-7) and search, 2026-12-30
+> Raw: [Upstream search, phases 1 and 2a](../../raw/scala/2026-12-19-upstream-cc-issue-search.md); [Phase 2b compiler findings F1–F7](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port, P3-F8–P3-F14](../../raw/scala/2026-12-19-phase3-port.md); [Phase 4 features, P4-F1–P4-F2](../../raw/scala/2026-12-19-phase4-features.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2a probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md); [Step 6 migration](../../raw/scala/2026-12-30-step6-handwritten-migration.md)
 
 ## Overview
 
@@ -74,15 +74,25 @@ then add the row with the state and the date.
 | S2-10 | A capture-set type parameter (`ReactionBuilder[S, F, C^, E^]`) makes the builder unusable from a file without capture checking: "trait CapSet is marked @experimental" | by design (`CapSet` is experimental) | Code without capture checking keeps the old API (`Reaction(on = Vector(..))(body)`) |
 | S5-1 | A dependent selector `(r: R^) -> PortSet[T]^{r}` as a **member** of `Bank[+R]` (or `Federate[+R]`) fails for `b.ports(_.out)`: the class type argument `R` carries the field's own root, so the result is not `PortSet^{r}`. The same method as an **extension** in the companion compiles | none exact; related [#27566](https://github.com/scala/scala3/issues/27566), [#22613](https://github.com/scala/scala3/issues/22613) (open) | `extension [R <: Reactor](b: Bank[R]) def ports[T](f: (r: R^) -> PortSet[T]^{r})` (`Model.scala`, step 5) |
 | S5-2 | A field of a pure reference is not pure: for `x: R^{}`, `{x.f}` is not a subset of `{}` (a class field `f: P^` keeps its own root) | by design (a member's capture set is its own) | Do not expect `R^{}` to make member paths pure; keep the child in a field and use the path `c.p` |
-| S5-3 | **DSL hole, not a compiler bug:** `c.reactor.p` and `b(i).p` go through our `Untracked` pure views (`reactor: R^{}`), so a body that writes them is not charged: undeclared writes through them compile | ours (`Untracked` is a commented `unsafeAssumePure`) | Generated code uses `val c: C` fields (`c.p` is tracked); bank members stay a run-time check (elaboration) |
+| S5-3 | **DSL hole, not a compiler bug:** `c.reactor.p` and `b(i).p` go through our `Untracked` pure views (`reactor: R^{}`), so a body that writes them is not charged: undeclared writes through them compile | ours (`Untracked` is a commented `unsafeAssumePure`) | Generated code uses `val c: C` fields (`c.p` is tracked). Bank members: a write through a named member (`b.views.map(m => m.in := v)`) is tracked (S6-2); `b(i).p` stays a run-time check (elaboration) |
 | S5-4 | Safe mode rejects `java.lang.AssertionError` (Java, not compiled in safe mode) but accepts `RuntimeException`, `IllegalStateException` and `assert`; `@caps.assumeSafe` cannot be written in a safe-mode file, and `reactors.Federation` needed it to be usable from one | by design (safe mode) | LF bodies throw `IllegalStateException`; `@caps.assumeSafe` on `Federation` (`Federation.scala`) |
 | S5-5 | A `Mutation.create(name, fresh)` result used in a `for` over `Mutation` leaks the fresh capability ("`fresh` outlives its scope"), like S2-9 | none exact; related S2-9 | `create` returns a pure handle `Mutation[R^{}]` (`Mutation.scala`) |
+| S6-1 | `members` of a field of type `Bank[R]` has the field's root in `R`: `test.members.map(_.in := 1)` fails "Required: (Cell^{any})^{} => Effects" | none exact; related S5-1 | Extension `Bank.views: Vector[R^{}]` (`Model.scala`, step 6) |
+| S6-2 | What is tracked on a pure view: a selection on a named value (lambda parameter, local `val`) is a path (`m.in` is charged); a selection on a call or field result (`test(0).in`, `test.views(0).in`, `c.reactor.in`) is not | by design (only paths are tracked) | Declare a bank port held in a field (`val testIn: BankPorts[Int] = test.ports(_.in)`) and write `testIn.channels`; feature 011's compile-fail scenario uses the tracked form |
+| S6-3 | `foldLeft((s, Effects.none))` and `collect { ... => out := v }` fix their type argument without the capture set (`Effects`, pure); the lambda's `Effects^{out}` then fails | none exact; related [#22808](https://github.com/scala/scala3/issues/22808) (closed) | Explicit type arguments: `foldLeft[(S, Effects^{out, log})]`, `collect[Effects^{out}]`, `Effects.all[{out}]` |
+| S6-4 | `(if c then a else b).reset.effect` has the effect `{a, b}`, not `{a.reset, b.reset}`: the `if` is not a path | by design | `.reset.effect` in each branch |
+| S6-5 | A `Child.One[R]` or `Federate[R]` returned by a lambda gets a fresh root in `R` | none exact; related S2-1, S2-9 | Ascribe `Child[?]` / `Federate[?]` in the lambda |
+| S6-6 | A fold over the builder (`foldLeft(Reaction[S].effects(out))((b, x) => b.on(x))`): the lambda parameter gets a fresh root | none exact; related S2-9 | `type B = ReactionBuilder[S, S, {out}, {out}]`; `(b: B, x) => b.on(x): B` |
+| S6-7 | A private helper method of a reactor (`send`, `say`) used in a body is charged `this` | by design (= A1/A6) | Companion function that takes the elements as capability parameters: `def send(out: MultiPort[M]^, ...): Effects^{out}` |
 
 ## Tooling
 
 | What | Upstream | Workaround |
 |------|----------|------------|
 | Zinc misses inline-macro call sites; false enum `Array[...]^{any}` errors after an edit | [sbt/zinc#1478](https://github.com/sbt/zinc/issues/1478) (open), [sbt/zinc#1574](https://github.com/sbt/zinc/issues/1574) (closed); enum errors: none found | `./mill clean` before a full check |
+| After an edit, "class assumeSafe is marked @experimental" with no position (incremental only) | none found (2026-12-30) | `./mill clean <module>` |
+| `-Wunused:imports` reports a renamed import of an `export` forwarder (`import FedPrograms.{Pipeline as FedPipeline}`) as unused although it is used | none exact found (2026-12-30) | Import from the object that defines the member |
+| scalafmt sometimes writes `X^{}` as `X ^ {}` | not searched (both forms parse) | None needed |
 
 ## Recheck on each nightly bump
 

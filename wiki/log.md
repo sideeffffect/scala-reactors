@@ -1508,3 +1508,13 @@
 
 ## [2026-12-30] lint | step 5
 - `python3 scripts/wiki-lint.py`. Heuristic: `lf-tools.md` still described `Body.Pure` and `.withTardy`; fixed. Docs 027/028 said `throw AssertionError`; fixed. Doc 012 still shows `sink.reactor.in` in a hand-written example (agent H's scope, left as is).
+
+## [2026-12-30] ingest | step 6 compiler notes
+- [Step 6 migration](../raw/scala/2026-12-30-step6-handwritten-migration.md) (raw): probes S6-1–S6-8 and the upstream search log.
+
+## [2026-12-30] learn | hand-written reactors on the typed builder (step 6)
+- All hand-written reactors (features steps, core tests, literature-zio, bench, examples-common test) are capture-checked and in safe mode; only `DynamicBank` stays (P3-F13). Literature drivers in `XMain.scala`. Bank parents migrate with `Bank.ports` plus the new `Bank.views` (S6-1); a written bank port is a `BankPorts` field. Compile-fail scenarios for 002, 010, 012, 014, 011 (011: only a write through a named member is static, S6-2; deviation in doc and spec 011). Footprints for `StateReset`, `RandomSource`, `HeartbeatBully.Node`. Recorded in [Functional DSL with a Capability Layer](project/functional-capability-layer.md) "Step 6", register rows S6-1–S6-7 and three tooling rows in [Capture-Checking Compiler Issues](scala/capture-checking-compiler-issues.md), [Literature Examples](project/literature-examples.md). `gh search issues` found no exact upstream issue (document only).
+
+## [2026-12-30] lint | step 6
+- `python3 scripts/wiki-lint.py`. Heuristic: the step 2c list of old-API files was outdated (now marked "until step 6"); S5-3 workaround updated for `Bank.views`; doc 012 `sink.reactor.in` fixed (9d32500).
+
