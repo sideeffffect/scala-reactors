@@ -1617,3 +1617,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | Capability review
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the E2 hole list in the design article is marked out of date and points to "Review"; `.state[F]` in the footprint article takes a type constructor; the register rows of closed holes say so.
+
+## [2026-12-30] learn | JMH after the capability review
+- [Capability Layer Benchmarks](scheduling/capability-layer-benchmarks.md), raw [before and after](../raw/scala/2026-12-30-capability-review-jmh.md): `fan`, `quad`, `quadW4` within error; `chain` too noisy to decide.
+
+## [2026-12-30] lint | JMH after the capability review
+- `python3 scripts/wiki-lint.py` 0 errors.

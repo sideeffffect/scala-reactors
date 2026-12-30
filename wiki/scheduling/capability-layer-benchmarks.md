@@ -1,7 +1,7 @@
 # Capability Layer Benchmarks (PR #8 vs main)
 
 > Sources: first-hand JMH runs, origin/main bb44d1c vs PR #8 head 84e7530, 2026-12-30
-> Raw: [JMH: capability layer vs main](../../raw/scala/2026-12-30-capability-layer-jmh-vs-main.md)
+> Raw: [JMH: capability layer vs main](../../raw/scala/2026-12-30-capability-layer-jmh-vs-main.md); [JMH: review, before and after](../../raw/scala/2026-12-30-capability-review-jmh.md)
 
 ## Overview
 
@@ -33,6 +33,14 @@ footprint-parallel engine). Owner rule: report only, no gate. Result:
 
 Only `fan` and `fanW4` are clearly outside the error bars against main. The Typelevel and
 `BodyBench` tables are in the raw file.
+
+## After the review (2026-12-30)
+
+The review of PR 8 removed `Rec.stray` and added the focused record and the closed-view check. Old
+and new on the same nightly, zio only: `fan` 53.4 ± 1.6 to 54.8 ± 2.9 ms, `quad` 14.4 ± 0.3 to
+15.4 ± 1.3, `quadW4` 4.8 ± 0.6 to 5.1 ± 0.8. All are within the error bars. `chain` is
+inconclusive: three runs gave old 69, 74, 73 and new 86, 67, 83, with errors up to ±21 ms.
+Typelevel was not measured.
 
 ## Caveats
 
