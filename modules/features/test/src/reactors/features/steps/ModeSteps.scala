@@ -74,47 +74,6 @@ object ModeSteps:
       }
       .headOption
 
-/* `ModeSwitched` and `ModeToggled` stay on the old API, without capture checking: they hold
- * generated networks ([[RandomNetworks]], not capture-checked). The other reactors are in
- * `ModeReactors.scala`. */
-
-/** Two copies of a network in modes `a` (initial) and `b`; a reset transition at `switch`. */
-final class ModeSwitched(spec: NetSpec, switch: Duration) extends Stateless:
-  val a = Mode[Rec](initial = true)
-  val b = Mode[Rec]()
-  val x = Child(RNet(spec), mode = Some(a))
-  val y = Child(RNet(spec), mode = Some(b))
-  val go = Timer(switch, mode = Some(a))
-  override def modes = Vector(a, b)
-  override def children = Vector(x, y)
-  override def timers = Vector(go)
-  override def reactions = Vector(
-    Reaction[S](on = Vector(go), effects = Vector(b.reset), mode = Some(a)) { (s, _) =>
-      (s, b.reset.effect)
-    }
-  )
-
-/** Copies of a network in modes `a` (initial) and `b`: reset to `b` at `s1`, history back at `s2`.
-  */
-final class ModeToggled(spec: NetSpec, s1: Duration, s2: Duration) extends Stateless:
-  val a = Mode[Rec](initial = true)
-  val b = Mode[Rec]()
-  val x = Child(RNet(spec), mode = Some(a))
-  val y = Child(RNet(spec), mode = Some(b))
-  val go = Timer(s1, mode = Some(a))
-  val back = Timer(s2 - s1, mode = Some(b))
-  override def modes = Vector(a, b)
-  override def children = Vector(x, y)
-  override def timers = Vector(go, back)
-  override def reactions = Vector(
-    Reaction[S](on = Vector(go), effects = Vector(b.reset), mode = Some(a)) { (s, _) =>
-      (s, b.reset.effect)
-    },
-    Reaction[S](on = Vector(back), effects = Vector(a.history), mode = Some(b)) { (s, _) =>
-      (s, a.history.effect)
-    }
-  )
-
 /** Steps of `features/010-modes`. */
 trait ModeSteps extends World:
   import ModeSteps.*

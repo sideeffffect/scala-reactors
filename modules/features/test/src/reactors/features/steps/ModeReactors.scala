@@ -188,3 +188,35 @@ final class ModeNestedTop(historyReentry: Boolean) extends Stateless:
   override def reactions = cmds.zip(cmdList.map(_._2)).map { (t, c) =>
     Reaction[S].on(t).effects(outerR.cmd)((s, _) => (s, outerR.cmd := c))
   }
+
+/** Two copies of a network in modes `a` (initial) and `b`; a reset transition at `switch`. */
+final class ModeSwitched(spec: RandomReactors.NetSpec, switch: Duration) extends Stateless:
+  val a: Mode[Rec] = Mode[Rec](initial = true)
+  val b: Mode[Rec] = Mode[Rec]()
+  val x: Child.One[RandomReactors.RNet] = Child(RandomReactors.RNet(spec), mode = Some(a))
+  val y: Child.One[RandomReactors.RNet] = Child(RandomReactors.RNet(spec), mode = Some(b))
+  val go: Timer = Timer(switch, mode = Some(a))
+  override def modes = Vector(a, b)
+  override def children = Vector(x, y)
+  override def timers = Vector(go)
+  override def reactions = Vector(
+    Reaction[S].on(go).effects(b.reset).inMode(a)((s, _) => (s, b.reset.effect))
+  )
+
+/** Copies of a network in modes `a` (initial) and `b`: reset to `b` at `s1`, history back at `s2`.
+  */
+final class ModeToggled(spec: RandomReactors.NetSpec, s1: Duration, s2: Duration)
+    extends Stateless:
+  val a: Mode[Rec] = Mode[Rec](initial = true)
+  val b: Mode[Rec] = Mode[Rec]()
+  val x: Child.One[RandomReactors.RNet] = Child(RandomReactors.RNet(spec), mode = Some(a))
+  val y: Child.One[RandomReactors.RNet] = Child(RandomReactors.RNet(spec), mode = Some(b))
+  val go: Timer = Timer(s1, mode = Some(a))
+  val back: Timer = Timer(s2 - s1, mode = Some(b))
+  override def modes = Vector(a, b)
+  override def children = Vector(x, y)
+  override def timers = Vector(go, back)
+  override def reactions = Vector(
+    Reaction[S].on(go).effects(b.reset).inMode(a)((s, _) => (s, b.reset.effect)),
+    Reaction[S].on(back).effects(a.history).inMode(b)((s, _) => (s, a.history.effect))
+  )
