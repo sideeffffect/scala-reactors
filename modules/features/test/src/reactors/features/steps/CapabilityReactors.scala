@@ -72,22 +72,26 @@ object CapabilityReactors:
       Reaction[S].on(startup).effects(out)((s, v) => (s, out := v.tag.microstep.toInt))
     )
 
+  /** A port type that hides a lazy list in a private field: the check of port types does not see it. */
+  final class HiddenList(xs: LazyList[Int]):
+    def head: Int = xs.head
+
   /** Sends a lazy list over its view; `forced`: computes it in the body. A `LazyList` hides what it
     * captures (scala/scala3#27947), so both compile.
     */
   final class LazySource(forced: Boolean) extends Stateless:
-    val out: Output[LazyList[Int]] = Output[LazyList[Int]]
+    val out: Output[HiddenList] = Output[HiddenList]
     override def outputs = Vector(out)
     override def reactions = Vector(
       Reaction[S].on(startup).effects(out) { (s, v) =>
         val xs = LazyList(5).map(_ + v.tag.microstep.toInt)
-        (s, out := (if forced then xs.force else xs))
+        (s, out := HiddenList(if forced then xs.force else xs))
       }
     )
 
   /** Forwards the first element of the list. */
   final class Head extends Stateless:
-    val in: Input[LazyList[Int]] = Input[LazyList[Int]]
+    val in: Input[HiddenList] = Input[HiddenList]
     val out: Output[Int] = Output[Int]
     override def inputs = Vector(in)
     override def outputs = Vector(out)

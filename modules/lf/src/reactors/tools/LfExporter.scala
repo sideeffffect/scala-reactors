@@ -37,7 +37,7 @@ object LfExporter:
         s match
           case intRe()          => ast.Expr.Lit(ast.Literal.Int(BigInt(s)))
           case "true" | "false" => ast.Expr.Lit(ast.Literal.Bool(s))
-          case timeRe(v, u) if Duration.of(1, u).isDefined =>
+          case timeRe(v: String, u: String) if Duration.of(1, u).isDefined =>
             ast.Expr.TimeExpr(ast.Time.Interval(v.toLong, u))
           case "forever"                                => ast.Expr.TimeExpr(ast.Time.Forever)
           case "never"                                  => ast.Expr.TimeExpr(ast.Time.Never)

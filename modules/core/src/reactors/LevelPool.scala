@@ -48,7 +48,7 @@ private[reactors] final class LevelPool(workers: Int, spinNs: Long = LevelPool.S
   /** The level that helpers may join; null between levels. Helpers that finished a level spin on it
     * for `spinNs` before they park. Written by the calling thread only (update methods).
     */
-  @volatile private var current: Job = null
+  @volatile private var current: Job | Null = null
 
   /** Helpers woken for the current level. Calling thread only. */
   private var woken = 0
@@ -150,10 +150,11 @@ private[reactors] final class LevelPool(workers: Int, spinNs: Long = LevelPool.S
         c = current
       spinning.decrementAndGet()
       c = current
-      if (c ne null) && (c ne seen) then
-        c.work()
-        seen = c
-      else go = false
+      c match
+        case job: Job if job ne seen =>
+          job.work()
+          seen = job
+        case _ => go = false
 
 private[reactors] object LevelPool:
 

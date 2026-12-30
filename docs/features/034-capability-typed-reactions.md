@@ -104,13 +104,18 @@ Safe mode also accepts a `LazyList`, which hides what it captures
 when the body returns, so a lazy list that reads the view later fails the run. Use `.force`, or a
 strict collection.
 
-**Not checked at all** are these gaps of safe mode in the standard library. They compile in a body,
-and then a run is not deterministic. Do not use them:
+Two more gaps of safe mode in the standard library would make a run nondeterministic. The macros of
+the DSL close them at compile time:
 
-- `scala.util.Random` and `java.time.Instant.now()`
-  ([scala/scala3#27877](https://github.com/scala/scala3/issues/27877)). `System.nanoTime` is
-  rejected. Use an action or a physical `Source`.
-- A change of a mutable collection from a message (`ArrayBuffer`). A write to an `Array` is rejected.
+- **Clocks and randomness** ([scala/scala3#27877](https://github.com/scala/scala3/issues/27877)): a
+  body that calls `java.time.Instant.now()`, a system `Clock`, `math.random()` or `scala.util.Random`
+  without a seed does not compile. Use the view (`v.tag`, `v.physicalNow`) or a physical action.
+- **Mutable and lazy values**: a port, an action or a state field of the type `ArrayBuffer`,
+  `LazyList`, `Iterator` and so on does not compile. The check looks into type arguments, case
+  classes and enum cases.
+
+What these two checks do **not** see: a clock call in a helper that the body calls, a mutable value
+behind a type parameter, a trait or a private field, and bodies of generated LF code.
 
 ```mermaid
 sequenceDiagram
@@ -150,7 +155,11 @@ is a property of the implementation's types. A program cannot observe it, so it 
   closure over it.
 - **ClosedViewFailsAtRunTime**: a read of the view after its body (through a `LazyList`) fails the
   run.
-- **StateIsPure**: a state field that can hold a capability does not compile.
+- **MessagesAreImmutable**: a port or an action of a mutable or lazy type does not compile.
+- **StateIsPure**: a state field that can hold a capability, or that is mutable or lazy, does not
+  compile.
+- **BodyReadsNoClockOrRandomness**: a direct call of a clock or of an unseeded random source in a
+  body does not compile.
 - **ReactorCodeIsSafe**: an unsafe operation in safe mode does not compile; outside safe mode it
   does.
 - **UndeclaredWriteFailsAtRunTime**: a write through an untracked path compiles; the engine
@@ -164,6 +173,10 @@ is a property of the implementation's types. A program cannot observe it, so it 
   declared ports (reactor-c `self->`, typed contexts in reactor-cpp and reactor-rs), so an
   undeclared port does not compile in C, C++ or Rust. Here Scala 3 capture checking checks the
   same rule on a pure function. Safe mode has no LF counterpart (LF bodies are target code).
+- **Port types are restricted.** LF accepts any target type; reactor-c copies the value of a
+  `mutable` input on a write. Here a port cannot carry a mutable or lazy type, so no copy is needed.
+- **Bodies cannot read a clock or random numbers directly.** LF bodies can. Here such a body does not
+  compile, because determinism is the purpose of the model. Bodies of generated LF code can.
 - **Some writes are checked at run time**, as listed above; LF has no such holes in its
   generated code, but LF also has no data-built reactions.
 - **One reactor object at two places** cannot happen in LF (an instantiation creates the

@@ -69,7 +69,7 @@ trait Platform:
 /** How a reaction body spends physical time: what [[View.physicalNow]] (LF `lf_time_physical`)
   * reads, and how long the driver waits after a body.
   */
-enum BodyTime:
+enum BodyTime derives CanEqual:
   /** The system clock: the run time of the body counts. */
   case Real
 
@@ -909,7 +909,7 @@ object Engine:
       Vector.tabulate(a.enclaveCount)(out(_))
 
   /** Mode-entry kinds. */
-  private enum Entry:
+  private enum Entry derives CanEqual:
     case Reset, History, Initial
 
   private enum Key:

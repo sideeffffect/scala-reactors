@@ -1,5 +1,7 @@
 package reactors.lf.zio
 
+import language.experimental.captureChecking
+
 import reactors.lf.{LfParser, ParseError, Pos}
 import scala.annotation.tailrec
 import scala.collection.mutable.ListBuffer

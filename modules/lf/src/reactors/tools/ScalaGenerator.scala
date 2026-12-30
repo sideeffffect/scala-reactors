@@ -34,8 +34,8 @@ object ScalaGenerator:
         lines.zip(depths).flatMap { (l, d) =>
           definition
             .findFirstMatchIn(l)
-            .filter(mm => d == 0 && mm.group(1).length == base)
-            .map(_.group(2))
+            .filter(mm => d == 0 && mm.group(1).nn.length == base)
+            .map(_.group(2).nn)
         }
       }
       .distinct
@@ -1409,47 +1409,47 @@ object ScalaGenerator:
       */
     private def footprint(code: String, fields: List[(String, String)]): Option[String] =
       val head = raw"^\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s*=>".r
-      head.findPrefixMatchOf(code).filter(_.group(1) != "_").flatMap { m =>
-        val p = m.group(1)
-        val rest = code.substring(m.end)
-        // A use of `p` (not a member `x.p`, not an interpolator `p"..."`), with the member after it.
-        val use = (raw"(?<![A-Za-z0-9_$$.])" + java.util.regex.Pattern.quote(p) +
-          raw"""(?![A-Za-z0-9_$$"])(\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?""").r
-        val reads = fields.map(_._1).toSet
-        val writes = fields.map((f, _) => withName(f) -> f).toMap
-        // `(s, ...)`: the unchanged state in a result, not the arguments of a call `f(s, ...)`.
-        val opensTuple = raw"(^|[^A-Za-z0-9_$$\])\s]|\b(then|else|yield)|=>|\n)\s*\(\s*$$".r
-        def unchanged(x: scala.util.matching.Regex.Match): Boolean =
-          rest.substring(x.end).trim.startsWith(",") &&
-            opensTuple.findFirstIn(rest.substring(0, x.start)).isDefined
-        val uses =
-          use.findAllMatchIn(rest).filterNot(x => x.group(1) == null && unchanged(x)).toList
-        val found = uses.map(x => Option(x.group(2))).map {
-          case Some(n) if reads(n)           => Some(Left(n))
-          case Some(n) if writes.contains(n) => Some(Right(writes(n)))
-          case _                             => None
-        }
-        // `s.withX(..).withY(..)` writes `y` too: any `.withY(` in the body counts.
-        val chained = writes.collect {
-          case (w, f)
-              if (raw"\.\s*" + java.util.regex.Pattern
-                .quote(w) + raw"\s*\(").r.findFirstIn(rest).isDefined =>
-            f
-        }.toSet
-        Option
-          .when(found.forall(_.isDefined)) {
-            val rs = found.flatten.collect { case Left(n) => n }.toSet
-            val ws = found.flatten.collect { case Right(n) => n }.toSet ++ chained
-            (rs, ws)
+      head.findPrefixMatchOf(code).map(m => m -> m.group(1).nn).filter(_._2 != "_").flatMap {
+        (m, p) =>
+          val rest = code.substring(m.end)
+          // A use of `p` (not a member `x.p`, not an interpolator `p"..."`), with the member after it.
+          val use = (raw"(?<![A-Za-z0-9_$$.])" + java.util.regex.Pattern.quote(p) +
+            raw"""(?![A-Za-z0-9_$$"])(\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?""").r
+          val reads = fields.map(_._1).toSet
+          val writes = fields.map((f, _) => withName(f) -> f).toMap
+          // `(s, ...)`: the unchanged state in a result, not the arguments of a call `f(s, ...)`.
+          val opensTuple = raw"(^|[^A-Za-z0-9_$$\])\s]|\b(then|else|yield)|=>|\n)\s*\(\s*$$".r
+          def unchanged(x: scala.util.matching.Regex.Match): Boolean =
+            rest.substring(x.end).trim.startsWith(",") &&
+              opensTuple.findFirstIn(rest.substring(0, x.start)).isDefined
+          val uses =
+            use.findAllMatchIn(rest).filterNot(x => (x.group(1) eq null) && unchanged(x)).toList
+          val found = uses.map(x => Option(x.group(2))).map {
+            case Some(n) if reads(n)           => Some(Left(n))
+            case Some(n) if writes.contains(n) => Some(Right(writes(n)))
+            case _                             => None
           }
-          .filter((rs, ws) => rs.nonEmpty || ws.nonEmpty)
-          .map { (rs, ws) =>
-            val parts = fields.flatMap { (f, t) =>
-              Option.when(rs(f))(s"val ${ident(f)}: $t").toList ++
-                Option.when(ws(f))(s"def ${withName(f)}(v: $t): S")
+          // `s.withX(..).withY(..)` writes `y` too: any `.withY(` in the body counts.
+          val chained = writes.collect {
+            case (w, f)
+                if (raw"\.\s*" + java.util.regex.Pattern
+                  .quote(w) + raw"\s*\(").r.findFirstIn(rest).isDefined =>
+              f
+          }.toSet
+          Option
+            .when(found.forall(_.isDefined)) {
+              val rs = found.flatten.collect { case Left(n) => n }.toSet
+              val ws = found.flatten.collect { case Right(n) => n }.toSet ++ chained
+              (rs, ws)
             }
-            parts.mkString("[S] =>> reactors.Rec { ", "; ", " }")
-          }
+            .filter((rs, ws) => rs.nonEmpty || ws.nonEmpty)
+            .map { (rs, ws) =>
+              val parts = fields.flatMap { (f, t) =>
+                Option.when(rs(f))(s"val ${ident(f)}: $t").toList ++
+                  Option.when(ws(f))(s"def ${withName(f)}(v: $t): S")
+              }
+              parts.mkString("[S] =>> reactors.Rec { ", "; ", " }")
+            }
       }
 
     private def actions(ms: List[ast.Member]): List[ast.Action] = ms.flatMap {

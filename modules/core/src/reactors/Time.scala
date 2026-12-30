@@ -8,6 +8,8 @@ import language.experimental.safe // safe code may use its top-level definitions
 opaque type Duration = Long
 
 object Duration:
+  given CanEqual[Duration, Duration] = CanEqual.derived
+
   val Zero: Duration = 0L
 
   /** LF `forever`. */
@@ -129,7 +131,7 @@ extension (n: Int)
   def weeks: Duration = Duration.nanos(n * 604800000000000L)
 
 /** A superdense tag: absolute time in ns plus microstep. Ordered lexicographically. */
-final case class Tag(time: Long, microstep: Long):
+final case class Tag(time: Long, microstep: Long) derives CanEqual:
 
   /** reactor-c `lf_delay_tag`: delay 0 gives the next microstep; d > 0 gives (t + d, 0). Saturates:
     * `never` stays `never`; `forever` or an overflow gives `forever`.

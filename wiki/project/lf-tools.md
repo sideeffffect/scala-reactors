@@ -26,6 +26,8 @@ files in the LF test corpus (all targets), with round trip and idempotence.
     choice/commit), `Grammar.scala` (one method per cats-parse rule), ~840 lines. Failure via
     `scala.util.boundary`; each helper that can fail takes its own `(using Fail)`, or it captures
     the label of the enclosing method and a soft failure jumps to the wrong place.
+    It is capture-checked: the builder functions of the productions are pure (`->`), so no
+    failure label (`boundary.Label`) escapes its production. `lfsyntax` is in safe mode.
   - Equality (since 2026-12-06, feature 020-lf-parser): each family's parser must give the
     **reference results** `features/020-lf-parser/reference-results.tsv`: hash of the text →
     one column per family (`typelevel`, `zio`), each `reject` or `accept:` + hash of AST, every

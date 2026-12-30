@@ -47,7 +47,7 @@ final class Rec private[reactors] (
   def toMap: Map[String, Any] = focus.fold(fields)(fp => fields.filter((n, _) => fp.sees(n)))
 
   override def equals(o: Any): Boolean = o match
-    case r: Rec => r.toMap == toMap
+    case r: Rec => r.toMap.equals(toMap)
     case _      => false
   override def hashCode: Int = toMap.hashCode
   override def toString: String =
@@ -92,6 +92,8 @@ private object RecMacro:
     import quotes.reflect.*
     if name.valueOrAbort != "of" then
       report.errorAndAbort(s"Rec has no member ${name.valueOrAbort}; use Rec.of[S](field = value)")
+    given CanEqual[Symbol, Symbol] = CanEqual.derived
+    given CanEqual[TypeRepr, TypeRepr] = CanEqual.derived
     val rec = TypeRepr.of[Rec].typeSymbol
     def fail(t: TypeRepr): Nothing =
       report.errorAndAbort(s"Rec.of: cannot read the fields of ${t.show}")
@@ -151,6 +153,12 @@ private object RecMacro:
           s"Rec.of: the state field $n: ${t.show} can hold a capability; make its type pure " +
             "(`C^{}` for a reactor or an element, `A -> B` for a function)"
         )
+      SafeGaps.changing(t).foreach { part =>
+        report.errorAndAbort(
+          s"Rec.of: the state field $n cannot hold $part: a mutable or lazy value can change " +
+            "outside the reaction. Use an immutable, strict type"
+        )
+      }
     }
     def strip(t: Term): Term = t match
       case Inlined(_, Nil, e) => strip(e)

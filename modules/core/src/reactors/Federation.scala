@@ -7,7 +7,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets.UTF_8
 
 /** Network address of a federate or of the RTI. Port 0 lets the transport choose. */
-final case class Host(address: String, port: Int = Host.DefaultPort):
+final case class Host(address: String, port: Int = Host.DefaultPort) derives CanEqual:
   override def toString: String = s"$address:$port"
 
 @caps.assumeSafe
@@ -24,7 +24,7 @@ object Host:
 object Coordination
 
 @caps.assumeSafe
-enum Coordination:
+enum Coordination derives CanEqual:
   /** Federates talk directly; `maxwait` and `absent_after` bound the waits (PTIDES style). */
   case Decentralized
 
@@ -64,7 +64,7 @@ object Codec:
 object OnUnhandledFault
 
 @caps.assumeSafe
-enum OnUnhandledFault:
+enum OnUnhandledFault derives CanEqual:
   /** The whole federation stops at one tag (stop consensus; feature 019, this project's default).
     */
   case StopFederation

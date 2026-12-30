@@ -35,6 +35,8 @@ object Footprint:
 
   private def ofImpl[F: Type, S: Type](using Quotes): Expr[Footprint] =
     import quotes.reflect.*
+    given CanEqual[Symbol, Symbol] = CanEqual.derived
+    given CanEqual[TypeRepr, TypeRepr] = CanEqual.derived
     val rec = TypeRepr.of[Rec].typeSymbol
     def walk(t: TypeRepr): (Set[String], Set[String]) = t match
       case Refinement(parent, n, info) =>

@@ -9,7 +9,7 @@ import reactors.*
  * Khamespanah, "Verification of Cyberphysical Systems", Mathematics 8(7), 2020. */
 
 /** Operator commands: go (lock the door, then move) or stop (stop, then unlock the door). */
-enum Command:
+enum Command derives CanEqual:
   case Go, Stop
 
 // The simplest controller: one command sets both outputs at the same tag.

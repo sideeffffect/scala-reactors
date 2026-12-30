@@ -154,11 +154,11 @@ Making an existing library usable from safe code (3.10.1; [E26–E31](../../raw/
 
 | Feature | Flag / import | Status 2026-12 | Use for invariants |
 |---------|---------------|----------------|--------------------|
-| Multiversal equality | `-language:strictEquality`, `derives CanEqual` | stable | no `Duration == Int`, no `Tag == Option[Tag]` |
+| Multiversal equality | `-language:strictEquality`, `derives CanEqual` | stable | no `Duration == Int`, no `Tag == Option[Tag]`; on for hand-written main code (`Common.strict`) |
 | Value-discard lint | `-Wvalue-discard` | stable | a discarded pure value (`Effects`) |
 | Non-unit statement lint | `-Wnonunit-statement` | stable | a discarded value in the middle of a block |
 | Safe initialization | `-Wsafe-init` | experimental check, stable flag | read of a `val` before it is initialized |
-| Explicit nulls | `-Yexplicit-nulls` | experimental | `T` excludes `null` |
+| Explicit nulls | `-Yexplicit-nulls` | experimental | `T` excludes `null`; on for hand-written main code since 2026-12-30 (10 errors: one `null` field, regex groups) |
 | Safer exceptions | `language.experimental.saferExceptions` (`CanThrow`) | experimental | checked exceptions as capabilities; used here (`.throws[X]`, E48) |
 | Erased definitions | `language.experimental.erasedDefinitions`, `compiletime.Erased` | experimental | zero-cost evidence parameters |
 | `into` | modifier | stable since 3.9.0 | allowed implicit conversions at a parameter |

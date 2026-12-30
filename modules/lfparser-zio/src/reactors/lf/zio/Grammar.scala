@@ -1,5 +1,7 @@
 package reactors.lf.zio
 
+import language.experimental.captureChecking
+
 import reactors.lf.*
 import scala.annotation.tailrec
 import scala.util.boundary.break
@@ -8,9 +10,9 @@ import scala.util.boundary.break
   * with the same choices, commits and positions. See [[Cursor]] for the failure protocol.
   */
 private[zio] final class Grammar(text: String) extends Cursor(text):
-  private type K[A] = (List[Comment], Pos) => A
+  private type K[A] = (List[Comment], Pos) -> A
   private type MemberK = K[Member]
-  private type AttrMemberK = List[Attribute] => MemberK
+  private type AttrMemberK = List[Attribute] -> MemberK
 
   // ------------------------------------------------------------ tokens
 

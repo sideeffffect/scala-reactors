@@ -1623,3 +1623,13 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | JMH after the capability review
 - `python3 scripts/wiki-lint.py` 0 errors.
+
+## [2026-12-30] ingest | Recheck of workarounds, unused Scala 3 features
+- [Recheck on nightly 20261230](../raw/scala/2026-12-30-nightly-recheck-and-missed-features.md) (raw): old against new nightly per register row, what safe mode accepts, flags, tool modules.
+
+## [2026-12-30] learn | Only S9-1 is fixed; gaps S9-2 to S9-4 closed by macros
+- New `SafeGaps.scala`: mutable or lazy port, action and state types, and clock or random calls in a body, do not compile. Restored `strictEquality` (lost in a merge), new `-Yexplicit-nulls`. `lfsyntax` in safe mode, `lfparser-zio` capture-checked.
+- Updated: [register](scala/capture-checking-compiler-issues.md), [design article](project/functional-capability-layer.md), [safe mode](scala/safe-mode-and-capture-checking.md), [Safe Scala](project/safe-scala-for-reactors.md), [project setup](scala/project-setup.md), [LF tools](project/lf-tools.md). Feature 034.
+
+## [2026-12-30] lint | Recheck and unused features
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the "no check exists" statement in the design article is replaced; the register rows S9-2 to S9-4 agree with feature 034.

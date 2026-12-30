@@ -11,7 +11,7 @@ import scala.reflect.ClassTag
 object FaultKind
 
 @caps.assumeSafe
-enum FaultKind:
+enum FaultKind derives CanEqual:
   case Crashed, DeadlineMissed, WatchdogExpired, Tardy, TooManyRestarts, Escalated
 
 /** An exception as plain data. `text` is its `toString`; `types` are its class name and the names
@@ -30,7 +30,7 @@ object Thrown:
   def of(e: Throwable): Thrown =
     val chain = Iterator
       .iterate[Class[?]](e.getClass)(_.getSuperclass)
-      .takeWhile(c => c != null && c != classOf[Object])
+      .takeWhile(c => (c ne null) && (c ne classOf[Object]))
       .map(_.getName)
       .toVector
     Thrown(e.toString, chain)
@@ -44,7 +44,7 @@ object Thrown:
 object Fault
 
 @caps.assumeSafe
-enum Fault:
+enum Fault derives CanEqual:
   def reactor: String
 
   /** A reaction body, deadline handler or watchdog handler threw `error`. */
@@ -93,7 +93,7 @@ object Directive:
   def switch(t: ModeTransition^): Directive = Switch(Untracked(t))
 
 @caps.assumeSafe
-enum Directive:
+enum Directive derives CanEqual:
   /** Keep the child and its state; only the failed reaction's effects are lost. */
   case Resume
 
@@ -119,7 +119,7 @@ enum Directive:
 object RestartScope
 
 @caps.assumeSafe
-enum RestartScope:
+enum RestartScope derives CanEqual:
   /** Only the child that failed. */
   case OneForOne
 

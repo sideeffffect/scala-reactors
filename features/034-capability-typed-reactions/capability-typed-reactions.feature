@@ -76,10 +76,29 @@ Feature: Capability-typed reactions
 
   @obligation:rule-failure.ClosedViewFailsAtRunTime.1
   Scenario: rule ClosedViewFailsAtRunTime — a lazy list that reads the view after the body fails the run
-    # It compiles: safe mode accepts `LazyList`, which hides what it captures (scala/scala3#27947).
+    # It compiles: safe mode accepts `LazyList`, which hides what it captures (scala/scala3#27947),
+    # and the class of the port type hides the `LazyList` (see MessagesAreImmutable).
     Given a reactor that sends a lazy list over its view, computed by the receiver
     When the program runs in fast mode with timeout 0 ms
     Then the run fails with an error that mentions "main.src.reaction_1 reads its view after its body"
+
+  @obligation:rule-success.MessagesAreImmutable
+  Scenario: rule MessagesAreImmutable — a port of an immutable type compiles
+    Given a reactor with a port that carries "an immutable, recursive case class"
+    Then the program compiles
+
+  @obligation:rule-failure.MessagesAreImmutable.1
+  Scenario Outline: rule MessagesAreImmutable — a port of a mutable or lazy type does not compile
+    Given a reactor with a port that carries "<type>"
+    Then the program does not compile, with an error that contains "<error>"
+
+    Examples:
+      | type                                | error                             |
+      | a mutable buffer                    | cannot carry ArrayBuffer[Int]     |
+      | a lazy list                         | cannot carry LazyList[Int]        |
+      | an iterator in an option            | cannot carry Iterator[Int]        |
+      | a case class with a mutable field   | cannot carry ArrayBuffer[String]  |
+      | an enum with a lazy case            | cannot carry LazyList[Int]        |
 
   @obligation:rule-success.StateIsPure
   Scenario: rule StateIsPure — a state with a pure function and a pure view of a reactor compiles
@@ -96,6 +115,30 @@ Feature: Capability-typed reactions
       | has an optional view          |
       | has a function that can capture |
       | has a tracked reactor         |
+
+  @obligation:rule-failure.StateIsPure.2
+  Scenario: rule StateIsPure — a state field of a mutable type does not compile
+    Given a capture-checked reactor whose state "has a mutable buffer"
+    Then the program does not compile, with an error that contains "cannot hold ArrayBuffer[Int]"
+
+  @obligation:rule-success.BodyReadsNoClockOrRandomness
+  Scenario: rule BodyReadsNoClockOrRandomness — a random source with a seed compiles
+    Given a capture-checked reaction whose body "makes a random source with a seed"
+    Then the program compiles
+
+  @obligation:rule-failure.BodyReadsNoClockOrRandomness.1
+  Scenario Outline: rule BodyReadsNoClockOrRandomness — a clock or an unseeded random source does not compile
+    # Safe mode accepts these calls (scala/scala3#27877).
+    Given a capture-checked reaction whose body "<calls>"
+    Then the program does not compile, with an error that contains "a reaction body may not call"
+
+    Examples:
+      | calls                               |
+      | reads the clock                     |
+      | makes a system clock                |
+      | takes a random number               |
+      | makes a random source without a seed |
+      | calls math.random                   |
 
   @obligation:rule-success.ReactorCodeIsSafe
   Scenario: rule ReactorCodeIsSafe — outside safe mode (a driver file) println compiles

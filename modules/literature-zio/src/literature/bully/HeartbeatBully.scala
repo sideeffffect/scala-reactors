@@ -8,7 +8,7 @@ import reactors.*
 /* LF playground `leader-election/HeartbeatBully.lf` (Edward A. Lee, Marjan Sirjani): leader
  * election with heartbeats and the bully algorithm (Garcia-Molina, 1982). */
 
-enum Kind:
+enum Kind derives CanEqual:
   case Heartbeat, Reveal, Sorry
 
 final case class Message(kind: Kind, id: Int)

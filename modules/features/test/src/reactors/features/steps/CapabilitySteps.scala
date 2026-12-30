@@ -31,6 +31,31 @@ object CapabilitySteps:
          |
          |$body""".stripMargin
 
+  /** A body that writes `value` to its effect. */
+  private def calls(value: String): String = reactorX(
+    s"  override def reactions = Vector(Reaction[S].on(in).effects(out)((s, v) => (s, out := $value)))"
+  )
+
+  /** A reactor with a port of type `t`. */
+  private def port(t: String): String = Compile.checked(
+    s"""import scala.collection.mutable
+       |final case class Order(id: Int, lines: mutable.ArrayBuffer[String])
+       |enum Command { case Go; case Load(xs: LazyList[Int]) }
+       |final case class Line(name: String, amounts: Vector[Int], next: Option[Line])
+       |final class Z extends Stateless:
+       |  val p: Input[$t] = Input[$t]
+       |  override def inputs = Vector(p)""".stripMargin
+  )
+
+  val ports: Map[String, String] = Map(
+    "a mutable buffer" -> "mutable.ArrayBuffer[Int]",
+    "a lazy list" -> "LazyList[Int]",
+    "an iterator in an option" -> "Option[Iterator[Int]]",
+    "a case class with a mutable field" -> "Order",
+    "an enum with a lazy case" -> "Command",
+    "an immutable, recursive case class" -> "Line"
+  ).map((k, t) => k -> port(t))
+
   val snippets: Map[String, String] = Map(
     "captures a local var" -> reactorX(
       """  override def reactions =
@@ -79,6 +104,12 @@ object CapabilitySteps:
     "calls asInstanceOf in safe mode" -> reactorX(
       "  override def reactions = Vector(Reaction[S].on(in).effects(out)((s, v) => (s, out := v.get(in).asInstanceOf[Int])))"
     ),
+    "reads the clock" -> calls("java.time.Instant.now().getNano"),
+    "makes a system clock" -> calls("java.time.Clock.systemUTC().millis().toInt"),
+    "takes a random number" -> calls("scala.util.Random.nextInt()"),
+    "makes a random source without a seed" -> calls("scala.util.Random().nextInt()"),
+    "calls math.random" -> calls("math.random().toInt"),
+    "makes a random source with a seed" -> calls("scala.util.Random(v.get(in).toLong).nextInt()"),
     "calls println in a file without safe mode" -> reactorX(
       "  override def reactions = Vector(Reaction[S].on(in)((s, v) => { println(1); (s, Effects.none) }))",
       safe = false
@@ -97,7 +128,9 @@ object CapabilitySteps:
       reactorS("(Int -> Int, Option[Leaf^{}])", "((i: Int) => i + 1, None)"),
     "has an optional view" -> reactorS("Option[View]", "None"),
     "has a function that can capture" -> reactorS("Option[() => Int]", "None"),
-    "has a tracked reactor" -> reactorS("Option[Leaf]", "None")
+    "has a tracked reactor" -> reactorS("Option[Leaf]", "None"),
+    "has a mutable buffer" ->
+      reactorS("Option[collection.mutable.ArrayBuffer[Int]]", "None")
   )
 
 /** Steps of `features/034-capability-typed-reactions`. */
@@ -106,6 +139,10 @@ trait CapabilitySteps extends World:
 
   Given("""a capture-checked reaction whose body {string}""") { (what: String) =>
     snippet = Some(snippets.getOrElse(what, sys.error(s"no snippet '$what'")))
+  }
+
+  Given("""a reactor with a port that carries {string}""") { (what: String) =>
+    snippet = Some(ports.getOrElse(what, sys.error(s"no port type '$what'")))
   }
 
   Given("""a capture-checked reactor whose state {string}""") { (what: String) =>

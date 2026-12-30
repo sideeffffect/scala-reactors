@@ -29,6 +29,7 @@
 -- is a SharedCapability; register S3-2), so the elaboration check stays (ReactorAtOnePlace).
 --
 -- Implementation: modules/core/src/reactors/Builder.scala (ReactionBuilder), Throwing.scala,
+-- SafeGaps.scala (types that can change, clocks and randomness; used by Meta.scala and Rec.scala),
 -- Model.scala (Effects, elements as caps.SharedCapability, Untracked), Engine.scala (run-time
 -- effect check in commit), Instance.scala (`tree`: used at more than one place).
 
@@ -91,6 +92,17 @@ external entity StateField {
     -- Its type has a capability that is not pure: a `View`, a reactor or an element without `^{}`,
     -- a function `A => B`.
     can_hold_capability: Boolean
+    -- See Message.can_change.
+    can_change: Boolean
+}
+
+-- The type of a port or an action.
+external entity Message {
+    owner: Reactor
+    -- The type, a type argument, a field of a case class or of an enum case is a mutable or lazy
+    -- collection. What a type parameter, a trait or a private field hides is not seen and counts
+    -- as false; so does `Array` (safe mode rejects a write to it).
+    can_change: Boolean
 }
 
 -- An operation that a body calls. Unsafe: `println`, `asInstanceOf`, Java classes that are not
@@ -98,6 +110,10 @@ external entity StateField {
 external entity Operation {
     reaction: Reaction
     safe: Boolean
+    -- A direct call in the body of `java.time` `now` or a system `Clock`, of `scala.util.Random`
+    -- without a seed, or of `math.random`. Safe mode accepts them (register S9-2,
+    -- scala/scala3#27877). A call in a helper that the body calls is not seen.
+    reads_clock_or_randomness: Boolean
 }
 
 ------------------------------------------------------------
@@ -142,12 +158,34 @@ rule ClosedViewFailsAtRunTime {
     ensures: ViewValueRead(use)
 }
 
+-- A message is a value: all receivers see the value that was sent. A mutable collection could
+-- change after it is sent, and a lazy one would compute in the receiver (register S9-3, S9-4).
+-- DEVIATION from upstream: LF allows any target type; reactor-c has `mutable` inputs that copy
+-- the value on a write.
+rule MessagesAreImmutable {
+    when: MessageTypeDeclared(message)
+    requires: not message.can_change
+    ensures: message.owner.file.compiles = true
+}
+
 -- The state is data. A field that can hold a capability does not compile (`Rec.of` checks the
 -- field types): an updater `withX(v): S` returns the pure `S`, so it would hide what `v` captures.
+-- Nor does a mutable or lazy field: it would change without a commit of the reaction.
 rule StateIsPure {
     when: StateFieldDeclared(field)
     requires: not field.can_hold_capability
+    requires: not field.can_change
     ensures: field.owner.file.compiles = true
+}
+
+-- A body gets time from its view (`v.tag`, `v.physicalNow`) and other physical values from
+-- physical actions, so that a run is a function of its inputs. The builder checks each body, also
+-- outside safe mode; generated LF code gives its source text and is not checked (LF target code
+-- may call anything).
+rule BodyReadsNoClockOrRandomness {
+    when: BodyCalls(operation)
+    requires: not operation.reads_clock_or_randomness
+    ensures: operation.reaction.owner.file.compiles = true
 }
 
 -- Reactor code is in safe mode: an unsafe operation in a body does not compile. Safe

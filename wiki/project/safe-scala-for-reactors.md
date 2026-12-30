@@ -166,7 +166,7 @@ takes `safe.reactor`), pure-style bodies (effects not checked against declaratio
 
 | Item | Result | Why |
 |------|--------|-----|
-| `-language:strictEquality` | on for hand-written main code (`Common.strictEquality`) | E18: ~15 fixes; tests compare `Any` traces, generated LF code compares generic `T`, so those are excluded |
+| `-language:strictEquality` | on for hand-written main code (`Common.strict` in `build.mill`, with `-Yexplicit-nulls`). A merge dropped it together with the `CanEqual` instances; restored 2026-12-30, `EqualitySuite` tests the instances | E18: ~15 fixes; tests compare `Any` traces, generated LF code compares generic `T`, so those are excluded |
 | `-Wvalue-discard` | rejected | E19: false positives for DSL users (`if c then connect(a, b)`) |
 | capture checking in `core` | on for `Context.scala` and `Model.scala` (file import); not `Engine.scala` | E20: the engine's callbacks and threads give 50 errors and gain nothing |
 | `ReactionContext extends caps.SharedCapability`, `Reactor extends caps.Pure` | done | a cc-compiled core reactor cannot keep its context (state, field, closure): E21 |

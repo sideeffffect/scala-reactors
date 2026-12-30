@@ -43,6 +43,9 @@ object Elements:
 sealed trait Element:
   def name: String
 
+object Element:
+  given CanEqual[Element, Element] = CanEqual.derived
+
 /** One or more port channels, in connection order. */
 sealed trait PortSet[T] extends TriggerRef with SourceRef with EffectRef:
   def channels: Vector[Port[T]^{this}]
@@ -189,7 +192,7 @@ object Timer:
 object Policy
 
 @caps.assumeSafe
-enum Policy:
+enum Policy derives CanEqual:
   case Defer, Drop, Replace, Update
 
 /** A logical or physical action. A physical action may name its [[Source]]: the engine starts it
@@ -398,7 +401,7 @@ final case class ModeTransition(mode: Mode[?], history: Boolean) extends EffectR
 object BuiltinKind
 
 @caps.assumeSafe
-enum BuiltinKind:
+enum BuiltinKind derives CanEqual:
   case Startup, Shutdown, Reset
 
 /** `startup`, `shutdown` or `reset` of one reactor definition ([[Reactor.startup]], ...). */
@@ -737,7 +740,7 @@ final case class Connection(
     mode: Option[Mode[?]^{}] = None,
     link: Option[LinkSpec] = None,
     lfSources: Map[String, String] = Map.empty
-):
+) derives CanEqual:
   /** LF `-> ... after d`. */
   def after(d: Duration): Connection = copy(delay = Some(d))
 

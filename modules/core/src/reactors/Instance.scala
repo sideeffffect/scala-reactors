@@ -6,7 +6,7 @@ import language.experimental.separationChecking
 /** Position of an instance in the program tree: `main`, `main.x`, `main.b[2]`. Stable across
   * mutations: siblings have distinct names.
   */
-final case class Path(segments: Vector[String]):
+final case class Path(segments: Vector[String]) derives CanEqual:
   def /(name: String): Path = Path(segments :+ name)
   def parent: Option[Path] = Option.when(segments.size > 1)(Path(segments.init))
   def name: String = segments.last

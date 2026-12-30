@@ -107,7 +107,11 @@ the build uses one pinned nightly compiler, never a dynamic "latest".
 - After a change to a **macro implementation only** (for example the body of `BodyCheck`), Zinc
   does not recompile the call sites of the inline method: tests run on stale classes and fail or
   pass for the wrong reason. Run `./mill clean` before the tests
-  ([E51](../../raw/scala/2026-12-08-throws-builder-experiments.md)).
+  ([E51](../../raw/scala/2026-12-08-throws-builder-experiments.md)). A small two-module build does
+  not reproduce it ([recheck 2026-12-30](../../raw/scala/2026-12-30-nightly-recheck-and-missed-features.md)).
+- After a merge that touches `build.mill`, compare the compiler flags with both parents
+  (`./mill show core.scalacOptions`). A merge dropped `strictEquality` without a conflict or an error:
+  a lost check never fails the build.
 
 ## History
 

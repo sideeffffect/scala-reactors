@@ -1,5 +1,7 @@
 package reactors.lf
 
+import language.experimental.safe
+
 /** A parse failure: 1-based line and column, message and the offending source line. */
 final case class ParseError(line: Int, column: Int, message: String, lineText: String):
   def show: String = s"$line:$column: $message\n$lineText\n${" " * (column - 1)}^"

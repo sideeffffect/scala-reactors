@@ -22,7 +22,7 @@ object SupervisionLf:
   val deadlineFault = "deadline_fault"
 
   /** A directive with the mode by name. */
-  enum Dir:
+  enum Dir derives CanEqual:
     case Resume, Restart, Stop, Escalate
     case Switch(mode: String, history: Boolean)
 
@@ -48,12 +48,12 @@ object SupervisionLf:
   private val switchRe = "(reset|history)\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)".r
 
   def parseDir(s: String): Option[Dir] = s.trim match
-    case "resume"       => Some(Dir.Resume)
-    case "restart"      => Some(Dir.Restart)
-    case "stop"         => Some(Dir.Stop)
-    case "escalate"     => Some(Dir.Escalate)
-    case switchRe(k, m) => Some(Dir.Switch(m, k == "history"))
-    case _              => None
+    case "resume"                       => Some(Dir.Resume)
+    case "restart"                      => Some(Dir.Restart)
+    case "stop"                         => Some(Dir.Stop)
+    case "escalate"                     => Some(Dir.Escalate)
+    case switchRe(k: String, m: String) => Some(Dir.Switch(m, k == "history"))
+    case _                              => None
 
   def toDirective(d: Dir, mode: String => Option[Mode[?]]): Either[String, Directive] = d match
     case Dir.Resume       => Right(Directive.Resume)

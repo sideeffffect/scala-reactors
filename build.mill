@@ -30,6 +30,15 @@ object Versions:
 /** Version of the published libraries, from git (`Dynver` in `publish.mill`). */
 def publishVersion: T[String] = Task.Input(Dynver.version(BuildCtx.workspaceRoot))
 
+object Common:
+  /** For hand-written main code. `strictEquality`: `==` only between types with a `CanEqual`
+    * (`Duration` with `Duration`, not with `Long`). `-Yexplicit-nulls`: `null` only in `T | Null`.
+    * Generated LF code compares generic `T`, and tests compare `Any` traces: both go without.
+    */
+  val strict = Seq("-language:strictEquality", "-Yexplicit-nulls")
+
+  def lenient(options: Seq[String]): Seq[String] = options.filterNot(strict.contains)
+
 /** Modules live under `modules/<name>`. Scalac options: tpolecat's (`tpolecat.mill`). Libraries
   * also extend `ReactorsPublish` (`publish.mill`).
   */
@@ -38,6 +47,7 @@ trait Common extends TpolecatModule with ScalafmtModule:
   def scalaVersion = Versions.scala
   // Beyond tpolecat's defaults: initialization checks.
   override def tpolecatDevModeOptions = super.tpolecatDevModeOptions + ScalacOptions.warnSafeInit
+  override def scalacOptions = Task(super.scalacOptions() ++ Common.strict)
   def repositories = super.repositories() ++ Seq(
     "https://central.sonatype.com/repository/maven-snapshots/",
     "https://repo.scala-lang.org/artifactory/maven-nightlies/"
@@ -45,6 +55,7 @@ trait Common extends TpolecatModule with ScalafmtModule:
 
   /** munit and ScalaCheck; no effect system. */
   trait CommonTests extends ScalaTests with TestModule.Munit with ScalafmtModule:
+    override def scalacOptions = Task(Common.lenient(super.scalacOptions()))
     def mvnDeps = Seq(
       mvn"org.scalameta::munit:${Versions.munit}",
       mvn"org.scalameta::munit-scalacheck:${Versions.munitScalacheck}"
@@ -147,7 +158,8 @@ trait ExamplesModule extends Common:
   def moduleDeps = Seq(runtime())
   // An LF program's own context bound may be unused (`Base` in `GenericBounds.lf`). Generated code
   // cannot use `@nowarn` instead: under `-Wunused:all` an unneeded `@nowarn` is itself a warning.
-  def scalacOptions = super.scalacOptions() ++ Seq("-Wconf:msg=unused implicit parameter:s")
+  def scalacOptions =
+    Common.lenient(super.scalacOptions()) ++ Seq("-Wconf:msg=unused implicit parameter:s")
   def generatedSources = Task {
     val dir = `examples-common`.lfSources().path
     lfs()

@@ -1,5 +1,7 @@
 package reactors.lf.zio
 
+import language.experimental.captureChecking
+
 import reactors.lf.*
 
 /** Lingua Franca parser, hand-written recursive descent without dependencies. It accepts the same

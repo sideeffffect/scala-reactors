@@ -445,8 +445,11 @@ What stays at run time (comment above `Ctx` in `Engine.scala`):
 - a hidden state field by its name (`Rec.focused`);
 - a read of the view after its body, through a `LazyList` (S9-3).
 
-No check exists for randomness, wall-clock calls of `java.time`, and mutable collections in
-messages (S9-2, S9-4): safe mode accepts them.
+Safe mode accepts randomness, wall-clock calls of `java.time`, and mutable or lazy collections in
+messages (S9-2, S9-3, S9-4). The DSL's macros reject them (`SafeGaps.scala`, 2026-12-30): direct
+calls in a body, and the types of ports, actions and state fields. The user hits the error at the
+declaration. Helpers, type parameters and private fields are not seen
+([raw](../../raw/scala/2026-12-30-nightly-recheck-and-missed-features.md)).
 
 **Lesson:** a capability class in a public type is checked only if each function that gives it out
 says so in its result type. `X^{}` in a result removes the check without a warning. Search the

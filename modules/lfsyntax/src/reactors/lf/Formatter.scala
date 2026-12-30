@@ -1,5 +1,7 @@
 package reactors.lf
 
+import language.experimental.safe
+
 /** Canonical Lingua Franca pretty printer.
   *
   * Layout: 2-space indent, one member per line, a blank line around multi-line members, a blank
