@@ -39,19 +39,8 @@ class AssemblySuite extends munit.FunSuite:
   }
 
   test("a width mismatch fails assembly") {
-    final class Pair extends Stateless:
-      val out = MultiPort.output[Int](2)
-      override def outputs = Vector(out)
-    final class Triple extends Stateless:
-      val in = MultiPort.input[Int](3)
-      override def inputs = Vector(in)
-    final class Main extends Stateless:
-      val p = Child(Pair())
-      val t = Child(Triple())
-      override def children = Vector(p, t)
-      override def connections = Vector(p(_.out) ~> t(_.in))
-    assertEquals(Assembly.lenient(Main()).warnings.size, 1)
-    intercept[AssemblyError](Assembly.of(Main()))
+    assertEquals(Assembly.lenient(SuiteReactors.WidthMismatch()).warnings.size, 1)
+    intercept[AssemblyError](Assembly.of(SuiteReactors.WidthMismatch()))
   }
 
   test("the causality loop does not assemble") {
