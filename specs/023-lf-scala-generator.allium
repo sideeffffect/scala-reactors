@@ -32,6 +32,10 @@
 -- * `@absent_after` on a physical link is an error. A physical link does not hold back the
 --   receiver (the value takes the receiver's physical time), so upstream ignores the attribute
 --   there.
+-- * Capability-typed output (own work, design step 5): LF methods and preambles go to the
+--   companion object (a method is a function of its arguments); a mutation names the static child
+--   ports it rewires in `.connects(...)`; example bodies throw `IllegalStateException`, because
+--   safe mode rejects `java.lang.AssertionError`.
 -- Upstream sources for links: raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md
 -- (SupportedSerializers) and FedASTUtils.findMaxSTAA (STP/STAA value as the `absent_after` of a
 -- link), reactor-c/CReactionGenerator (STP/STAA handler = tardy handler).
