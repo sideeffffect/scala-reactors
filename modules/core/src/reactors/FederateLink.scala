@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 
 import scala.collection.mutable
 
@@ -10,20 +11,29 @@ import scala.collection.mutable
   *
   * Kernel: network state of one federate (start time, callbacks, frames that came early). Mutable
   * because transport threads deliver frames while the driver runs; every change is under this
-  * object's lock (or volatile), and only immutable values leave it. Private to `reactors`: only the
-  * drivers use it.
+  * object's lock (or volatile), and only immutable values leave it. Not a `caps.Mutable`: the
+  * transport calls it through a stored callback, so its lock-guarded fields are untracked by
+  * separation checking. Private to `reactors`: only the drivers use it.
   */
 private[reactors] final class FederateLink(val asm: Assembly, val me: Int, transport: Transport):
   if me < 0 || me >= asm.federates.size then throw ReactorError(s"no federate $me in ${asm.main}")
   val federation: Federation ^ {} = Untracked(asm.federation.get)
   val spec: FederateSpec = asm.federates(me).federateSpec.get
+  @caps.unsafe.untrackedCaptures
   private var start: Option[Long] = None
-  private var onStartCbs = Vector.empty[Either[ReactorError, Long] -> Unit]
+  @caps.unsafe.untrackedCaptures
+  private var onStartCbs =
+    Vector.empty[Either[ReactorError, Long] -> Unit]
+  @caps.unsafe.untrackedCaptures
   private var failedBeforeStart: Option[ReactorError] = None
   // The RTI has failed or its connection closed: nothing more goes to it (reactor-c `rti_failed`).
-  @volatile private var rtiGone = false
-  @volatile private var closed = false
-  private var target: Option[Engine.Coordinator] = None
+  @volatile @caps.unsafe.untrackedCaptures
+  private var rtiGone = false
+  @volatile @caps.unsafe.untrackedCaptures
+  private var closed = false
+  // Hands a frame to the engine's coordinator (thread-safe).
+  @caps.unsafe.untrackedCaptures
+  private var target: Option[(Int, Frame) -> Unit] = None
   private val early = mutable.ArrayBuffer.empty[(Int, Frame)]
 
   // Joined under the lock: a frame that comes at once waits for the constructor.
@@ -64,9 +74,9 @@ private[reactors] final class FederateLink(val asm: Assembly, val me: Int, trans
 
   private[reactors] def rtiFailed(): Unit = rtiGone = true
 
-  private[reactors] def attach(c: Engine.Coordinator): Unit = synchronized {
-    target = Some(c)
-    early.foreach((from, f) => c.receive(from, f))
+  private[reactors] def attach(deliver: (Int, Frame) -> Unit): Unit = synchronized {
+    target = Some(deliver)
+    early.foreach(deliver(_, _))
     early.clear()
   }
 
@@ -89,8 +99,8 @@ private[reactors] final class FederateLink(val asm: Assembly, val me: Int, trans
           cbs.map(cb => () => cb(Left(e)))
         case other =>
           target match
-            case Some(c) => c.receive(from, other)
-            case None    => early += ((from, other))
+            case Some(deliver) => deliver(from, other)
+            case None          => early += ((from, other))
           Vector.empty
     }
     started.foreach(_())

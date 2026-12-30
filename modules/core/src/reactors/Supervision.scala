@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 
 /** Kinds of [[Fault]], for the rules of a [[Strategy]]. */
 // Companion: the enum cases live here.

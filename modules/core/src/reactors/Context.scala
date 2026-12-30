@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 
 /** Read-only snapshot given to a reaction body (and a watchdog handler) at one tag. Reads are
   * checked against the reaction's declaration: a port that it neither triggers on, uses nor writes

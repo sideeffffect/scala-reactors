@@ -1,9 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
-
-// Kernel of mutations; not capture-checked yet (elements in kernel collections), see
-// wiki/project/functional-capability-layer.md.
+import language.experimental.separationChecking
 
 /** Kernel state shared by the schedulers of one program (its enclaves and, in one JVM, its
   * federates): the current structure as an immutable [[Instance]] tree, and the instances each
@@ -11,9 +9,10 @@ import language.experimental.captureChecking
   * every method is synchronized, and schedulers hold its lock while they restructure and
   * reassemble, so changes are serialized. A scheduler whose program is older also recomputes what
   * others changed ([[since]]). Entries that every registered scheduler has seen are dropped. Only
-  * immutable values leave it.
+  * immutable values leave it. Separation-checked: only update methods change it, so a read-only
+  * view (`StructureLog` without `^`) can only read.
   */
-private[reactors] final class StructureLog(initial: Instance):
+private[reactors] final class StructureLog(initial: Instance) extends caps.Mutable:
   private var current = 0L
   private var tree = initial
   private val entries = scala.collection.mutable.ArrayBuffer.empty[(Long, Set[Path])]
@@ -27,29 +26,29 @@ private[reactors] final class StructureLog(initial: Instance):
   def root: Instance = synchronized(tree)
 
   /** A scheduler whose program reflects version `v`. */
-  def register(v: Long): Int = synchronized {
+  update def register(v: Long): Int = synchronized {
     nextId += 1
     seen(nextId) = v
     nextId
   }
 
   /** Scheduler `id` now runs a program of version `v`. */
-  def observe(id: Int, v: Long): Unit = synchronized {
+  update def observe(id: Int, v: Long): Unit = synchronized {
     if seen.contains(id) then seen(id) = math.max(seen(id), v)
     prune()
   }
 
-  def unregister(id: Int): Unit = synchronized {
+  update def unregister(id: Int): Unit = synchronized {
     seen -= id
     prune()
   }
 
-  private def prune(): Unit =
+  private[StructureLog] update def prune(): Unit =
     val low = seen.valuesIterator.minOption.getOrElse(current)
     entries.filterInPlace(_._1 > low)
 
   /** Installs `root`, a change that touched `touched`; returns the new version. */
-  def record(root: Instance, touched: Set[Path]): Long = synchronized {
+  update def record(root: Instance, touched: Set[Path]): Long = synchronized {
     current += 1
     tree = root
     entries += current -> touched

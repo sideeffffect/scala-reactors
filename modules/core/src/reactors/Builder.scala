@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 
 import scala.annotation.experimental
 import scala.quoted.*

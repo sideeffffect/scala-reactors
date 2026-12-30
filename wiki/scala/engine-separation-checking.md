@@ -1,11 +1,13 @@
-# Separation Checking in the Engine (status 2026-12)
+# Separation Checking in the Engine (status 2026-12-30)
 
-> Sources: first-hand compile experiments (3.10.1), 2026-12-19; port to the nightly (3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY), 2026-12-19
-> Raw: [Engine separation checking experiments](../../raw/scala/2026-12-19-engine-separation-checking.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2b probes](../../raw/scala/2026-12-19-phase2b-cap-dsl.md)
+> Sources: first-hand compile experiments (3.10.1), 2026-12-19; port to the nightly (3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY), 2026-12-19; step 3a re-application to the functional-DSL kernel, 2026-12-30
+> Raw: [S3-1 Array signatures and file order](../../raw/scala/2026-12-30-separation-checking-array-order.md); [Engine separation checking experiments](../../raw/scala/2026-12-19-engine-separation-checking.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2b probes](../../raw/scala/2026-12-19-phase2b-cap-dsl.md)
 
 ## Overview
 
 > **Status 2026-12-29:** the engine this article describes was replaced by `main`'s engine of the functional DSL in the merge. Decision E5 ([Functional DSL with a Capability Layer](../project/functional-capability-layer.md)) re-applies `caps.Mutable`, `update def` and separation checking to that kernel; the patterns and gotchas below stay valid.
+>
+> **Status 2026-12-30 (step 3a):** done. Every capture-checked file of `core` is separation-checked (mixing modes fails by file order, S3-1 in the [register](capture-checking-compiler-issues.md)). `Program`, `Coordinator`, `Scheduler`, `LevelPool`, `StructureLog` are `caps.Mutable`; 63 `update def`s in `Engine.scala`, chosen by the compiler. `FederateLink` and `Rti` are checked too: lock-guarded objects that a transport calls through a stored callback, so their fields are untracked. New patterns: the coordinator keeps pure views of the schedulers (`Scheduler^{}`, only thread-safe methods); a `Wake` is stored pure; `FederateLink.attach` takes a delivery function. Details: [Functional DSL with a Capability Layer](../project/functional-capability-layer.md), "Step 3a, separation checking".
 
 The core engine (`modules/core/src/reactors/`) keeps mutable state in a few classes. Comments
 stated who may change it ("only its driver loop changes it"). This work moves those rules into the

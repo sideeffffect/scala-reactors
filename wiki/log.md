@@ -1510,3 +1510,16 @@ Assembly, Engine, Instance, MutationKernel under capture checking: pure views `X
 ## [2026-12-30] lint | after step 3a
 
 `python3 scripts/wiki-lint.py`: 0 errors. Heuristic: the S2-2 register row still says "not capture-checked"; updated with the solution.
+
+## [2026-12-30] ingest | S3-1 Array signatures and file order
+
+Raw [S3-1 probes](../raw/scala/2026-12-30-separation-checking-array-order.md): minimal repros (sep enum then cc enum; generic array writer then cc enum), upstream search (#24649, #26527; none for the order effect). Compiled into the [register](scala/capture-checking-compiler-issues.md) row S3-1.
+
+## [2026-12-30] learn | Kernel separation-checked (step 3a, E5, agent K)
+
+All capture-checked files of `core` are separation-checked; `Program`, `Coordinator`, `Scheduler`, `LevelPool`, `StructureLog` are `caps.Mutable`; `update def`s chosen by the compiler (strip all, re-add where asked: 117 to 63). Rti and FederateLink checked with untracked lock-guarded fields. See [Functional DSL with a Capability Layer](project/functional-capability-layer.md) and [Separation Checking in the Engine](scala/engine-separation-checking.md).
+
+
+## [2026-12-30] lint | after step 3a separation checking
+
+`python3 scripts/wiki-lint.py`: 79 articles, 0 errors. Heuristic: the engine article's status said FederateLink unchecked; updated. The Zinc tooling row now points to S3-1 as the probable cause.

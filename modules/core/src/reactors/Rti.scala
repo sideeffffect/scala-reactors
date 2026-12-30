@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 
 import scala.collection.mutable
 
@@ -9,7 +10,8 @@ import scala.collection.mutable
   * link frame and grants tag advances: `TAG(g)` when no upstream federate can still send a message
   * with a tag ≤ g, `PTAG(g)` when none can send one below g (zero-delay cycles). Kernel: its state
   * is mutable because frames arrive on transport threads; all of it is guarded by this object's
-  * lock, and only frames (immutable values) leave it.
+  * lock, and only frames (immutable values) leave it. Not a `caps.Mutable`: the transport calls it
+  * through a stored callback, so its lock-guarded fields are untracked by separation checking.
   *
   * @param startDelay
   *   start time = latest clock reading of all federates + this delay (LF: about 1 s).
@@ -51,25 +53,25 @@ private[reactors] final class Rti(
   private val floorBounded: Set[Int] = Engine.Coordinator.floorBounded(asm)
 
   /** Largest `until` pulled per federate and not yet met by its NET. */
-  private val pulledNet = Array.fill[Option[Tag]](n)(None)
+  @caps.unsafe.untrackedCaptures private val pulledNet: Array[Option[Tag]]^ = Array.fill[Option[Tag]](n)(None)
 
   private val hellos = mutable.Map.empty[Int, Long]
-  private var start: Option[Long] = None
-  private val net = Array.fill[Option[Tag]](n)(None)
-  private val ltc = Array.fill[Option[Tag]](n)(None)
+  @caps.unsafe.untrackedCaptures private var start: Option[Long] = None
+  @caps.unsafe.untrackedCaptures private val net: Array[Option[Tag]]^ = Array.fill[Option[Tag]](n)(None)
+  @caps.unsafe.untrackedCaptures private val ltc: Array[Option[Tag]]^ = Array.fill[Option[Tag]](n)(None)
   // Tags of messages forwarded to each federate and not yet completed there (reactor-c
   // `in_transit_message_tags`): a `Net` sent before such a message arrived must not hide it.
-  private val inTransit = Array.fill(n)(mutable.ArrayBuffer.empty[Tag])
-  private val done = Array.fill(n)(false)
-  private val granted = Array.fill[Option[Tag]](n)(None)
-  private val provisional = Array.fill[Option[Tag]](n)(None)
+  @caps.unsafe.untrackedCaptures private val inTransit: Array[mutable.ArrayBuffer[Tag]]^ = Array.fill(n)(mutable.ArrayBuffer.empty[Tag])
+  @caps.unsafe.untrackedCaptures private val done: Array[Boolean]^ = Array.fill(n)(false)
+  @caps.unsafe.untrackedCaptures private val granted: Array[Option[Tag]]^ = Array.fill[Option[Tag]](n)(None)
+  @caps.unsafe.untrackedCaptures private val provisional: Array[Option[Tag]]^ = Array.fill[Option[Tag]](n)(None)
   // Federates whose connection closed without `Done` (counted as resigned).
   private val lostSet = mutable.Set.empty[Int]
   // Federates that reported failure (`FAILED`; counted as resigned).
   private val failedSet = mutable.Set.empty[Int]
-  private var stopRound: Option[mutable.Map[Int, Tag]] = None
-  private var stopTag: Option[Tag] = None
-  private var over = false
+  @caps.unsafe.untrackedCaptures private var stopRound: Option[mutable.Map[Int, Tag]] = None
+  @caps.unsafe.untrackedCaptures private var stopTag: Option[Tag] = None
+  @caps.unsafe.untrackedCaptures private var over = false
 
   // Joined under the lock: a frame that comes at once waits for the constructor.
   private val endpoint: Endpoint = synchronized(

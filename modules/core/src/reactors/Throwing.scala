@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 import language.experimental.saferExceptions // makes this file experimental, as `CanThrow`
 
 /** [[ReactionBuilder]] after `throws[X]`: the body gets a `CanThrow[X]`, so it may throw `X` (and

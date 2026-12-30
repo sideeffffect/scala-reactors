@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 
 /** Problems found while elaborating or assembling a reactor program. */
 final case class AssemblyError(errors: Vector[String])
@@ -77,7 +78,9 @@ final class Assembly private (
     enclaveIds: Vector[Int],
     private[reactors] val dag: Dag[AnyRef],
     private[reactors] val contrib: Map[Path, Assembly.Contribution],
-    private[reactors] val log: StructureLog,
+    // The structure log of the program, shared by its schedulers (they change it under its lock):
+    // not part of the frozen program's value, so it does not show in the type `Assembly`.
+    @caps.unsafe.untrackedCaptures private[reactors] val log: StructureLog^,
     /** Version of [[log]] that this assembly reflects. */
     private[reactors] val structureVersion: Long
 ):
@@ -529,7 +532,7 @@ object Assembly:
   private def build(
       root: Instance,
       prev: Option[(Assembly, Set[Path])],
-      log: StructureLog,
+      log: StructureLog^,
       version: Long
   ): Assembly =
     // Each check returns its errors; they are joined in check order before the graph is built.

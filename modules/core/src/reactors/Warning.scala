@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 
 /** Kinds of warnings, of the runtime's assembly and of the LF tools. `id` is stable kebab case: an
   * allow names it (`allow = Set(Warning.WidthMismatch)`, LF `@allow("width-mismatch")`) and

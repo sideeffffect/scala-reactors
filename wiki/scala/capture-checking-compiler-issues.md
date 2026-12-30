@@ -1,7 +1,7 @@
 # Capture-Checking Compiler Issues and Upstream Status
 
-> Sources: first-hand compile probes on Scala 3.10.1, 3.10.2-RC3 and nightlies 2026-11-19 to 2026-12-18 (pinned 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY); read-only search of scala/scala3 issues and PRs, 2026-12-19; step 2 probes in `core` (S2-1–S2-10) and search, 2026-12-30
-> Raw: [Upstream search, phases 1 and 2a](../../raw/scala/2026-12-19-upstream-cc-issue-search.md); [Phase 2b compiler findings F1–F7](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port, P3-F8–P3-F14](../../raw/scala/2026-12-19-phase3-port.md); [Phase 4 features, P4-F1–P4-F2](../../raw/scala/2026-12-19-phase4-features.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2a probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
+> Sources: first-hand compile probes on Scala 3.10.1, 3.10.2-RC3 and nightlies 2026-11-19 to 2026-12-18 (pinned 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY); read-only search of scala/scala3 issues and PRs, 2026-12-19; step 2 probes in `core` (S2-1–S2-10) and search, 2026-12-30; step 3a separation-checking probes (S3-1), 2026-12-30
+> Raw: [S3-1 Array signatures and file order](../../raw/scala/2026-12-30-separation-checking-array-order.md); [Upstream search, phases 1 and 2a](../../raw/scala/2026-12-19-upstream-cc-issue-search.md); [Phase 2b compiler findings F1–F7](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port, P3-F8–P3-F14](../../raw/scala/2026-12-19-phase3-port.md); [Phase 4 features, P4-F1–P4-F2](../../raw/scala/2026-12-19-phase4-features.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2a probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
 
 ## Overview
 
@@ -72,12 +72,13 @@ then add the row with the state and the date.
 | S2-8 | Under capture checking the warning "Catching Throwable" is not reported, so its `@nowarn` becomes an unused-`@nowarn` error; `@caps.assumeSafe` in a file without capture checking is "experimental"; a top-level `import language.experimental.saferExceptions` makes every definition of the file experimental | none found | Remove the `@nowarn`; annotate only capture-checked files; `ThrowingBuilder` in its own file (`Throwing.scala`), `throws` is `@experimental` |
 | S2-9 | A function that returns a new capability instance cannot be stored in a collection or returned from a `flatMap` lambda: `Vector("x" -> (() => C()))` with `() -> C^{caps.fresh}` fails "Capability `fresh` outlives its scope"; so does `for _ <- del; k <- Mutation.create(..) yield k` | none exact; related [#27579](https://github.com/scala/scala3/issues/27579) (open) | Keep such tables (`deterministic`) and such mutations in a file without capture checking; create first, then delete |
 | S2-10 | A capture-set type parameter (`ReactionBuilder[S, F, C^, E^]`) makes the builder unusable from a file without capture checking: "trait CapSet is marked @experimental" | by design (`CapSet` is experimental) | Code without capture checking keeps the old API (`Reaction(on = Vector(..))(body)`) |
+| S3-1 | **File-order dependent:** after a separation-checked file that has an enum or generic array code (`def init[A](a: Array[A]^)`), a cc-only file of the same run fails on synthesized array trees: enum `$values`/`Array.apply` ("Found: Array[Color]^{any} Required: Array[Color]"), `.toArray`, a `Codec` override with `Array[Byte]`. Each file alone compiles; Mill's order failed where `find` order passed | none for the order effect; related [#24649](https://github.com/scala/scala3/pull/24649) (merged, arrays are mutable under separation checking), [#26527](https://github.com/scala/scala3/issues/26527) (open) | One mode per module: every capture-checked file of `core` is also separation-checked; checked in three file orders ([raw](../../raw/scala/2026-12-30-separation-checking-array-order.md)) |
 
 ## Tooling
 
 | What | Upstream | Workaround |
 |------|----------|------------|
-| Zinc misses inline-macro call sites; false enum `Array[...]^{any}` errors after an edit | [sbt/zinc#1478](https://github.com/sbt/zinc/issues/1478) (open), [sbt/zinc#1574](https://github.com/sbt/zinc/issues/1574) (closed); enum errors: none found | `./mill clean` before a full check |
+| Zinc misses inline-macro call sites; false enum `Array[...]^{any}` errors after an edit (probably S3-1: an incremental run has another file order) | [sbt/zinc#1478](https://github.com/sbt/zinc/issues/1478) (open), [sbt/zinc#1574](https://github.com/sbt/zinc/issues/1574) (closed); enum errors: see S3-1 | `./mill clean` before a full check |
 
 ## Recheck on each nightly bump
 

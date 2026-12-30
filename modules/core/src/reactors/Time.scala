@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 import language.experimental.safe // safe code may use its top-level definitions
 
 /** A span of logical or physical time, in nanoseconds. */

@@ -240,6 +240,28 @@ Step 3a (kernel capture-checked), 2026-12-30:
 - `DynamicBank.scala` stays unchecked: retried, P3-F13 still blocks the builder in the
   compilation run of `Builder.scala`. It holds no kernel state.
 
+Step 3a, separation checking (E5), 2026-12-30:
+
+- Every capture-checked file of `core` is also separation-checked. Mixing the modes in one
+  compilation run fails by file order (S3-1 in the
+  [register](../scala/capture-checking-compiler-issues.md)).
+- `Engine.Program`, `Coordinator`, `Scheduler` (and its `Priority`), `LevelPool` and
+  `StructureLog` extend `caps.Mutable`; the methods that change them are `update def`
+  (63 in `Engine.scala`, found by the compiler: all `update` modifiers were removed and re-added
+  only where it asked). Array fields are typed `Array[T]^`.
+- The patterns of the old engine port (74d3e2c) carried over: the scheduler keeps the shared
+  coordinator untracked (`@caps.unsafe.untrackedCaptures coord: Coordinator^`; its methods are
+  synchronized); the coordinator keeps pure views of the schedulers and calls only their
+  thread-safe methods (`wakeUnsafe`, `inboxFloor`, `settle`); `locked` is `inline` with
+  `body: BitSet ->{this} A` (a plain call is a separation failure); `sortBy(order)` over an
+  object that reads mutable state becomes `map(order).sorted`.
+- Hatches, each with a comment: `Buffer` fields (written by a plain `Ctx` on one thread), a
+  body's `Ctx` and a handler's view (`unsafeAssumePure` for the call), the `Wake` callback
+  (stored pure: it uses only shared capabilities), `Assembly.log` (shared under its lock),
+  `Rti` and `FederateLink` fields (lock-guarded objects that a transport calls through a stored
+  callback), `Frame.Msg.payload` (a frame owns its bytes). `FederateLink.attach` takes a pure
+  delivery function instead of the coordinator.
+
 ## See Also
 
 - [Functional DSL and Model](functional-dsl-proposal.md): the base design (D1–D9)

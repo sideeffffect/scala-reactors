@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 
 /** One structural change requested by a mutation. The engine applies the changes of a mutation in
   * order, at the end of the level in which the mutation ran.

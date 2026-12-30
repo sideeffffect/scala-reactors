@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets.UTF_8

@@ -1,6 +1,7 @@
 package reactors
 
 import language.experimental.captureChecking
+import language.experimental.separationChecking
 
 /** Position of an instance in the program tree: `main`, `main.x`, `main.b[2]`. Stable across
   * mutations: siblings have distinct names.
