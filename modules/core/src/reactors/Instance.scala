@@ -125,6 +125,12 @@ object Elaborate:
   ): Either[AssemblyError, Instance] =
     val (inst, errs) = build(Untracked(r), path, placement, Vector.empty)
     val defs = inst.all.map(_.definition)
+    // One reactor at two places (`Child(w)` twice, or in a child and a bank) is a run-time check:
+    // `consume` cannot reject it statically. A `Reactor` is a `SharedCapability`, which separation
+    // checking does not track (`consume r: R^` accepts two uses); an exclusive reactor field is
+    // rejected by the classifier rule, and a field cannot be consumed in a class body
+    // (scala/scala3#26665). Related gaps: scala/scala3#26584 (a parameter stored in a field),
+    // scala/scala3#27533 (consume on a method of the consumed value). Pinned in `ChildConsumeSuite`.
     val twice = defs.diff(defs.distinct).distinct ++ defs.filter(used.contains)
     val defErrs = twice.map(d => s"reactor $d is used at more than one place")
     val elements = inst.all.flatMap(i => owned(i).map(_ -> i.path))

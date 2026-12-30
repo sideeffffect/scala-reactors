@@ -178,7 +178,8 @@ Deviations from the design, with reasons:
 - **`DynamicBank` stays on the old API**: the builder used from the same compilation run as
   `Builder.scala` fails (P3-F13).
 - **E7 (`consume` children) skipped**: `consume` needs separation checking (step 3), and the
-  children are pure views already; the elaboration check stays.
+  children are pure views already; the elaboration check stays. Step 3a result below: not
+  possible statically (S3-2).
 
 Step 2c (core test reactors), 2026-12-30:
 
@@ -262,6 +263,16 @@ Step 3a, separation checking (E5), 2026-12-30:
   `Rti` and `FederateLink` fields (lock-guarded objects that a transport calls through a stored
   callback), `Frame.Msg.payload` (a frame owns its bytes). `FederateLink.attach` takes a pure
   delivery function instead of the coordinator.
+
+Step 3a, E7 (`consume` children), 2026-12-30: **not possible statically, run-time check kept.**
+Probes (S3-2 in the [register](../scala/capture-checking-compiler-issues.md)): `consume r: R^`
+does not track a `Reactor` (a `SharedCapability`): two `Child(w)` compile. A reactor cannot be
+exclusive (classifier rule; F3 for consuming fields), and `consume` would also forbid the step 6
+pattern `xR.p` after `Child(xR)`. So `Child`, `Bank` and `Federate` take no `consume`;
+`Instance.tree` keeps "reactor ... is used at more than one place" (comment cites #26665, #26584,
+#27533). `modules/core/test/src/reactors/ChildConsumeSuite.scala` tests the run-time error and
+pins the compiler behaviour (consume no-op on reactors; control: consume rejects an exclusive
+value with the same options).
 
 Step 6 (hand-written reactors), 2026-12-30 (branch `pr8-handwritten`, agent H):
 

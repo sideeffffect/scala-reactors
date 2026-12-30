@@ -1554,3 +1554,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | E4 QuadBench
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: no contradictions with the 2026-12-20 numbers (same 3×).
+
+## [2026-12-30] ingest | E7 consume probes
+- [E7 consume probes](../raw/scala/2026-12-30-e7-consume-children-probes.md) (raw): `consume` on a `Reactor` (SharedCapability) is a no-op; exclusive reactor fields are rejected. Register row S3-2; [design article](project/functional-capability-layer.md) step 3a E7: run-time check kept, `ChildConsumeSuite`.
+
+## [2026-12-30] lint | E7
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the step 2 "E7 skipped" note now points to the step 3a result.
