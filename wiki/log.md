@@ -1648,3 +1648,10 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | Load-proof LevelPool test
 - `python3 scripts/wiki-lint.py` 0 errors.
+
+## [2026-12-30] lint | monitor review of PR #8 (bb44d1c..a822fbe)
+- `python3 scripts/wiki-lint.py` (80 articles, 0 errors); every article has a `> Raw:` line; `./mill <module>` check clean.
+- Path check: 19 new hits, all to deleted code (`reactors.cap`, `modules/capports`, `modules/safe`, `Footprint.scala`) in sections marked historical or "status 2026-12-29"; no fix needed.
+- The 11 new articles each have inbound links and an index row.
+- Fixed [Capability Redesign](project/capability-redesign.md): "draft PR #8 waits for review" (merged 2026-12-30) and the compiler pin row (now `20261230-043d705`, per `build.mill` and [Project Setup](scala/project-setup.md)).
+- Open: [Tpolecat Scalac Options](scala/tpolecat-scalac-options.md) lists the flags for Scala 3.10.1; the build now uses the 3.11 nightly, so the list may differ (not checked).

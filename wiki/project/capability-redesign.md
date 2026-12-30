@@ -18,13 +18,13 @@ and `modules/capports` are deleted; every feature is 1:1:1 again with the capabi
 (phase 4); the JMH report (phase 5) is in
 [Capability Redesign Benchmarks](../scheduling/capability-redesign-benchmarks.md): heavy bodies
 unchanged, trivial reactions up to ~16 % slower on zio-blocks, level parallelism inside one
-reactor 3× on 4 workers. Open: the draft PR #8 waits for the owner's review.
+reactor 3× on 4 workers. PR #8 was merged into `main` on 2026-12-30 (a822fbe), after `reactors.cap` was replaced by the functional DSL with a capability layer ([Functional DSL with a Capability Layer](functional-capability-layer.md)).
 
 ## Owner decisions (interview 2026-12-19)
 
 | Topic | Decision |
 |---|---|
-| Compiler | Pinned nightly `3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY`; bump on purpose, one wiki note per bump |
+| Compiler | Pinned nightly (was `3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY`; since 2026-12-30 `20261230-043d705`, see [Project Setup](../scala/project-setup.md)); bump on purpose, one wiki note per bump |
 | Old DSL | Replace it: one DSL; port examples, LF generator, `literature-zio`, features, both runtimes |
 | Helpers (body cannot call its reactor's methods) | Companion-object helpers and pure function `val`s; the LF generator moves LF methods there |
 | Delivery | Everything in PR #8 |
