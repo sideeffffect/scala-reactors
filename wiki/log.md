@@ -1673,3 +1673,8 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | Coverage gate of scala-allium 0.2.0
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: replaced the notes that said 0.1.0 and PR 31 "open, not used".
+
+## [2026-12-30] lint | monitor review of PR #13, one directory per feature (a3228f3..4f6039a)
+- `python3 scripts/wiki-lint.py` (80 articles, 0 errors); every article has a `> Raw:` line; path and `./mill <module>` checks: only known hits.
+- No article outside `log.md` still names `specs/NNN-*.allium` or `docs/features/` as current. AGENTS.md matches the tree (`features/NNN-name/`, `features/out-of-scope.json`).
+- Fixed [Feature Review 2026-12](project/feature-review-2026-12.md): the old `specs/plan/out-of-scope.json` path now also names its new place.
