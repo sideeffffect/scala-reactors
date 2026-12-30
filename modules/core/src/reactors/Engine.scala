@@ -1,9 +1,13 @@
 package reactors
 
+import language.experimental.captureChecking
+
 import java.util.concurrent.{ConcurrentLinkedQueue, TimeUnit}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicLong, AtomicReference}
 import scala.collection.mutable
 import scala.util.control.NonFatal
+
+import caps.unsafe.unsafeAssumePure
 
 /** Run options. Names follow LF target properties, except `stopLookahead`: in fast mode a stop
   * requested at tag g takes effect at g delayed by it (0: one microstep), and no enclave runs a tag
@@ -55,8 +59,10 @@ trait Platform:
     * enclaves so at a `maxwait` expiry; a virtual clock of a test kit must see these waits.
     * Default: [[Engine.watchdogTimer]], on the real clock.
     */
-  def wakeAfter(ns: Long)(f: () => Unit): Unit =
-    val _ = Engine.watchdogTimer.schedule((() => f()): Runnable, ns, TimeUnit.NANOSECONDS)
+  def wakeAfter(ns: Long)(f: Engine.Wake): Unit =
+    // The timer thread is outside capture checking; `f` captures only shared capabilities.
+    val r: Runnable = (() => f()).unsafeAssumePure
+    val _ = Engine.watchdogTimer.schedule(r, ns, TimeUnit.NANOSECONDS)
 
 /** How a reaction body spends physical time: what [[View.physicalNow]] (LF `lf_time_physical`)
   * reads, and how long the driver waits after a body.
@@ -100,6 +106,27 @@ enum BodyTime:
   * }}}
   */
 object Engine:
+
+  /** A driver's wake callback. Any thread calls it, so it may capture only shared (thread-safe)
+    * capabilities.
+    */
+  type Wake = () ->{caps.any.only[caps.SharedCapability]} Unit
+
+  /** A side effect outside the tag, run by the driver when the body returns ([[Buffer.after]]).
+    * Data, not a closure: the reaction context does not hide the scheduler.
+    */
+  private[reactors] enum After:
+    case Physical(a: Action[Any]^{}, v: Any, extra: Duration, at: Long)
+    case StartWatchdog(i: Int, extra: Duration)
+    case StopWatchdog(w: Watchdog^{})
+
+  /** A watchdog handler's effect, run by its caller after the handler returned. Data, not a
+    * closure: the handler context does not hide the scheduler.
+    */
+  private[reactors] enum HandlerOp:
+    case Physical(a: Action[Any]^{}, v: Any, extra: Duration)
+    case Logical(aid: Int, v: Any, extra: Duration)
+    case Stop(at: Tag)
 
   /** Watchdog timer thread, outside any effect-system pool, as reactor-c has a thread per watchdog.
     * A reaction body that blocks a pool worker (the slow reaction a watchdog must detect) could
@@ -157,7 +184,8 @@ object Engine:
       coord.release()
 
     /** Schedules a physical action from outside the program, at physical time `now`. */
-    def schedule[T](a: Action[T], v: T, extra: Duration, now: Long): Unit =
+    def schedule[T](a0: Action[T]^, v: T, extra: Duration, now: Long): Unit =
+      val a = Untracked(a0)
       // Reactors created by mutations are in the enclave of their nearest static ancestor.
       val i =
         if asm.enclaveCount == 1 then 0
@@ -230,8 +258,8 @@ object Engine:
 
   /** A message on a connection between enclaves. `tag` is None on a physical connection. */
   private[reactors] final case class Remote(
-      src: Port[?],
-      dst: Port[?],
+      src: Port[?]^{},
+      dst: Port[?]^{},
       value: Any,
       tag: Option[Tag]
   )
@@ -876,7 +904,7 @@ object Engine:
     case ActionK(id: Int)
     case EdgeK(id: Int)
     case WatchdogK(id: Int)
-    case ModeEntry(mode: Mode[?], entry: Entry)
+    case ModeEntry(mode: Mode[?]^{}, entry: Entry)
 
     /** Supervision plan of a tag: children to stop, then children to start. */
     case Supervision
@@ -884,7 +912,7 @@ object Engine:
   private final case class Stashed(key: Key, value: Any, remaining: Long, microstep: Long)
 
   /** A physical event. It names the action, not its id: ids change when a mutation reassembles. */
-  private final case class Phys(action: Action[?], value: Any, time: Long)
+  private final case class Phys(action: Action[?]^{}, value: Any, time: Long)
 
   /** A watchdog expiry event: its generation (fast mode) and the error of a real-time handler of a
     * supervised reactor.
@@ -904,7 +932,7 @@ object Engine:
   private[reactors] final class Buffer():
     private[reactors] val ports = mutable.LinkedHashMap.empty[Int, Any]
     private[reactors] val schedules = mutable.ArrayBuffer.empty[(Int, Any, Duration)]
-    private[reactors] var mode: Option[ModeTransition] = None
+    private[reactors] var mode: Option[ModeTransition^{}] = None
     private[reactors] var stop = false
 
     /** A tardy input without a handler: the ports it writes pass the violation down (reactor-c
@@ -927,7 +955,7 @@ object Engine:
     /** Side effects outside the tag (physical schedules, real-time watchdogs), run when the body
       * returns.
       */
-    private[reactors] val after: mutable.ArrayBuffer[() => Unit] = mutable.ArrayBuffer.empty
+    private[reactors] val after: mutable.ArrayBuffer[After] = mutable.ArrayBuffer.empty
 
     /** Set if the reaction failed under a supervisor; then it has no other effects. */
     private[reactors] var fault: Option[Fault] = None
@@ -994,9 +1022,9 @@ object Engine:
     private var stateVal: Array[Any] = asm.instances.map(_.definition.initial).toArray
     private val builtins = mutable.Set.empty[(Path, BuiltinKind)]
     private var queue = mutable.TreeMap.empty[Tag, mutable.LinkedHashMap[Key, Any]]
-    private val activeMode = mutable.Map.empty[Path, Mode[?]]
-    private val everActive = mutable.Set.empty[Mode[?]]
-    private val stash = mutable.Map.empty[Mode[?], mutable.ArrayBuffer[Stashed]]
+    private val activeMode = mutable.Map.empty[Path, Mode[?]^{}]
+    private val everActive = mutable.Set.empty[Mode[?]^{}]
+    private val stash = mutable.Map.empty[Mode[?]^{}, mutable.ArrayBuffer[Stashed]]
     private var startupDone = Array.fill(asm.reactions.size)(false)
     private var triggered = java.util.BitSet(asm.reactions.size)
 
@@ -1005,7 +1033,8 @@ object Engine:
 
     /** Reactors deleted at the current tag, with their subtrees; removed at the end of the tag. */
     private val dying = mutable.LinkedHashSet.empty[Path]
-    private val modeRequests = mutable.LinkedHashMap.empty[Path, ModeTransition]
+    private val modeRequests: mutable.LinkedHashMap[Path, ModeTransition^{}] =
+      mutable.LinkedHashMap.empty
     private val inbox = ConcurrentLinkedQueue[Phys]()
 
     // Links (federation). Incoming: resolved at the current tag once known or assumed absent.
@@ -1028,15 +1057,15 @@ object Engine:
 
     // Watchdogs. A start or stop bumps the generation; an expiry of an older generation is void.
     // Keyed by the watchdog, not its id: handler threads outlive a reassembly.
-    private val wdGen = java.util.concurrent.ConcurrentHashMap[Watchdog, AtomicLong]()
-    private def gen(w: Watchdog): AtomicLong = wdGen.computeIfAbsent(w, _ => AtomicLong())
+    private val wdGen = java.util.concurrent.ConcurrentHashMap[Watchdog^{}, AtomicLong]()
+    private def gen(w: Watchdog^{}): AtomicLong = wdGen.computeIfAbsent(w, _ => AtomicLong())
     private var wdEpoch = Array.fill(asm.watchdogs.size)(-1L)
-    private val wdInbox = ConcurrentLinkedQueue[(Watchdog, Long, Option[String])]()
+    private val wdInbox = ConcurrentLinkedQueue[(Watchdog^{}, Long, Option[String])]()
 
     /** Real time: armed watchdogs (generation, expiration). The handler thread or, if it lags, the
       * loop claims an expiry with a generation CAS (see [[begin]]).
       */
-    private val armed = java.util.concurrent.ConcurrentHashMap[Watchdog, (Long, Long)]()
+    private val armed = java.util.concurrent.ConcurrentHashMap[Watchdog^{}, (Long, Long)]()
     private val asyncError = AtomicReference[Option[Throwable]](None)
 
     /** Locks of reactors with watchdogs: handlers and reactions of the owner exclude each other. */
@@ -1107,29 +1136,31 @@ object Engine:
       }
       startSources(asm.reactors.filter(mine).toSet)
 
-    private def active(chain: List[Mode[?]]): Boolean =
+    private def active(chain: List[Mode[?]^{}]): Boolean =
       chain.forall(m => activeMode.get(asm.ownerOf(m)).exists(_ eq m))
 
     private def markEverActive(): Unit =
       asm.modes.foreach(m => if active(m :: asm.chainOf(asm.ownerOf(m))) then everActive += m)
 
     // Physical sources: started with their reactor, stopped at the end of the run or on deletion.
-    private val sourceStops = mutable.LinkedHashMap.empty[Action[?], () => Unit]
+    private val sourceStops = mutable.LinkedHashMap.empty[Action[?]^{}, () => Unit]
 
     private def startSources(owners: Set[Path]): Unit =
       asm.actions.indices.foreach { i =>
         val a = asm.actions(i)
         if owners.contains(asm.actionOwner(i)) && !sourceStops.contains(a) then
           a.source.foreach { src =>
-            val handle = new PhysicalHandle[Any]:
+            val handle: PhysicalHandle[Any]^ = new PhysicalHandle[Any]:
               def schedule(v: Any, extra: Duration): Unit =
-                platform.submit(now => enqueuePhysical(a.asInstanceOf[Action[Any]], v, extra, now))
+                platform.submit(now => enqueuePhysical(a.asInstanceOf[Action[Any]^{}], v, extra, now))
               def startTime: Long = Scheduler.this.startTime
-            sourceStops(a) = src.asInstanceOf[Source[Any]].start(handle)
+            // The source runs outside the kernel (its own threads) and sees a pure handle: the
+            // handle only submits to the platform, which enqueues on a concurrent inbox.
+            sourceStops(a) = src.asInstanceOf[Source[Any]].start(handle.unsafeAssumePure)
           }
       }
 
-    private def stopSources(which: Action[?] => Boolean): Unit =
+    private def stopSources(which: Action[?]^{} => Boolean): Unit =
       val gone = sourceStops.keys.filter(which).toVector
       gone.foreach(a => sourceStops.remove(a).foreach(stop => stop()))
 
@@ -1155,7 +1186,7 @@ object Engine:
     private def afterStop(t: Tag): Boolean =
       stopTag.exists(Ordering[Tag].gt(t, _)) || timeoutTag.exists(Ordering[Tag].gt(t, _))
 
-    private def keyChain(k: Key): List[Mode[?]] = k match
+    private def keyChain(k: Key): List[Mode[?]^{}] = k match
       case Key.TimerK(i)       => asm.timerChains(i)
       case Key.ActionK(i)      => asm.actionChains(i)
       case Key.EdgeK(i)        => asm.edges(i).chain
@@ -1208,7 +1239,8 @@ object Engine:
           insert(t, key, value)
 
     /** Schedules a physical action at physical time `now` and wakes the loop. Any thread. */
-    def enqueuePhysical[T](a: Action[T], v: T, extra: Duration, now: Long): Unit =
+    def enqueuePhysical[T](a0: Action[T]^, v: T, extra: Duration, now: Long): Unit =
+      val a = Untracked(a0)
       if !a.physical then throw ReactorError(s"$a is not a physical action")
       coord.stampPhysical(me, now + extra.max(Duration.Zero).toNanos)(t =>
         inbox.add(Phys(a, v, t)): Unit
@@ -1216,14 +1248,14 @@ object Engine:
       wakeUnsafe()
 
     /** As `enqueuePhysical`, at the physical time of a later moment on another thread. */
-    private def schedulePhysical[T](a: Action[T], v: T, extra: Duration): Unit =
+    private def schedulePhysical[T](a: Action[T]^{}, v: T, extra: Duration): Unit =
       if !a.physical then throw ReactorError(s"$a is not a physical action")
       platform.submit(now => enqueuePhysical(a, v, extra, now))
 
     // Wake signal: a flag plus the callback of a waiting driver. Any thread may wake the loop
     // directly (in cats-effect, going through a `Dispatcher` raced with its release).
     private val woken = AtomicBoolean(false)
-    private val waiter = AtomicReference[() => Unit](null)
+    private val waiter = AtomicReference[Wake](null)
 
     def wakeUnsafe(): Unit =
       woken.set(true)
@@ -1233,12 +1265,12 @@ object Engine:
     def resetSignal(): Unit = woken.set(false)
 
     /** Calls `cb` once after a wake since the last `resetSignal` (at once if one happened). */
-    def onWake(cb: () => Unit): Unit =
+    def onWake(cb: Wake): Unit =
       waiter.set(cb)
       if woken.get then Option(waiter.getAndSet(null)).foreach(_())
 
     /** Unregisters `cb` if it has not been called. */
-    def cancelWake(cb: () => Unit): Unit =
+    def cancelWake(cb: Wake): Unit =
       val _ = waiter.compareAndSet(cb, null)
 
     private def drainRemote(now: Long, midTag: Boolean): Unit =
@@ -1276,7 +1308,7 @@ object Engine:
           drained = math.min(drained, p.time)
           b += p
           p = inbox.poll()
-        val c = mutable.ArrayBuffer.empty[(Watchdog, Long, Option[String])]
+        val c = mutable.ArrayBuffer.empty[(Watchdog^{}, Long, Option[String])]
         var w = wdInbox.poll()
         while w != null do
           drained = math.min(drained, w._2)
@@ -1327,18 +1359,17 @@ object Engine:
         val d = exp - now
         if d <= 0 then platform.submitBlocking(fireWatchdog(w, g, exp))
         else
-          val _ = Engine.watchdogTimer.schedule(
-            (() => platform.submitBlocking(fireWatchdog(w, g, exp))): Runnable,
-            d,
-            TimeUnit.NANOSECONDS
-          )
+          // The timer thread is outside capture checking; the handler wakes the driver through
+          // its shared wake callback.
+          val fire: Runnable = (() => platform.submitBlocking(fireWatchdog(w, g, exp))).unsafeAssumePure
+          val _ = Engine.watchdogTimer.schedule(fire, d, TimeUnit.NANOSECONDS)
       }
 
     /** Handler thread. Effects that may wake a driver run after all locks are released: a wake can
       * drive the loop inline, and the loop may need the write lock.
       */
-    private def fireWatchdog(w: Watchdog, g: Long, exp: Long)(now: Long): Unit =
-      var later: () => Unit = () => ()
+    private def fireWatchdog(w: Watchdog^{}, g: Long, exp: Long)(now: Long): Unit =
+      var later = Vector.empty[HandlerOp]
       val woke =
         try
           structure.readLock().lock()
@@ -1370,7 +1401,7 @@ object Engine:
           case NonFatal(e) =>
             asyncError.compareAndSet(None, Some(e))
             true
-      try later()
+      try later.foreach(runOp)
       catch case NonFatal(e) => asyncError.compareAndSet(None, Some(e))
       if woke then wakeUnsafe()
 
@@ -1405,12 +1436,24 @@ object Engine:
                 }
             }
           fired.foreach { (i, err, ops) =>
-            ops()
+            ops.foreach(runOp)
             insertWatchdog(i, exp, WdFire(-1L, err))
             claimed = true
           }
       }
       claimed
+
+    /** Runs a watchdog handler's effect (see [[HandlerOp]]). */
+    private def runOp(e: HandlerOp): Unit = e match
+      case HandlerOp.Physical(a, v, d)  => schedulePhysical(a, v, d)
+      case HandlerOp.Logical(aid, v, d) => scheduleAction(aid, v, d, None)
+      case HandlerOp.Stop(at)           => coord.requestStop(at)
+
+    /** Runs a reaction's side effect outside the tag (see [[After]]). */
+    private def runAfter(e: After): Unit = e match
+      case After.Physical(a, v, d, at)   => enqueuePhysical(a, v, d, at)
+      case After.StartWatchdog(i, extra) => startWatchdogPhysical(i, extra)
+      case After.StopWatchdog(w)         => val _ = gen(w).incrementAndGet()
 
     /** Runs the handler of watchdog `i` and applies its new state. Returns a supervised reactor's
       * failure (as the error's `toString`; an unsupervised one is thrown) and the handler's other
@@ -1420,7 +1463,7 @@ object Engine:
         i: Int,
         t: Tag,
         physNow: Long
-    ): (Option[String], () => Unit, Vector[Phys]) =
+    ): (Option[String], Vector[HandlerOp], Vector[Phys]) =
       val w = asm.watchdogs(i)
       val owner = asm.watchdogOwner(i)
       val oid = asm.reactorId(owner)
@@ -1433,29 +1476,28 @@ object Engine:
             val view = HandlerView(w, t, physNow)
             val (s2, effects) = f(stateVal(oid), view)
             handlerCost(w, t)
-            val ops = Vector.newBuilder[() => Unit]
+            val ops = Vector.newBuilder[HandlerOp]
             val queued = Vector.newBuilder[Phys]
             effects.items.foreach {
               case Effect.Schedule(a, v, extra) =>
                 if !w.effects.contains(a) then no(s"schedule $a, which is not among its effects")
-                if a.physical then ops += (() => schedulePhysical(a, v, extra))
-                else if cfg.fast then ops += (() => scheduleAction(asm.actionId(a), v, extra, None))
+                if a.physical then ops += HandlerOp.Physical(a.asInstanceOf[Action[Any]^{}], v, extra)
+                else if cfg.fast then ops += HandlerOp.Logical(asm.actionId(a), v, extra)
                 // Real time: queued with the expiry, under the coordinator's lock (see
                 // `fireWatchdog`).
                 else queued += Phys(a, v, t.time + extra.max(Duration.Zero).toNanos)
               case Effect.RequestStop =>
                 // Fast mode runs the handler in the loop at the expiry tag: the stop window applies.
                 val at = if coord.stopWindow then coord.stopRequestTag(t) else Tag(0, 0)
-                ops += (() => coord.requestStop(at))
+                ops += HandlerOp.Stop(at)
               case other => no(s"have effect $other")
             }
             stateVal(oid) = s2
-            val os = ops.result()
-            (None, () => os.foreach(_()), queued.result())
+            (None, ops.result(), queued.result())
           case Some(_) => no("be a mutation")
-          case None    => (None, () => (), Vector.empty)
+          case None    => (None, Vector.empty, Vector.empty)
       catch
-        case NonFatal(e) if faultable(owner) => (Some(e.toString), () => (), Vector.empty)
+        case NonFatal(e) if faultable(owner) => (Some(e.toString), Vector.empty, Vector.empty)
         case e: ReactorError                 => throw e
         case e: Exception                    =>
           throw ReactorError(
@@ -1467,7 +1509,7 @@ object Engine:
       * reactions stay excluded, as for a handler that computes that long; a handler that the loop
       * claims blocks the loop the same way. Fast mode: no wait.
       */
-    private def handlerCost(w: Watchdog, t: Tag): Unit = platform.bodyTime match
+    private def handlerCost(w: Watchdog^{}, t: Tag): Unit = platform.bodyTime match
       case BodyTime.Virtual(cost) if !cfg.fast =>
         val end = System.nanoTime() + cost(asm.fqn(w), t.relativeTo(startTime)).toNanos
         var left = end - System.nanoTime()
@@ -1477,7 +1519,7 @@ object Engine:
       case _ => ()
 
     /** What a watchdog handler sees: the tag and physical time; no ports or actions. */
-    private final class HandlerView(w: Watchdog, val tag: Tag, val physicalTime: Long) extends View:
+    private final class HandlerView(w: Watchdog^{}, val tag: Tag, val physicalTime: Long) extends View:
       def startTime: Long = Scheduler.this.startTime
       private def no(what: String): Nothing =
         throw ReactorError(s"watchdog ${asm.fqn(w)} handler cannot $what")
@@ -1485,12 +1527,12 @@ object Engine:
         case BodyTime.Virtual(_) => physicalTime
         case _                   => wallNanos()
       def deadlineMissed: Boolean = false
-      def apply[T](p: Port[T]): Option[T] = no(s"read $p")
-      def apply[T](a: Action[T]): Option[T] = no(s"read $a")
-      def present(t: Timer): Boolean = false
-      def present(b: Builtin): Boolean = false
-      def present(x: Watchdog): Boolean = false
-      def intendedTag[T](p: Port[T]): Option[Tag] = no(s"read $p")
+      def apply[T](p: Port[T]^): Option[T] = no(s"read $p")
+      def apply[T](a: Action[T]^): Option[T] = no(s"read $a")
+      def present(t: Timer^): Boolean = false
+      def present(b: Builtin^): Boolean = false
+      def present(x: Watchdog^): Boolean = false
+      def intendedTag[T](p: Port[T]^): Option[Tag] = no(s"read $p")
 
     // Ports
 
@@ -1561,7 +1603,7 @@ object Engine:
       def tag: Tag = current
       def startTime: Long = Scheduler.this.startTime
 
-      def apply[T](p: Port[T]): Option[T] =
+      def apply[T](p: Port[T]^): Option[T] =
         val pid = asm
           .findPort(p)
           .getOrElse(throw ReactorError(s"${ri.fqn} reads $p, which is not in the program"))
@@ -1572,7 +1614,7 @@ object Engine:
           case None    =>
             if portEpoch(pid) == epoch then Some(portVal(pid).asInstanceOf[T]) else None
 
-      def write[T](p: Port[T], v: T): Unit =
+      def write[T](p: Port[T]^{}, v: T): Unit =
         val pid = asm
           .findPort(p)
           .getOrElse(throw ReactorError(s"${ri.fqn} writes $p, which is not in the program"))
@@ -1582,7 +1624,7 @@ object Engine:
           )
         buf.ports(pid) = v
 
-      def apply[T](a: Action[T]): Option[T] =
+      def apply[T](a: Action[T]^): Option[T] =
         val aid = asm
           .findAction(a)
           .getOrElse(throw ReactorError(s"${ri.fqn} reads $a, which is not in the program"))
@@ -1590,7 +1632,7 @@ object Engine:
           throw ReactorError(s"${ri.fqn} reads $a, which is not among its triggers")
         if actEpoch(aid) == epoch then Some(actVal(aid).asInstanceOf[T]) else None
 
-      def schedule[T](a: Action[T], v: T, extra: Duration): Unit =
+      def schedule[T](a: Action[T]^{}, v: T, extra: Duration): Unit =
         val aid = asm
           .findAction(a)
           .getOrElse(throw ReactorError(s"${ri.fqn} schedules $a, which is not in the program"))
@@ -1599,20 +1641,20 @@ object Engine:
         if a.physical then
           // reactor-c reads `lf_time_physical()` at the call, not after the reaction.
           val at = physicalNow
-          buf.after += (() => enqueuePhysical(a, v, extra, at))
+          buf.after += After.Physical(a.asInstanceOf[Action[Any]^{}], v, extra, at)
         else buf.schedules += ((aid, v, extra))
 
-      def present(t: Timer): Boolean = asm.findTimer(t).exists(timerEpoch(_) == epoch)
+      def present(t: Timer^): Boolean = asm.findTimer(t).exists(timerEpoch(_) == epoch)
 
-      def present(b: Builtin): Boolean =
+      def present(b: Builtin^): Boolean =
         asm.findOwner(b).exists(o => builtins.contains(o -> b.kind))
 
-      def setMode(t: ModeTransition): Unit =
+      def setMode(t: ModeTransition^{}): Unit =
         if !r.effects.contains(t) then
           throw ReactorError(s"${ri.fqn} sets mode ${t.mode} without declaring it")
         buf.mode = Some(t)
 
-      private def ownWatchdog(w: Watchdog, what: String): Int =
+      private def ownWatchdog(w: Watchdog^{}, what: String): Int =
         val i = asm
           .findWatchdog(w)
           .getOrElse(throw ReactorError(s"${ri.fqn} ${what}s $w, which is not in the program"))
@@ -1621,19 +1663,19 @@ object Engine:
         i
 
       // Real time: at once, under the owner's lock, so a running fiber sees the new generation.
-      def watchdogStart(w: Watchdog, extra: Duration): Unit =
+      def watchdogStart(w: Watchdog^{}, extra: Duration): Unit =
         val i = ownWatchdog(w, "start")
         if cfg.fast then buf.watchdogs += ((i, Some(extra)))
-        else buf.after += (() => startWatchdogPhysical(i, extra))
+        else buf.after += After.StartWatchdog(i, extra)
 
-      def watchdogStop(w: Watchdog): Unit =
+      def watchdogStop(w: Watchdog^{}): Unit =
         val i = ownWatchdog(w, "stop")
         if cfg.fast then buf.watchdogs += ((i, None))
-        else buf.after += (() => { val _ = gen(w).incrementAndGet() })
+        else buf.after += After.StopWatchdog(w)
 
-      def present(w: Watchdog): Boolean = asm.findWatchdog(w).exists(wdEpoch(_) == epoch)
+      def present(w: Watchdog^): Boolean = asm.findWatchdog(w).exists(wdEpoch(_) == epoch)
 
-      def intendedTag[T](p: Port[T]): Option[Tag] =
+      def intendedTag[T](p: Port[T]^): Option[Tag] =
         apply(p).map(_ => intended(asm.portId(p)).filter(_._1 == epoch).fold(current)(_._2))
 
       def applyEffects(es: Effects): Unit = es.items.foreach {
@@ -1707,7 +1749,7 @@ object Engine:
         def run(): Unit =
           runBody(body, ctx, buf, stateVal(ri.owner))
           buf.state.foreach(s => stateVal(ri.owner) = s)
-          buf.after.foreach(_())
+          buf.after.foreach(runAfter)
         try
           Option(locks.get(owner)) match
             case Some(l) => l.synchronized(run())
@@ -2152,7 +2194,7 @@ object Engine:
                 val err =
                   if cfg.fast then
                     val (e, ops, _) = handlerError(i, g, now)
-                    ops()
+                    ops.foreach(runOp)
                     e
                   else ev.error
                 err.foreach(e => raise(Fault.Crashed(wo.fqn, asm.fqn(w), e), wo))
@@ -2368,7 +2410,7 @@ object Engine:
       if dying.nonEmpty then removeDying()
       val requests = modeRequests.toVector.filter((r, _) => asm.hasReactor(r))
       modeRequests.clear()
-      requests.foreach((r, tr) => transition(r, tr, g))
+      requests.foreach(rt => transition(rt._1, rt._2, g))
       coord.completed(me, g, now)
 
     // Links
@@ -2474,11 +2516,11 @@ object Engine:
       armed.forEach((w, ge) => if gen(w).get == ge._1 then t = math.min(t, ge._2))
       t
 
-    private def inRegion(chain: List[Mode[?]], m: Mode[?]): Boolean = chain.exists(_ eq m)
+    private def inRegion(chain: List[Mode[?]^{}], m: Mode[?]^{}): Boolean = chain.exists(_ eq m)
 
-    private def transition(r: Path, tr: ModeTransition, g: Tag): Unit =
+    private def transition(r: Path, tr: ModeTransition^{}, g: Tag): Unit =
       val old = activeMode(r)
-      val next = tr.mode
+      val next = Untracked(tr.mode)
       // Suspend all events of the old mode.
       val moved = for
         (t, evs) <- queue.toVector
@@ -2513,7 +2555,7 @@ object Engine:
         // Reset state: the mode's own part of its reactor, and every reactor inside the mode.
         // States are untyped here (as reaction bodies, see `runOne`); `Reactor.modes` and
         // `Reactor.onReset` are typed by the owner's `S`, which `stateVal` holds.
-        def resetBy(m: Mode[?], s: Any): Any = m.asInstanceOf[Mode[Any]].onReset(s)
+        def resetBy(m: Mode[?]^{}, s: Any): Any = m.asInstanceOf[Mode[Any]^{}].onReset(s)
         val ri = asm.reactorId(r)
         stateVal(ri) = resetBy(next, stateVal(ri))
         asm.instances.indices.foreach { i =>

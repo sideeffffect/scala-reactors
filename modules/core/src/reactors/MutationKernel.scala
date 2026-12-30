@@ -1,5 +1,7 @@
 package reactors
 
+import language.experimental.captureChecking
+
 // Kernel of mutations; not capture-checked yet (elements in kernel collections), see
 // wiki/project/functional-capability-layer.md.
 
@@ -83,7 +85,7 @@ private[reactors] object Restructure:
       connected: Vector[Connection],
       deleted: Vector[Path],
       madeOwners: Map[AnyRef, Path],
-      madeDefs: Set[Reactor]
+      madeDefs: Set[Reactor ^ {}]
   )
 
   /** Applies the changes of mutation `m` of instance `owner` to `root`; `cur` is the program of
@@ -99,7 +101,8 @@ private[reactors] object Restructure:
     def ownerOf(st: St, e: AnyRef): Option[Path] = cur.findOwner(e).orElse(st.madeOwners.get(e))
     def inst(st: St, p: Path): Instance =
       st.root.find(p).getOrElse(throw ReactorError(s"no instance $p"))
-    def portName(st: St, p: Port[?]): String = ownerOf(st, p).fold(p.name)(o => s"$o.${p.name}")
+    def portName(st: St, p: Port[?] ^ {}): String =
+      ownerOf(st, p).fold(p.name)(o => s"$o.${p.name}")
     // Nearest enclave root (a federate is one) containing `p`, or the top-level instance.
     def domain(st: St, p: Path): Path =
       if p == st.root.path || inst(st, p).isEnclave then p
@@ -112,7 +115,7 @@ private[reactors] object Restructure:
       case ps: PortSet[?] => ps.channels
       case _              => Vector.empty
     }
-    def checkDeclared(st: St, pairs: Vector[(Port[?], Port[?])]): Either[String, Unit] =
+    def checkDeclared(st: St, pairs: Vector[(Port[?] ^ {}, Port[?] ^ {})]): Either[String, Unit] =
       pairs
         .collectFirst {
           case (_, d) if ownerOf(st, d).contains(owner) && !d.isInput && !effects.contains(d) =>
@@ -123,7 +126,7 @@ private[reactors] object Restructure:
     def checkDomains(
         st: St,
         what: String,
-        pairs: Vector[(Port[?], Port[?])]
+        pairs: Vector[(Port[?] ^ {}, Port[?] ^ {})]
     ): Either[String, Unit] =
       pairs
         .flatMap((s, d) =>
@@ -251,7 +254,7 @@ private[reactors] object Restructure:
     */
   def remove(root: Instance, dying: Set[Path], cur: Assembly): (Instance, Set[Path]) =
     val tops = dying.filter(p => p.parent.forall(q => !dying.contains(q)))
-    def gone(p: Port[?]): Boolean = cur.findOwner(p).exists(o => tops.exists(_.contains(o)))
+    def gone(p: Port[?] ^ {}): Boolean = cur.findOwner(p).exists(o => tops.exists(_.contains(o)))
     val parents = tops.flatMap(_.parent)
     val next = parents.foldLeft(root) { (r, p) =>
       r.update(p) { x =>
@@ -274,7 +277,7 @@ private[reactors] object Restructure:
   def restore(root: Instance, p: Path): (Instance, Set[Path]) =
     def declared(i: Instance): Instance =
       val kids = i.members.children.flatMap { c =>
-        c.members.zipWithIndex.map { (d, k) =>
+        Child.membersOf(c).zipWithIndex.map { (d, k) =>
           val path = i.path / c.memberName(k)
           i.children.find(x => x.path == path && (x.definition eq d)) match
             case Some(x) => declared(x)

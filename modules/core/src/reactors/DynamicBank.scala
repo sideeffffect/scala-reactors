@@ -1,5 +1,9 @@
 package reactors
 
+// Not capture-checked: a typed builder used from the compilation run of `Builder.scala` fails with
+// "References {C, E} are not all included in the allowed capture set {}" (register P3-F13, retried
+// 2026-12-30). It holds no kernel state; the old API's run-time checks cover it.
+
 /** A reactor that a [[DynamicBank]] creates for one request. It writes [[response]] once (at
   * startup or later); the bank then deletes it.
   */

@@ -221,6 +221,25 @@ Step 2d (tests of the builder), 2026-12-30:
 - Watchdog handlers may only have actions as effects; the builder accepts any `EffectRef`, the
   elaboration rejects others ("effect out is not an action").
 
+Step 3a (kernel capture-checked), 2026-12-30:
+
+- `Assembly.scala`, `Engine.scala`, `Instance.scala`, `MutationKernel.scala` are capture-checked.
+  S2-2 is solved by **pure views in the kernel**: every element type in a kernel collection or
+  field is `X^{}` (`Map[Port[?]^{}, Int]`, `Vector[Mode[?]^{}]`, `Instance.definition:
+  Reactor^{}`). `Members.of` and `Elaborate` convert the user's elements once (`Untracked`).
+  Public lookups (`Assembly.portId`, `findOwner`, `Program.schedule`, `enqueuePhysical`, ...)
+  take any view (`X^`) and convert inside: they use identity only.
+- A type pattern on a pure view (`case t: Timer => t`) gives `Timer^{any}`, also inside
+  `Untracked(...)`; `Untracked.all(xs.collect { ... })` works. `c.members` of a `Child[?]` keeps
+  its root (S2-4): use `Child.membersOf(c)`.
+- Closures stored by the kernel became data, as in the earlier engine port: `Engine.After`
+  (a reaction's side effects outside the tag), `Engine.HandlerOp` (a watchdog handler's effects).
+  Wake callbacks are `Engine.Wake = () ->{caps.any.only[caps.SharedCapability]} Unit`.
+  `unsafeAssumePure` at the Java boundaries (timer `Runnable`s, the `PhysicalHandle` given to a
+  source), each with a comment.
+- `DynamicBank.scala` stays unchecked: retried, P3-F13 still blocks the builder in the
+  compilation run of `Builder.scala`. It holds no kernel state.
+
 ## See Also
 
 - [Functional DSL and Model](functional-dsl-proposal.md): the base design (D1–D9)

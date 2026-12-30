@@ -1502,3 +1502,11 @@
 
 ## [2026-12-30] lint | step 2d
 - `python3 scripts/wiki-lint.py`. Heuristic: the design's `.throws[E]` text says "CanThrow faults"; the status section now states the checked-only limit.
+
+## [2026-12-30] learn | Kernel capture-checked (step 3a, agent K)
+
+Assembly, Engine, Instance, MutationKernel under capture checking: pure views `X^{}` in kernel collections (S2-2 solved), lookups take `X^`, stored closures became data (`After`, `HandlerOp`), `Engine.Wake`. DynamicBank still blocked by P3-F13. See [Functional DSL with a Capability Layer](project/functional-capability-layer.md).
+
+## [2026-12-30] lint | after step 3a
+
+`python3 scripts/wiki-lint.py`: 0 errors. Heuristic: the S2-2 register row still says "not capture-checked"; updated with the solution.
