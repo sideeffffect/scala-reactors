@@ -16,11 +16,11 @@ final class ThrowingBuilder[S, F, C^, E^, X <: Exception] private[reactors] (
     ThrowingBuilder(b, names :+ t.value)
 
   /** The reaction with this body. */
-  inline def apply(body: CanThrow[X] ?=> (F, View) ->{C} (S, Effects^{E})): Reaction[S] =
+  inline def apply(inline body: CanThrow[X] ?=> (F, View) ->{C} (S, Effects^{E})): Reaction[S] =
     pure(body, SourceText.of[CanThrow[X] ?=> (F, View) ->{C} (S, Effects^{E})](body))
 
   /** A mutation with this body. */
-  inline def mutation(body: CanThrow[X] ?=> (F, View) ->{C} (S, Mutation[Any])): Reaction[S] =
+  inline def mutation(inline body: CanThrow[X] ?=> (F, View) ->{C} (S, Mutation[Any])): Reaction[S] =
     mutate(body, SourceText.of[CanThrow[X] ?=> (F, View) ->{C} (S, Mutation[Any])](body))
 
   private[reactors] def pure(

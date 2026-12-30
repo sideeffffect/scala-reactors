@@ -180,6 +180,25 @@ Deviations from the design, with reasons:
 - **E7 (`consume` children) skipped**: `consume` needs separation checking (step 3), and the
   children are pure views already; the elaboration check stays.
 
+Step 2c (core test reactors), 2026-12-30:
+
+- **Migrated to the builder, capture-checked and in safe mode**: `Fixtures.scala`,
+  `FedReactors.scala`, `SupervisionReactors.scala`, `InterplayReactors.scala`,
+  `MutationPrograms.scala` (`modules/core/test/src/reactors/`). Mutation bodies are checked too:
+  a mutation that connects a child port must declare it.
+- **Stay on the old API, without capture checking**, each with a header comment:
+  `FedPrograms` (federations: `Federate.out(_.port)` selectors, S2-6), `SupervisionPrograms` and
+  `InterplayPrograms` (`deterministic` tables of factories, S2-9; `DynamicBank`; mutations that use
+  a supervisor or a child port), `MutationDynamicPrograms` (`Rewire`, `Sieve`, `BankTop`, and
+  `Undeclared`, whose run-time check capture checking now rejects at compile time),
+  `RandomNetworks` (generated reactions). The old objects `export` the migrated reactors, so other
+  modules see the same names. The builder cannot be used from such files (S2-10).
+- **Body text**: `apply`/`mutation`/handler parameters of the builder are `inline`, else
+  `SourceText.of(body)` sees the proxy `body$proxy2` (feature 002 caught it).
+- Small API additions for capture-checked code: `Directive.switch(t)` (takes a tracked
+  transition), `Supervisor(strategy, children: Child[?]*)`, companions with `@caps.assumeSafe`
+  for the annotated enums (an annotation on an `enum` does not cover its cases).
+
 ## See Also
 
 - [Functional DSL and Model](functional-dsl-proposal.md): the base design (D1–D9)

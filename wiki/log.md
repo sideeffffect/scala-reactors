@@ -1490,3 +1490,9 @@
 
 ## [2026-12-30] lint | step 2b
 - `python3 scripts/wiki-lint.py`. Heuristic: the step 2a bullet said capture checking is on for all of `core`; rewritten to the per-file state. Register date in the index updated.
+
+## [2026-12-30] learn | core test reactors on the builder (step 2c)
+- Core test reactors migrated to the builder, capture-checked and in safe mode; federations, factory tables, `DynamicBank` users and some mutations stay on the old API (reasons in [Functional DSL with a Capability Layer](project/functional-capability-layer.md), "Step 2c"). New register rows S2-9 (fresh results in collections / `flatMap`), S2-10 (builder needs capture checking: `CapSet` is experimental). Builder body parameters made `inline` so `SourceText` keeps the body text. `./mill __.test` green (1779 tasks).
+
+## [2026-12-30] lint | step 2c
+- `python3 scripts/wiki-lint.py`. Heuristic: no contradictions; register rows S2-9/S2-10 linked from the design article.

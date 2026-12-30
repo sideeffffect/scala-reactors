@@ -18,6 +18,10 @@ object Host:
   val local: Host = Host("localhost", 0)
 
 /** LF target property `coordination`. */
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object Coordination
+
 @caps.assumeSafe
 enum Coordination:
   /** Federates talk directly; `maxwait` and `absent_after` bound the waits (PTIDES style). */
@@ -54,6 +58,10 @@ object Codec:
   given Codec[Unit] = instance(_ => Array.emptyByteArray, _ => ())
 
 /** What a fault that no supervisor handles does in a federate. */
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object OnUnhandledFault
+
 @caps.assumeSafe
 enum OnUnhandledFault:
   /** The whole federation stops at one tag (stop consensus; feature 019, this project's default).

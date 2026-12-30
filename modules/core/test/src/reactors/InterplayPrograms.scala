@@ -3,9 +3,13 @@ package reactors
 import Federation.link
 
 /** Programs for the feature-interplay tests: mutations with watchdogs, enclaves, supervision and
-  * federation. Shared with `crosscheck`.
+  * federation. Shared with `crosscheck`. Not capture-checked: federations (S2-6), `DynamicBank`
+  * (kernel), mutations that use a supervisor or a child port or create in a `flatMap` (S2-9), and
+  * `deterministic` (S2-9). The other reactors are in [[InterplayReactors]] (capture-checked, safe
+  * mode).
   */
 object InterplayPrograms:
+  export InterplayReactors.*
   private type SWorker = SupervisionPrograms.Worker
   private def sworker(failAt: Set[Duration]): SWorker = SupervisionPrograms.Worker(failAt)
   private def mworker(id: Int): _root_.reactors.Worker = _root_.reactors.Worker(id)
@@ -24,17 +28,6 @@ object InterplayPrograms:
   private type Made[S] = Rec { val made: Option[Reactor]; def withMade(v: Option[Reactor]): S }
 
   // Mutations and watchdogs
-
-  /** Outputs its id when its watchdog (started at startup) expires. */
-  final class WdKid(id: Int, timeout: Duration) extends Stateless:
-    val wd = Watchdog(timeout)
-    val out = Output[Int]
-    override def watchdogs = Vector(wd)
-    override def outputs = Vector(out)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(startup), effects = Vector(wd))((s, _) => (s, wd.started())),
-      Reaction[S](on = Vector(wd), effects = Vector(out))((s, _) => (s, out := id))
-    )
 
   /** A watchdog of 25 ms armed at startup (outputs -1). Every 10 ms a mutation deletes the last kid
     * and creates kid `k<i>` with a watchdog of 5 ms (even `i`) or 15 ms (odd `i`): odd kids are
@@ -72,15 +65,6 @@ object InterplayPrograms:
 
   // Mutations and enclaves
 
-  final class VecSink extends Stateless:
-    val in = Input[Vector[Int]]
-    val got = Output[Vector[Int]]
-    override def inputs = Vector(in)
-    override def outputs = Vector(got)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(in), effects = Vector(got))((s, v) => (s, got := v.get(in)))
-    )
-
   /** Requests to a dynamic bank; its answers reach a sink 1 ms later; a spawner mutates the main
     * enclave at the same time. `enclaved`: the bank is an enclave.
     */
@@ -100,26 +84,6 @@ object InterplayPrograms:
     override def children = Vector(w, e)
     override def reactions = Vector(
       Reaction.mutation[S](on = Vector(startup))((s, _) => (s, Mutation.connect(w(_.out), e(_.in))))
-    )
-
-  /** Deletes a child that is connected to an enclave. */
-  final class DeleteLinked extends Stateless:
-    val w = Child(mworker(1))
-    val e = Child(mworker(2), enclave = true)
-    override def children = Vector(w, e)
-    override def connections = Vector(w(_.out) ~> e(_.in))
-    override def reactions = Vector(
-      Reaction.mutation[S](on = Vector(startup))((s, _) => (s, Mutation.delete(w.reactor)))
-    )
-
-  final class Nest extends Stateless:
-    val e = Child(mworker(1), enclave = true)
-    override def children = Vector(e)
-
-  /** Creates a reactor that contains an enclave. */
-  final class CreateEnclave extends Stateless:
-    override def reactions = Vector(
-      Reaction.mutation[S](on = Vector(startup))((s, _) => (s, Mutation.create("n", Nest())))
     )
 
   // Mutations and supervision
@@ -162,70 +126,6 @@ object InterplayPrograms:
         .named("hatch")
     )
 
-  /** Every 10 ms creates worker `w<n>`. Throws at `throwAt`; at `dupAt` creates `w0` again, which
-    * the engine rejects (and the state change of that mutation is lost).
-    */
-  final class Fickle(throwAt: Duration, dupAt: Duration) extends Reactor:
-    type S <: Shapes.N[S]
-    def initial: S = Rec.of[S](n = 0)
-    val t = Timer(Duration.Zero, 10.ms)
-    override def timers = Vector(t)
-    override def reactions = Vector(
-      Reaction
-        .mutation[S](on = Vector(t)) { (s, v) =>
-          val first = v.tag.microstep == 0
-          if v.elapsed == throwAt && first then throw IllegalStateException("mutation boom")
-          val name = if v.elapsed == dupAt && first then "w0" else s"w${s.n}"
-          (s.withN(s.n + 1), Mutation.create(name, mworker(s.n)))
-        }
-        .named("spawn")
-    )
-
-  final class FickleHost extends Stateless:
-    val f = Child(Fickle(20.ms, 40.ms))
-    val sup = Supervisor(Strategy.oneForOne.intensity(5, 1.sec), f)
-    val log = Output[Vector[Fault]]
-    override def children = Vector(f)
-    override def supervisors = Vector(sup)
-    override def outputs = Vector(log)
-    override def reactions = Vector(logFaults(sup, log))
-
-  /** Every 10 ms creates worker `w<n>`; the second time it also deletes the declared child `fixed`.
-    * Its timer reaction throws at `failAt` (microstep 0).
-    */
-  final class Pool(failAt: Duration) extends Reactor:
-    type S <: Shapes.N[S]
-    def initial: S = Rec.of[S](n = 0)
-    val fixed = Child(mworker(7))
-    val t = Timer(Duration.Zero, 10.ms)
-    override def children = Vector(fixed)
-    override def timers = Vector(t)
-    override def reactions = Vector(
-      Reaction
-        .mutation[S](on = Vector(t)) { (s, _) =>
-          val i = s.n
-          val m = for
-            _ <- if i == 1 then Mutation.delete(fixed.reactor) else Mutation.unit
-            _ <- Mutation.create(s"w$i", mworker(i))
-          yield ()
-          (s.withN(i + 1), m)
-        }
-        .named("grow"),
-      Reaction[S](on = Vector(t)) { (s, v) =>
-        if v.elapsed == failAt && v.tag.microstep == 0 then throw IllegalStateException("pool")
-        (s, Effects.none)
-      }
-    )
-
-  final class PoolHost(failAt: Duration) extends Stateless:
-    val pool = Child(Pool(failAt))
-    val sup = Supervisor(Strategy.oneForOne, pool)
-    val log = Output[Vector[Fault]]
-    override def children = Vector(pool)
-    override def supervisors = Vector(sup)
-    override def outputs = Vector(log)
-    override def reactions = Vector(logFaults(sup, log))
-
   /** Rest-for-one over declared `a`, `b`, then `d1`, `d2` created and supervised at startup. */
   final class Crew(failB: Set[Duration], failD1: Set[Duration]) extends Stateless:
     val a = Child(sworker(Set.empty))
@@ -248,22 +148,6 @@ object InterplayPrograms:
           (s, m)
         }
         .named("crew")
-    )
-
-  /** As [[Doubling]], but request 13 crashes at startup. */
-  final class Flaky(req: Int) extends Responder[Int] with Stateless:
-    val response = Output[Int]
-    val later = LogicalAction[Unit](req.ms)
-    override def outputs = Vector(response)
-    override def actions = Vector(later)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(startup), effects = Vector(response, later)) { (s, _) =>
-        if req == 13 then throw IllegalStateException(s"bad request $req")
-        (s, if req == 0 then response := 0 else later.scheduled(()))
-      },
-      Reaction[S](on = Vector(later), effects = Vector(response))((s, _) =>
-        (s, response := 2 * req)
-      )
     )
 
   /** A dynamic bank of [[Flaky]] responders under a supervisor: a bad request restarts the bank
@@ -304,13 +188,6 @@ object InterplayPrograms:
       link(host.out(_.out), sink.in(_.in))
     )
 
-  /** Escalates every fault of its worker (fails at 20 ms): beyond the federate's top level. */
-  final class Escalator extends Stateless:
-    val w = Child(sworker(Set(20.ms)))
-    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Escalate), w)
-    override def children = Vector(w)
-    override def supervisors = Vector(sup)
-
   final class EscalatingFed(c: Coordination) extends Federation(c):
     val src = Federate(FedPrograms.Source(10.ms, 100))
     val esc = Federate(Escalator())
@@ -335,47 +212,6 @@ object InterplayPrograms:
     override def children = Vector(src, thief, sink)
     override def connections = Vector(link(src.out(_.out), sink.in(_.in)))
 
-  /** Sends 0, 1, 2, ... every 10 ms. */
-  final class RelayTicker extends Reactor:
-    type S <: Shapes.N[S]
-    def initial: S = Rec.of[S](n = 0)
-    val out = Output[Int]
-    val t = Timer(Duration.Zero, 10.ms)
-    override def outputs = Vector(out)
-    override def timers = Vector(t)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s.withN(s.n + 1), out := s.n))
-    )
-
-  /** Forwards ten times its input; at 3 its reaction throws, and no supervisor handles that. */
-  final class FlakyRelay extends Stateless:
-    val in = Input[Int]
-    val out = Output[Int]
-    override def inputs = Vector(in)
-    override def outputs = Vector(out)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>
-        if v.get(in) == 3 then throw IllegalStateException("flaky at 3")
-        (s, out := v.get(in) * 10)
-      }
-    )
-
-  final class TwoInSink extends Stateless:
-    val direct = Input[Int]
-    val relayed = Input[Int]
-    val gotDirect = Output[Int]
-    val gotRelayed = Output[Int]
-    override def inputs = Vector(direct, relayed)
-    override def outputs = Vector(gotDirect, gotRelayed)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(direct), effects = Vector(gotDirect)) { (s, v) =>
-        (s, gotDirect := v.get(direct))
-      },
-      Reaction[S](on = Vector(relayed), effects = Vector(gotRelayed)) { (s, v) =>
-        (s, gotRelayed := v.get(relayed))
-      }
-    )
-
   /** `src` feeds `sink` directly and through `relay`, which fails at 30 ms; `policy` is the relay's
     * [[OnUnhandledFault]].
     */
@@ -389,19 +225,6 @@ object InterplayPrograms:
       link(src.out(_.out), sink.in(_.direct)),
       link(relay.out(_.out), sink.in(_.relayed))
     )
-
-  /** A [[FedPrograms.FedSink]] under a supervisor that resumes on every fault. */
-  final class GuardedSink extends Stateless:
-    val in = Input[Int]
-    val s = Child(FedPrograms.FedSink(10.ms))
-    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), s)
-    val log = Output[Vector[Fault]]
-    override def inputs = Vector(in)
-    override def outputs = Vector(log)
-    override def children = Vector(s)
-    override def supervisors = Vector(sup)
-    override def connections = Vector(in ~> s(_.in))
-    override def reactions = Vector(logFaults(sup, log))
 
   final class GuardedPipeline extends Federation(Coordination.Decentralized):
     val src = Federate(FedPrograms.Source(10.ms, 6))

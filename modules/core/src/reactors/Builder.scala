@@ -125,7 +125,7 @@ final class ReactionBuilder[S, F, C^, E^] private[reactors] (
     * missed.
     */
   inline def deadline(d: Duration)(
-      handler: (S, View) ->{C} (S, Effects^{E})
+      inline handler: (S, View) ->{C} (S, Effects^{E})
   ): ReactionBuilder[S, F, C, E] =
     withDeadline(Deadline(d, Some(handlerBody(handler, SourceText.of(handler)))))
 
@@ -140,7 +140,7 @@ final class ReactionBuilder[S, F, C^, E^] private[reactors] (
     ReactionBuilder(on, uses, effs, label, mode, footprint, Some(d), tardy)
 
   /** LF `tardy {= handler =}`: runs instead of the body for a tardy input. */
-  inline def tardy(handler: (S, View) ->{C} (S, Effects^{E})): ReactionBuilder[S, F, C, E] =
+  inline def tardy(inline handler: (S, View) ->{C} (S, Effects^{E})): ReactionBuilder[S, F, C, E] =
     withTardy(handlerBody(handler, SourceText.of(handler)))
 
   private[reactors] def handlerBody(h: (S, View) ->{C} (S, Effects^{E}), code: String): Body[S] =
@@ -151,13 +151,13 @@ final class ReactionBuilder[S, F, C^, E^] private[reactors] (
     ReactionBuilder(on, uses, effs, label, mode, footprint, deadline, Some(b))
 
   /** The reaction with this body. */
-  inline def apply(body: (F, View) ->{C} (S, Effects^{E})): Reaction[S] =
+  inline def apply(inline body: (F, View) ->{C} (S, Effects^{E})): Reaction[S] =
     pure(body, SourceText.of(body))
 
   /** A mutation with this body (LF `mutation`): it may also create, delete, connect and disconnect.
     * Effects inside the [[Mutation]] are checked at run time.
     */
-  inline def mutation(body: (F, View) ->{C} (S, Mutation[Any])): Reaction[S] =
+  inline def mutation(inline body: (F, View) ->{C} (S, Mutation[Any])): Reaction[S] =
     mutate(body, SourceText.of(body))
 
   private[reactors] def pure(body: (F, View) ->{C} (S, Effects^{E}), code: String): Reaction[S] =
@@ -206,7 +206,7 @@ final class WatchdogHandler[S, C^, E^] private[reactors] (
     WatchdogHandler(watchdog, uses, effs ++ Vector(Untracked(e1), Untracked(e2), Untracked(e3), Untracked(e4)))
 
   /** The watchdog with this handler. */
-  inline def apply(handler: (S, View) ->{C} (S, Effects^{E})): Watchdog =
+  inline def apply(inline handler: (S, View) ->{C} (S, Effects^{E})): Watchdog =
     build(handler, SourceText.of(handler))
 
   private[reactors] def build(h: (S, View) ->{C} (S, Effects^{E}), code: String): Watchdog =

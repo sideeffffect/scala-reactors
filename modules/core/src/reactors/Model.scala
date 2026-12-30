@@ -173,6 +173,10 @@ object Timer:
   ): Timer = new Timer(name, offset, period, Untracked.opt(mode), lfSources)
 
 /** Spacing policy of an action with a `min_spacing`. */
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object Policy
+
 @caps.assumeSafe
 enum Policy:
   case Defer, Drop, Replace, Update
@@ -338,12 +342,12 @@ object Supervisor:
   /** `val sup = Supervisor(strategy, a, b)`: supervises children `a` and `b` (all members of a
     * bank) of the same reactor.
     */
-  def apply(strategy: Strategy, children: Child[Reactor]*)(using n: ValName): Supervisor =
-    new Supervisor(n.value, children.toVector.flatMap(c => Untracked.all(c.members)), strategy, None)
+  def apply(strategy: Strategy, children: Child[?]*)(using n: ValName): Supervisor =
+    new Supervisor(n.value, children.toVector.flatMap(Child.membersOf), strategy, None)
 
   /** With the default strategy. */
-  def apply(children: Child[Reactor]*)(using n: ValName): Supervisor =
-    new Supervisor(n.value, children.toVector.flatMap(c => Untracked.all(c.members)), Strategy(), None)
+  def apply(children: Child[?]*)(using n: ValName): Supervisor =
+    new Supervisor(n.value, children.toVector.flatMap(Child.membersOf), Strategy(), None)
 
   def named(
       name: String,
@@ -384,6 +388,10 @@ object Mode:
 final case class ModeTransition(mode: Mode[?], history: Boolean) extends EffectRef:
   def effect: Effects^{this} = Effects.mode(this)
 
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object BuiltinKind
+
 @caps.assumeSafe
 enum BuiltinKind:
   case Startup, Shutdown, Reset
@@ -393,6 +401,10 @@ final class Builtin private[reactors] (val kind: BuiltinKind) extends TriggerRef
   override def toString: String = kind.toString.toLowerCase
 
 /** A reaction body: pure functions of the reactor's state and a read-only [[View]]. */
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object Body
+
 @caps.assumeSafe
 enum Body[S]:
   /** Returns the new state and the effects. */
@@ -573,6 +585,10 @@ sealed trait Child[+R <: Reactor]:
 
 @caps.assumeSafe
 object Child:
+  // Pure views; the bound `R` of `Child[?]` has its own root.
+  private[reactors] def membersOf(c: Child[?]): Vector[Reactor^{}] =
+    c.members.asInstanceOf[Vector[Reactor^{}]]
+
   /** `val x = Child(X())`. `enclave`: LF `@enclave`; `maxwait`: LF `@maxwait(d)` of an enclave. */
   def apply[R <: Reactor](
       reactor: R^,
@@ -658,9 +674,11 @@ object Bank:
   */
 final class Federate[+R <: Reactor] private[reactors] (
     val name: String,
-    val reactor: R^{},
+    r: Reactor^{},
     val spec: FederateSpec
 ) extends Child[R]:
+  // Not a field of type `R`: see `Child.One`.
+  def reactor: R^{} = r.asInstanceOf[R^{}]
   def members: Vector[R^{}] = Vector(reactor)
   def mode: Option[Mode[?]^{}] = None
   def enclave: Boolean = true
@@ -691,7 +709,7 @@ object Federate:
       maxwait: Option[Duration],
       onUnhandledFault: OnUnhandledFault = OnUnhandledFault.StopFederation
   ): Federate[R] =
-    new Federate(name, Untracked(reactor), FederateSpec(at, maxwait, onUnhandledFault))
+    new Federate(name, reactor.asInstanceOf[Reactor^{}], FederateSpec(at, maxwait, onUnhandledFault))
 
   /** An output port of a federate, as seen from the federation. */
   final class Out[T] private[reactors] (val port: Output[T]^{})
@@ -737,6 +755,10 @@ final case class Connection(
     copy(lfSources = lfSources + (field -> source))
 
 /** Target code and parameters kept only for LF export. */
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object LfExtra
+
 @caps.assumeSafe
 enum LfExtra:
   /** `defaultSource`: LF source of the class default (or of the value, if unknown). */

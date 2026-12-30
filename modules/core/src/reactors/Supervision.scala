@@ -3,6 +3,10 @@ package reactors
 import language.experimental.captureChecking
 
 /** Kinds of [[Fault]], for the rules of a [[Strategy]]. */
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object FaultKind
+
 @caps.assumeSafe
 enum FaultKind:
   case Crashed, DeadlineMissed, WatchdogExpired, Tardy, TooManyRestarts, Escalated
@@ -11,6 +15,10 @@ enum FaultKind:
   * `Throwable`, no physical times), so equal faults compare equal across runs and runtimes.
   * `reactor` is the fully qualified name of the reactor where the fault happened.
   */
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object Fault
+
 @caps.assumeSafe
 enum Fault:
   def reactor: String
@@ -54,6 +62,12 @@ enum Fault:
     case _: Escalated       => FaultKind.Escalated
 
 /** What a supervisor does with a fault of one of its children. */
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object Directive:
+  /** `Switch` from capture-checked code: takes a tracked transition. */
+  def switch(t: ModeTransition^): Directive = Switch(Untracked(t))
+
 @caps.assumeSafe
 enum Directive:
   /** Keep the child and its state; only the failed reaction's effects are lost. */
@@ -76,6 +90,10 @@ enum Directive:
   case Switch(transition: ModeTransition^{})
 
 /** Which children a `Restart` or `Stop` affects (Erlang/OTP restart strategies). */
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object RestartScope
+
 @caps.assumeSafe
 enum RestartScope:
   /** Only the child that failed. */

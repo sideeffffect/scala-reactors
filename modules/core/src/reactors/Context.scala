@@ -71,6 +71,10 @@ trait View:
 /** One effect of a reaction body. It names its element (a pure view): build effects with the
   * element's methods (`p := v`, `a.scheduled(v)`, ...), which type them by the element.
   */
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object Effect
+
 @caps.assumeSafe
 enum Effect:
   case SetPort[T](port: Port[T]^{}, value: T)

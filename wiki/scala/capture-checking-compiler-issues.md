@@ -1,6 +1,6 @@
 # Capture-Checking Compiler Issues and Upstream Status
 
-> Sources: first-hand compile probes on Scala 3.10.1, 3.10.2-RC3 and nightlies 2026-11-19 to 2026-12-18 (pinned 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY); read-only search of scala/scala3 issues and PRs, 2026-12-19; step 2 probes in `core` (S2-1–S2-8) and search, 2026-12-30
+> Sources: first-hand compile probes on Scala 3.10.1, 3.10.2-RC3 and nightlies 2026-11-19 to 2026-12-18 (pinned 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY); read-only search of scala/scala3 issues and PRs, 2026-12-19; step 2 probes in `core` (S2-1–S2-10) and search, 2026-12-30
 > Raw: [Upstream search, phases 1 and 2a](../../raw/scala/2026-12-19-upstream-cc-issue-search.md); [Phase 2b compiler findings F1–F7](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port, P3-F8–P3-F14](../../raw/scala/2026-12-19-phase3-port.md); [Phase 4 features, P4-F1–P4-F2](../../raw/scala/2026-12-19-phase4-features.md); [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md); [Phase 2a probes](../../raw/scala/2026-12-19-phase2a-cap-dsl.md); [Nightly compiler probes](../../raw/scala/2026-12-19-nightly-compiler-probes.md)
 
 ## Overview
@@ -70,6 +70,8 @@ then add the row with the state and the date.
 | S2-6 | A path through a pure-view field (`c.reactor.out`, `reactor: R^{}`) is charged `any`; the selector `c(_.in)` fails in capture-checked user code | by design (a pure view is not a path) | Keep the child reactor in a field (`val sub: Sub = Sub(); Child.named("c", sub)`) and use `sub.out` |
 | S2-7 | Inside a class with capture-set parameters `[C^, E^]`, an explicit capture-set type argument (`f[S, C, E](...)`) fails, and a call on a field typed with `C`/`E` counts as a use of `C, E` | related [#26586](https://github.com/scala/scala3/issues/26586) (open, = F2) | Casts in one private method per class; store plain data (names) separately |
 | S2-8 | Under capture checking the warning "Catching Throwable" is not reported, so its `@nowarn` becomes an unused-`@nowarn` error; `@caps.assumeSafe` in a file without capture checking is "experimental"; a top-level `import language.experimental.saferExceptions` makes every definition of the file experimental | none found | Remove the `@nowarn`; annotate only capture-checked files; `ThrowingBuilder` in its own file (`Throwing.scala`), `throws` is `@experimental` |
+| S2-9 | A function that returns a new capability instance cannot be stored in a collection or returned from a `flatMap` lambda: `Vector("x" -> (() => C()))` with `() -> C^{caps.fresh}` fails "Capability `fresh` outlives its scope"; so does `for _ <- del; k <- Mutation.create(..) yield k` | none exact; related [#27579](https://github.com/scala/scala3/issues/27579) (open) | Keep such tables (`deterministic`) and such mutations in a file without capture checking; create first, then delete |
+| S2-10 | A capture-set type parameter (`ReactionBuilder[S, F, C^, E^]`) makes the builder unusable from a file without capture checking: "trait CapSet is marked @experimental" | by design (`CapSet` is experimental) | Code without capture checking keeps the old API (`Reaction(on = Vector(..))(body)`) |
 
 ## Tooling
 
