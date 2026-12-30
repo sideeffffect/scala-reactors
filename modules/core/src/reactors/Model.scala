@@ -667,6 +667,11 @@ object Bank:
         case _                                => "?"
       BankPorts(b, portName, sets.flatMap(s => Untracked.all(s.channels)))
 
+    /** The members as pure views. In capture-checked code, `members` of a field of type `Bank[R]`
+      * has the field's root capability in `R`; this extension does not.
+      */
+    def views: Vector[R^{}] = Untracked.all(b.members.asInstanceOf[Vector[R^]])
+
   /** `val b = Bank(4)(i => Worker(i))`. `enclave`: every member is an enclave. */
   def apply[R <: Reactor](
       width: Int,

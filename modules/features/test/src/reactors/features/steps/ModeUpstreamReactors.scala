@@ -373,3 +373,71 @@ object ModeUpstreamReactors:
         (s, (mR.in1 := 0.0) ++ (mR.in2 := 0.0))
       }
     )
+
+  /** A destination of [[Selector]] (a child or a bank) and its connections, within its mode. */
+  final case class Route(child: Child[?], connections: Vector[Connection])
+
+  /** The destination `name` of mode `m`: one child (`bank == 1`) or a bank of `bank` members. */
+  def route(
+      name: String,
+      m: Mode[Rec]^,
+      n: Int,
+      bank: Int,
+      inReq: MultiPort[Int]^,
+      outRsp: MultiPort[Int]^
+  ): Route =
+    if bank == 1 then
+      val dR: Destination = Destination(n)
+      val d: Child[?] = Child.named(name, dR, mode = Some(m))
+      Route(d, Vector(inReq ~> dR.req, dR.rsp ~> outRsp).map(_.within(m)))
+    else
+      val b: Bank[Destination] = Bank.named(name, bank, mode = Some(m))(_ => Destination(n / bank))
+      Route(b, Vector(inReq ~> b.ports(_.req), b.ports(_.rsp) ~> outRsp).map(_.within(m)))
+
+  /** `Selector` of `ModalMultiport` (`bank = 1`) and `ModalMultiportBank` (`bank = 2`): each mode
+    * routes the multiport through its own destination (bank); startup switches to `DST_2`.
+    */
+  final class Selector(n: Int, bank: Int) extends Stateless:
+    val inReq: MultiPort[Int] = MultiPort.named[Int]("in_req", "Int", isInput = true, n, n.toString)
+    val outRsp: MultiPort[Int] =
+      MultiPort.named[Int]("out_rsp", "Int", isInput = false, n, n.toString)
+    private val dst1Mode: Mode[Rec] = Mode.named[Rec]("DST_1", initial = true)
+    private val dst2Mode: Mode[Rec] = Mode.named[Rec]("DST_2", initial = false)
+    private val route1: Route = route("dst1", dst1Mode, n, bank, inReq, outRsp)
+    private val route2: Route = route("dst2", dst2Mode, n, bank, inReq, outRsp)
+    override def inputs = Vector(inReq)
+    override def outputs = Vector(outRsp)
+    override def modes = Vector(dst1Mode, dst2Mode)
+    override def children = Vector(route1.child, route2.child)
+    override def connections = route1.connections ++ route2.connections
+    override def reactions = Vector(
+      Reaction[S].on(startup).effects(dst2Mode.reset).inMode(dst1Mode) { (s, _) =>
+        (s, dst2Mode.reset.effect)
+      }
+    )
+
+  final class MultiportMain(n: Int, bank: Int) extends Stateless:
+    val srcR: Source = new Source(n)
+    val src: Child.One[Source] = Child(srcR)
+    val selR: Selector = Selector(n, bank)
+    val sel: Child.One[Selector] = Child(selR)
+    override def children = Vector(src, sel)
+    override def connections = Vector(srcR.req ~> selR.inReq, selR.outRsp ~> srcR.rsp)
+
+  /** `BanksModalStateReset`: two banks of two modal reactors. */
+  final class BanksStateResetMain extends Stateless:
+    private val stepper: Timer = Timer(1000.ms, 1000.ms)
+    val reset1: Bank[StateReset] = Bank(2)(_ => StateReset(auto = false))
+    val reset2: Bank[StateReset] = Bank(2)(_ => StateReset(auto = true))
+    val next1: BankPorts[Boolean] = reset1.ports(_.next)
+    val next2: BankPorts[Boolean] = reset2.ports(_.next)
+    override def timers = Vector(stepper)
+    override def children = Vector(reset1, reset2)
+    override def reactions = Vector(
+      Reaction[S].on(stepper).effects(next1) { (s, _) =>
+        (s, Effects.all(next1.channels.map(_ := true)))
+      },
+      Reaction[S].on(stepper).effects(next2) { (s, _) =>
+        (s, Effects.all(next2.channels.map(_ := true)))
+      }
+    )

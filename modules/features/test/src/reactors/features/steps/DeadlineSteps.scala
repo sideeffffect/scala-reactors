@@ -7,36 +7,6 @@ import reactors.*
 import reactors.RandomNetworks.{*, given}
 import reactors.features.Steps
 
-/* Stays on the old API, without capture checking: a bank parent (S2-11 in
- * `wiki/scala/capture-checking-compiler-issues.md`). */
-/** LF test DeadlineWithBanks.lf: a bank `rp` of 4 reactors, each with `timer t(0, 100 ms)` and a
-  * reaction that sends to its own sink: `rp.out -> s1.in, s2.in, s3.in, s4.in`, with sink deadlines
-  * 14, 12, 11 and 13 ms. The members inherit the deadlines of their sinks, so they run in the order
-  * 2, 1, 3, 0 (the LF test shows it with a C global counter; here the trace shows it).
-  */
-final class DeadlineBanksProbe extends Stateless:
-  final class Member(idx: Int) extends Stateless:
-    val t: Timer = Timer(Duration.Zero, 100.ms)
-    val out: Output[Int] = Output[Int]
-    override def timers = Vector(t)
-    override def outputs = Vector(out)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := idx)).named("r")
-    )
-  final class Sink(dead: Duration) extends Stateless:
-    val in: Input[Int] = Input[Int]
-    override def inputs = Vector(in)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(in))((s, _) => (s, Effects.none))
-        .named("r")
-        .deadline(dead)((s, _) => (s, Effects.none))
-    )
-  val rp: Bank[Member] = Bank(4)(Member(_))
-  val sinks: Vector[Child.One[Sink]] =
-    Vector(14, 12, 11, 13).zipWithIndex.map((d, i) => Child.named(s"s${i + 1}", new Sink(d.ms)))
-  override def children = rp +: sinks
-  override def connections = Vector(Connection(Vector(rp.ports(_.out)), sinks.map(_(_.in))))
-
 /** Steps of `features/009-deadlines`. */
 trait DeadlineSteps extends VirtualClockSteps:
 

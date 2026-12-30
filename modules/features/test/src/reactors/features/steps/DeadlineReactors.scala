@@ -317,3 +317,36 @@ final class EqualDeadlineProbe extends Stateless:
   val bR: B = B()
   val b: Child.One[B] = Child(bR)
   override def children = Vector(a, b)
+
+/** LF test DeadlineWithBanks.lf: a bank `rp` of 4 reactors, each with `timer t(0, 100 ms)` and a
+  * reaction that sends to its own sink: `rp.out -> s1.in, s2.in, s3.in, s4.in`, with sink deadlines
+  * 14, 12, 11 and 13 ms. The members inherit the deadlines of their sinks, so they run in the order
+  * 2, 1, 3, 0 (the LF test shows it with a C global counter; here the trace shows it).
+  */
+final class DeadlineBanksProbe extends Stateless:
+  val rp: Bank[DeadlineBanksProbe.Member] = Bank(4)(DeadlineBanksProbe.Member(_))
+  private val sinkR: Vector[DeadlineBanksProbe.Sink^{}] =
+    Elements.map(Vector(14, 12, 11, 13))(d => DeadlineBanksProbe.Sink(d.ms))
+  val sinks: Vector[Child[?]] =
+    sinkR.zipWithIndex.map((r, i) => Child.named(s"s${i + 1}", r): Child[?])
+  override def children = rp +: sinks
+  private val sinkIns: Vector[Input[Int]^{}] = Elements.map(sinkR)(r => r.in)
+  override def connections = Vector(Connection.of(rp.ports(_.out))(sinkIns*))
+
+object DeadlineBanksProbe:
+  final class Member(idx: Int) extends Stateless:
+    val t: Timer = Timer(Duration.Zero, 100.ms)
+    val out: Output[Int] = Output[Int]
+    override def timers = Vector(t)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S].on(t).effects(out).named("r")((s, _) => (s, out := idx))
+    )
+  final class Sink(dead: Duration) extends Stateless:
+    val in: Input[Int] = Input[Int]
+    override def inputs = Vector(in)
+    override def reactions = Vector(
+      Reaction[S].on(in).named("r").deadline(dead)((s, _) => (s, Effects.none))((s, _) =>
+        (s, Effects.none)
+      )
+    )

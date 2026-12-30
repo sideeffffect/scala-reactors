@@ -48,9 +48,13 @@ final class Top extends Stateless:
 - `make` may compute a parameter from the bank index: LF `new[4] Source(value = {= table[bank_index] =})`
   is `Bank(4)(i => Source(table(i)))` (`BankIndexInitializer.lf`).
 - A reaction may write the inputs of the members of a child bank one by one when it declares the
-  bank port as an effect: `Reaction(on = Vector(t), effects = Vector(test.ports(_.in)))((s, _) => (s, Effects.all(test.members.map(_.in := v))))`
+  bank port as an effect. Keep the bank port in a field, so that the declared effect and the
+  written channels are one value: `val testIn: BankPorts[Int] = test.ports(_.in)`, then
+  `Reaction[S].on(t).effects(testIn)((s, _) => (s, Effects.all(testIn.channels.map(_ := v))))`
   (LF `-> test.in`, `lf_set(test[i].in, v)`; `DualBanks.lf`, `ReactionToContainedBank.lf`). A bank
-  two levels down is not writable; an undeclared write fails the run.
+  two levels down is not writable. An undeclared write does not compile: in
+  `test.views.map(m => m.in := v)` the body has the effect `m.in`, which is not among the declared
+  effects (`views`: the members as pure views). Code that is not capture-checked fails the run.
 
 ## How a connection pairs channels
 
@@ -133,7 +137,7 @@ flowchart TD
   the last repetition is partial. It fails assembly unless the connection allows
   `Warning.WidthNotMultiple`.
 - **ReactionWritesBankInputs**: a reaction writes the inputs of a child bank's members when it
-  declares the bank port.
+  declares the bank port. An undeclared write is a compile error (capture checking).
 - **MultiportTriggersReaction**: a reaction on a multiport runs when any channel is present.
 
 Invariants:
@@ -165,6 +169,9 @@ warnings) and lfc, except one: a width warning fails assembly unless allowed at 
 runtime supports it.
 
 ## Changes
+
+- 2026-12-30: an undeclared write to a child bank's input is a compile error with the typed
+  builder (it failed the run). `Bank.views` gives the members to capture-checked code.
 
 - 2026-12-19: width warnings fail `Assembly.of` unless the connection allows them (`allow`).
 

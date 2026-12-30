@@ -8,62 +8,23 @@ import reactors.*
 import reactors.RandomNetworks.*
 import reactors.features.{Steps, World}
 
-/* Bank parents stay on the old API, without capture checking: a selector `b.ports(_.in)` and a
- * write through `b.members` do not type under capture checking (S2-11 in
- * `wiki/scala/capture-checking-compiler-issues.md`). The other reactors are in `BankReactors.scala`;
- * `BankOfNetworks` holds generated networks ([[RandomNetworks]]). */
-
-/** A bank `b` of sources and a multiport reader `g`, connected (or broadcast) as the steps say. */
-final class BankTopology(
-    width: Int,
-    make: Int => Reactor,
-    port: Reactor => PortSet[Int],
-    gatherWidth: Int,
-    broadcastIt: Boolean,
-    allow: Set[Warning] = Set.empty
-) extends Stateless:
-  val b: Bank[Reactor] = Bank(width)(make)
-  val g = Child(BankGather(gatherWidth))
-  override def children = Vector(b, g)
-  override def connections =
-    val c = (b.ports(port) ~> g(_.in)).allowing(allow.toSeq*)
-    Vector(if broadcastIt then c.asBroadcast else c)
-
-/** A bank of [[BankNode]]s connected to itself: `nodes.out -> interleaved(nodes.in)`. */
-final class BankMesh(n: Int) extends Stateless:
-  val nodes: Bank[BankNode] = Bank(n)(BankNode(_, n))
-  override def children = Vector(nodes)
-  override def connections = Vector(nodes.ports(_.out) ~> interleaved(nodes.ports(_.in)))
-
-/** `k` copies of a random network in a bank, one level deeper. */
-final class BankOfNetworks(spec: NetSpec, k: Int) extends Stateless:
-  val b: Bank[RNet] = Bank(k)(_ => RNet(spec))
-  override def children = Vector(b)
-
-/** A child that holds a bank of [[BankUpstreamReactors.TestCount]]. */
-final class BankHolder extends Stateless:
-  val test: Bank[BankUpstreamReactors.TestCount] = Bank(2)(_ => BankUpstreamReactors.TestCount())
-  override def children = Vector(test)
-
-/** A reaction that writes the inputs of the bank of its child [[BankHolder]]. */
-final class BankGrandchildWriter extends Stateless:
-  val h = Child(BankHolder())
-  override def children = Vector(h)
-  override def reactions = Vector(
-    Reaction[S](on = Vector(startup), effects = Vector(h(_.test).ports(_.in)))((s, _) =>
-      (s, Effects.all(h(_.test).members.map(_.in := 1)))
-    )
-  )
-
-/** A reaction that writes the inputs of its child bank without declaring them. */
-final class BankUndeclaredWriter extends Stateless:
-  val test: Bank[BankUpstreamReactors.TestCount] = Bank(2)(_ => BankUpstreamReactors.TestCount())
-  override def children = Vector(test)
-  override def reactions = Vector(
-    Reaction[S](on = Vector(startup))((s, _) => (s, Effects.all(test.members.map(_.in := 1))))
-  )
-
 /** Steps of `features/011-banks-and-multiports`. */
+object BankSteps:
+  /** A body that writes the inputs of a child bank, which its reaction does not declare. */
+  val undeclared: String = Compile.checked(
+    """final class Cell extends Stateless:
+      |  val in: Input[Int] = Input[Int]
+      |  override def inputs = Vector(in)
+      |
+      |final class Undeclared extends Stateless:
+      |  val test: Bank[Cell] = Bank(2)(_ => Cell())
+      |  override def children = Vector(test)
+      |  override def reactions = Vector(
+      |    Reaction[S].on(startup)((s, _) => (s, Effects.all(test.views.map(m => m.in := 1))))
+      |  )
+      |""".stripMargin
+  )
+
 trait BankSteps extends World:
 
   private def topology(t: => BankTopology): Unit = program = Some(() => t)
@@ -183,7 +144,7 @@ trait BankSteps extends World:
   }
 
   Given("""a reaction that writes the inputs of a child bank without declaring them""") { () =>
-    program = Some(() => BankUndeclaredWriter())
+    snippet = Some(BankSteps.undeclared)
   }
 
   Then("""the connection gives no width warning""") { () =>

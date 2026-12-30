@@ -11,17 +11,6 @@ import reactors.features.{Steps, World}
 import scala.jdk.CollectionConverters.*
 import scala.util.{Failure, Success, Try}
 
-/* Bank reactor on the old API (S2-11: bank members under capture checking); the other reactors
- * are in `MutationStepReactors.scala`. */
-
-/** At startup, the mutation deletes a member of a static bank. */
-final class MutDeleteBankMember extends Stateless:
-  val b = Bank(2)(Worker(_))
-  override def children = Vector(b)
-  override def reactions = Vector(
-    Reaction.mutation[S](on = Vector(startup))((s, _) => (s, Mutation.delete(b(0))))
-  )
-
 object MutationSteps:
 
   /** A mutation that connects a new worker to an own output that it does not declare. */

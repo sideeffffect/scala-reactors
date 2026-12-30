@@ -178,3 +178,11 @@ final class MutScript(ops: Vector[MutOp]) extends Reactor:
           case _ => (next, Mutation.unit)
     }
   )
+
+/** At startup, the mutation deletes a member of a static bank. */
+final class MutDeleteBankMember extends Stateless:
+  val b: Bank[Worker] = Bank(2)(Worker(_))
+  override def children = Vector(b)
+  override def reactions = Vector(
+    Reaction[S].on(startup).mutation((s, _) => (s, Mutation.delete(b.views(0))))
+  )

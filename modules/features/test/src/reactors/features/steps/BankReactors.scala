@@ -4,6 +4,7 @@ import language.experimental.captureChecking
 import language.experimental.safe
 
 import reactors.*
+import reactors.RandomReactors.*
 
 // Reactors of features/011-banks-and-multiports (capture-checked, safe mode).
 
@@ -66,4 +67,50 @@ final class BankNode(idx: Int, n: Int) extends Stateless:
     Reaction[S]
       .on(in)
       .effects(got)((s, v) => (s, got := v.values(in).map(_.fold("-")(_.toString)).mkString(", ")))
+  )
+
+/** A bank `b` of sources and a multiport reader `g`, connected (or broadcast) as the steps say. */
+final class BankTopology(
+    width: Int,
+    make: Int -> Reactor^{caps.fresh},
+    port: (r: Reactor^) -> PortSet[Int]^{r},
+    gatherWidth: Int,
+    broadcastIt: Boolean,
+    allow: Set[Warning] = Set.empty
+) extends Stateless:
+  val b: Bank[Reactor] = Bank(width)(make)
+  val gR: BankGather = BankGather(gatherWidth)
+  val g: Child.One[BankGather] = Child.named("g", gR)
+  override def children = Vector[Child[?]](b, g)
+  override def connections =
+    val c = (b.ports(port) ~> gR.in).allowing(allow.toSeq*)
+    Vector(if broadcastIt then c.asBroadcast else c)
+
+/** A bank of [[BankNode]]s connected to itself: `nodes.out -> interleaved(nodes.in)`. */
+final class BankMesh(n: Int) extends Stateless:
+  val nodes: Bank[BankNode] = Bank(n)(BankNode(_, n))
+  override def children = Vector(nodes)
+  override def connections = Vector(nodes.ports(_.out) ~> interleaved(nodes.ports(_.in)))
+
+/** `k` copies of a random network in a bank, one level deeper. */
+final class BankOfNetworks(spec: NetSpec, k: Int) extends Stateless:
+  val b: Bank[RNet] = Bank(k)(_ => RNet(spec))
+  override def children = Vector(b)
+
+/** A child that holds a bank of [[BankUpstreamReactors.TestCount]]. */
+final class BankHolder extends Stateless:
+  val test: Bank[BankUpstreamReactors.TestCount] = Bank(2)(_ => BankUpstreamReactors.TestCount())
+  override def children = Vector(test)
+
+/** A reaction that writes the inputs of the bank of its child [[BankHolder]]. */
+final class BankGrandchildWriter extends Stateless:
+  val hR: BankHolder = BankHolder()
+  val h: Child.One[BankHolder] = Child.named("h", hR)
+  // A field: the effect the reaction declares and the channels its body writes are one value.
+  val testIn: BankPorts[Int] = hR.test.ports(_.in)
+  override def children = Vector(h)
+  override def reactions = Vector(
+    Reaction[S].on(startup).effects(testIn) { (s, _) =>
+      (s, Effects.all(testIn.channels.map(_ := 1)))
+    }
   )

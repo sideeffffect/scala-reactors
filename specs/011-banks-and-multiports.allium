@@ -187,7 +187,10 @@ rule BroadcastWidthWarns {
 }
 
 -- A reaction may write the inputs of the members of a bank that is its child, one by one, when it
--- declares the bank port as an effect (DualBanks.lf, ReactionToContainedBank.lf).
+-- declares the bank port as an effect (DualBanks.lf, ReactionToContainedBank.lf). With the typed
+-- builder an undeclared write is a compile error: capture checking rejects a member port in the
+-- body that is not among the declared effects (lfc also rejects it at compile time). The run-time
+-- check stays for code that is not capture-checked.
 rule ReactionWritesBankInputs {
     when: ReactionWritesMemberInput(write)
     requires: write.bank_is_child

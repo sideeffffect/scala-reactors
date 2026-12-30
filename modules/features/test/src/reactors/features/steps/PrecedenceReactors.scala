@@ -228,8 +228,6 @@ object PrecedenceReactors:
     override def children = Vector(a, b)
     override def connections = Vector(aR.out ~> bR.in, bR.out ~> aR.in)
 
-  // `Fan` stays on the old API, without capture checking: a bank parent (S2-11 in
-  // `wiki/scala/capture-checking-compiler-issues.md`).
   final class Work(idx: Int) extends Stateless:
     val in: Input[Int] = Input[Int]
     val out: Output[Int] = Output[Int]
@@ -241,3 +239,24 @@ object PrecedenceReactors:
       }
     )
 
+  /** A bank of `n` workers fed by a 1 ms timer; their outputs are summed. */
+  final class Fan(n: Int) extends Reactor:
+    type S <: Shapes.Count[S]
+    def initial: S = Rec.of[S](count = 0)
+    val t: Timer = Timer(Duration.Zero, 1.ms)
+    val ws: Bank[Work] = Bank(n)(Work(_))
+    val wsIn: BankPorts[Int] = ws.ports(_.in)
+    val wsOut: BankPorts[Int] = ws.ports(_.out)
+    val sum: Output[Int] = Output[Int]
+    override def timers = Vector(t)
+    override def children = Vector(ws)
+    override def outputs = Vector(sum)
+    override def reactions = Vector(
+      Reaction[S].on(t).effects(wsIn) { (s, _) =>
+        val c = s.count + 1
+        (s.withCount(c), Effects.all(wsIn.channels.map(_ := c)))
+      },
+      Reaction[S].on(wsOut).effects(sum) { (s, v) =>
+        (s, sum := wsOut.channels.map(c => v.get(c)).sum)
+      }
+    )

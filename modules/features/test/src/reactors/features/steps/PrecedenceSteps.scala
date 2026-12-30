@@ -14,26 +14,6 @@ import scala.util.Try
 object PrecedenceSteps:
   export PrecedenceReactors.*
 
-  /** A bank of `n` workers fed by a 1 ms timer; their outputs are summed. */
-  final class Fan(n: Int) extends Reactor:
-    type S <: Shapes.Count[S]
-    def initial: S = Rec.of[S](count = 0)
-    val t = Timer(Duration.Zero, 1.ms)
-    val ws = Bank(n)(Work(_))
-    val sum = Output[Int]
-    override def timers = Vector(t)
-    override def children = Vector(ws)
-    override def outputs = Vector(sum)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(ws.ports(_.in))) { (s, _) =>
-        val c = s.count + 1
-        (s.withCount(c), Effects.all(ws.members.map(_.in := c)))
-      },
-      Reaction[S](on = Vector(ws.ports(_.out)), effects = Vector(sum)) { (s, v) =>
-        (s, sum := ws.members.map(w => v.get(w.out)).sum)
-      }
-    )
-
   val timeout: Duration = 40.ms
   val fast: RunConfig = RunConfig(fast = true, timeout = Some(timeout))
 
