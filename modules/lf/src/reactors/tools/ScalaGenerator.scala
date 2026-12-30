@@ -1381,10 +1381,18 @@ object ScalaGenerator:
           case Some(n) if writes.contains(n) => Some(Right(writes(n)))
           case _                             => None
         }
+        // An updater returns the whole state, so `s.withX(..).withY(..)` writes `y` too: any
+        // `.withY(` in the body counts.
+        val chained = writes.collect {
+          case (w, f)
+              if (raw"\.\s*" + java.util.regex.Pattern
+                .quote(w) + raw"\s*\(").r.findFirstIn(rest).isDefined =>
+            f
+        }.toSet
         Option
           .when(found.forall(_.isDefined)) {
             val rs = found.flatten.collect { case Left(n) => n }.toSet
-            val ws = found.flatten.collect { case Right(n) => n }.toSet
+            val ws = found.flatten.collect { case Right(n) => n }.toSet ++ chained
             (rs, ws)
           }
           .filter((rs, ws) => rs.nonEmpty || ws.nonEmpty)

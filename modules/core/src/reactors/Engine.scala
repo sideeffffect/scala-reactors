@@ -1782,13 +1782,19 @@ object Engine:
         def run(): Unit =
           // The body gets the context only for this call: bodies are pure functions that return
           // data, so they cannot keep it.
-          runBody(body, ctx.unsafeAssumePure, buf, stateVal(ri.owner))
+          val before = stateVal(ri.owner)
+          runBody(body, ctx.unsafeAssumePure, buf, before)
           buf.state.foreach { s =>
             r.footprint match
               // Reactions with separate footprints of one reactor may share a level and run in
               // parallel from the same state (see `Access`): each commits only the fields it
               // writes. A handler (deadline, tardy) sees the whole state and replaces it.
               case Some(fp) if body eq r.body =>
+                val bad = Rec.stray(before, s, fp.writes)
+                if bad.nonEmpty then
+                  throw ReactorError(
+                    s"${ri.fqn} writes state ${bad.toVector.sorted.mkString(", ")}, which is not in its footprint (.state)"
+                  )
                 merging.synchronized {
                   stateVal(ri.owner) = Rec.merge(stateVal(ri.owner), s, fp.writes)
                 }

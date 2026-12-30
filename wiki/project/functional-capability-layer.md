@@ -297,6 +297,17 @@ Deviations and limits:
 - The footprint covers the main body only; deadline and tardy handlers see all of `S`, as in the
   builder.
 
+Step 3a, footprint parallelism (E4), 2026-12-30:
+
+- Reactions of one reactor with separate `.state[F]` footprints (and separate port, action,
+  watchdog and mode effects) share a level and run in parallel; the engine merges their field
+  writes (`Rec.merge`). No `.state` means all of `S`. Mutations, deadlines, tardy handlers and
+  `.throws` keep the priority order. Details and evidence:
+  [Level-Parallel Assembly from Declared Footprints](../scheduling/level-parallel-footprints.md).
+- **Deviation from LF**: LF orders all reactions of one reactor by priority. The order of two
+  reactions with separate accesses is not observable, port effects still commit in priority
+  order, and the causality-loop check keeps the priority edges, so the outputs equal LF's.
+
 ## See Also
 
 - [Functional DSL and Model](functional-dsl-proposal.md): the base design (D1–D9)

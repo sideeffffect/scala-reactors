@@ -1,11 +1,13 @@
 # Level-Parallel Assembly from Declared Footprints
 
-> Sources: first-hand implementation in scala-reactors (phase 2b of the capability redesign), Scala nightly 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY, 2026-12-19; System Capybara (arXiv 2607.09383), theorem 5.7
+> Sources: first-hand implementation in scala-reactors (phase 2b of the capability redesign), Scala nightly 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY, 2026-12-19; re-implementation on `.state[F]` footprints (step 3a, E4), 2026-12-30; System Capybara (arXiv 2607.09383), theorem 5.7
 > Raw: [Phase 2b probes and compiler findings](../../raw/scala/2026-12-19-phase2b-cap-dsl.md); [Phase 3 port](../../raw/scala/2026-12-19-phase3-port.md); [System Capybara](../../raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md)
 
 ## Overview
 
 > **Status 2026-12-29:** the implementation was removed with `reactors.cap` in the merge of `main`. Decision E4 ([Functional DSL with a Capability Layer](../project/functional-capability-layer.md)) brings it back on state-field footprints (`.state[F]`) of the functional DSL.
+>
+> **Status 2026-12-30:** back, on the functional DSL (section "Functional DSL (E4)" below). The sections after it describe the phase 2b implementation (`reactors.cap`, `par`); the rules are the same, the resources and the merge are new.
 
 The engine runs one level (a batch of reactions without dependencies between them) on
 `workers` threads (`LevelPool`) and commits the results in priority order, so the result does not
@@ -15,7 +17,77 @@ that two reactions of one reactor touch disjoint state and ports. The compiler c
 declarations (capture checking), the user can ask for a checked guarantee (`par`), and the
 assembly proves each level separate before the run.
 
-## Footprint
+## Functional DSL (E4, 2026-12-30)
+
+`modules/core/src/reactors/Access.scala`, `Access.of(reaction)`: what a reaction reads and
+writes, from its declarations.
+
+| Declaration | Reads | Writes |
+|---|---|---|
+| trigger, `uses` source (port channel, action, watchdog, timer) | the element | |
+| effect (port channel, action, watchdog) | | the element |
+| mode transition effect | | `ModeOf` |
+| `.state[F]`: `val x` of `F` | `Field(x)`, `AllState` | |
+| `.state[F]`: `def withX` of `F` | | `Field(x)` |
+| no `.state` (old API, or builder without it) | | `AllState` |
+
+- `Access.mayReorder(a, b)`: both declare a footprint, neither is a mutation or has a deadline,
+  a tardy handler or `.throws`, and their accesses are separate. Deadline and tardy handlers see
+  all of `S`; a declared fault may end the reactor; a mutation changes the structure.
+- `Assembly.contribution` leaves out the priority edge of such a pair (`Contribution.relaxed`).
+  Causality loops are checked on the graph with the relaxed edges (the full LF order: lfc rejects
+  a loop through a priority edge); levels use the graph without them.
+- `Assembly.proveLevelsSeparate` (only when an edge was relaxed): no two reactions of one reactor
+  on one level interfere, except reactions of different modes. Reactions of other reactors
+  cannot share state, and ports between them are DAG edges.
+- `Scheduler.runOne`: a reaction with a footprint commits its state with
+  `Rec.merge(current, result, footprint.writes)` under one small lock (`merging`): reactions of
+  one level all start from the same state and keep each other's writes. A deadline or tardy
+  handler replaces the whole state (it sees all of `S`). A reaction without a footprint replaces
+  the state, as before.
+- Port writes, schedules and mode requests still commit in priority order after the level
+  (`commit`), so outputs do not depend on the worker count.
+
+Why the result equals the serial (LF) order: in the serial order, the later reaction reads only
+fields that the earlier one does not write (separate accesses), so it computes the same values;
+the merge then gives the same final record. The compiler checks the reads (the body sees the
+state as `F`).
+
+The compiler does **not** check all writes. An updater `def withX(v): S` of `F` returns the whole
+state `S`, so `f.withA(1).withB(2)` compiles under `.state[Rec { def withA(v: Int): S }]` and
+writes `b` outside the footprint. Before the fix, `Rec.merge` dropped such a write silently
+(found by the full check, 2026-12-30: `parameters/ArrayAsParameter` "Expected 1.",
+`ActorCreation` sum 9 instead of 45, `ResilientFederation`, `BankGangedConnections`, 030
+inheritance). Two fixes:
+
+- Run time (`Rec.stray`, in `Scheduler.runOne`): a footprint reaction whose result changes a
+  field outside `footprint.writes` (compared with the state it got) fails with
+  `ReactorError("... writes state b, which is not in its footprint (.state)")`. The compiler
+  cannot check this, so the engine does.
+- Generator (`ScalaGenerator.footprint`): any `.withX(` in the body counts as a write of `x`
+  (over-approximation), so chained updates are in the footprint.
+
+A static check would need `withX` to return `F` (a recursive refinement, which Scala types cannot
+name inline) or a macro that walks the body for `withX` selections. Not done (open).
+
+Evidence: `modules/core/test/src/reactors/FootprintParallelSuite.scala` (programs in
+`FootprintPrograms.scala`): `Quad` on one level, `Shared` (one field) on two levels with the LF
+values, `Quad` with 4 workers = 1 worker, a causality loop through a relaxed edge is rejected,
+a write outside the footprint (`Stray`) is a `ReactorError`, and a property test: 60 random reactors from a menu of footprints (separate, overlapping,
+none) give the same outputs with footprints on 4 workers, with footprints on 1 worker and
+without footprints (LF order) on 1 worker. Without the merge (whole-state replace), the `Quad`
+and property tests fail; without the full-graph loop check, the loop test fails.
+
+### Deviation from LF
+
+LF puts all reactions of one reactor in a total order (priority edges, Lohstroh et al.; reactor-c
+`lf_reaction_t.index`). Here two reactions of one reactor with separate declared footprints may
+run at the same level, in parallel. Argument: the order is not observable (no write meets a read
+or write of the other; System Capybara, theorem 5.7), port effects commit in priority order, and
+LF's loop check is kept. Programs without `.state[F]` keep LF's order. Also recorded in the
+[design article](../project/functional-capability-layer.md) (E4).
+
+## Footprint (phase 2b)
 
 `modules/core/src/reactors/Footprint.scala`, `Footprint.of(reaction)`: reads and writes as sets
 of resources.

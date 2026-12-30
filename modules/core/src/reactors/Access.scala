@@ -12,10 +12,10 @@ import language.experimental.separationChecking
   * A deviation from LF, where all reactions of one reactor are totally ordered: see
   * `wiki/scheduling/level-parallel-footprints.md`.
   */
-private[reactors] final case class Access(reads: Set[AnyRef^{}], writes: Set[AnyRef^{}]):
+private[reactors] final case class Access(reads: Set[AnyRef ^ {}], writes: Set[AnyRef ^ {}]):
 
   /** The resources where the two accesses interfere; empty if they are separate. */
-  def overlap(o: Access): Set[AnyRef^{}] =
+  def overlap(o: Access): Set[AnyRef ^ {}] =
     (writes & (o.reads ++ o.writes)) ++ (o.writes & reads)
 
   def separate(o: Access): Boolean = overlap(o).isEmpty
@@ -31,7 +31,7 @@ private[reactors] object Access:
   /** Resource: the mode of the reactor (every transition writes it). */
   case object ModeOf
 
-  private def channels(r: AnyRef^{}): Vector[AnyRef^{}] = r match
+  private def channels(r: AnyRef ^ {}): Vector[AnyRef ^ {}] = r match
     case ps: PortSet[?] => Untracked.all(ps.channels)
     case other          => Vector(other)
 
@@ -39,19 +39,22 @@ private[reactors] object Access:
     val trig = x.triggers.flatMap(channels)
     val src = x.sources.flatMap(channels)
     val eff = x.effects.flatMap {
-      case _: ModeTransition => Vector[AnyRef^{}](ModeOf)
+      case _: ModeTransition => Vector[AnyRef ^ {}](ModeOf)
       case other             => channels(other)
     }
     val (sr, sw) = x.footprint match
       case Some(fp) =>
-        (fp.reads.map(n => Field(n): AnyRef^{}) + AllState, fp.writes.map(n => Field(n): AnyRef^{}))
-      case None => (Set.empty[AnyRef^{}], Set[AnyRef^{}](AllState))
+        (
+          fp.reads.map(n => Field(n): AnyRef ^ {}) + AllState,
+          fp.writes.map(n => Field(n): AnyRef ^ {})
+        )
+      case None => (Set.empty[AnyRef ^ {}], Set[AnyRef ^ {}](AllState))
     Access((trig ++ src).toSet ++ sr, eff.toSet ++ sw)
 
   /** True if the assembly may drop the priority order between `a` and `b`, two reactions of one
     * reactor: both declare a state footprint, neither has an order-dependent part (mutation,
-    * deadline, tardy handler, checked exceptions: they see the whole state or end the reactor),
-    * and their accesses are separate.
+    * deadline, tardy handler, checked exceptions: they see the whole state or end the reactor), and
+    * their accesses are separate.
     */
   def mayReorder(a: Reaction[?], b: Reaction[?]): Boolean =
     def plain(x: Reaction[?]) =

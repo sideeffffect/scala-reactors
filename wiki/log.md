@@ -1528,3 +1528,13 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | step 5
 - `python3 scripts/wiki-lint.py`. Heuristic: `lf-tools.md` still described `Body.Pure` and `.withTardy`; fixed. Docs 027/028 said `throw AssertionError`; fixed. Doc 012 still shows `sink.reactor.in` in a hand-written example (agent H's scope, left as is).
+
+## [2026-12-30] learn | Footprint parallelism (step 3a, E4, agent K)
+
+`Access` (reads/writes from declarations and `.state[F]`), relaxed priority edges, loop check on the full LF order, level proof, `Rec.merge` in `Scheduler.runOne`. `FootprintParallelSuite`: parallel = serial (property, 60 random reactors), mutation checks of the tests. See [Level-Parallel Assembly from Declared Footprints](scheduling/level-parallel-footprints.md).
+
+
+## [2026-12-30] learn | E4: writes outside the footprint (chained `withX`)
+- `withX` of a footprint type returns the whole state, so chained updaters write outside `.state[F]`; `Rec.merge` dropped them. Fix: run-time `Rec.stray` check (`ReactorError`) and generator over-approximation (any `.withX(`). 028 golden regenerated (10 files). See [level-parallel-footprints](scheduling/level-parallel-footprints.md).
+
+## [2026-12-30] lint | wiki-lint 0 errors; heuristic: no contradictions (the "run time does not check it again" claim was corrected)

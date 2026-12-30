@@ -61,6 +61,22 @@ object Rec extends Dynamic:
       Rec(written.foldLeft(b.fields)((m, f) => n.fields.get(f).fold(m)(m.updated(f, _))))
     case _ => next
 
+  /** The fields of `next` outside `written` that differ from `before` (the state the body got): a
+    * write outside the footprint. The type does not stop it: an updater `withX` of the footprint
+    * returns the whole state, whose other updaters the body can then call.
+    */
+  private[reactors] def stray(before: Any, next: Any, written: Set[String]): Set[String] =
+    (before, next) match
+      case (b: Rec, n: Rec) =>
+        n.fields.iterator.collect {
+          case (f, v)
+              if !written(f) && b.fields
+                .get(f)
+                .forall(o => !(o.asInstanceOf[AnyRef] eq v.asInstanceOf[AnyRef]) && o != v) =>
+            f
+        }.toSet
+      case _ => Set.empty
+
   /** A record from field values, unchecked. For generated code and tools; prefer [[Rec.of]]. */
   def unsafe[S](fields: Map[String, Any]): S = Rec(fields).asInstanceOf[S]
 
