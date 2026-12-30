@@ -9,6 +9,11 @@ object InterplayReactors:
     SupervisionReactors.Worker(failAt)
   private def mworker(id: Int): _root_.reactors.Worker = _root_.reactors.Worker(id)
 
+  given Codec[Vector[Int]] = Codec.via[String, Vector[Int]](
+    _.mkString(","),
+    s => if s.isEmpty then Vector.empty else s.split(',').toVector.map(_.toInt)
+  )
+
   /** Outputs the faults of `sup` on `log`. */
   private def logFaults[S](sup: Supervisor, log: Output[Vector[Fault]]): Reaction[S] =
     Reaction[S].on(sup.faults).effects(log)((s, v) => (s, log := v.get(sup.faults)))
@@ -196,3 +201,239 @@ object InterplayReactors:
     override def supervisors = Vector(sup)
     override def connections = Vector(in ~> sink.in)
     override def reactions = Vector(logFaults(sup, log))
+
+  // Mutations and watchdogs
+
+  /** A watchdog of 25 ms armed at startup (outputs -1). Every 10 ms a mutation deletes the last kid
+    * and creates kid `k<i>` with a watchdog of 5 ms (even `i`) or 15 ms (odd `i`): odd kids are
+    * deleted before their watchdog expires.
+    */
+  final class WdNursery extends Reactor:
+    type S <: WdNursery.Shape[S]
+    def initial: S = Rec.of[S](n = 0, last = Option.empty[Reactor ^ {}])
+    val wd: Watchdog = Watchdog(25.ms)
+    val out: Output[Int] = Output[Int]
+    val t: Timer = Timer(Duration.Zero, 10.ms)
+    override def watchdogs = Vector(wd)
+    override def outputs = Vector(out)
+    override def timers = Vector(t)
+    override def reactions = Vector(
+      Reaction[S].on(startup).effects(wd)((s, _) => (s, wd.started())),
+      Reaction[S].on(wd).effects(out)((s, _) => (s, out := -1)),
+      Reaction[S]
+        .on(t)
+        .named("nurse")
+        .mutation { (s, _) =>
+          val i = s.n
+          // Create first, then delete: a `flatMap` lambda cannot return the new kid (S2-9).
+          val m = Mutation
+            .create(s"k$i", WdKid(i, if i % 2 == 0 then 5.ms else 15.ms))
+            .flatMap(k => s.last.fold(Mutation.unit)(Mutation.delete).map(_ => k))
+          (s.withN(i + 1).withLast(Some(m.value)), m)
+        }
+    )
+
+  object WdNursery:
+    type Shape[S] = Rec {
+      val n: Int; def withN(v: Int): S
+      val last: Option[Reactor ^ {}]; def withLast(v: Option[Reactor ^ {}]): S
+    }
+
+  // Mutations and enclaves
+
+  /** Requests to a dynamic bank; its answers reach a sink 1 ms later; a spawner mutates the main
+    * enclave at the same time. `enclaved`: the bank is an enclave.
+    */
+  final class EnclaveBank(enclaved: Boolean) extends Stateless:
+    val reqsR: Requests = Requests(Vector(3, 0, 2, 1, 0, 4, 0))
+    val bankR: DynamicBank[Int, Int] = DynamicBank[Int, Int](2, Doubling(_))
+    val sinkR: VecSink = VecSink()
+    val reqs: Child.One[Requests] = Child(reqsR)
+    val bank: Child.One[DynamicBank[Int, Int]] = Child(bankR, enclave = enclaved)
+    val sink: Child.One[VecSink] = Child(sinkR)
+    val spawner: Child.One[Spawner] = Child(Spawner(Some(2)))
+    override def children = Vector(reqs, bank, sink, spawner)
+    override def connections =
+      Vector(reqsR.out ~> bankR.in, (bankR.out ~> sinkR.in).after(1.ms))
+
+  /** Connects a child to an enclave at run time. */
+  final class CrossConnect extends Stateless:
+    val w: Child.One[Worker] = Child(mworker(1))
+    val e: Child.One[Worker] = Child(mworker(2), enclave = true)
+    override def children = Vector(w, e)
+    override def reactions = Vector(
+      Reaction[S].on(startup).mutation((s, _) => (s, Mutation.connect(w.reactor.out, e.reactor.in)))
+    )
+
+  /** A dynamic bank of [[Flaky]] responders under a supervisor: a bad request restarts the bank
+    * (empty slots, no pending requests, no responders).
+    */
+  final class BankHost extends Stateless:
+    val in: Input[Int] = Input[Int]
+    val out: Output[Vector[Int]] = Output[Vector[Int]]
+    val bankR: DynamicBank[Int, Int] = DynamicBank[Int, Int](2, Flaky(_))
+    val bank: Child.One[DynamicBank[Int, Int]] = Child(bankR)
+    val sup: Supervisor = Supervisor(Strategy.oneForOne.intensity(5, 1.sec), bank)
+    val log: Output[Vector[Fault]] = Output[Vector[Fault]]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out, log)
+    override def children = Vector(bank)
+    override def supervisors = Vector(sup)
+    override def connections = Vector(in ~> bankR.in, bankR.out ~> out)
+    override def reactions = Vector(logFaults(sup, log))
+
+  final class SupervisedBank(reqs: Vector[Int]) extends Stateless:
+    val srcR: Requests = Requests(reqs)
+    val hostR: BankHost = BankHost()
+    val sinkR: VecSink = VecSink()
+    val src: Child.One[Requests] = Child(srcR)
+    val host: Child.One[BankHost] = Child(hostR)
+    val sink: Child.One[VecSink] = Child(sinkR)
+    override def children = Vector(src, host, sink)
+    override def connections = Vector(srcR.out ~> hostR.in, hostR.out ~> sinkR.in)
+
+  // Federation
+
+  val bankRequests: Vector[Int] = Vector(3, 13, 2, 1, 0, 4, 0)
+
+  /** [[SupervisedBank]] with one federate per reactor. */
+  final class FedBank(c: Coordination) extends Federation(c):
+    val srcR: Requests = Requests(bankRequests)
+    val hostR: BankHost = BankHost()
+    val sinkR: VecSink = VecSink()
+    val src: Federate[Requests] = Federate(srcR)
+    val host: Federate[BankHost] = Federate(hostR)
+    val sink: Federate[VecSink] = Federate(sinkR)
+    override def children = Vector(src, host, sink)
+    override def connections = Vector(
+      Federation.link(src.port(srcR.out), host.port(hostR.in)),
+      Federation.link(host.port(hostR.out), sink.port(sinkR.in))
+    )
+
+  final class EscalatingFed(c: Coordination) extends Federation(c):
+    val srcR: FedReactors.Source = FedReactors.Source(10.ms, 100)
+    val sinkR: FedReactors.FedSink = FedReactors.FedSink(10.ms)
+    val src: Federate[FedReactors.Source] = Federate(srcR)
+    val esc: Federate[Escalator] = Federate(Escalator())
+    val sink: Federate[FedReactors.FedSink] = Federate(sinkR)
+    override def children = Vector(src, esc, sink)
+    override def connections = Vector(Federation.link(src.port(srcR.out), sink.port(sinkR.in)))
+
+  /** `src` feeds `sink` directly and through `relay`, which fails at 30 ms; `policy` is the relay's
+    * [[OnUnhandledFault]].
+    */
+  final class FailingRelayFed(c: Coordination, policy: OnUnhandledFault) extends Federation(c):
+    val srcR: RelayTicker = RelayTicker()
+    val relayR: FlakyRelay = FlakyRelay()
+    val sinkR: TwoInSink = TwoInSink()
+    val src: Federate[RelayTicker] = Federate(srcR)
+    val relay: Federate[FlakyRelay] = Federate(relayR, onUnhandledFault = policy)
+    val sink: Federate[TwoInSink] = Federate(sinkR)
+    override def children = Vector(src, relay, sink)
+    override def connections = Vector(
+      Federation.link(src.port(srcR.out), relay.port(relayR.in)),
+      Federation.link(src.port(srcR.out), sink.port(sinkR.direct)),
+      Federation.link(relay.port(relayR.out), sink.port(sinkR.relayed))
+    )
+
+  final class GuardedPipeline extends Federation(Coordination.Decentralized):
+    val srcR: FedReactors.Source = FedReactors.Source(10.ms, 6)
+    val sinkR: GuardedSink = GuardedSink()
+    val src: Federate[FedReactors.Source] = Federate(srcR)
+    val sink: Federate[GuardedSink] = Federate(sinkR, maxwait = Some(Duration.Zero))
+    override def children = Vector(src, sink)
+    override def connections = Vector(Federation.link(src.port(srcR.out), sink.port(sinkR.in)))
+
+  /** Connects a port of another federate to its child at startup. `victim` is a pure view: the
+    * mutation must not need to declare it (the run-time check rejects the connection).
+    */
+  final class Thief(victim: Output[Int] ^ {}) extends Stateless:
+    val w: Child.One[Worker] = Child(mworker(1))
+    override def children = Vector(w)
+    override def reactions = Vector(
+      Reaction[S]
+        .on(startup)
+        .named("steal")
+        .mutation((s, _) => (s, Mutation.connect(victim, w.reactor.in)))
+    )
+
+  final class ThiefFed(c: Coordination) extends Federation(c):
+    val srcR: FedReactors.Source = FedReactors.Source(10.ms, 100)
+    val sinkR: FedReactors.FedSink = FedReactors.FedSink(10.ms)
+    val src: Federate[FedReactors.Source] = Federate(srcR)
+    val thief: Federate[Thief] = Federate(Thief(src.reactor.out))
+    val sink: Federate[FedReactors.FedSink] = Federate(sinkR)
+    override def children = Vector(src, thief, sink)
+    override def connections = Vector(Federation.link(src.port(srcR.out), sink.port(sinkR.in)))
+
+  // Mutations and supervision
+
+  private type Made[S] = Rec {
+    val made: Option[Reactor ^ {}]; def withMade(v: Option[Reactor ^ {}]): S
+  }
+
+  /** Supervises the declared worker `s0`. At 10 ms a mutation creates worker `d` (fails at `dFail`)
+    * and supervises it; at `deleteAt` it deletes `d` (or `s0` if `deleteDeclared`).
+    */
+  final class Hatchery(
+      strategy: Strategy,
+      s0Fail: Set[Duration],
+      dFail: Set[Duration],
+      deleteAt: Option[Duration],
+      deleteDeclared: Boolean = false
+  ) extends Reactor:
+    type S <: Made[S]
+    def initial: S = Rec.of[S](made = Option.empty[Reactor ^ {}])
+    val s0: Child.One[SupervisionReactors.Worker] = Child(sworker(s0Fail))
+    val sup: Supervisor = Supervisor(strategy, s0)
+    val log: Output[Vector[Fault]] = Output[Vector[Fault]]
+    val t: Timer = Timer(10.ms, 5.ms)
+    override def children = Vector(s0)
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log)
+    override def timers = Vector(t)
+    override def reactions = Vector(
+      logFaults(sup, log),
+      Reaction[S]
+        .on(t)
+        .supervises(sup)
+        .named("hatch")
+        .mutation { (s, v) =>
+          if v.elapsed == 10.ms && s.made.isEmpty then
+            val m = for
+              d <- Mutation.create("d", sworker(dFail))
+              _ <- Mutation.supervise(sup, d)
+            yield d
+            (s.withMade(Some(m.value)), m)
+          else if deleteAt.contains(v.elapsed) then
+            if deleteDeclared then (s, Mutation.delete(s0.reactor))
+            else (s, s.made.fold(Mutation.unit)(Mutation.delete))
+          else (s, Mutation.unit)
+        }
+    )
+
+  /** Rest-for-one over declared `a`, `b`, then `d1`, `d2` created and supervised at startup. */
+  final class Crew(failB: Set[Duration], failD1: Set[Duration]) extends Stateless:
+    val a: Child.One[SupervisionReactors.Worker] = Child(sworker(Set.empty))
+    val b: Child.One[SupervisionReactors.Worker] = Child(sworker(failB))
+    val sup: Supervisor = Supervisor(Strategy.restForOne.intensity(5, 1.sec), a, b)
+    val log: Output[Vector[Fault]] = Output[Vector[Fault]]
+    override def children = Vector(a, b)
+    override def supervisors = Vector(sup)
+    override def outputs = Vector(log)
+    override def reactions = Vector(
+      logFaults(sup, log),
+      Reaction[S]
+        .on(startup)
+        .supervises(sup)
+        .named("crew")
+        .mutation { (s, _) =>
+          val m = for
+            d1 <- Mutation.create("d1", sworker(failD1))
+            _ <- Mutation.supervise(sup, d1)
+            d2 <- Mutation.create("d2", sworker(Set.empty))
+            _ <- Mutation.supervise(sup, d2)
+          yield ()
+          (s, m)
+        }
+    )

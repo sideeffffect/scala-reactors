@@ -11,52 +11,8 @@ import reactors.features.{Steps, World}
 import scala.jdk.CollectionConverters.*
 import scala.util.{Failure, Success, Try}
 
-/** Sends `requests`, one per ms, to a dynamic bank of `capacity` doubling responders. */
-final class BankOf(capacity: Int, requests: Vector[Int]) extends Stateless:
-  val reqs = Child(Requests(requests))
-  val bank = Child(DynamicBank[Int, Int](capacity, Doubling(_)))
-  override def children = Vector(reqs, bank)
-  override def connections = Vector(reqs(_.out) ~> bank(_.in))
-
-/** At startup, creates two children with the same name. */
-final class MutTwiceNamed extends Stateless:
-  override def reactions = Vector(
-    Reaction.mutation[S](on = Vector(startup)) { (s, _) =>
-      (s, Mutation.create("w", Worker(1)) *> Mutation.create("w", Worker(2)).map(_ => ()))
-    }
-  )
-
-/** A static child that contains a worker; at startup, the mutation deletes that grandchild. */
-final class MutHolder extends Stateless:
-  val w = Child(Worker(1))
-  override def children = Vector(w)
-
-final class MutDeleteGrandchild extends Stateless:
-  val h = Child(MutHolder())
-  override def children = Vector(h)
-  override def reactions = Vector(
-    Reaction.mutation[S](on = Vector(startup))((s, _) => (s, Mutation.delete(h(_.w.reactor))))
-  )
-
-/** A child with a child of its own (a [[Worker]]) and a shutdown reaction. */
-final class MutDeepHolder extends Stateless:
-  val w = Child(Worker(7))
-  override def children = Vector(w)
-  override def reactions = Vector(
-    Reaction[S](on = Vector(shutdown))((s, _) => (s, Effects.none)).named("on_shutdown")
-  )
-
-/** At 10 ms, the mutation deletes `h`, which contains `h.w`; a timer keeps the program to 30 ms. */
-final class MutDeleteSubtree extends Stateless:
-  val h = Child(MutDeepHolder())
-  private val t = Timer(10.ms)
-  private val k = Timer(30.ms)
-  override def children = Vector(h)
-  override def timers = Vector(t, k)
-  override def reactions = Vector(
-    Reaction.mutation[S](on = Vector(t))((s, _) => (s, Mutation.delete(h.reactor))),
-    Reaction[S](on = Vector(k))((s, _) => (s, Effects.none))
-  )
+/* Bank reactor on the old API (S2-11: bank members under capture checking); the other reactors
+ * are in `MutationStepReactors.scala`. */
 
 /** At startup, the mutation deletes a member of a static bank. */
 final class MutDeleteBankMember extends Stateless:
@@ -66,104 +22,24 @@ final class MutDeleteBankMember extends Stateless:
     Reaction.mutation[S](on = Vector(startup))((s, _) => (s, Mutation.delete(b(0))))
   )
 
-/** A ticker feeds worker `s`; at startup a new worker is connected to `s.in` too. */
-final class MutSecondSource extends Stateless:
-  val g = Child(Ticker(10.ms))
-  val s = Child(Worker(1))
-  override def children = Vector(g, s)
-  override def connections = Vector(g(_.out) ~> s(_.in))
-  override def reactions = Vector(
-    Reaction.mutation[S](on = Vector(startup)) { (st, _) =>
-      (st, Mutation.create("w", Worker(2)).flatMap(w => Mutation.connect(w.out, s(_.in))))
-    }
-  )
-
-/** At startup, disconnects a connection that does not exist. */
-final class MutDisconnectMissing extends Stateless:
-  val g = Child(Ticker(10.ms))
-  val s = Child(Worker(1))
-  override def children = Vector(g, s)
-  override def reactions = Vector(
-    Reaction.mutation[S](on = Vector(startup)) { (st, _) =>
-      (st, Mutation.disconnect(g(_.out), s(_.in)))
-    }
-  )
-
-/** A container whose structure the "for any" property changes from outside. */
-final class MutContainer extends Stateless:
-  override def reactions = Vector(
-    Reaction.mutation[S](on = Vector(startup))((s, _) => (s, Mutation.unit))
-  )
-
-/** Runs one random structural change per tick (every 5 ms): [[MutationSteps.Op]]s on workers that a
-  * ticker feeds. Undelayed connections go only from older to newer workers (no causality loop); a
-  * worker input takes one source.
-  */
-final class MutScript(ops: Vector[MutationSteps.Op]) extends Reactor:
-  import MutationSteps.Op
-  type S <: Rec {
-    val step: Int; def withStep(v: Int): S
-    val live: Vector[Worker]; def withLive(v: Vector[Worker]): S
-    val fed: Vector[(PortSet[Int], Worker)]; def withFed(v: Vector[(PortSet[Int], Worker)]): S
-  }
-  def initial: S = Rec.of[S](
-    step = 0,
-    live = Vector.empty[Worker],
-    fed = Vector.empty[(PortSet[Int], Worker)]
-  )
-  val g = Child(Ticker(5.ms))
-  private val t = Timer(Duration.Zero, 5.ms)
-  override def children = Vector(g)
-  override def timers = Vector(t)
-  override def reactions = Vector(
-    Reaction.mutation[S](on = Vector(t)) { (s, _) =>
-      val k = s.step
-      val ws = s.live
-      val cs = s.fed
-      def free(w: Worker) = !cs.exists(_._2 eq w)
-      val next = s.withStep(k + 1)
-      if k >= ops.size then (s, Mutation.unit)
-      else
-        ops(k) match
-          case Op.Create =>
-            val w = Worker(k)
-            val feed = k % 3 == 0
-            val m = Mutation.create(s"w$k", w) *>
-              (if feed then Mutation.connect(g(_.out), w.in) else Mutation.unit)
-            (next.withLive(ws :+ w).withFed(if feed then cs :+ (g(_.out) -> w) else cs), m)
-          case Op.Connect(i, j, delayed) if ws.nonEmpty =>
-            val (a, b) = (ws(i % ws.size), ws(j % ws.size))
-            val forward = ws.indexWhere(_ eq a) < ws.indexWhere(_ eq b)
-            if !free(b) then (next, Mutation.unit)
-            else if delayed || !forward then
-              (next.withFed(cs :+ (a.out -> b)), Mutation.connect(a.out, b.in, 1.ms))
-            else (next.withFed(cs :+ (a.out -> b)), Mutation.connect(a.out, b.in))
-          case Op.Disconnect(c) if cs.nonEmpty =>
-            val (from, to) = cs(c % cs.size)
-            (
-              next.withFed(cs.filterNot((f, w) => (f eq from) && (w eq to))),
-              Mutation.disconnect(from, to.in)
-            )
-          case Op.Delete(c) if ws.nonEmpty =>
-            val w = ws(c % ws.size)
-            (
-              next
-                .withLive(ws.filterNot(_ eq w))
-                .withFed(cs.filterNot((f, x) => (x eq w) || (f eq w.out))),
-              Mutation.delete(w)
-            )
-          case _ => (next, Mutation.unit)
-    }
-  )
-
 object MutationSteps:
 
+  /** A mutation that connects a new worker to an own output that it does not declare. */
+  val undeclared: String = Compile.checked(
+    """final class Undeclared extends Stateless:
+      |  val out: Output[Int] = Output[Int]
+      |  override def outputs = Vector(out)
+      |  override def reactions = Vector(
+      |    Reaction[S].on(startup).mutation { (s, _) =>
+      |      (s, Mutation.create("w", Worker(1)).flatMap(w => Mutation.connect(w.out, out)))
+      |    }
+      |  )
+      |""".stripMargin
+  )
+
   /** Operations of a random structural change sequence. */
-  enum Op:
-    case Create
-    case Connect(from: Int, to: Int, delayed: Boolean)
-    case Disconnect(k: Int)
-    case Delete(k: Int)
+  type Op = MutOp
+  val Op: MutOp.type = MutOp
 
   val genOp: Gen[Op] = Gen.frequency(
     3 -> Gen.const(Op.Create),
@@ -251,8 +127,6 @@ trait MutationSteps extends World:
     "a reactor that connects a ticker to a new worker at startup and disconnects it at 20 ms" ->
       (() => Rewire()),
     "a mutation that connects a new worker's output to its own input" -> (() => Loop()),
-    "a mutation that connects a new worker to an own output it does not declare" ->
-      (() => Undeclared()),
     "a mutation that creates two children with the same name" -> (() => MutTwiceNamed()),
     "a mutation that deletes a reactor inside a child" -> (() => MutDeleteGrandchild()),
     "a mutation that deletes a member of a bank" -> (() => MutDeleteBankMember()),
@@ -266,19 +140,16 @@ trait MutationSteps extends World:
       (() => BankTop())
   )
 
+  Given("""a mutation that connects a new worker to an own output it does not declare""") { () =>
+    snippet = Some(MutationSteps.undeclared)
+  }
+
   Given("""the mutation program {string}""") { (name: String) =>
     program = Some(programs.getOrElse(name, throw AssertionError(s"unknown program: $name")))
   }
 
   Given("""a mutation triggered by an output of a contained reactor""") { () =>
-    program = Some { () =>
-      new Stateless:
-        val g = Child.named("g", Ticker(10.ms))
-        override def children = Vector(g)
-        override def reactions = Vector(
-          Reaction.mutation[S](on = Vector(g(_.out)))((s, _) => (s, Mutation.unit))
-        )
-    }
+    program = Some(() => MutOnChildOutput())
   }
 
   private def ms(t: Tag): Long = t.time / 1_000_000

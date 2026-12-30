@@ -99,7 +99,9 @@ A change that breaks the program fails the run with an error that names the muta
 
 - a child name that is already taken;
 - deleting a reactor that is not a direct child, or a member of a bank;
-- an own output as a destination that the mutation does not declare as an effect;
+- an own output as a destination that the mutation does not declare as an effect (with the
+  typed builder, `Reaction[S].on(...).mutation { ... }`, such a mutation does not compile: capture
+  checking rejects the undeclared port in the body; the run-time check stays for the untyped API);
 - a connection that closes a causality loop, or a second source for a port;
 - disconnecting a connection that does not exist.
 
@@ -176,7 +178,9 @@ defines the semantics. This runtime deviates where the argument is recorded in
 - **Declaration rule.** The thesis lets a mutation connect only ports among its sources and
   effects or of reactors it created. Here only an own output as a destination must be declared.
   By rule L7, declaring a child output as a source is always a causality loop, so the thesis rule
-  would forbid wiring static children at all.
+  would forbid wiring static children at all. With the typed builder the body may use only the
+  ports it declares, so a mutation that connects a child port (`Rewire`, `Sieve`) stays on the
+  untyped API (`wiki/scala/capture-checking-compiler-issues.md`).
 - **Global acyclicity.** The check after a change is "the new program has no causality loop", not
   "the causality interface is unchanged": the runtime reanalyses the whole program.
 - **Created reactors start at the creation tag**, as in the thesis (not one microstep later).

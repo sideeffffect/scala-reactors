@@ -104,3 +104,43 @@ object FedReactors:
     override def children = Vector(cp, d)
     override def connections =
       Vector(countPrint.req ~> doubler.in, doubler.out ~> countPrint.resp)
+
+  /** Source -> Relay -> Sink with `after` on the second link. */
+  final class Pipeline(
+      coord: Coordination,
+      after: Option[Duration] = Some(5.ms),
+      sinkMaxwait: Option[Duration] = None,
+      stopAt: Int = 0,
+      sinkAbsentAfter: Duration = Duration.Zero
+  ) extends Federation(coord):
+    val source: Source = Source(10.ms, 6, stopAt)
+    val relayR: Relay = Relay()
+    val sinkR: FedSink = FedSink(10.ms)
+    val src: Federate[Source] = Federate(source)
+    val relay: Federate[Relay] = Federate(relayR)
+    val sink: Federate[FedSink] = Federate(sinkR, maxwait = sinkMaxwait)
+    override def children = Vector(src, relay, sink)
+    override def connections = Vector(
+      Federation.link(src.port(source.out), relay.port(relayR.in)),
+      Federation.link(
+        relay.port(relayR.out),
+        sink.port(sinkR.in),
+        after,
+        absentAfter = sinkAbsentAfter
+      )
+    )
+
+  final class Loop(
+      coord: Coordination,
+      maxwait: Option[Duration] = None,
+      absentAfter: Duration = Duration.Zero
+  ) extends Federation(coord):
+    val cpR: CountPrint = CountPrint()
+    val dR: FedDoubler = FedDoubler()
+    val cp: Federate[CountPrint] = Federate(cpR, maxwait = maxwait)
+    val d: Federate[FedDoubler] = Federate(dR)
+    override def children = Vector(cp, d)
+    override def connections = Vector(
+      Federation.link(cp.port(cpR.req), d.port(dR.in)),
+      Federation.link(d.port(dR.out), cp.port(cpR.resp), absentAfter = absentAfter)
+    )

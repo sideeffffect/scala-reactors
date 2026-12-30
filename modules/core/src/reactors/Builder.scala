@@ -97,6 +97,12 @@ final class ReactionBuilder[S, F, C^, E^] private[reactors] (
   def effects(e1: EffectRef^, e2: EffectRef^, e3: EffectRef^, e4: EffectRef^): ReactionBuilder[S, F, {C, e1, e2, e3, e4}, {E, e1, e2, e3, e4}] =
     ReactionBuilder(on, uses, effs ++ Vector(Untracked(e1), Untracked(e2), Untracked(e3), Untracked(e4)), label, mode, footprint, deadline, tardy)
 
+  /** A supervisor that a mutation body passes to `Mutation.supervise`: the body may use it. It adds
+    * no dependency (a structural change, like a child port in `Mutation.connect`).
+    */
+  def supervises(s1: Supervisor^): ReactionBuilder[S, F, {C, s1}, E] =
+    ReactionBuilder(on, uses, effs, label, mode, footprint, deadline, tardy)
+
   /** LF reaction name. */
   def named(n: String): ReactionBuilder[S, F, C, E] =
     ReactionBuilder(on, uses, effs, Some(n), mode, footprint, deadline, tardy)
