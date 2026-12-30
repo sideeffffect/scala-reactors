@@ -1548,3 +1548,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 ## [2026-12-30] lint | step 6
 - `python3 scripts/wiki-lint.py`. Heuristic: the step 2c list of old-API files was outdated (now marked "until step 6"); S5-3 workaround updated for `Bank.views`; doc 012 `sink.reactor.in` fixed (9d32500).
 
+
+## [2026-12-30] ingest | E4 QuadBench JMH
+- [E4 QuadBench](../raw/scala/2026-12-30-e4-quadbench-jmh.md) (raw): footprints on 4 workers 2.9× (Typelevel) and 3.2× (zio) faster than serial; numbers in [level-parallel-footprints](scheduling/level-parallel-footprints.md).
+
+## [2026-12-30] lint | E4 QuadBench
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: no contradictions with the 2026-12-20 numbers (same 3×).

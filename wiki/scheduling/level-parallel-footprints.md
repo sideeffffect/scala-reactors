@@ -146,6 +146,18 @@ their footprints are separate (no write of one in the reads or writes of the oth
 - JMH `QuadBench` (2026-12-20, 4 reactions of ~20 µs in one reactor, 100 tags): 4 workers 3.0×
   (Typelevel) and 2.9× (zio) faster than 1; origin/main gave no speed-up (4 levels). Details:
   [Capability Redesign Benchmarks](capability-redesign-benchmarks.md).
+- JMH `QuadBench` on the functional DSL (E4, 2026-12-30; `modules/bench/src/reactors/bench/QuadBench.scala`,
+  `QuadReactor.scala`: `Quad(20000, footprints)`, 100 tags; JDK 21.0.13.1, 16 cores, load ~4;
+  `./mill bench.runJmh -f 2 -wi 3 -w 1 -i 5 -r 1 'QuadBench'`). ms/op:
+
+  | runtime | serial (no `.state`, 4 workers) | quad (`.state`, 1 worker) | quadW4 (`.state`, 4 workers) | serial / quadW4 |
+  |---|---|---|---|---|
+  | typelevelReal | 15.17 ± 0.40 | 15.07 ± 0.46 | 5.15 ± 0.80 | 2.9× |
+  | zio | 14.23 ± 0.31 | 14.14 ± 0.29 | 4.47 ± 0.41 | 3.2× |
+
+  Without footprints, 4 workers give nothing (LF order: 4 levels). With footprints, the merge and
+  the run-time write check (`Rec.stray`) cost nothing visible on 1 worker (`quad` = `serial`).
+  Raw: [E4 QuadBench](../../raw/scala/2026-12-30-e4-quadbench-jmh.md).
 
 ## Limits
 
