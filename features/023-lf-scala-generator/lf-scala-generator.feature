@@ -568,3 +568,82 @@ Feature: LF to Scala generator
     When the example "generator/EmptyBody" runs
     Then the example port "main.q.got" carries the values:
       | 6 |
+
+  @obligation:rule-success.GeneratedCodeIsCaptureChecked
+  Scenario: rule GeneratedCodeIsCaptureChecked — the reactor classes are capture-checked and in safe mode and compile; the main object is in its own file
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Src { output out: Int  reaction(startup) -> out {= (s, _) => (s, out := 1) =} }
+      reactor Dst { input in: Int  reaction(in) {= (s, _) => (s, Effects.none) =} }
+      main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
+      """
+    When the Scala generator generates the program
+    Then the generated reactor classes are capture-checked and in safe mode
+    And the generated main object "PipelineMain" is in its own file, outside safe mode
+    And the generated reactor classes compile
+
+  @obligation:rule-success.FootprintIsInferred @obligation:rule-failure.NoFootprintWhenUnknown.1
+  Scenario: rule FootprintIsInferred, NoFootprintWhenUnknown — a body that only reads and updates state variables gets the narrowest footprint
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Counter {
+        output o: Int
+        state n: Int = 0
+        state label: String = "c"
+        reaction(startup) -> o {= (s, _) => (s.withN(s.n + 1), o := s.n) =}
+      }
+      main reactor Top { c = new Counter() }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains ".state[reactors.Rec { val n: Int; def withN(v: Int): S }]"
+    And the generated reactor classes compile
+
+  @obligation:rule-success.NoFootprintWhenUnknown @obligation:rule-failure.FootprintIsInferred.1
+  Scenario: rule NoFootprintWhenUnknown, FootprintIsInferred — a body that returns the state unchanged or does not name it gets no footprint
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Quiet {
+        output o: Int
+        state n: Int = 0
+        reaction(startup) -> o {= (s, _) => (s, o := s.n) =}
+        reaction(startup) {= (_, _) => throw IllegalStateException("never") =}
+      }
+      main reactor Top { q = new Quiet() }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala does not contain ".state["
+    And the generated reactor classes compile
+
+  @obligation:rule-success.UndeclaredEffectDoesNotCompile
+  Scenario: rule UndeclaredEffectDoesNotCompile — a body that writes a port its reaction does not declare does not compile
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Leaky {
+        output out: Int
+        output other: Int
+        reaction(startup) -> out {= (s, _) => (s, other := 1) =}
+      }
+      main reactor Top { l = new Leaky() }
+      """
+    When the Scala generator generates the program
+    Then the Scala generator reports no errors
+    And the generated reactor classes do not compile, with an error that mentions "other"
+
+  @obligation:rule-failure.UndeclaredEffectDoesNotCompile.1
+  Scenario: rule UndeclaredEffectDoesNotCompile — a body that writes only declared ports compiles
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Tidy {
+        output out: Int
+        output other: Int
+        reaction(startup) -> out, other {= (s, _) => (s, (out := 1) ++ (other := 2)) =}
+      }
+      main reactor Top { t = new Tidy() }
+      """
+    When the Scala generator generates the program
+    Then the generated reactor classes compile

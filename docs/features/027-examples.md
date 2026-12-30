@@ -141,7 +141,7 @@ stateDiagram-v2
 ## Deviations from upstream
 
 - The conformance programs are upstream C tests, ported to `target Scala`: reaction bodies are
-  Scala; checks throw `AssertionError` instead of calling `lf_print_error_and_exit`. The logic
+  Scala; checks throw `IllegalStateException` (safe mode rejects `AssertionError`) instead of calling `lf_print_error_and_exit`. The logic
   and the expected values are the upstream ones.
 - `PrimaryBackup` and `ResilientFederation` use this project's supervision extension
   (`@supervise`, faults as events; see [Supervision](013-supervision.md)). Upstream LF has no

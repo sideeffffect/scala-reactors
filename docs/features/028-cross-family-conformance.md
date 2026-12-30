@@ -108,7 +108,7 @@ a regeneration, review the diff of `golden/`, then run `./mill features-zio.test
 ### Snapshot-only programs
 
 A reference trace is a snapshot of a run, checked by review. For the 73 conformance programs it
-is backed by an oracle: each program checks its own results (`throw AssertionError`), as in the
+is backed by an oracle: each program checks its own results (`throw IllegalStateException`), as in the
 upstream LF test suite. The 8 examples, 10 supervision programs and 9 interplay programs have no
 self-check of their full trace: their reference only pins the behaviour (a change of behaviour
 fails), and its correctness rests on the review and on the scenarios of their own features

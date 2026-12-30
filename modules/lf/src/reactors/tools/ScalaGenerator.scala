@@ -1363,8 +1363,7 @@ object ScalaGenerator:
       * (`s.x`) and writes (`s.withX(...)`), as a refinement of `reactors.Rec` for `.state[F]`. A
       * syntactic over-approximation. None (the footprint is all of `S`) when the head is not such a
       * lambda, when the code uses `s` otherwise (passes it on, returns it unchanged, names a member
-      * that is not a field), or when it writes no field: a body with a footprint `F` returns an
-      * `S`, which only an update method gives.
+      * that is not a field), or when it uses no field.
       */
     private def footprint(code: String, fields: List[(String, String)]): Option[String] =
       val head = raw"^\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s*=>".r
@@ -1388,7 +1387,7 @@ object ScalaGenerator:
             val ws = found.flatten.collect { case Right(n) => n }.toSet
             (rs, ws)
           }
-          .filter(_._2.nonEmpty)
+          .filter((rs, ws) => rs.nonEmpty || ws.nonEmpty)
           .map { (rs, ws) =>
             val parts = fields.flatMap { (f, t) =>
               Option.when(rs(f))(s"val ${ident(f)}: $t").toList ++

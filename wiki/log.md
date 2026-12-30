@@ -1502,3 +1502,9 @@
 
 ## [2026-12-30] lint | step 2d
 - `python3 scripts/wiki-lint.py`. Heuristic: the design's `.throws[E]` text says "CanThrow faults"; the status section now states the checked-only limit.
+
+## [2026-12-30] learn | LF tools emit the capability-typed DSL (step 5)
+- Generator: builder reactions with LF text (`withCode`), typed element fields, children as fields (`c.p`), companion helpers, main object in `X.main.scala` (not safe), footprint inference (118 reactions in 78 files). LF examples: `x.reactor.p` → `x.p`, `AssertionError` → `IllegalStateException` (safe mode), `Spacing.lf` declared `late` (real bug), `Sieve.lf` mutation restructured. Feature 023: rules `GeneratedCodeIsCaptureChecked`, `FootprintIsInferred`, `NoFootprintWhenUnknown`, `UndeclaredEffectDoesNotCompile` (compiles generated code). Recorded in [LF Tools](project/lf-tools.md), [Functional DSL with a Capability Layer](project/functional-capability-layer.md) "Step 5", register rows S5-1–S5-5 in [Capture-Checking Compiler Issues](scala/capture-checking-compiler-issues.md). `gh search issues` found no exact upstream issue for S5-1 (document only).
+
+## [2026-12-30] lint | step 5
+- `python3 scripts/wiki-lint.py`. Heuristic: `lf-tools.md` still described `Body.Pure` and `.withTardy`; fixed. Docs 027/028 said `throw AssertionError`; fixed. Doc 012 still shows `sink.reactor.in` in a hand-written example (agent H's scope, left as is).
