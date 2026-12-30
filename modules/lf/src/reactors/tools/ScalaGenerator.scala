@@ -557,10 +557,25 @@ object ScalaGenerator:
 
     private def stateType(st: ast.StateVar): String =
       st.tpe match
-        case Some(t) => tpe(t, st.pos)
+        case Some(t) => handles(tpe(t, st.pos))
         case None    =>
           err(s"state ${st.name} needs a type in Scala", st.pos)
           "Any"
+
+    /** Reactor classes in a state type are handles of created reactors, as `Mutation.create` gives
+      * them: pure views `C^{}`. Without it, a footprint gives each `C` its own root capability.
+      */
+    private def handles(t: String): String =
+      val names =
+        prog.classesOf(file).keys.toList.sortBy(-_.length).map(java.util.regex.Pattern.quote)
+      if names.isEmpty then t
+      else
+        val cls = raw"(?<![A-Za-z0-9_$$.])" + names.mkString("(?:", "|", ")") +
+          raw"(?![A-Za-z0-9_$$.])(?:\[[^\[\]]*\])?"
+        cls.r.replaceAllIn(
+          t,
+          m => java.util.regex.Matcher.quoteReplacement(s"${m.matched}^{}")
+        )
 
     /** `x = (init: T)`: the typed initial value of a state variable. */
     private def stateInit(st: ast.StateVar): String =
@@ -922,6 +937,18 @@ object ScalaGenerator:
     /** `.m(a, b, c, d)` calls of at most 4 arguments each (the arities of the typed builder). */
     private def chained(m: String, xs: List[String]): List[String] =
       xs.grouped(4).map(g => s".$m(${g.mkString(", ")})").toList
+
+    private val BankRef = raw"([A-Za-z0-9_$$`]+)\.ports(\(_\..+\))".r
+
+    /** [[chained]] for the elements of a reaction, in order. A bank port `b.p` gets a call of its
+      * own, `.m(b)(_.p)`: the body then may use `b(i).p`.
+      */
+    private def declared(m: String, xs: List[String]): List[String] = xs match
+      case Nil                   => Nil
+      case BankRef(b, p) :: rest => s".$m($b)$p" :: declared(m, rest)
+      case _                     =>
+        val (now, later) = xs.span(!BankRef.matches(_))
+        chained(m, now) ++ declared(m, later)
 
     /** `{ code }` as lines. An empty body (`{= =}`) is the identity: the state is unchanged, with
       * no effects (and no changes, for a mutation).
@@ -1295,8 +1322,8 @@ object ScalaGenerator:
         case ast.Effect.Transition(ast.TransitionKind.History, m) => s"${ident(m)}.history"
       }
       // The typed builder: triggers, sources and effects are the capture set of the body.
-      val head = "reactors.Reaction[S]" :: (chained("on", trig) ++ chained("uses", src) ++
-        chained("effects", eff) ++ r.name.map(n => s".named(${lit(n)})") ++
+      val head = "reactors.Reaction[S]" :: (declared("on", trig) ++ declared("uses", src) ++
+        declared("effects", eff) ++ r.name.map(n => s".named(${lit(n)})") ++
         mode.map(m => s".inMode(${ident(m)})")).map("  " + _)
       val dl = r.deadline.map(d => (expr(d.delay, asTime = true), d.code))
       val dlSrc = r.deadline
@@ -1335,7 +1362,22 @@ object ScalaGenerator:
           val main = withCode(s".$m(${lit(code.raw)})", code, r.mutation)
           val connects =
             if r.mutation then chained("connects", childPorts(code.raw, s)).map("  " + _) else Nil
-          Some(head ++ fp ++ dlLines ++ tardyLines ++ connects ++ main ++ dlSrc.map("  " + _))
+          val deletes =
+            if r.mutation then deletedChildren(code.raw, s).map(c => s"  .deletes($c)") else Nil
+          Some(
+            head ++ fp ++ dlLines ++ tardyLines ++ deletes ++ connects ++ main ++
+              dlSrc.map("  " + _)
+          )
+
+    /** The single children `c` that a mutation body deletes (`Mutation.delete(c)`). */
+    private def deletedChildren(code: String, s: Scope): List[String] =
+      s.singles.keys.toList.sorted
+        .filter { c =>
+          (raw"\.\s*delete\s*\(\s*" + java.util.regex.Pattern.quote(c) + raw"\s*\)").r
+            .findFirstIn(code)
+            .isDefined
+        }
+        .map(ident)
 
     /** The ports `c.p` of single children that a mutation body names: it may connect and disconnect
       * them without declaring them (feature 012), so they join only its capture set.
@@ -1360,10 +1402,10 @@ object ScalaGenerator:
       }
 
     /** The footprint of a reaction body (E4): the state fields that LF code `(s, v) => ...` reads
-      * (`s.x`) and writes (`s.withX(...)`), as a refinement of `reactors.Rec` for `.state[F]`. A
-      * syntactic over-approximation. None (the footprint is all of `S`) when the head is not such a
-      * lambda, when the code uses `s` otherwise (passes it on, returns it unchanged, names a member
-      * that is not a field), or when it uses no field.
+      * (`s.x`) and writes (`s.withX(...)`), as a type constructor over `reactors.Rec` for `.state`.
+      * A body may also return `s` unchanged (`(s, effects)`). A syntactic over-approximation. None
+      * (the footprint is all of `S`) when the head is not such a lambda, when the code uses `s`
+      * otherwise (passes it on, names a member that is not a field), or when it uses no field.
       */
     private def footprint(code: String, fields: List[(String, String)]): Option[String] =
       val head = raw"^\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s*=>".r
@@ -1375,14 +1417,19 @@ object ScalaGenerator:
           raw"""(?![A-Za-z0-9_$$"])(\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?""").r
         val reads = fields.map(_._1).toSet
         val writes = fields.map((f, _) => withName(f) -> f).toMap
-        val uses = use.findAllMatchIn(rest).map(x => Option(x.group(2))).toList
-        val found = uses.map {
+        // `(s, ...)`: the unchanged state in a result, not the arguments of a call `f(s, ...)`.
+        val opensTuple = raw"(^|[^A-Za-z0-9_$$\])\s]|\b(then|else|yield)|=>|\n)\s*\(\s*$$".r
+        def unchanged(x: scala.util.matching.Regex.Match): Boolean =
+          rest.substring(x.end).trim.startsWith(",") &&
+            opensTuple.findFirstIn(rest.substring(0, x.start)).isDefined
+        val uses =
+          use.findAllMatchIn(rest).filterNot(x => x.group(1) == null && unchanged(x)).toList
+        val found = uses.map(x => Option(x.group(2))).map {
           case Some(n) if reads(n)           => Some(Left(n))
           case Some(n) if writes.contains(n) => Some(Right(writes(n)))
           case _                             => None
         }
-        // An updater returns the whole state, so `s.withX(..).withY(..)` writes `y` too: any
-        // `.withY(` in the body counts.
+        // `s.withX(..).withY(..)` writes `y` too: any `.withY(` in the body counts.
         val chained = writes.collect {
           case (w, f)
               if (raw"\.\s*" + java.util.regex.Pattern
@@ -1401,7 +1448,7 @@ object ScalaGenerator:
               Option.when(rs(f))(s"val ${ident(f)}: $t").toList ++
                 Option.when(ws(f))(s"def ${withName(f)}(v: $t): S")
             }
-            parts.mkString("reactors.Rec { ", "; ", " }")
+            parts.mkString("[S] =>> reactors.Rec { ", "; ", " }")
           }
       }
 

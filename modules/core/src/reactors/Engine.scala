@@ -1505,7 +1505,8 @@ object Engine:
       try
         w.expiryHandler match
           case Some(Body.Pure(f, _)) =>
-            // The handler gets the view only for this call (it returns data), as a body its `Ctx`.
+            // The view reads this scheduler while the handler runs; the handler cannot keep it (see
+            // `View`), so the separation check may be off here.
             val view = HandlerView(w, t, physNow).unsafeAssumePure
             val (s2, effects) = f(stateVal(oid), view)
             handlerCost(w, t)
@@ -1623,11 +1624,10 @@ object Engine:
 
     // The declared-access checks below ("does not declare", "not among its effects", "not among
     // its triggers", "sets mode ... without declaring it") stay although the typed builder checks
-    // the body statically (E2), because the static check has holes: a write to a bank member
-    // `b(i).p` (feature 011) or through `c.reactor.p` (register S5-3); a port reached through a
-    // method call or field result (S6-2); a reaction built from data (`Reaction.of`, the LF
-    // Elaborator); a mutation's `.connects(out)` of an own output (S7-2, `MutationKernel`).
-    // Footprint writes through chained `withX` are checked by `Rec.stray` (S7-1).
+    // the body statically (E2), because the static check has holes: an element made from data
+    // (`Elements`: a pure view); another port of a declared bank (`.effects(b)(_.p)` gives the
+    // body all of `b`); a reaction built from data (`Reaction.of`, the LF Elaborator); a
+    // mutation's `.connects(out)` of an own output (S7-2, `MutationKernel`).
     // Tests: `RuntimeCheckSuite`.
 
     /** What a running reaction sees: a [[View]] over the values of the current tag. */
@@ -1635,17 +1635,29 @@ object Engine:
       private def r = ri.reaction
       private val nano0 = System.nanoTime()
 
-      def physicalNow: Long = platform.bodyTime match
+      // The type keeps the view in the body, but safe mode lets a `LazyList` hide it (S9-3): a read
+      // after the body (`buf.state` is set) would see another tag, so it fails.
+      private def open(): Unit =
+        if buf.state.isDefined then throw ReactorError(s"${ri.fqn} reads its view after its body")
+
+      def physicalNow: Long =
+        open()
+        bodyNow
+
+      private def bodyNow: Long = platform.bodyTime match
         case BodyTime.Virtual(_) => physicalTime + buf.cost
         case _                   => physicalTime + (System.nanoTime() - nano0)
 
       def deadlineMissed: Boolean =
         deadlineOf(r).exists(d => physicalNow > current.time + d.toNanos)
 
-      def tag: Tag = current
+      def tag: Tag =
+        open()
+        current
       def startTime: Long = Scheduler.this.startTime
 
       def apply[T](p: Port[T]^): Option[T] =
+        open()
         val pid = asm
           .findPort(p)
           .getOrElse(throw ReactorError(s"${ri.fqn} reads $p, which is not in the program"))
@@ -1667,6 +1679,7 @@ object Engine:
         buf.ports(pid) = v
 
       def apply[T](a: Action[T]^): Option[T] =
+        open()
         val aid = asm
           .findAction(a)
           .getOrElse(throw ReactorError(s"${ri.fqn} reads $a, which is not in the program"))
@@ -1682,13 +1695,16 @@ object Engine:
           throw ReactorError(s"${ri.fqn} schedules $a, which is not among its effects")
         if a.physical then
           // reactor-c reads `lf_time_physical()` at the call, not after the reaction.
-          val at = physicalNow
+          val at = bodyNow
           buf.after += After.Physical(a.asInstanceOf[Action[Any]^{}], v, extra, at)
         else buf.schedules += ((aid, v, extra))
 
-      def present(t: Timer^): Boolean = asm.findTimer(t).exists(timerEpoch(_) == epoch)
+      def present(t: Timer^): Boolean =
+        open()
+        asm.findTimer(t).exists(timerEpoch(_) == epoch)
 
       def present(b: Builtin^): Boolean =
+        open()
         asm.findOwner(b).exists(o => builtins.contains(o -> b.kind))
 
       def setMode(t: ModeTransition^{}): Unit =
@@ -1715,7 +1731,9 @@ object Engine:
         if cfg.fast then buf.watchdogs += ((i, None))
         else buf.after += After.StopWatchdog(w)
 
-      def present(w: Watchdog^): Boolean = asm.findWatchdog(w).exists(wdEpoch(_) == epoch)
+      def present(w: Watchdog^): Boolean =
+        open()
+        asm.findWatchdog(w).exists(wdEpoch(_) == epoch)
 
       def intendedTag[T](p: Port[T]^): Option[Tag] =
         apply(p).map(_ => intended(asm.portId(p)).filter(_._1 == epoch).fold(current)(_._2))
@@ -1742,7 +1760,6 @@ object Engine:
         ctx.applyEffects(m.effects)
         buf.changes = m.changes
         buf.state = Some(s2)
-        buf.stateBefore = Some(s)
 
     /** Runs reaction `rid` at physical time `now`. Reactions of one batch may run in parallel. A
       * supervised reaction that throws (or misses a `deadlineFault`) returns a failed buffer: no
@@ -1789,25 +1806,23 @@ object Engine:
             body0
           case _ => body0
         def run(): Unit =
-          // The body gets the context only for this call: bodies are pure functions that return
-          // data, so they cannot keep it.
+          // The body gets the context only for this call: `View` is a capability, so the type of a
+          // body does not let it keep the context. The hatch is for the separation check only: the
+          // context reads this scheduler while the scheduler runs the body.
+          val focus = r.footprint.filter(_ => body eq r.body)
           val before = stateVal(ri.owner)
-          runBody(body, ctx.unsafeAssumePure, buf, before)
+          runBody(body, ctx.unsafeAssumePure, buf, focus.fold(before)(Rec.focused(before, _)))
+          if r.isMutation then buf.stateBefore = Some(before)
           buf.state.foreach { s =>
-            r.footprint match
+            focus match
               // Reactions with separate footprints of one reactor may share a level and run in
               // parallel from the same state (see `Access`): each commits only the fields it
               // writes. A handler (deadline, tardy) sees the whole state and replaces it.
-              case Some(fp) if body eq r.body =>
-                val bad = Rec.stray(before, s, fp.writes)
-                if bad.nonEmpty then
-                  throw ReactorError(
-                    s"${ri.fqn} writes state ${bad.toVector.sorted.mkString(", ")}, which is not in its footprint (.state)"
-                  )
+              case Some(fp) =>
                 merging.synchronized {
                   stateVal(ri.owner) = Rec.merge(stateVal(ri.owner), s, fp.writes)
                 }
-              case _ => stateVal(ri.owner) = s
+              case None => stateVal(ri.owner) = s
           }
           buf.after.foreach(runAfter)
         try

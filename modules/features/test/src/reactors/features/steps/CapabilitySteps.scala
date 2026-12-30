@@ -13,6 +13,10 @@ object CapabilitySteps:
       s"""object Helpers:
          |  def send(out: Output[Int]^, v: Int): Effects^{out} = out := v
          |
+         |final class Sink extends Stateless:
+         |  val p: Input[Int] = Input[Int]
+         |  override def inputs = Vector(p)
+         |
          |final class X extends Stateless:
          |  val in: Input[Int] = Input[Int]
          |  val out: Output[Int] = Output[Int]
@@ -44,6 +48,31 @@ object CapabilitySteps:
     "joins an undeclared effect with ++" -> reactorX(
       "  override def reactions = Vector(Reaction[S].on(in).effects(out)((s, v) => (s, (out := 1) ++ (out2 := 2))))"
     ),
+    "writes a port of its child that it does not declare" -> reactorX(
+      """  val c: Child.One[Sink] = Child(Sink())
+        |  override def children = Vector(c)
+        |  override def reactions = Vector(Reaction[S].on(in)((s, v) => (s, c.reactor.p := 1)))""".stripMargin
+    ),
+    "writes a port of its bank that it does not declare" -> reactorX(
+      """  val b: Bank[Sink] = Bank(2)(_ => Sink())
+        |  override def children = Vector(b)
+        |  override def reactions = Vector(Reaction[S].on(in)((s, v) => (s, b(0).p := 1)))""".stripMargin
+    ),
+    "returns an undeclared effect in a mutation" -> reactorX(
+      "  override def reactions = Vector(Reaction[S].on(in).mutation((s, v) => (s, Mutation.effects(out := 1))))"
+    ),
+    "builds effects from the items of an undeclared one" -> reactorX(
+      "  override def reactions = Vector(Reaction[S].on(in)((s, v) => (s, Effects((out := 1).items))))"
+    ),
+    "deletes a child that it does not declare" -> reactorX(
+      """  val c: Child.One[Sink] = Child(Sink())
+        |  override def children = Vector(c)
+        |  override def reactions = Vector(Reaction[S].on(in).mutation((s, v) => (s, Mutation.delete(c.reactor))))""".stripMargin
+    ),
+    "sends its view to a port" -> reactorX(
+      """  val views: Output[View] = Output[View]
+        |  override def reactions = Vector(Reaction[S].on(in).effects(views)((s, v) => (s, views := v)))""".stripMargin
+    ),
     "calls println in safe mode" -> reactorX(
       "  override def reactions = Vector(Reaction[S].on(in)((s, v) => { println(1); (s, Effects.none) }))"
     ),
@@ -56,6 +85,21 @@ object CapabilitySteps:
     )
   )
 
+  private def reactorS(fieldType: String, value: String): String = Compile.checked(
+    s"""final class Leaf extends Stateless
+       |final class Y extends Reactor:
+       |  type S <: Rec { val x: $fieldType; def withX(v: $fieldType): S }
+       |  def initial: S = Rec.of[S](x = $value)""".stripMargin
+  )
+
+  val states: Map[String, String] = Map(
+    "has a pure function and a pure reactor" ->
+      reactorS("(Int -> Int, Option[Leaf^{}])", "((i: Int) => i + 1, None)"),
+    "has an optional view" -> reactorS("Option[View]", "None"),
+    "has a function that can capture" -> reactorS("Option[() => Int]", "None"),
+    "has a tracked reactor" -> reactorS("Option[Leaf]", "None")
+  )
+
 /** Steps of `features/034-capability-typed-reactions`. */
 trait CapabilitySteps extends World:
   import CapabilitySteps.*
@@ -63,6 +107,30 @@ trait CapabilitySteps extends World:
   Given("""a capture-checked reaction whose body {string}""") { (what: String) =>
     snippet = Some(snippets.getOrElse(what, sys.error(s"no snippet '$what'")))
   }
+
+  Given("""a capture-checked reactor whose state {string}""") { (what: String) =>
+    snippet = Some(states.getOrElse(what, sys.error(s"no state '$what'")))
+  }
+
+  Given("""a reactor that sends a lazy list over its view, computed in the body""") { () =>
+    program = Some(() => LazyPipe(forced = true))
+  }
+
+  Given("""a reactor that sends a lazy list over its view, computed by the receiver""") { () =>
+    program = Some(() => LazyPipe(forced = false))
+  }
+
+  Given("""a reactor whose body writes the microstep of its view to its effect""") { () =>
+    program = Some(() => ViewReader())
+  }
+
+  Given(
+    """a parent that writes 5 to the input of member 1 of its bank and declares the inputs of the bank"""
+  ) { () => program = Some(() => ToBank(other = false)) }
+
+  Given(
+    """a parent that writes 5 to the outputs of its bank members and declares only their inputs"""
+  ) { () => program = Some(() => ToBank(other = true)) }
 
   Given("""a reactor whose body writes 7 to its effect through a companion helper""") { () =>
     program = Some(() => HelperUser())
@@ -73,12 +141,12 @@ trait CapabilitySteps extends World:
   }
 
   Given(
-    """a parent that writes 5 to the input of its child through the child's reactor view, declaring the input as an effect"""
-  ) { () => program = Some(() => ViaView(declare = true)) }
+    """a parent that writes 5 to the input of its child through a view from Elements, declaring the input as an effect"""
+  ) { () => program = Some(() => ViaElements(declare = true)) }
 
   Given(
-    """a parent that writes 5 to the input of its child through the child's reactor view, without declaring it"""
-  ) { () => program = Some(() => ViaView(declare = false)) }
+    """a parent that writes 5 to the input of its child through a view from Elements, without declaring it"""
+  ) { () => program = Some(() => ViaElements(declare = false)) }
 
   Given("""a reactor whose two children are one reactor object""") { () =>
     program = Some(() => Pair(reuse = true))

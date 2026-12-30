@@ -2,7 +2,7 @@ package reactors.features.steps
 
 import reactors.*
 import reactors.FootprintPrograms
-import reactors.FootprintPrograms.{Menu, Quad, Random, Shared, Stray, LoopTop}
+import reactors.FootprintPrograms.{Capital, LoopTop, Menu, Peek, Quad, Random, Readers, Shared}
 import reactors.features.{Steps, World}
 
 /** Programs and sources of `features/035-footprint-parallelism`. */
@@ -22,12 +22,17 @@ object FootprintSteps:
 
   /** `.state[F]` with a field `m` that `S` does not have. */
   val notSupertype: String = reactorY(
-    "Reaction[S].on(in).state[Rec { val m: Int }]((f, v) => (initial, Effects.none))"
+    "Reaction[S].on(in).state[[T] =>> Rec { val m: Int }]((f, v) => (f, Effects.none))"
   )
 
   /** A footprint of field `a` whose body reads field `b`. */
   val readsOutside: String = reactorY(
-    "Reaction[S].on(in).state[Rec { val a: Int; def withA(v: Int): S }]((f, v) => (f.withA(f.b), Effects.none))"
+    "Reaction[S].on(in).state[[T] =>> Rec { val a: Int; def withA(v: Int): T }]((f, v) => (f.withA(f.b), Effects.none))"
+  )
+
+  /** A footprint of field `a` whose body also updates field `b`, on the result of `withA`. */
+  val writesOutside: String = reactorY(
+    "Reaction[S].on(in).state[[T] =>> Rec { val a: Int; def withA(v: Int): T }]((f, v) => (f.withA(1).withB(2), Effects.none))"
   )
 
   /** Port values per tag, sorted inside a tag (the order of parallel reactions is free). */
@@ -79,9 +84,19 @@ trait FootprintSteps extends World:
     program = Some(() => Pipe())
   }
 
+  Given("""a reactor whose reaction with a footprint of field a asks for field b by its name""") {
+    () => program = Some(() => Peek())
+  }
+
   Given(
-    """a reactor whose reaction with a footprint of field a also writes field b through a chained updater"""
-  ) { () => program = Some(() => Stray()) }
+    """a reactor whose first two reactions read field a and whose third reaction updates it"""
+  ) { () =>
+    program = Some(() => Readers())
+  }
+
+  Given("""a reactor with a footprint of a state field that is named N""") { () =>
+    program = Some(() => Capital())
+  }
 
   Given(
     """two reactions of one reactor with separate footprints, where the second feeds the first through a connection"""
@@ -93,6 +108,10 @@ trait FootprintSteps extends World:
 
   Given("""a reaction with a footprint of field a whose body reads field b""") { () =>
     snippet = Some(readsOutside)
+  }
+
+  Given("""a reaction with a footprint of field a whose body updates field a and then field b""") {
+    () => snippet = Some(writesOutside)
   }
 
   When("""the program runs in fast mode for {int} tags with {int} workers""") {

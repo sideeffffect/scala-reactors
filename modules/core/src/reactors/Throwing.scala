@@ -18,24 +18,24 @@ final class ThrowingBuilder[S, F, C^, E^, X <: Exception] private[reactors] (
     ThrowingBuilder(b, names :+ t.value)
 
   /** The reaction with this body. */
-  inline def apply(inline body: (F, View) ->{C} (CanThrow[X] ?->{C} (S, Effects^{E}))): Reaction[S] =
-    pure(body, SourceText.of[(F, View) ->{C} (CanThrow[X] ?->{C} (S, Effects^{E}))](body))
+  inline def apply(inline body: (ct: CanThrow[X]) ?->{C} ((F, View) ->{C, ct} (F, Effects^{E}))): Reaction[S] =
+    pure(body, SourceText.of[(ct: CanThrow[X]) ?->{C} ((F, View) ->{C, ct} (F, Effects^{E}))](body))
 
   /** A mutation with this body. */
-  inline def mutation(inline body: (F, View) ->{C} (CanThrow[X] ?->{C} (S, Mutation[Any]))): Reaction[S] =
-    mutate(body, SourceText.of[(F, View) ->{C} (CanThrow[X] ?->{C} (S, Mutation[Any]))](body))
+  inline def mutation(inline body: (ct: CanThrow[X]) ?->{C} ((F, View) ->{C, ct} (F, Mutation[Any]^{E}))): Reaction[S] =
+    mutate(body, SourceText.of[(ct: CanThrow[X]) ?->{C} ((F, View) ->{C, ct} (F, Mutation[Any]^{E}))](body))
 
   private[reactors] def pure(
-      body: (F, View) ->{C} (CanThrow[X] ?->{C} (S, Effects^{E})),
+      body: (ct: CanThrow[X]) ?->{C} ((F, View) ->{C, ct} (F, Effects^{E})),
       code: String
   ): Reaction[S] =
     // Checked at the call site: capture set, effects, exceptions. A throw at run time is a fault.
-    val f = (s: F, v: View) => body(s, v)(using caps.unsafe.unsafeErasedValue[CanThrow[X]])
-    b.reaction(names, Body.Pure[S](f.asInstanceOf[(S, View) -> (S, Effects)], code))
+    val f = (s: F, v: View) => body(using caps.unsafe.unsafeErasedValue[CanThrow[X]])(s, v)
+    b.reaction(names, Body.Pure[S](f.asInstanceOf[(S, View^) -> (S, Effects)], code))
 
   private[reactors] def mutate(
-      body: (F, View) ->{C} (CanThrow[X] ?->{C} (S, Mutation[Any])),
+      body: (ct: CanThrow[X]) ?->{C} ((F, View) ->{C, ct} (F, Mutation[Any]^{E})),
       code: String
   ): Reaction[S] =
-    val f = (s: F, v: View) => body(s, v)(using caps.unsafe.unsafeErasedValue[CanThrow[X]])
-    b.reaction(names, Body.Mutate[S](f.asInstanceOf[(S, View) -> (S, Mutation[Any])], code))
+    val f = (s: F, v: View) => body(using caps.unsafe.unsafeErasedValue[CanThrow[X]])(s, v)
+    b.reaction(names, Body.Mutate[S](f.asInstanceOf[(S, View^) -> (S, Mutation[Any])], code))

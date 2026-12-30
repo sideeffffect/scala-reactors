@@ -57,7 +57,7 @@ final class HeavyFan(width: Int, work: Int) extends Stateless:
   val src: Child.One[Source] = Child(srcR)
   private val busyR: Vector[Busy ^ {}] = Elements.tabulate(width)(_ => Busy(work))
   val busy: Vector[Child[?]] =
-    busyR.zipWithIndex.map((b, i) => Child.named(s"busy$i", b): Child[?])
+    Elements.map(busyR.zipWithIndex)((b, i) => Child.named(s"busy$i", b): Child[?])
   override def children = src +: busy
   override def connections = busyR.map(b => srcR.out ~> b.in)
 
@@ -66,7 +66,8 @@ final class Chain(depth: Int) extends Stateless:
   val srcR: Source = Source()
   val src: Child.One[Source] = Child(srcR)
   private val incR: Vector[Inc ^ {}] = Elements.tabulate(depth)(_ => Inc())
-  val incs: Vector[Child[?]] = incR.zipWithIndex.map((r, i) => Child.named(s"inc$i", r): Child[?])
+  val incs: Vector[Child[?]] =
+    Elements.map(incR.zipWithIndex)((r, i) => Child.named(s"inc$i", r): Child[?])
   override def children = src +: incs
   override def connections =
     (srcR.out ~> incR.head.in) +: incR.zip(incR.tail).map((a, b) => a.out ~> b.in)
@@ -76,6 +77,7 @@ final class Fan(width: Int) extends Stateless:
   val srcR: Source = Source()
   val src: Child.One[Source] = Child(srcR)
   private val incR: Vector[Inc ^ {}] = Elements.tabulate(width)(_ => Inc())
-  val incs: Vector[Child[?]] = incR.zipWithIndex.map((r, i) => Child.named(s"inc$i", r): Child[?])
+  val incs: Vector[Child[?]] =
+    Elements.map(incR.zipWithIndex)((r, i) => Child.named(s"inc$i", r): Child[?])
   override def children = src +: incs
   override def connections = incR.map(r => srcR.out ~> r.in)

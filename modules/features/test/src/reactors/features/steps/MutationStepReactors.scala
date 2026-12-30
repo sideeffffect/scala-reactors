@@ -35,7 +35,7 @@ final class MutDeleteGrandchild extends Stateless:
   val h: Child.One[MutHolder] = Child(MutHolder())
   override def children = Vector(h)
   override def reactions = Vector(
-    Reaction[S].on(startup).mutation((s, _) => (s, Mutation.delete(h.reactor.w.reactor)))
+    Reaction[S].on(startup).deletes(h).mutation((s, _) => (s, Mutation.delete(h.reactor.w.reactor)))
   )
 
 /** A child with a child of its own (a [[Worker]]) and a shutdown reaction. */
@@ -54,7 +54,7 @@ final class MutDeleteSubtree extends Stateless:
   override def children = Vector(h)
   override def timers = Vector(t, k)
   override def reactions = Vector(
-    Reaction[S].on(t).mutation((s, _) => (s, Mutation.delete(h.reactor))),
+    Reaction[S].on(t).deletes(h).mutation((s, _) => (s, Mutation.delete(h.reactor))),
     Reaction[S].on(k)((s, _) => (s, Effects.none))
   )
 
@@ -184,5 +184,5 @@ final class MutDeleteBankMember extends Stateless:
   val b: Bank[Worker] = Bank(2)(Worker(_))
   override def children = Vector(b)
   override def reactions = Vector(
-    Reaction[S].on(startup).mutation((s, _) => (s, Mutation.delete(b.views(0))))
+    Reaction[S].on(startup).deletes(b).mutation((s, _) => (s, Mutation.delete(b(0))))
   )

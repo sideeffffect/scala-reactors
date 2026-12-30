@@ -47,7 +47,7 @@ object InterplayReactors:
     override def children = Vector(w, e)
     override def connections = Vector(wr.out ~> er.in)
     override def reactions = Vector(
-      Reaction[S].on(startup).mutation((s, _) => (s, Mutation.delete(w.reactor)))
+      Reaction[S].on(startup).deletes(w).mutation((s, _) => (s, Mutation.delete(w.reactor)))
     )
 
   final class Nest extends Stateless:
@@ -102,6 +102,7 @@ object InterplayReactors:
     override def reactions = Vector(
       Reaction[S]
         .on(t)
+        .deletes(fixed)
         .mutation { (s, _) =>
           val i = s.n
           val m = for
@@ -367,7 +368,9 @@ object InterplayReactors:
     val srcR: FedReactors.Source = FedReactors.Source(10.ms, 100)
     val sinkR: FedReactors.FedSink = FedReactors.FedSink(10.ms)
     val src: Federate[FedReactors.Source] = Federate(srcR)
-    val thief: Federate[Thief] = Federate(Thief(src.reactor.out))
+    // A pure view, on purpose: `Thief` takes a port that it cannot declare.
+    private val victim: Output[Int] ^ {} = Elements.tabulate(1)(_ => srcR)(0).out
+    val thief: Federate[Thief] = Federate(Thief(victim))
     val sink: Federate[FedReactors.FedSink] = Federate(sinkR)
     override def children = Vector(src, thief, sink)
     override def connections = Vector(Federation.link(src.port(srcR.out), sink.port(sinkR.in)))
@@ -403,6 +406,7 @@ object InterplayReactors:
       Reaction[S]
         .on(t)
         .supervises(sup)
+        .deletes(s0)
         .named("hatch")
         .mutation { (s, v) =>
           if v.elapsed == 10.ms && s.made.isEmpty then

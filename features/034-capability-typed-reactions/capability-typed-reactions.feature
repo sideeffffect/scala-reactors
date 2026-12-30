@@ -11,6 +11,12 @@ Feature: Capability-typed reactions
     When the program runs in fast mode with timeout 0 ms
     Then the run writes 7 to port "main.out" at the tags (0 ms, 0)
 
+  @obligation:rule-success.BodyCapturesOnlyDeclaredElements
+  Scenario: rule BodyCapturesOnlyDeclaredElements — a body may use the declared port of every member of a bank
+    Given a parent that writes 5 to the input of member 1 of its bank and declares the inputs of the bank
+    When the program runs in fast mode with timeout 0 ms
+    Then the run writes 5 to port "main.b[1].out" at the tags (0 ms, 0)
+
   @obligation:rule-failure.BodyCapturesOnlyDeclaredElements.1
   Scenario Outline: rule BodyCapturesOnlyDeclaredElements — a body that captures a var or the reactor does not compile
     Given a capture-checked reaction whose body "<captures>"
@@ -26,6 +32,11 @@ Feature: Capability-typed reactions
     Given a capture-checked reaction whose body "gives an undeclared port to a companion helper"
     Then the program does not compile, with an error that contains "Effects^{X.this.out}"
 
+  @obligation:rule-failure.BodyCapturesOnlyDeclaredElements.2
+  Scenario: rule BodyCapturesOnlyDeclaredElements — a mutation that deletes a child without `.deletes` does not compile
+    Given a capture-checked reaction whose body "deletes a child that it does not declare"
+    Then the program does not compile, with an error that contains "X.this.c"
+
   @obligation:rule-success.EffectsWithinDeclaredEffects
   Scenario: rule EffectsWithinDeclaredEffects — the effects joined with ++ commit together at the tag
     Given a reactor whose body writes 1 and 2 to its two effects in one result
@@ -34,9 +45,57 @@ Feature: Capability-typed reactions
     And the run writes 2 to port "main.b" at the tags (0 ms, 0)
 
   @obligation:rule-failure.EffectsWithinDeclaredEffects.1
-  Scenario: rule EffectsWithinDeclaredEffects — a result whose ++ joins an undeclared effect does not compile
-    Given a capture-checked reaction whose body "joins an undeclared effect with ++"
-    Then the program does not compile, with an error that contains "X.this.out2"
+  Scenario Outline: rule EffectsWithinDeclaredEffects — a result with an undeclared effect does not compile
+    Given a capture-checked reaction whose body "<returns>"
+    Then the program does not compile, with an error that contains "<error>"
+
+    Examples:
+      | returns                                              | error                                |
+      | joins an undeclared effect with ++                   | X.this.out2                          |
+      | writes a port of its child that it does not declare  | Effects^{X.this.c}                   |
+      | writes a port of its bank that it does not declare   | Effects^{X.this.b}                   |
+      | returns an undeclared effect in a mutation           | Mutation[Unit]^{X.this.out}          |
+      | builds effects from the items of an undeclared one   | does not take parameters             |
+
+  @obligation:rule-success.ViewStaysInBody
+  Scenario: rule ViewStaysInBody — a body reads values from its view and returns them
+    Given a reactor whose body writes the microstep of its view to its effect
+    When the program runs in fast mode with timeout 0 ms
+    Then the run writes 0 to port "main.out" at the tags (0 ms, 0)
+
+  @obligation:rule-failure.ViewStaysInBody.1
+  Scenario: rule ViewStaysInBody — a body that sends its view to a port does not compile
+    Given a capture-checked reaction whose body "sends its view to a port"
+    Then the program does not compile, with an error that contains "capability `v` cannot flow into"
+
+  @obligation:rule-success.ClosedViewFailsAtRunTime
+  Scenario: rule ClosedViewFailsAtRunTime — a lazy list over the view that the body computes itself is a value
+    Given a reactor that sends a lazy list over its view, computed in the body
+    When the program runs in fast mode with timeout 0 ms
+    Then the run writes 5 to port "main.head.out" at the tags (0 ms, 0)
+
+  @obligation:rule-failure.ClosedViewFailsAtRunTime.1
+  Scenario: rule ClosedViewFailsAtRunTime — a lazy list that reads the view after the body fails the run
+    # It compiles: safe mode accepts `LazyList`, which hides what it captures (scala/scala3#27947).
+    Given a reactor that sends a lazy list over its view, computed by the receiver
+    When the program runs in fast mode with timeout 0 ms
+    Then the run fails with an error that mentions "main.src.reaction_1 reads its view after its body"
+
+  @obligation:rule-success.StateIsPure
+  Scenario: rule StateIsPure — a state with a pure function and a pure view of a reactor compiles
+    Given a capture-checked reactor whose state "has a pure function and a pure reactor"
+    Then the program compiles
+
+  @obligation:rule-failure.StateIsPure.1
+  Scenario Outline: rule StateIsPure — a state field that can hold a capability does not compile
+    Given a capture-checked reactor whose state "<holds>"
+    Then the program does not compile, with an error that contains "can hold a capability"
+
+    Examples:
+      | holds                         |
+      | has an optional view          |
+      | has a function that can capture |
+      | has a tracked reactor         |
 
   @obligation:rule-success.ReactorCodeIsSafe
   Scenario: rule ReactorCodeIsSafe — outside safe mode (a driver file) println compiles
@@ -55,16 +114,22 @@ Feature: Capability-typed reactions
 
   @obligation:rule-success.UndeclaredWriteFailsAtRunTime
   Scenario: rule UndeclaredWriteFailsAtRunTime — a declared write through an untracked path takes effect
-    Given a parent that writes 5 to the input of its child through the child's reactor view, declaring the input as an effect
+    Given a parent that writes 5 to the input of its child through a view from Elements, declaring the input as an effect
     When the program runs in fast mode with timeout 0 ms
     Then the run writes 5 to port "main.c.out" at the tags (0 ms, 0)
 
   @obligation:rule-failure.UndeclaredWriteFailsAtRunTime.1
   Scenario: rule UndeclaredWriteFailsAtRunTime — an undeclared write through an untracked path compiles, and the run fails
-    # The program is in the test sources (capture-checked, safe mode): the write compiles (register S5-3).
-    Given a parent that writes 5 to the input of its child through the child's reactor view, without declaring it
+    # The program is in the test sources (capture-checked, safe mode): the write compiles.
+    Given a parent that writes 5 to the input of its child through a view from Elements, without declaring it
     When the program runs in fast mode with timeout 0 ms
     Then the run fails with an error that mentions "writes main.c.in, which is not among its effects"
+
+  @obligation:rule-failure.UndeclaredWriteFailsAtRunTime.1
+  Scenario: rule UndeclaredWriteFailsAtRunTime — a write to another port of a declared bank compiles, and the run fails
+    Given a parent that writes 5 to the outputs of its bank members and declares only their inputs
+    When the program runs in fast mode with timeout 0 ms
+    Then the run fails with an error that mentions "writes main.b[1].out, which is not among its effects"
 
   @obligation:rule-success.ReactorAtOnePlace
   Scenario: rule ReactorAtOnePlace — two children that are two reactor objects elaborate

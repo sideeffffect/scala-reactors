@@ -15,6 +15,7 @@ object FootprintPrograms:
   type B[S] = Rec { val b: Int; def withB(v: Int): S }
   type C[S] = Rec { val c: Int; def withC(v: Int): S }
   type D[S] = Rec { val d: Int; def withD(v: Int): S }
+  type ReadA[S] = Rec { val a: Int }
   type AToB[S] = Rec { val a: Int; def withB(v: Int): S }
   type CToD[S] = Rec { val c: Int; val d: Int; def withD(v: Int): S }
 
@@ -39,30 +40,59 @@ object FootprintPrograms:
     override def timers = Vector(t)
     override def outputs = Vector(oa, ob, oc, od)
     override def reactions = Vector(
-      Reaction[S].on(t).effects(oa).state[A[S]] { (f, _) =>
+      Reaction[S].on(t).effects(oa).state[A] { (f, _) =>
         val v = work(f.a, rounds); (f.withA(v), oa := v)
       },
-      Reaction[S].on(t).effects(ob).state[B[S]] { (f, _) =>
+      Reaction[S].on(t).effects(ob).state[B] { (f, _) =>
         val v = work(f.b, rounds); (f.withB(v), ob := v)
       },
-      Reaction[S].on(t).effects(oc).state[C[S]] { (f, _) =>
+      Reaction[S].on(t).effects(oc).state[C] { (f, _) =>
         val v = work(f.c, rounds); (f.withC(v), oc := v)
       },
-      Reaction[S].on(t).effects(od).state[D[S]] { (f, _) =>
+      Reaction[S].on(t).effects(od).state[D] { (f, _) =>
         val v = work(f.d, rounds); (f.withD(v), od := v)
       }
     )
 
-  /** The footprint declares `withA`; the chained `withB` (on the whole state that `withA` returns)
-    * writes outside it.
+  /** The footprint is field `a`; the body asks for field `b` by name. The type cannot reject it
+    * (`selectDynamic` is a member of every `Rec`), so the record hides the field at run time.
     */
-  final class Stray extends Reactor:
+  final class Peek extends Reactor:
     type S <: Abcd[S]
     def initial: S = Rec.of[S](a = 1, b = 2, c = 3, d = 4)
     val t: Timer = Timer(Duration.Zero, 1.ms)
     override def timers = Vector(t)
     override def reactions = Vector(
-      Reaction[S].on(t).state[A[S]]((f, _) => (f.withA(f.a + 1).withB(0), Effects.none))
+      Reaction[S].on(t).state[A]((f, _) => (f.withA(f.selectDynamic("b").hashCode), Effects.none))
+    )
+
+  /** Two readers of field `a` share a level (read-only footprints); the writer of `a` is last. */
+  final class Readers extends Reactor:
+    type S <: Abcd[S]
+    def initial: S = Rec.of[S](a = 1, b = 2, c = 3, d = 4)
+    val t: Timer = Timer(Duration.Zero, 1.ms)
+    val o1: Output[Int] = Output[Int]
+    val o2: Output[Int] = Output[Int]
+    override def timers = Vector(t)
+    override def outputs = Vector(o1, o2)
+    override def reactions = Vector(
+      Reaction[S].on(t).effects(o1).state[ReadA]((f, _) => (f, o1 := f.a)),
+      Reaction[S].on(t).effects(o2).state[ReadA]((f, _) => (f, o2 := f.a * 10)),
+      Reaction[S].on(t).state[A]((f, _) => (f.withA(f.a + 1), Effects.none))
+    )
+
+  /** A state field with a capital name: `withN` updates `N`, not `n`. */
+  final class Capital extends Reactor:
+    type S <: Rec { val N: Int; def withN(v: Int): S }
+    def initial: S = Rec.of[S](N = 1)
+    val t: Timer = Timer(Duration.Zero, 1.ms)
+    val out: Output[Int] = Output[Int]
+    override def timers = Vector(t)
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S].on(t).effects(out).state[[S] =>> Rec { val N: Int; def withN(v: Int): S }] {
+        (f, _) => (f.withN(f.N + 1), out := f.N)
+      }
     )
 
   /** Two reactions write one field: they keep their priority order (two levels). */
@@ -75,8 +105,8 @@ object FootprintPrograms:
     override def timers = Vector(t)
     override def outputs = Vector(o1, o2)
     override def reactions = Vector(
-      Reaction[S].on(t).effects(o1).state[A[S]]((f, _) => (f.withA(f.a * 2), o1 := f.a)),
-      Reaction[S].on(t).effects(o2).state[A[S]]((f, _) => (f.withA(f.a + 1), o2 := f.a))
+      Reaction[S].on(t).effects(o1).state[A]((f, _) => (f.withA(f.a * 2), o1 := f.a)),
+      Reaction[S].on(t).effects(o2).state[A]((f, _) => (f.withA(f.a + 1), o2 := f.a))
     )
 
   /** `first` precedes `second` by priority, and `second` feeds `first` through `o2 ~> i2` (in
@@ -93,8 +123,8 @@ object FootprintPrograms:
     override def inputs = Vector(i2)
     override def outputs = Vector(o, o2)
     override def reactions = Vector(
-      Reaction[S].on(i2).effects(o).state[A[S]]((f, v) => (f.withA(v.get(i2)), o := f.a)),
-      Reaction[S].on(t).effects(o2).state[B[S]]((f, _) => (f.withB(f.b + 1), o2 := f.b))
+      Reaction[S].on(i2).effects(o).state[A]((f, v) => (f.withA(v.get(i2)), o := f.a)),
+      Reaction[S].on(t).effects(o2).state[B]((f, _) => (f.withB(f.b + 1), o2 := f.b))
     )
 
   final class LoopTop extends Stateless:
@@ -121,23 +151,23 @@ object FootprintPrograms:
       val r = Reaction[S].on(t).effects(o)
       st.kind match
         case 0 if fp =>
-          r.state[A[S]] { (f, _) =>
+          r.state[A] { (f, _) =>
             val v = work(f.a + k, rounds); (f.withA(v), o := v)
           }
         case 1 if fp =>
-          r.state[B[S]] { (f, _) =>
+          r.state[B] { (f, _) =>
             val v = work(f.b + k, rounds); (f.withB(v), o := v)
           }
         case 2 if fp =>
-          r.state[C[S]] { (f, _) =>
+          r.state[C] { (f, _) =>
             val v = work(f.c + k, rounds); (f.withC(v), o := v)
           }
         case 3 if fp =>
-          r.state[AToB[S]] { (f, _) =>
+          r.state[AToB] { (f, _) =>
             val v = work(f.a + k, rounds); (f.withB(v), o := v)
           }
         case 4 if fp =>
-          r.state[CToD[S]] { (f, _) =>
+          r.state[CToD] { (f, _) =>
             val v = work(f.c + f.d + k, rounds); (f.withD(v), o := v)
           }
         case 0 =>

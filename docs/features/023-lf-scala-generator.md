@@ -90,15 +90,16 @@ checker tracks.
   `language.experimental.captureChecking` and `language.experimental.safe`, and they compile. The
   main object is in its own file (`lfs`: `<Name>.main.scala`, [026](026-lfs-cli.md)) without safe
   mode, because it calls the runtime (`LfMain`), which is not safe code.
-- **FootprintIsInferred**: when every use of the state parameter of a body is a read `s.x` or an
-  update `s.withX(...)` of a state variable, the builder gets
-  `.state[reactors.Rec { val x: T; def withX(v: T): S }]` with exactly those variables, in the order
-  of the state variables. The analysis is syntactic. It may over-approximate (a match in a string or
+- **FootprintIsInferred**: when every use of the state parameter of a body is a read `s.x`, an
+  update `s.withX(...)` of a state variable, or the unchanged state in the result (`(s, o := 1)`),
+  the builder gets `.state[[S] =>> reactors.Rec { val x: T; def withX(v: T): S }]` with exactly the
+  variables that it reads and updates, in the order of the state variables. A body that only reads
+  gets a read-only footprint. The analysis is syntactic. It may over-approximate (a match in a string or
   comment counts) but never under-approximate: the compiler checks the body against the footprint.
   The deadline and tardy handlers see all of `S`, as in the builder.
-- **NoFootprintWhenUnknown**: a body that passes the state on (`bump(s)`), returns it unchanged
-  (`(s, o := 1)`), names a member that is not a state variable, or does not name it (`(_, _) =>`)
-  gets no `.state`: it sees all of `S`.
+- **NoFootprintWhenUnknown**: a body that passes the state on (`bump(s)`), names a member that is
+  not a state variable, or uses no state variable (`(_, _) =>`, `(s, _) => (s, o := 1)`) gets no
+  `.state`: it sees all of `S`.
 - **UndeclaredEffectDoesNotCompile**: a body that writes a port that its reaction does not declare
   (`reaction(startup) -> out {= (s, _) => (s, other := 1) =}`) does not compile: `other` is not in
   the capture set of the body. The generator does not check this; the Scala compiler does (rule of

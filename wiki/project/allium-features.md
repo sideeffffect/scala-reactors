@@ -62,8 +62,8 @@ implementations; a deviation needs an argument in the document and the spec.
 | 031 | parameters | defaults, arguments, derived values, `--name value [unit]` on generated mains, validation |
 | 032 | imports | relative paths, aliases, missing file/class, import cycles, name conflicts, imported preambles |
 | 033 | warnings | warning kinds with kebab ids, `warning[id]` rendering, info severity; fail by default and allow per site (added 2026-12-19, [Fail on Warning](fail-on-warning.md)) |
-| 034 | capability-typed-reactions | the builder makes the declared elements the capture set of a body: captured `var`, reactor method, undeclared port (also through a helper), `++` with an undeclared effect do not compile; safe mode for reactor code; the run-time check for untracked paths (`c.reactor.p`); one reactor object at one place (E7). Replaced the `reactors.cap` feature 034 (removed 2026-12-29); added 2026-12-30 |
-| 035 | footprint-parallelism | `.state[F]` footprints: checked reads, separate footprints share a level (LF deviation), loop check keeps priority, stray write fails, parallel = serial on both families. Replaced the `reactors.cap` feature 035; added 2026-12-30 |
+| 034 | capability-typed-reactions | the builder makes the declared elements the capture set of a body: captured `var`, reactor method, undeclared port (also through a helper), `++` with an undeclared effect do not compile; safe mode for reactor code; the view stays in the body, the state is pure; the run-time check for untracked views (`Elements`) and for a view read after its body; one reactor object at one place (E7). Replaced the `reactors.cap` feature 034 (removed 2026-12-29); added 2026-12-30 |
+| 035 | footprint-parallelism | `.state[F]` footprints: checked reads and writes, separate footprints share a level (LF deviation), loop check keeps priority, a hidden field fails, parallel = serial on both families. Replaced the `reactors.cap` feature 035; added 2026-12-30 |
 
 ## Not covered (deliberately, 2026-12-06)
 

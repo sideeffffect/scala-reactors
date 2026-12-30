@@ -40,18 +40,65 @@ object CapabilityReactors:
       Reaction[S].on(in).effects(out)((s, v) => (s, out := v.get(in)))
     )
 
-  /** Writes 5 to the child's input through `c.reactor.in`, a member of a pure view that the
-    * compiler does not track (register S5-3). With `declare` the reaction declares the input as
-    * an effect (through the tracked field `sR.in`); without, the write compiles but is undeclared.
+  /** Writes 5 to the child's input through an element of [[Elements]], a pure view that the
+    * compiler does not track. Without `declare` the write compiles but is undeclared.
     */
-  final class ViaView(declare: Boolean) extends Stateless:
-    val sR: Forward = Forward()
-    val c: Child.One[Forward] = Child(sR)
+  final class ViaElements(declare: Boolean) extends Stateless:
+    private val views: Vector[Forward^{}] = Elements.tabulate(1)(_ => Forward())
+    val c: Child.One[Forward] = Child(views(0))
     override def children = Vector(c)
     override def reactions = Vector(
-      if declare then Reaction[S].on(startup).effects(sR.in)((s, _) => (s, c.reactor.in := 5))
-      else Reaction[S].on(startup)((s, _) => (s, c.reactor.in := 5))
+      if declare then Reaction[S].on(startup).effects(views(0).in)((s, _) => (s, views(0).in := 5))
+      else Reaction[S].on(startup)((s, _) => (s, views(0).in := 5))
     )
+
+  /** Writes 5 to member 1 of a bank whose inputs are declared: to its input, or (`other`) to its
+    * output. The body may use the whole bank, so the engine checks which port it writes.
+    */
+  final class ToBank(other: Boolean) extends Stateless:
+    val b: Bank[Forward] = Bank(2)(_ => Forward())
+    override def children = Vector(b)
+    override def reactions = Vector(
+      Reaction[S].on(startup).effects(b)(_.in) { (s, _) =>
+        (s, if other then b(1).out := 5 else b(1).in := 5)
+      }
+    )
+
+  /** Writes the microstep of the startup tag to `out`: a value from the view. */
+  final class ViewReader extends Stateless:
+    val out: Output[Int] = Output[Int]
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S].on(startup).effects(out)((s, v) => (s, out := v.tag.microstep.toInt))
+    )
+
+  /** Sends a lazy list over its view; `forced`: computes it in the body. A `LazyList` hides what it
+    * captures (scala/scala3#27947), so both compile.
+    */
+  final class LazySource(forced: Boolean) extends Stateless:
+    val out: Output[LazyList[Int]] = Output[LazyList[Int]]
+    override def outputs = Vector(out)
+    override def reactions = Vector(
+      Reaction[S].on(startup).effects(out) { (s, v) =>
+        val xs = LazyList(5).map(_ + v.tag.microstep.toInt)
+        (s, out := (if forced then xs.force else xs))
+      }
+    )
+
+  /** Forwards the first element of the list. */
+  final class Head extends Stateless:
+    val in: Input[LazyList[Int]] = Input[LazyList[Int]]
+    val out: Output[Int] = Output[Int]
+    override def inputs = Vector(in)
+    override def outputs = Vector(out)
+    override def reactions =
+      Vector(Reaction[S].on(in).effects(out)((s, v) => (s, out := v.get(in).head)))
+
+  final class LazyPipe(forced: Boolean) extends Stateless:
+    val src: LazySource = LazySource(forced)
+    val head: Head = Head()
+    override def children = Vector[Child[?]](Child.named("src", src), Child.named("head", head))
+    override def connections = Vector(src.out ~> head.in)
 
   /** An output only. */
   final class W extends Stateless:

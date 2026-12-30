@@ -348,11 +348,11 @@ object Supervisor:
     * bank) of the same reactor.
     */
   def apply(strategy: Strategy, children: Child[?]*)(using n: ValName): Supervisor =
-    new Supervisor(n.value, children.toVector.flatMap(Child.membersOf), strategy, None)
+    new Supervisor(n.value, Untracked.all(children.toVector).flatMap(c => Child.membersOf(c)), strategy, None)
 
   /** With the default strategy. */
   def apply(children: Child[?]*)(using n: ValName): Supervisor =
-    new Supervisor(n.value, children.toVector.flatMap(Child.membersOf), Strategy(), None)
+    new Supervisor(n.value, Untracked.all(children.toVector).flatMap(c => Child.membersOf(c)), Strategy(), None)
 
   def named(
       name: String,
@@ -536,10 +536,13 @@ object Reaction:
 
 /** A child declaration of a reactor: one instance ([[Child.One]], `val x = Child(X())`), a bank
   * ([[Bank]]) or a federate ([[Federate]]). List it in [[Reactor.children]].
+  *
+  * A capability: a reactor that comes out of it (`c.reactor`, `b(i)`) is charged to it, so a
+  * reaction body cannot reach an undeclared port through its child.
   */
-sealed trait Child[+R <: Reactor]:
+sealed trait Child[+R <: Reactor] extends caps.SharedCapability:
   def name: String
-  def members: Vector[R^{}]
+  def members: Vector[R^{this}]
   def mode: Option[Mode[?]^{}]
   def enclave: Boolean
   def maxwait: Option[Duration]
@@ -588,8 +591,8 @@ object Child:
   ) extends Child[R]:
     // Not a field of type `R`: it would refine `One[R]` and break `Vector(child)` under capture
     // checking ("boxed" capture sets of the type argument).
-    def reactor: R^{} = r.asInstanceOf[R^{}]
-    def members: Vector[R^{}] = Vector(reactor)
+    def reactor: R^{this} = r.asInstanceOf[R^{this}]
+    def members: Vector[R^{this}] = Vector(reactor)
     def apply[P](select: R => P): P = select(reactor)
     def memberName(i: Int): String = name
     def bankIndex(i: Int): Option[Int] = None
@@ -598,13 +601,14 @@ object Child:
 /** A bank of reactors: LF `b = new[n] R()`. */
 final class Bank[+R <: Reactor] private[reactors] (
     val name: String,
-    val members: Vector[R^{}],
+    ms: Vector[R^{}],
     val enclave: Boolean,
     val maxwait: Option[Duration],
     val mode: Option[Mode[?]^{}]
 ) extends Child[R]:
   def width: Int = members.size
-  def apply(i: Int): R^{} = members(i)
+  def members: Vector[R^{this}] = ms.asInstanceOf[Vector[R^{this}]]
+  def apply(i: Int): R^{this} = members(i)
   def memberName(i: Int): String = s"$name[$i]"
   def bankIndex(i: Int): Option[Int] = Some(i)
 
@@ -614,7 +618,7 @@ final class Bank[+R <: Reactor] private[reactors] (
 object Bank:
   // Extensions, not members: with a member, the selector of a field of type `Bank[R]` does not
   // type-check in capture-checked code (`R` there carries the field's own root capability).
-  extension [R <: Reactor](b: Bank[R])
+  extension [R <: Reactor](b: Bank[R]^)
     /** The same port of every member, bank-major: LF `b.out`. The selector returns a port of its
       * argument.
       */
@@ -627,10 +631,10 @@ object Bank:
         case _                                => "?"
       BankPorts(b, portName, sets.flatMap(s => Untracked.all(s.channels)))
 
-    /** The members as pure views. In capture-checked code, `members` of a field of type `Bank[R]`
-      * has the field's root capability in `R`; this extension does not.
+    /** The members, charged to the bank. In capture-checked code, `members` of a field of type
+      * `Bank[R]` has the field's root capability in `R`; this extension does not.
       */
-    def views: Vector[R^{}] = Untracked.all(b.members.asInstanceOf[Vector[R^]])
+    def views: Vector[R^{b}] = b.members.asInstanceOf[Vector[R^{b}]]
 
   /** `val b = Bank(4)(i => Worker(i))`. `enclave`: every member is an enclave. */
   def apply[R <: Reactor](
@@ -660,8 +664,8 @@ final class Federate[+R <: Reactor] private[reactors] (
     val spec: FederateSpec
 ) extends Child[R]:
   // Not a field of type `R`: see `Child.One`.
-  def reactor: R^{} = r.asInstanceOf[R^{}]
-  def members: Vector[R^{}] = Vector(reactor)
+  def reactor: R^{this} = r.asInstanceOf[R^{this}]
+  def members: Vector[R^{this}] = Vector(reactor)
   def mode: Option[Mode[?]^{}] = None
   def enclave: Boolean = true
   def maxwait: Option[Duration] = None
@@ -678,7 +682,7 @@ final class Federate[+R <: Reactor] private[reactors] (
 @caps.assumeSafe
 object Federate:
   // Extensions, as `Bank.ports`.
-  extension [R <: Reactor](f: Federate[R])
+  extension [R <: Reactor](f: Federate[R]^)
     def out[T](select: (r: R^) -> Output[T]^{r}): Federate.Out[T] =
       Federate.Out(Untracked(select(f.reactor)))
     def in[T](select: (r: R^) -> Input[T]^{r}): Federate.In[T] =

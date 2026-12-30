@@ -6,8 +6,13 @@ import language.experimental.separationChecking
 /** Read-only snapshot given to a reaction body (and a watchdog handler) at one tag. Reads are
   * checked against the reaction's declaration: a port that it neither triggers on, uses nor writes
   * fails.
+  *
+  * A capability: it reads the live state of the scheduler, so it is valid only while the body runs.
+  * The type of a body gives it no way out: a body that stores the view (or a closure over it) in the
+  * state, or sends it through a port, does not compile. A `LazyList` can hide it (scala/scala3#27947):
+  * a read after the body then fails the run.
   */
-trait View:
+trait View extends caps.ExclusiveCapability:
   /** Current tag (absolute). */
   def tag: Tag
 
@@ -92,9 +97,10 @@ enum Effect:
 
 /** Effects of a reaction body, applied in order. The capture set of an `Effects` value names the
   * elements it acts on (`(out := 1) ++ a.scheduled(2)`: `Effects^{out, a}`); a typed body must
-  * return effects on its declared effects only.
+  * return effects on its declared effects only. The constructor and `items` are private to
+  * `reactors`: with them a body could rebuild the value without its capture set.
   */
-final case class Effects(items: Vector[Effect]):
+final case class Effects private[reactors] (private[reactors] val items: Vector[Effect]):
   def ++(o: Effects^): Effects^{this, o} = Effects(items ++ o.items)
 
 @caps.assumeSafe

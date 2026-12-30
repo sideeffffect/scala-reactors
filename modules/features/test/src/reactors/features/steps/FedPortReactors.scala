@@ -17,8 +17,8 @@ object FedPortReactors:
   final case class Knobs(maxwait: Option[Duration] = None)
 
   /** The four links of a [[Gather]] and the four back to its [[Pi]]s. */
-  private def gatherLinks(
-      ps: Vector[Federate[Pi]],
+  private def gatherLinks[X^ <: {caps.any.only[caps.SharedCapability]}](
+      ps: Vector[Federate[Pi]^{X}],
       g: Federate[Gather],
       in: Duration,
       back: Duration
@@ -29,12 +29,12 @@ object FedPortReactors:
       ps.map(p => Federation.link(g.port(gr.next), p.port(p.reactor.trigger), absentAfter = back))
 
   /** The connections of a [[Gather]] and its [[Pi]]s without federates. */
-  private def gatherTwinConnections(
-      ps: Vector[Child.One[Pi]],
+  private def gatherTwinConnections[X^ <: {caps.any.only[caps.SharedCapability]}](
+      ps: Vector[Child.One[Pi]^{X}],
       g: Child.One[Gather]
   ): Vector[Connection] =
-    val ins = Vector[PortSet[Int]^{}](g.reactor.in0, g.reactor.in1, g.reactor.in2, g.reactor.in3)
-    ps.zip(ins).map((p, i) => p.reactor.out ~> i) ++ ps.map(p => g.reactor.next ~> p.reactor.trigger)
+    val ins = Vector[PortSet[Int]^{g}](g.reactor.in0, g.reactor.in1, g.reactor.in2, g.reactor.in3)
+    ps.zipWithIndex.map((p, i) => p.reactor.out ~> ins(i)) ++ ps.map(p => g.reactor.next ~> p.reactor.trigger)
 
 
   /** A reaction that does nothing (LF `reaction(t) {= =}`). */

@@ -1607,3 +1607,13 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | Step 8
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the old benchmark article now points to the new one; no orphan (index row, design article and old article link it).
+
+## [2026-12-30] ingest | Capability review probes
+- [Review of the capability layer](../raw/scala/2026-12-30-capability-review-probes.md) (raw): 15 hostile programs before and after, what `Rec.of` accepts as a state field, how a macro sees capability types, compiler messages, upstream search (#27877, #27947 found).
+
+## [2026-12-30] learn | Review of PR 8: capture checking to its limits
+- Closed in the types: the view escaped a body, chained footprint writes (S7-1), `c.reactor.p` and `b(i).p` (S5-3), undeclared `Mutation.effects`, public `Effects`/`Rec.unsafe`, capability state fields. New run-time guard: a view read after its body (S9-3, `LazyList`). Also fixed: a footprint of a field with a capital name (`withN`/`N`).
+- Updated: [design article](project/functional-capability-layer.md) section "Review", [footprints](scheduling/level-parallel-footprints.md), [register](scala/capture-checking-compiler-issues.md) (S5-3, S6-1, S6-2, S7-1, S9-1; new S9-2–S9-7), [project setup](scala/project-setup.md) (nightly 20261230), [migration](project/functional-dsl-migration.md), [LF tools](project/lf-tools.md). Features 011, 012, 023, 034, 035.
+
+## [2026-12-30] lint | Capability review
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the E2 hole list in the design article is marked out of date and points to "Review"; `.state[F]` in the footprint article takes a type constructor; the register rows of closed holes say so.

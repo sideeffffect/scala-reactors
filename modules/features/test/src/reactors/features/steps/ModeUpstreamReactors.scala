@@ -317,24 +317,24 @@ object ModeUpstreamReactors:
     override def timers = Vector(t1, t2)
     override def reactions =
       Vector(
-        Reaction[S].on(next).effects(count0).state[Counter0[S]] { (s, _) =>
+        Reaction[S].on(next).effects(count0).state[Counter0] { (s, _) =>
           (s.withCounter0(s.counter0 + 1), count0 := s.counter0)
         }
       ) ++ Vector(
-        Reaction[S].on(reset).inMode(one).state[Counter1[S]]((s, _) =>
+        Reaction[S].on(reset).inMode(one).state[Counter1]((s, _) =>
           (s.withCounter1(0), Effects.none)
         )
       ).filter(_ => !auto) ++ Vector(
-        Reaction[S].on(t1).effects(count1).inMode(one).state[Counter1[S]] { (s, _) =>
+        Reaction[S].on(t1).effects(count1).inMode(one).state[Counter1] { (s, _) =>
           (s.withCounter1(s.counter1 + 1), count1 := s.counter1)
         },
         switchOn[S](next, one, two.reset)
       ) ++ Vector(
-        Reaction[S].on(reset).inMode(two).state[Counter2[S]]((s, _) =>
+        Reaction[S].on(reset).inMode(two).state[Counter2]((s, _) =>
           (s.withCounter2(-2), Effects.none)
         )
       ).filter(_ => !auto) ++ Vector(
-        Reaction[S].on(t2).effects(count2).inMode(two).state[Counter2[S]] { (s, _) =>
+        Reaction[S].on(t2).effects(count2).inMode(two).state[Counter2] { (s, _) =>
           (s.withCounter2(s.counter2 + 1), count2 := s.counter2)
         },
         switchOn[S](next, two, one.history)
@@ -380,7 +380,9 @@ object ModeUpstreamReactors:
     )
 
   /** A destination of [[Selector]] (a child or a bank) and its connections, within its mode. */
-  final case class Route(child: Child[?], connections: Vector[Connection])
+  final case class Route(child: Child[?]^{}, connections: Vector[Connection])
+
+  private def pureView(c: Child[?]^): Child[?]^{} = Elements.map(Vector(()))(_ => c)(0)
 
   /** The destination `name` of mode `m`: one child (`bank == 1`) or a bank of `bank` members. */
   def route(
@@ -391,13 +393,14 @@ object ModeUpstreamReactors:
       inReq: MultiPort[Int]^,
       outRsp: MultiPort[Int]^
   ): Route =
+    // `Route` is data: it keeps the child as a pure view.
     if bank == 1 then
       val dR: Destination = Destination(n)
       val d: Child[?] = Child.named(name, dR, mode = Some(m))
-      Route(d, Vector(inReq ~> dR.req, dR.rsp ~> outRsp).map(_.within(m)))
+      Route(pureView(d), Vector(inReq ~> dR.req, dR.rsp ~> outRsp).map(_.within(m)))
     else
       val b: Bank[Destination] = Bank.named(name, bank, mode = Some(m))(_ => Destination(n / bank))
-      Route(b, Vector(inReq ~> b.ports(_.req), b.ports(_.rsp) ~> outRsp).map(_.within(m)))
+      Route(pureView(b), Vector(inReq ~> b.ports(_.req), b.ports(_.rsp) ~> outRsp).map(_.within(m)))
 
   /** `Selector` of `ModalMultiport` (`bank = 1`) and `ModalMultiportBank` (`bank = 2`): each mode
     * routes the multiport through its own destination (bank); startup switches to `DST_2`.

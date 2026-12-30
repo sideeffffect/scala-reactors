@@ -34,13 +34,13 @@ final class Ticker(period: Duration) extends Reactor:
 /** Creates worker `w<i>` at each tick and deletes `w<i-k>` when `keep = Some(k)`. */
 final class Spawner(keep: Option[Int]) extends Reactor:
   type S <: Spawner.Shape[S]
-  def initial: S = Rec.of[S](n = 0, live = Vector.empty[Worker])
+  def initial: S = Rec.of[S](n = 0, live = Vector.empty[Worker ^ {}])
   val t: Timer = Timer(Duration.Zero, 10.ms)
   override def timers = Vector(t)
   override def reactions = Vector(
     Reaction[S].on(t).mutation { (s, _) =>
       val i = s.n
-      val old: Vector[Worker] = keep.fold(s.live.take(0))(k => s.live.dropRight(k - 1))
+      val old: Vector[Worker ^ {}] = keep.fold(s.live.take(0))(k => s.live.dropRight(k - 1))
       val m = for
         w <- Mutation.create(s"w$i", Worker(i))
         _ <- Mutation.traverse(old)(w => Mutation.delete(w))
@@ -52,7 +52,7 @@ final class Spawner(keep: Option[Int]) extends Reactor:
 object Spawner:
   type Shape[S] = Rec {
     val n: Int; def withN(v: Int): S
-    val live: Vector[Worker]; def withLive(v: Vector[Worker]): S
+    val live: Vector[Worker ^ {}]; def withLive(v: Vector[Worker ^ {}]): S
   }
 
 /** On its first input, creates a worker and connects its own input to it (the value is already

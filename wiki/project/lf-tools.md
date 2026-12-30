@@ -141,9 +141,13 @@ Conventions of the Scala target (see `modules/examples-common/lf/*.lf`; the gene
     `.connects(c.p, ..)` (ports of static children it rewires: capture set only, 012), then
     `.withCode(lfText) { body }` / `.mutationWithCode(lfText) { body }` / `.declared` (no body).
     `withCode` takes the LF text as a string: the inline builder would capture the generated text.
-  - Footprint (E4): `.state[reactors.Rec { val x: T; def withX(v: T): S }]` when every use of the
-    state parameter is `s.x` or `s.withX(..)` of a state variable (`ScalaGenerator.footprint`,
-    syntactic, over-approximates). Otherwise no `.state`. 78 of 133 example files (118 reactions) get one.
+  - Footprint (E4): `.state[[S] =>> reactors.Rec { val x: T; def withX(v: T): S }]` when every use of
+    the state parameter is `s.x`, `s.withX(..)` of a state variable, or the unchanged state in the
+    result (`ScalaGenerator.footprint`, syntactic, over-approximates). Otherwise no `.state`.
+    95 of the 122 example programs (204 reactions) get one.
+  - A bank port `b.p` in a signature is `.on(b)(_.p)`, `.uses(b)(_.p)` or `.effects(b)(_.p)`
+    (`declared`); `Mutation.delete(c)` of a static child adds `.deletes(c)`; a reactor class in a
+    state type is `C^{}` (`handles`).
   - Element fields have types (`Output[T]`, `reactors.Timer`, `reactors.Action[T]`,
     `reactors.Mode[S]`, `reactors.Watchdog`, `reactors.Supervisor`, `reactors.Federate[C]`,
     `reactors.Bank[C]`). Mixed `Vector`s get an explicit element type (else "Capability any

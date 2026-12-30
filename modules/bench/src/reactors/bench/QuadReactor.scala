@@ -23,16 +23,16 @@ final class Quad(work: Int, footprints: Boolean) extends Reactor:
   override def reactions =
     if footprints then
       Vector(
-        Reaction[S].on(t).effects(o0).state[Quad.F0[S]] { (f, _) =>
+        Reaction[S].on(t).effects(o0).state[Quad.F0] { (f, _) =>
           val v = Busy.spin(f.s0 | 1L, work); (f.withS0(v), o0 := v)
         },
-        Reaction[S].on(t).effects(o1).state[Quad.F1[S]] { (f, _) =>
+        Reaction[S].on(t).effects(o1).state[Quad.F1] { (f, _) =>
           val v = Busy.spin(f.s1 | 1L, work); (f.withS1(v), o1 := v)
         },
-        Reaction[S].on(t).effects(o2).state[Quad.F2[S]] { (f, _) =>
+        Reaction[S].on(t).effects(o2).state[Quad.F2] { (f, _) =>
           val v = Busy.spin(f.s2 | 1L, work); (f.withS2(v), o2 := v)
         },
-        Reaction[S].on(t).effects(o3).state[Quad.F3[S]] { (f, _) =>
+        Reaction[S].on(t).effects(o3).state[Quad.F3] { (f, _) =>
           val v = Busy.spin(f.s3 | 1L, work); (f.withS3(v), o3 := v)
         }
       )

@@ -186,9 +186,9 @@ object RandomReactors:
       Elements.map(subIdx)(g => RGroup(spec, g, deadline, hints))
     // `Child[?]`: a `Child.One[RNode]` result of a lambda gets a fresh root in its type argument.
     private val nodeChildren: Vector[Child[?]] =
-      nodeIdx.zip(nodeViews).map((j, r) => Child.named(s"n$j", r): Child[?])
+      Elements.map(nodeIdx.zip(nodeViews))((j, r) => Child.named(s"n$j", r): Child[?])
     private val subChildren: Vector[Child[?]] =
-      subIdx.zip(subViews).map((g, r) => Child.named(s"g$g", r): Child[?])
+      Elements.map(subIdx.zip(subViews))((g, r) => Child.named(s"g$g", r): Child[?])
 
     val nodes: Map[Int, RNode^{}] = nodeIdx.zip(nodeViews).toMap
     val subs: Map[Int, RGroup^{}] = subIdx.zip(subViews).toMap

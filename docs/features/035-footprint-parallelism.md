@@ -10,7 +10,7 @@ reactions of one reactor by priority. See [Deviations from upstream](#deviations
 |---|---|
 | Spec | [`specs/035-footprint-parallelism.allium`](../../specs/035-footprint-parallelism.allium) |
 | Scenarios | [`features/035-footprint-parallelism/`](../../features/035-footprint-parallelism/) |
-| Code | `modules/core/src/reactors/Builder.scala` (`.state[F]`, `Footprint.of`); `Access.scala` (`Access.of`, `mayReorder`); `Assembly.scala` (`contribution`: relaxed edges, `proveLevelsSeparate`); `Engine.scala` (`Scheduler.runOne`: `Rec.merge`, `Rec.stray`); `Model.scala` (`Rec`) |
+| Code | `modules/core/src/reactors/Builder.scala` (`.state[F]`, `Footprint.of`); `Access.scala` (`Access.of`, `mayReorder`); `Assembly.scala` (`contribution`: relaxed edges, `proveLevelsSeparate`); `Engine.scala` (`Scheduler.runOne`: `Rec.focused`, `Rec.merge`); `Rec.scala` |
 | Wiki | [Level-Parallel Assembly from Declared Footprints](../../wiki/scheduling/level-parallel-footprints.md), [Functional DSL with a Capability Layer](../../wiki/project/functional-capability-layer.md) (owner decision E4) |
 | Steps | `modules/features/test/src/reactors/features/steps/FootprintSteps.scala`, `FootprintReactors.scala`; programs `modules/core/test/src/reactors/FootprintPrograms.scala` |
 
@@ -34,14 +34,16 @@ final class Quad extends Reactor:
   override def timers = Vector(t)
   override def outputs = Vector(oa, ob)
   override def reactions = Vector(
-    Reaction[S].on(t).effects(oa).state[Quad.A[S]]((f, _) => (f.withA(f.a + 1), oa := f.a)),
-    Reaction[S].on(t).effects(ob).state[Quad.B[S]]((f, _) => (f.withB(f.b + 1), ob := f.b))
+    Reaction[S].on(t).effects(oa).state[Quad.A]((f, _) => (f.withA(f.a + 1), oa := f.a)),
+    Reaction[S].on(t).effects(ob).state[Quad.B]((f, _) => (f.withB(f.b + 1), ob := f.b))
   )
 ```
 
-- `.state[F]` needs `S <: F`; else "Cannot prove". The body sees the state as `F`: `val x` of
-  `F` is readable, `def withX` writable. A read of another field does not compile ("value b is
-  not a member of").
+- `F` is a type constructor, for example `Quad.A` or `[T] =>> Rec { val a: Int }`.
+- `.state[F]` needs `S <: F[S]`; else "Cannot prove".
+- `val x` of `F` is readable, `def withX` writable. A read or an update of another field does not
+  compile ("value b is not a member of"), also in a chain: `f.withA(1).withB(2)`.
+- A footprint with only `val`s is read-only. Readers of one field may share a level.
 - Without `.state`, the footprint is all of `S`: the reaction keeps LF's priority order.
 - The LF generator infers `.state[F]` from LF bodies (feature 023).
 
@@ -65,14 +67,15 @@ flowchart TD
 | the same four without footprints | 0, 1, 2, 3 |
 | the same four, the first with a deadline | 0, 1, 1, 1 |
 | two reactions that write field `a` (`Shared`) | 0, 1 |
+| two readers of field `a`, then a writer (`Readers`) | 0, 0, 1 |
 | two reactors with footprints, connected | 0 (source), 1 (receiver) |
 
 Deadline and tardy handlers see all of `S`, a declared exception may end the reactor, and a
 mutation changes the structure: such reactions keep the priority order.
 
-## Run time: merge and stray writes
+## Run time: merge and hidden fields
 
-All reactions of one level start from the same state. Each returns a whole new `S`; the engine
+All reactions of one level start from the same state. Each returns a new record; the engine
 keeps only the fields of the footprint's writes (`Rec.merge`), under one small lock. Port
 writes, schedules and mode requests still commit in priority order after the level, so the
 outputs do not depend on the worker count.
@@ -89,11 +92,12 @@ sequenceDiagram
   Note over E: merge: a from 1, b from 2 → {a=2, b=3}<br/>commit oa, then ob (priority order)
 ```
 
-The compiler does not check every write. An updater returns the whole state `S`, so
-`f.withA(1).withB(0)` compiles under `.state[A[S]]` and changes `b` (register S7-1). The engine
-compares the result with the state the reaction got: a changed field outside the footprint fails
-the run with "writes state b, which is not in its footprint (.state)". Without this check the
-merge would drop the write silently.
+The body does not see `S`. It sees `Focused[F]`: a type `T` that is only known as `F[T]`. The
+updaters return `T`, and the body returns `T`. So the compiler checks each step of a chain.
+
+A `Rec` also has members that are not in `F`: `selectDynamic("b")`, `applyDynamic("withB")` and
+`toMap`. The record that the body gets hides the other fields. `selectDynamic("b")` fails the run
+with "field b is not in the footprint (.state)"; `toMap` and `toString` show only the footprint.
 
 ## Rules
 
@@ -102,8 +106,9 @@ merge would drop the write silently.
   a mutation nor with a deadline, tardy handler or `.throws`, with separate accesses, share a
   level. Reactions of different reactors are ordered by their connections.
 - **LoopCheckKeepsPriority**: a causality loop through a relaxed priority edge is still an error.
-- **StrayWriteFails**: a footprint reaction that changes a field outside its footprint fails the
-  run; otherwise all parallel writes are kept.
+- **WritesStayInFootprint**: an update of a field outside the footprint does not compile; all
+  parallel writes are kept.
+- **HiddenFieldFailsAtRunTime**: a body that asks for a hidden field by its name fails the run.
 
 Invariant:
 
@@ -121,4 +126,4 @@ Invariant:
   Capybara, theorem 5.7); port writes, schedules and mode requests still commit in priority
   order; the causality-loop check keeps the priority edges, as lfc does. So the outputs equal
   LF's. Programs without `.state[F]` keep LF's order.
-- **Stray writes are a run-time error.** LF has no footprints, so it has no such check.
+- **Footprint checks.** LF has no footprints, so it has no such checks.

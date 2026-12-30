@@ -11,12 +11,15 @@
 -- capture checking (owner decision E2, wiki/project/functional-capability-layer.md) and safe
 -- mode (E3). Pure bodies are the functional DSL (D5, wiki/project/functional-dsl-proposal.md).
 --
--- Static holes (E2; documented in docs/features/034-capability-typed-reactions.md): the compiler
--- tracks only paths. A write through a member of a pure view (`c.reactor.p`, `b(i).p`), through
--- the result of a method or field (`test(0).in`, register S6-2), and the reactions built from
--- data (the LF Elaborator, mutations' `Mutation.effects`) are not tracked. For them the run-time
--- check of the engine stays (UndeclaredWriteFailsAtRunTime). What the compiler checks is not
--- checked again (owner rule).
+-- Children, banks and federates are capabilities too: `c.reactor.p` and `b(i).p` are charged to
+-- `c` and `b`. A `View` is an exclusive capability of the body that gets it, and a state field
+-- cannot hold a capability, so no body keeps a view after its reaction.
+--
+-- Static holes (E2; documented in docs/features/034-capability-typed-reactions.md): elements made
+-- from data (`Elements.map`) are pure views, which the compiler does not track; a declared bank
+-- (`.effects(b)(_.p)`) gives the body the whole bank, also its other ports; reactions built from
+-- data (the LF Elaborator) have no typed body. For them the run-time check of the engine stays
+-- (UndeclaredWriteFailsAtRunTime). What the compiler checks is not checked again (owner rule).
 --
 -- Kernel (E5): the scheduler kernel is capture- and separation-checked (`caps.Mutable`,
 -- `update def`). That is a property of the implementation's types, not observable by a
@@ -74,6 +77,22 @@ external entity Capture {
     element: Element?
 }
 
+-- What a body does with its view `v` or a part of it.
+external entity ViewUse {
+    reaction: Reaction
+    -- The view itself (or a closure over it) goes to a port, an action or the state; not a value
+    -- read from it.
+    leaves_body: Boolean
+}
+
+-- A field of a state record (`Rec`).
+external entity StateField {
+    owner: Reactor
+    -- Its type has a capability that is not pure: a `View`, a reactor or an element without `^{}`,
+    -- a function `A => B`.
+    can_hold_capability: Boolean
+}
+
 -- An operation that a body calls. Unsafe: `println`, `asInstanceOf`, Java classes that are not
 -- compiled in safe mode or tagged `@assumeSafe` (`java.io`, threads, clocks).
 external entity Operation {
@@ -104,6 +123,31 @@ rule EffectsWithinDeclaredEffects {
     when: BodyReturnsEffects(reaction, written)
     requires: written.all(e => e in reaction.effects)
     ensures: EffectsCommitted(reaction, written)
+}
+
+-- A view is valid only while its body runs: it reads the engine's tables. Values read from it may
+-- leave the body; the view, or a closure over it, may not (it does not compile).
+rule ViewStaysInBody {
+    when: BodyUsesView(use)
+    requires: not use.leaves_body
+    ensures: use.reaction.owner.file.compiles = true
+}
+
+-- A static hole of safe mode: a `LazyList` hides the capabilities that it captures (register S9-3,
+-- scala/scala3#27947), so a body can send one that reads the view later. The view is closed when
+-- its body returns: a later read fails the run (it would see another tag).
+rule ClosedViewFailsAtRunTime {
+    when: ViewRead(use, program)
+    requires: not use.leaves_body
+    ensures: ViewValueRead(use)
+}
+
+-- The state is data. A field that can hold a capability does not compile (`Rec.of` checks the
+-- field types): an updater `withX(v): S` returns the pure `S`, so it would hide what `v` captures.
+rule StateIsPure {
+    when: StateFieldDeclared(field)
+    requires: not field.can_hold_capability
+    ensures: field.owner.file.compiles = true
 }
 
 -- Reactor code is in safe mode: an unsafe operation in a body does not compile. Safe

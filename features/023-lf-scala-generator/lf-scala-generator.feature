@@ -597,18 +597,34 @@ Feature: LF to Scala generator
       main reactor Top { c = new Counter() }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains ".state[reactors.Rec { val n: Int; def withN(v: Int): S }]"
+    Then the generated Scala contains ".state[[S] =>> reactors.Rec { val n: Int; def withN(v: Int): S }]"
+    And the generated reactor classes compile
+
+  @obligation:rule-success.FootprintIsInferred
+  Scenario: rule FootprintIsInferred — a body that reads a state variable and returns the state unchanged gets a read-only footprint
+    Given the LF program for the tools:
+      """
+      target Scala
+      reactor Reader {
+        output o: Int
+        state n: Int = 0
+        reaction(startup) -> o {= (s, _) => (s, o := s.n) =}
+      }
+      main reactor Top { r = new Reader() }
+      """
+    When the Scala generator generates the program
+    Then the generated Scala contains ".state[[S] =>> reactors.Rec { val n: Int }]"
     And the generated reactor classes compile
 
   @obligation:rule-success.NoFootprintWhenUnknown @obligation:rule-failure.FootprintIsInferred.1
-  Scenario: rule NoFootprintWhenUnknown, FootprintIsInferred — a body that returns the state unchanged or does not name it gets no footprint
+  Scenario: rule NoFootprintWhenUnknown, FootprintIsInferred — a body that passes the state on or does not name it gets no footprint
     Given the LF program for the tools:
       """
       target Scala
       reactor Quiet {
         output o: Int
         state n: Int = 0
-        reaction(startup) -> o {= (s, _) => (s, o := s.n) =}
+        reaction(startup) -> o {= (s, _) => (identity(s), o := s.n) =}
         reaction(startup) {= (_, _) => throw IllegalStateException("never") =}
       }
       main reactor Top { q = new Quiet() }

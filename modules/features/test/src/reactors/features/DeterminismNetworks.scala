@@ -16,7 +16,9 @@ final class RandomFederation(spec: NetSpec, coord: Coordination) extends Federat
   }
   // `Federate[?]`: a `Federate[RNode]` result of a lambda gets a fresh root in its type argument.
   val nodes: Vector[Federate[?]] =
-    views.zipWithIndex.map((r, j) => Federate.named(s"n$j", r, Host.local, None): Federate[?])
+    Elements.map(views.zipWithIndex)((r, j) =>
+      Federate.named(s"n$j", r, Host.local, None): Federate[?]
+    )
   override def children = nodes
   override def connections = spec.nodes.indices.toVector.flatMap { j =>
     spec.inEdges(j).zipWithIndex.map { (e, c) =>
@@ -34,7 +36,7 @@ final class RandomEnclaves(spec: NetSpec) extends Stateless:
     RNode(j, spec.nodes(j), spec.inEdges(j).size, None)
   }
   val nodes: Vector[Child[?]] =
-    views.zipWithIndex.map((r, j) => Child.named(s"n$j", r, enclave = true): Child[?])
+    Elements.map(views.zipWithIndex)((r, j) => Child.named(s"n$j", r, enclave = true): Child[?])
   override def children = nodes
   override def connections = spec.nodes.indices.toVector.flatMap { j =>
     spec.inEdges(j).zipWithIndex.map { (e, c) =>

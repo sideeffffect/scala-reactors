@@ -49,16 +49,16 @@ object FootprintReactors:
     override def timers = Vector(t)
     override def outputs = Vector(oa, ob, oc, od)
     override def reactions = Vector(
-      Reaction[S].on(t).effects(oa).state[A[S]].deadlineHint(1.sec) { (f, _) =>
+      Reaction[S].on(t).effects(oa).state[A].deadlineHint(1.sec) { (f, _) =>
         val v = work(f.a, rounds); (f.withA(v), oa := v)
       },
-      Reaction[S].on(t).effects(ob).state[B[S]] { (f, _) =>
+      Reaction[S].on(t).effects(ob).state[B] { (f, _) =>
         val v = work(f.b, rounds); (f.withB(v), ob := v)
       },
-      Reaction[S].on(t).effects(oc).state[C[S]] { (f, _) =>
+      Reaction[S].on(t).effects(oc).state[C] { (f, _) =>
         val v = work(f.c, rounds); (f.withC(v), oc := v)
       },
-      Reaction[S].on(t).effects(od).state[D[S]] { (f, _) =>
+      Reaction[S].on(t).effects(od).state[D] { (f, _) =>
         val v = work(f.d, rounds); (f.withD(v), od := v)
       }
     )
@@ -72,7 +72,7 @@ object FootprintReactors:
     override def timers = Vector(t)
     override def outputs = Vector(out)
     override def reactions = Vector(
-      Reaction[S].on(t).effects(out).state[A[S]]((f, _) => (f.withA(f.a + 1), out := f.a + 1))
+      Reaction[S].on(t).effects(out).state[A]((f, _) => (f.withA(f.a + 1), out := f.a + 1))
     )
 
   /** Adds its input to field `b`; footprint `B`. */
@@ -84,7 +84,7 @@ object FootprintReactors:
     override def inputs = Vector(in)
     override def outputs = Vector(out)
     override def reactions = Vector(
-      Reaction[S].on(in).effects(out).state[B[S]] { (f, v) =>
+      Reaction[S].on(in).effects(out).state[B] { (f, v) =>
         val n = f.b + v.get(in); (f.withB(n), out := n)
       }
     )

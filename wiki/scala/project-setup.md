@@ -7,7 +7,7 @@
 
 The build uses **Mill 1.4.0** (see [build tool decision](../project/build-tool-decision.md)).
 All config is in `build.mill`; the launcher script `./mill` is committed. Versions: Scala
-`3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY` (pinned nightly since 2026-12-19, see below; `3.10.1`
+`3.11.0-RC1-bin-20261230-043d705-NIGHTLY` (pinned nightly, see below; `3.10.1`
 before), JVM `21`, zio-blocks `0.0.58+20-8bbf3635-SNAPSHOT` (snapshots repository, see [ZIO Blocks](zio-blocks.md)), cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`, cucumber-scala `9.3.0`, scala-allium `0.1.0`,
 munit-scalacheck `1.3.1`, scalafmt `3.11.5`.
 
@@ -59,11 +59,11 @@ Owner decision (2026-12-19, [Capability Redesign](../project/capability-redesign
 2026-12-29, [Functional DSL with a Capability Layer](../project/functional-capability-layer.md)):
 the build uses one pinned nightly compiler, never a dynamic "latest".
 
-- `build.mill`: `Versions.scala = "3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY"`;
+- `build.mill`: `Versions.scala = "3.11.0-RC1-bin-20261230-043d705-NIGHTLY"` (2026-12-19 to 2026-12-30: `20261218-8c93bd5`);
   `Common.repositories` adds `https://repo.scala-lang.org/artifactory/maven-nightlies/`.
 - Find the newest: `curl -s https://repo.scala-lang.org/artifactory/maven-nightlies/org/scala-lang/scala3-compiler_3/maven-metadata.xml`
   (`<latest>`).
-- Next bump: the first nightly with commit `b8fd62d` ([#27883](https://github.com/scala/scala3/pull/27883), safe-mode race S9-1 in the [register](capture-checking-compiler-issues.md)); then drop the `./mill -j 1 __.compile` steps in `.github/workflows/ci.yml`.
+- Bump of 2026-12-30: `043d705` has [#27883](https://github.com/scala/scala3/pull/27883) (safe-mode race S9-1 in the [register](capture-checking-compiler-issues.md)). No source change was necessary. CI lost its `./mill -j 1 __.compile` steps. To see if a nightly has a commit: `gh api repos/scala/scala3/compare/<commit>...<nightly sha> --jq .status` gives `ahead`.
 - Bump on purpose: change `Versions.scala`, then `./mill clean && ./mill -k __.compile` (Zinc
   does not recompile inline-macro call sites), fix, `./mill __.test`. Write one raw file per bump
   with the new errors and fixes (as [the first port](../../raw/scala/2026-12-19-nightly-port-of-core.md)),

@@ -65,13 +65,13 @@ final class Node(
           case (acc, _) => acc
         }
     },
-    Reaction[S].on(t).effects(prospect.reset).inMode(backup).state[Node.Missed[S]] { (s, _) =>
+    Reaction[S].on(t).effects(prospect.reset).inMode(backup).state[Node.Missed] { (s, _) =>
       (
         s.withHeartbeatsMissed(s.heartbeatsMissed + 1),
         Effects.when(s.heartbeatsMissed > maxMissed)(prospect.reset.effect)
       )
     },
-    Reaction[S].on(heartbeat).effects(out, failed.reset, log).inMode(primary).state[Node.Sent[S]] {
+    Reaction[S].on(heartbeat).effects(out, failed.reset, log).inMode(primary).state[Node.Sent] {
       (s, _) =>
       val effects =
         if s.heartbeatsSent >= primaryFailsAfter then

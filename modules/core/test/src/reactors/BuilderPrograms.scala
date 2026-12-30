@@ -33,7 +33,7 @@ object BuilderPrograms:
       Reaction[S]
         .on(in)
         .effects(out, a)
-        .state[HitsOnly[S]]
+        .state[HitsOnly]
         .named("count")
         .inMode(on)
         .deadline(2.ms)((s, _) => (s.withMisses(s.misses + 1), Effects.none))

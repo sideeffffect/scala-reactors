@@ -51,7 +51,7 @@ final class X extends Reactor:
   override def outputs = Vector(log)
   override def reactions = Vector(
     Reaction[S].on(dbl) { (s, v) => (s.withCount(s.count * 2), Effects.none) },
-    Reaction[S].on(inc).effects(log).state[X.Count[S]] { (s, v) =>
+    Reaction[S].on(inc).effects(log).state[X.Count] { (s, v) =>
       val c = s.count + v.get(inc)
       (s.withCount(c), log := c)
     }
@@ -61,10 +61,11 @@ final class X extends Reactor:
 - `Reaction[S]` starts an immutable builder. `.on(t…)`, `.uses(s…)`, `.effects(e…)` (1 to 4
   arguments each, chainable) return a new builder whose capture-set type parameter grows by
   exactly the arguments: `Builder[S, {C, t1}, E]`. The body is
-  `(F, View) ->{C} (S, Effects^{E})`. The builder registers nothing (main's rule).
+  `(F, View) ->{C} (F, Effects^{E})` (`F` is `S`, or `Focused[F]` after `.state`). The builder
+  registers nothing (main's rule).
 - `.state[F]` (optional): the footprint. `S <: F` is checked; the body reads only the fields of
-  `F` (`val x`) and writes only those with an updater (`def withX`). Without `.state`, the
-  footprint is all of `S`.
+  `F` (`val x`) and writes only those with an updater (`def withX`), also in a chain. Without
+  `.state`, the footprint is all of `S`.
 - `port := v`, `action.scheduled(v)`, `mode.reset`, … have type `Effects^{port}` and so on;
   `++` unions the capture sets.
 - A helper that a body calls must be in the companion object or a pure function value. A method
@@ -210,7 +211,7 @@ Step 2d (tests of the builder), 2026-12-30:
 
 - `modules/core/test/src/reactors/BuilderSuite.scala` (13 tests) with `BuilderPrograms.scala`
   (capture-checked, safe mode, every builder option). Positive: label, mode, footprint
-  (`Footprint(Set("hits"), Set("hits"))` for `.state[HitsOnly[S]]`), deadline handler, hint and
+  (`Footprint(Set("hits"), Set("hits"))` for `.state[HitsOnly]`), deadline handler, hint and
   fault, tardy handler, `uses`, watchdog handler, body text, elaboration. The migrated test reactors
   run on both runtimes in the feature suites.
 - Compile-fail snippets (moved to the scenarios of features 013, 034 and 035 in step 7; `Compile.scala`: the Scala 3 compiler on the test classpath,
@@ -361,7 +362,8 @@ Step 3a, footprint parallelism (E4), 2026-12-30:
   reactions with separate accesses is not observable, port effects still commit in priority
   order, and the causality-loop check keeps the priority edges, so the outputs equal LF's.
 
-Cleanup and E2 status, 2026-12-30 (branch `pr8-cleanup`):
+Cleanup and E2 status, 2026-12-30 (branch `pr8-cleanup`; the list of holes is out of date, see
+"Review" below):
 
 - **The old reaction API is removed** (see step 2b above). Every snippet in `docs/features/`,
   the wiki and the bully README uses the builder; the historical DSL articles got a status note
@@ -419,6 +421,36 @@ Step 7, features 034 and 035, 2026-12-30 (branch `pr8-features`):
   `specs/plan/out-of-scope.json` (it holds categories only).
 - **Ported and deleted**: `FootprintParallelSuite` (all cases in 035), the compile-fail cases of
   `BuilderSuite` (in 002, 013, 034, 035) and the run-time case of `ChildConsumeSuite` (034).
+
+Review of the whole layer, 2026-12-30 (PR 8):
+
+Hostile probes ([raw](../../raw/scala/2026-12-30-capability-review-probes.md)) found programs that
+compiled and must not. Closed in the types:
+
+- **`View` is an `ExclusiveCapability`.** It was a plain trait, so a body could send it to a port.
+- **State fields are pure.** `withX(v: T): S` returns the pure `S`, so it hides a capability in `v`.
+  `Rec.of` rejects a field type with a root capability: `Option[View]`, `() => Int`, `Option[Actor]`.
+- **`Focused[F]`** closes S7-1: a chained `withX` cannot leave the footprint. `F` is now a type
+  constructor in `.state[F]` (`.state[X.Count]`, not `.state[X.Count[S]]`).
+- **`Child`, `Bank`, `Federate` are `SharedCapability`** and their members are charged to them
+  (S5-3, S6-2). New builder steps: `.on(b)(_.p)`, `.uses(b)(_.p)`, `.effects(b)(_.p)` for a bank
+  and `.deletes(c)` for a mutation.
+- **`Mutation[A]^{E}`**: a mutation carries the capture set of its effects; before, its result type
+  was `Mutation[Any]`. `Effects` and `Rec.unsafe` have no public constructor.
+
+What stays at run time (comment above `Ctx` in `Engine.scala`):
+
+- elements made from data (`Elements`), other ports of a declared bank, `Reaction.of`,
+  `.connects` of an own output (S7-2, S7-3);
+- a hidden state field by its name (`Rec.focused`);
+- a read of the view after its body, through a `LazyList` (S9-3).
+
+No check exists for randomness, wall-clock calls of `java.time`, and mutable collections in
+messages (S9-2, S9-4): safe mode accepts them.
+
+**Lesson:** a capability class in a public type is checked only if each function that gives it out
+says so in its result type. `X^{}` in a result removes the check without a warning. Search the
+public API for `^{}` and for a missing `^` in a review.
 
 ## See Also
 

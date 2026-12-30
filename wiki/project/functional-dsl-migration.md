@@ -122,7 +122,10 @@ The arguments form in the tables below is removed. The typed builder replaces it
 | `Reaction[S](...)(body).deadline(d)(h)` | `Reaction[S]....deadline(d)(h)(body)` (also `.deadlineHint(d)`, `.deadlineFault(d)`) |
 | `Reaction[S](...)(body).tardy(h)` | `Reaction[S]....tardy(h)(body)` |
 | `Watchdog(d, Vector(a)).onExpiry[S](h)` | `Watchdog(d).handler[S].effects(a)(h)` |
-| (no form) | `.state[F]`: the body sees only the footprint `F` |
+| (no form) | `.state[F]`: the body sees only the footprint `F`, a type constructor (`.state[X.Count]`, since 2026-12-30) |
+| write `c.reactor.p` or `b(i).p` without a declaration | `.effects(c.reactor.p)`, `.effects(b)(_.p)` (also `.on`, `.uses`) |
+| `Mutation.delete(c.reactor)` of a static child | `.deletes(c)` before `.mutation` |
+| state field `Option[Worker]`, `Vector[Worker]` (reactors), `() => A` | `Option[Worker^{}]`, `Vector[Worker^{}]`, `() -> A` |
 | `Reaction.of(...)` (tools) | stays, `private[reactors]`, only for the LF elaborator |
 
 ### Reactions

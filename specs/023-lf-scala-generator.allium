@@ -103,10 +103,11 @@ entity GeneratedSource {
 entity ReactionBody {
     file: LfFile
     -- The head names the state (`(s, v) =>`, not `(_, v) =>`), and every use of it is a read
-    -- `s.x` or an update `s.withX(...)` of a state variable x, at least one.
+    -- `s.x` or an update `s.withX(...)` of a state variable x, at least one, or the unchanged
+    -- state in the result (`(s, effects)`).
     only_field_access: Boolean
-    -- The builder gets `.state[reactors.Rec { val x: T; def withX(v: T): S ... }]` with the state
-    -- variables that the body reads and updates. False: no `.state`, the body sees all of S.
+    -- The builder gets `.state[[S] =>> reactors.Rec { val x: T; def withX(v: T): S ... }]` with
+    -- the state variables that the body reads and updates. False: no `.state`, the body sees all of S.
     generates_footprint: Boolean
 }
 
@@ -331,7 +332,7 @@ rule FootprintIsInferred {
     ensures: body.generates_footprint = true
 }
 
--- A body that passes the state on, returns it unchanged, or does not name it gets no `.state`.
+-- A body that passes the state on, or uses no state variable, gets no `.state`.
 rule NoFootprintWhenUnknown {
     when: body: ReactionBody.created
     requires: not body.only_field_access

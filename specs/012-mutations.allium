@@ -132,7 +132,7 @@ rule CreatedReactorStartsAtTag {
 -- A deleted reactor runs its shutdown reactions at the deletion tag, and so does every reactor
 -- inside it (thesis Algorithm 6, recursive). At the end of the tag they are gone, with every
 -- connection that touches them and their pending events. Only a child outside a bank can be
--- deleted.
+-- deleted. A static child is declared with `.deletes(c)` (else the body does not compile, 034).
 rule DeletedReactorShutsDown {
     when: MutationDeletes(mutation, reactor, time, microstep)
     requires: reactor.parent = mutation.reactor

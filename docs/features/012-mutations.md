@@ -52,7 +52,7 @@ reactor Spawner {
 | Change | What it does |
 |---|---|
 | `create(name, r)` | `r` becomes a child of the mutation's reactor; startup runs at this tag |
-| `delete(r)` | the child `r` and every reactor inside it run shutdown at this tag and are gone after it |
+| `delete(r)` | the child `r` and every reactor inside it run shutdown at this tag and are gone after it. Declare a static child with `.deletes(c)`; a reactor from the state needs no declaration |
 | `connect(a, b)` (also `after`, `physical`) | adds a connection in the mutation's reactor |
 | `disconnect(a, b)` | removes that connection |
 | `effects(e)` | ordinary effects: ports, states, actions |

@@ -42,7 +42,7 @@ final case class Members(
     actions: Vector[Action[?]^{}],
     watchdogs: Vector[Watchdog^{}],
     modes: Vector[Mode[?]^{}],
-    children: Vector[Child[?]],
+    children: Vector[Child[?]^{}],
     connections: Vector[Connection],
     reactions: Vector[Reaction[?]],
     supervisors: Vector[Supervisor^{}]
@@ -57,7 +57,7 @@ object Members:
     Untracked.all(r.actions),
     Untracked.all(r.watchdogs),
     Untracked.all(r.modes),
-    r.children,
+    Untracked.all(r.children),
     r.connections,
     r.reactions,
     Untracked.all(r.supervisors)

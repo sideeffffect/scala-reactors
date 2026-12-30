@@ -5,11 +5,17 @@ Feature: Footprint parallelism
   of one reactor by priority.
   Spec: specs/035-footprint-parallelism.allium. Document: docs/features/035-footprint-parallelism.md.
 
-  @obligation:rule-success.FootprintIsChecked @obligation:rule-success.StrayWriteFails
-  Scenario: rule FootprintIsChecked, StrayWriteFails — bodies read and write their own fields; parallel writes are all kept
+  @obligation:rule-success.FootprintIsChecked @obligation:rule-success.WritesStayInFootprint @obligation:rule-success.HiddenFieldFailsAtRunTime
+  Scenario: rule FootprintIsChecked, WritesStayInFootprint, HiddenFieldFailsAtRunTime — bodies read and write their own fields; parallel writes are all kept
     Given a reactor whose four reactions on one timer each update their own field
     When the program runs in fast mode for 3 tags with 4 workers
     Then the run writes the four fields' values at each tag, as with 1 worker
+
+  @obligation:rule-success.WritesStayInFootprint
+  Scenario: rule WritesStayInFootprint — `withN` updates a field whose name starts with a capital letter
+    Given a reactor with a footprint of a state field that is named N
+    When the program runs in fast mode for 3 tags with 1 workers
+    Then the outputs are "out=1, out=2, out=3"
 
   @obligation:rule-failure.FootprintIsChecked.1
   Scenario: rule FootprintIsChecked — a footprint that is not a supertype of the state does not compile
@@ -25,6 +31,14 @@ Feature: Footprint parallelism
   Scenario: rule SeparateFootprintsShareLevel, LoopCheckKeepsPriority — four reactions with separate footprints share one level
     Given a reactor whose four reactions on one timer each update their own field
     Then the reactions of "main" are at the levels "0, 0, 0, 0"
+
+  @obligation:rule-success.SeparateFootprintsShareLevel
+  Scenario: rule SeparateFootprintsShareLevel — two readers of one field share a level; the writer of the field runs after them
+    # a = 1 at the first tag, then 2: `o1` is a, `o2` is ten times a.
+    Given a reactor whose first two reactions read field a and whose third reaction updates it
+    When the program runs in fast mode for 2 tags with 4 workers
+    Then the reactions of "main" are at the levels "0, 0, 1"
+    And the outputs are "o1=1, o2=10, o1=2, o2=20"
 
   @obligation:rule-failure.SeparateFootprintsShareLevel.1
   Scenario: rule SeparateFootprintsShareLevel — reactions of two reactors are ordered by their connection, not by their footprints
@@ -56,12 +70,17 @@ Feature: Footprint parallelism
     When the program runs in fast mode for 2 tags with 1 workers
     Then the run fails with an error that mentions "causality loop"
 
-  @obligation:rule-failure.StrayWriteFails.1
-  Scenario: rule StrayWriteFails — a write outside the footprint through a chained updater fails the run
-    # It compiles: `withA` returns the whole state, whose `withB` the body then calls (register S7-1).
-    Given a reactor whose reaction with a footprint of field a also writes field b through a chained updater
+  @obligation:rule-failure.WritesStayInFootprint.1
+  Scenario: rule WritesStayInFootprint — a chained update of a field outside the footprint does not compile
+    Given a reaction with a footprint of field a whose body updates field a and then field b
+    Then the program does not compile, with an error that contains "value withB is not a member of"
+
+  @obligation:rule-failure.HiddenFieldFailsAtRunTime.1
+  Scenario: rule HiddenFieldFailsAtRunTime — a body that asks for a hidden field by its name fails the run
+    # It compiles: `selectDynamic("b")` is a member of every `Rec`.
+    Given a reactor whose reaction with a footprint of field a asks for field b by its name
     When the program runs in fast mode for 2 tags with 1 workers
-    Then the run fails with an error that mentions "writes state b, which is not in its footprint"
+    Then the run fails with an error that mentions "field b is not in the footprint"
 
   @obligation:invariant.ParallelEqualsSerial
   Scenario: invariant ParallelEqualsSerial — footprint-parallel runs give the outputs of the serial LF order

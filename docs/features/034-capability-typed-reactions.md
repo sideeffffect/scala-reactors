@@ -59,8 +59,23 @@ flowchart LR
 | calls a method of its reactor | `->{X.this.out, X.this}` | the call captures `this` (register S6-7); helpers go to the companion |
 | gives an undeclared port to a helper | `Effects^{X.this.out}` | the helper's result is charged to the caller |
 | joins an undeclared effect with `++` | `X.this.out2` | `a ++ b` has the union of both capture sets |
+| writes `c.reactor.p` of an undeclared child | `Effects^{X.this.c}` | a child is a capability; so is a bank (`b(i).p`) |
+| returns `Mutation.effects(out := 1)` | `Mutation[Unit]^{X.this.out}` | a mutation carries the capture set of its effects |
+| deletes a static child without `.deletes(c)` | `X.this.c` | the child is not declared |
+| sends its view to a port | ``capability `v` cannot flow into`` | the view is valid only in the body |
 | calls `println` in safe mode | `method println` | not safe code (`@rejectSafe`) |
 | calls `asInstanceOf` in safe mode | `Cannot use asInstanceOf in safe mode` | an unchecked cast |
+
+**Declare a child's port** with its path: `.effects(c.reactor.in)`. **Declare a bank's port** with
+`.on(b)(_.p)`, `.uses(b)(_.p)` or `.effects(b)(_.p)`; the body may then use `b(i).p`.
+
+**The state is data.** `Rec.of` rejects a field that can hold a capability. Write the pure type:
+
+| Rejected | Write |
+|---|---|
+| `Option[Worker]` (a reactor) | `Option[Worker^{}]` |
+| `() => Int` | `() -> Int` |
+| `Option[View]` | a value from the view, for example `Option[Tag]` |
 
 Feature 002 has the undeclared read and write, 010 the undeclared mode transition, 012 the
 undeclared connection in a mutation, 013 the undeclared checked exception, 014 the undeclared
@@ -72,24 +87,37 @@ safe mode (E3); there `println` compiles.
 
 ## Static holes and the run-time check
 
-The compiler tracks **paths** only. A few ways to reach an element are not paths, and the
-reactions built from data have no typed body. For them the engine's run-time check stays (E2):
+A few ways to reach an element are not tracked by the compiler, and the reactions built from data
+have no typed body. For them the engine's run-time check stays (E2):
 a write of a port that is not among the reaction's effects fails the run. The full list, with
 its reasons and the tests, is in the design article, section "Cleanup and E2 status"
 ([Functional DSL with a Capability Layer](../../wiki/project/functional-capability-layer.md)):
 
-- a member of a pure view: `c.reactor.p`, a bank member `b(i).p` (register S5-3);
-- the result of a method or a field: `test(0).in` (S6-2);
+- elements made from data (`Elements.map`, `Elements.tabulate`): they are pure views (S2-9);
+- another port of a declared bank: `.effects(b)(_.in)` gives the body all of `b`;
 - reactions built from data by the LF `Elaborator` (`Reaction.of`, S7-3);
 - a mutation's `.connects(out)` of an own output (S7-2);
-- a footprint write through a chained `withX` (S7-1; feature 035).
+- a hidden state field by its name, `s.selectDynamic("b")` (feature 035).
+
+Safe mode also accepts a `LazyList`, which hides what it captures
+([scala/scala3#27947](https://github.com/scala/scala3/issues/27947)). The engine closes the view
+when the body returns, so a lazy list that reads the view later fails the run. Use `.force`, or a
+strict collection.
+
+**Not checked at all** are these gaps of safe mode in the standard library. They compile in a body,
+and then a run is not deterministic. Do not use them:
+
+- `scala.util.Random` and `java.time.Instant.now()`
+  ([scala/scala3#27877](https://github.com/scala/scala3/issues/27877)). `System.nanoTime` is
+  rejected. Use an action or a physical `Source`.
+- A change of a mutable collection from a message (`ArrayBuffer`). A write to an `Array` is rejected.
 
 ```mermaid
 sequenceDiagram
   participant P as parent reaction
   participant K as engine (Ctx)
   participant C as child c
-  Note over P: body: c.reactor.in := 5<br/>(not a path: compiles)
+  Note over P: body: views(0).in := 5<br/>(a pure view: compiles)
   P->>K: write c.in
   alt c.in among the effects
     K->>C: c.in present at the tag
@@ -118,6 +146,11 @@ is a property of the implementation's types. A program cannot observe it, so it 
   compile.
 - **EffectsWithinDeclaredEffects**: the result's capture set (`p := v`, `a ++ b`) must be within
   the declared effects; all of them commit at the tag.
+- **ViewStaysInBody**: a body may return values that it read from its view, not the view or a
+  closure over it.
+- **ClosedViewFailsAtRunTime**: a read of the view after its body (through a `LazyList`) fails the
+  run.
+- **StateIsPure**: a state field that can hold a capability does not compile.
 - **ReactorCodeIsSafe**: an unsafe operation in safe mode does not compile; outside safe mode it
   does.
 - **UndeclaredWriteFailsAtRunTime**: a write through an untracked path compiles; the engine

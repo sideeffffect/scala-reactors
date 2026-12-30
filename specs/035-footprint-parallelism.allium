@@ -14,13 +14,15 @@
 -- still commit in priority order; the causality-loop check keeps the priority edges (as lfc).
 -- Programs without `.state[F]` keep LF's order.
 --
--- The compiler checks the reads (the body sees the state as `F`) and `S <: F`. It does not check
--- every write: an updater `def withX(v): S` returns the whole state, so a chained
--- `f.withA(1).withB(2)` compiles. The engine checks it (StrayWriteFails).
+-- The compiler checks `S <: F` and the body: it sees the state as `F` applied to itself
+-- (`Focused[F]`), an updater returns that same type, and the body must return it. So a read or a
+-- write of another field does not compile, also in a chain (`f.withA(1).withB(2)`). Only the
+-- untyped members of a record (`selectDynamic("b")`, `applyDynamic`, `toMap`) are not in the
+-- types: the record that the body gets hides the other fields (HiddenFieldFailsAtRunTime).
 --
 -- Implementation: modules/core/src/reactors/Builder.scala (`.state[F]`, Footprint.of),
 -- Access.scala (Access.of, mayReorder), Assembly.scala (contribution: relaxed edges,
--- proveLevelsSeparate), Engine.scala (Scheduler.runOne: Rec.merge, Rec.stray), Model.scala (Rec).
+-- proveLevelsSeparate), Engine.scala (Scheduler.runOne: Rec.focused, Rec.merge), Rec.scala.
 
 ------------------------------------------------------------
 -- External Entities
@@ -92,12 +94,20 @@ rule LoopCheckKeepsPriority {
     ensures: Assembled()
 }
 
--- A footprint reaction whose result changes a field outside its footprint's writes (a chained
--- updater) fails the run: the write is not lost silently.
-rule StrayWriteFails {
-    when: FootprintReactionCommits(reaction, changed, run)
-    requires: changed.all(f => f in reaction.footprint_writes)
-    ensures: StateMerged(reaction, changed)
+-- A body updates only the fields that its footprint writes (`def withX`), also on the result of
+-- another update; other updates do not compile. The engine merges the updated fields.
+rule WritesStayInFootprint {
+    when: BodyUpdatesField(reaction, field)
+    requires: field in reaction.footprint_writes
+    ensures: FieldMerged(reaction, field)
+}
+
+-- A body that asks the record for a field by its name (`f.selectDynamic("b")`) compiles. The
+-- record hides the fields outside the footprint: the run fails, no such value is seen.
+rule HiddenFieldFailsAtRunTime {
+    when: BodyNamesField(reaction, field, run)
+    requires: field in reaction.footprint_reads or field in reaction.footprint_writes
+    ensures: FieldRead(reaction, field)
 }
 
 ------------------------------------------------------------

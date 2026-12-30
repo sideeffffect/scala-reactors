@@ -46,18 +46,26 @@ enum Change:
   *   (s.withN(s.n + 1), m)
   * }
   * }}}
+  *
+  * The capture set of a mutation names the elements of its [[Effects]], as for `Effects`: a typed
+  * mutation body must return effects on its declared effects only.
   */
-final case class Mutation[+A](value: A, changes: Vector[Change], effects: Effects):
-  def map[B](f: A => B): Mutation[B] = Mutation(f(value), changes, effects)
-  def flatMap[B](f: A => Mutation[B]): Mutation[B] =
+final case class Mutation[+A] private[reactors] (
+    value: A,
+    private[reactors] val changes: Vector[Change],
+    private[reactors] val effects: Effects^{}
+):
+  def map[B](f: A => B): Mutation[B]^{this} = Mutation(f(value), changes, effects)
+  def flatMap[B, X^](f: A => Mutation[B]^{X}): Mutation[B]^{this, X} =
     val m = f(value)
     Mutation(m.value, changes ++ m.changes, effects ++ m.effects)
 
   /** Sequences two mutations and keeps the value of the second. */
-  def *>[B](next: Mutation[B]): Mutation[B] = flatMap(_ => next)
+  def *>[B](next: Mutation[B]^): Mutation[B]^{this, next} = flatMap[B, {next}](_ => next)
 
   /** Sequences two mutations and keeps the value of the first. */
-  def <*(next: Mutation[?]): Mutation[A] = flatMap(a => next.map(_ => a))
+  def <*(next: Mutation[?]^): Mutation[A]^{this, next} =
+    flatMap[A, {next}](a => next.map(_ => a))
 
 @caps.assumeSafe
 object Mutation:
@@ -114,11 +122,11 @@ object Mutation:
   def supervise(supervisor: Supervisor^, child: Reactor^): Mutation[Unit] =
     change(Change.Supervise(Untracked(supervisor), Untracked(child)))
 
-  /** Ordinary effects (ports, actions) of the mutation. Checked at run time against the reaction's
-    * effects: a [[Mutation]] does not carry their capture set.
-    */
-  def effects(e: Effects^): Mutation[Unit] = Mutation((), Vector.empty, Untracked(e))
+  /** Ordinary effects (ports, actions) of the mutation: they must be on the declared effects. */
+  def effects(e: Effects^): Mutation[Unit]^{e} = Mutation((), Vector.empty, Untracked(e))
 
   /** Runs `f` for each element, in order, and collects the values. */
-  def traverse[A, B](as: Iterable[A])(f: A => Mutation[B]): Mutation[Vector[B]] =
-    as.foldLeft(pure(Vector.empty[B]))((acc, a) => acc.flatMap(bs => f(a).map(bs :+ _)))
+  def traverse[A, B, X^](as: Iterable[A])(f: A => Mutation[B]^{X}): Mutation[Vector[B]]^{X} =
+    as.foldLeft[Mutation[Vector[B]]^{X}](pure(Vector.empty[B]))((acc, a) =>
+      acc.flatMap[Vector[B], {X}](bs => f(a).map(bs :+ _))
+    )

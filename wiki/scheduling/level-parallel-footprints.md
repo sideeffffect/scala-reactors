@@ -53,22 +53,29 @@ fields that the earlier one does not write (separate accesses), so it computes t
 the merge then gives the same final record. The compiler checks the reads (the body sees the
 state as `F`).
 
-The compiler does **not** check all writes. An updater `def withX(v): S` of `F` returns the whole
-state `S`, so `f.withA(1).withB(2)` compiles under `.state[Rec { def withA(v: Int): S }]` and
-writes `b` outside the footprint. Before the fix, `Rec.merge` dropped such a write silently
-(found by the full check, 2026-12-30: `parameters/ArrayAsParameter` "Expected 1.",
-`ActorCreation` sum 9 instead of 45, `ResilientFederation`, `BankGangedConnections`, 030
-inheritance). Two fixes:
+The compiler checks the writes too (since 2026-12-30, the review of PR 8). The body sees
+`Focused[F]`, an abstract type with the only bound `F[Focused[F]]`:
 
-- Run time (`Rec.stray`, in `Scheduler.runOne`): a footprint reaction whose result changes a
-  field outside `footprint.writes` (compared with the state it got) fails with
-  `ReactorError("... writes state b, which is not in its footprint (.state)")`. The compiler
-  cannot check this, so the engine does.
-- Generator (`ScalaGenerator.footprint`): any `.withX(` in the body counts as a write of `x`
-  (over-approximation), so chained updates are in the footprint.
+```scala
+object Focused:
+  sealed trait Focus { type Of[F[_]] <: F[Of[F]] }
+  val focus: Focus = new Focus { type Of[F[_]] = Nothing }
+type Focused[F[_]] = Focused.focus.Of[F]
+```
 
-A static check would need `withX` to return `F` (a recursive refinement, which Scala types cannot
-name inline) or a macro that walks the body for `withX` selections. Not done (open).
+`withX` returns `Focused[F]`, so `f.withA(1).withB(2)` with a footprint of `a` does not compile,
+and the body must return a `Focused[F]`. `.state` therefore takes a type constructor:
+`.state[Quad.A]` or `.state[[S] =>> Rec { val a: Int }]`. The untyped members of a record
+(`selectDynamic("b")`, `applyDynamic`, `toMap`) are not in the types: `Rec.focused` hides the other
+fields in the record that the body gets.
+
+History: before, `withX` returned the whole `S`. `Rec.merge` first dropped a stray write silently
+(`parameters/ArrayAsParameter` "Expected 1.", `ActorCreation` sum 9 instead of 45), then
+`Rec.stray` failed the run. `Rec.stray` is removed.
+
+The generator (`ScalaGenerator.footprint`) counts any `.withX(` in a body as a write of `x`. A body
+that returns the state unchanged (`(s, o := s.n)`) gets a read-only footprint. Readers of one field
+share a level.
 
 Evidence: feature 035 (`features/035-footprint-parallelism/`, both runtime families; it replaced
 `FootprintParallelSuite` on 2026-12-30; programs in `modules/core/test/src/reactors/FootprintPrograms.scala`

@@ -335,7 +335,7 @@ final class DeadlineBanksProbe extends Stateless:
   private val sinkR: Vector[DeadlineBanksProbe.Sink^{}] =
     Elements.map(Vector(14, 12, 11, 13))(d => DeadlineBanksProbe.Sink(d.ms))
   val sinks: Vector[Child[?]] =
-    sinkR.zipWithIndex.map((r, i) => Child.named(s"s${i + 1}", r): Child[?])
+    Elements.map(sinkR.zipWithIndex)((r, i) => Child.named(s"s${i + 1}", r): Child[?])
   override def children = rp +: sinks
   private val sinkIns: Vector[Input[Int]^{}] = Elements.map(sinkR)(r => r.in)
   override def connections = Vector(Connection.of(rp.ports(_.out))(sinkIns*))
