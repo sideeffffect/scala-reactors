@@ -5,6 +5,8 @@
 
 ## Overview
 
+Decision record: ADR [0002 One engine, two library families](../../docs/adr/0002-one-engine-two-library-families.md).
+
 Tools for working with [Lingua Franca](../reactors/lingua-franca.md) from Scala: a parser and
 formatter for the full LF grammar (module `lfsyntax`), and a validator, elaborator, LF→Scala
 generator, Scala→LF exporter and diagram export on top of the runtime (module `lf`). The CLIs

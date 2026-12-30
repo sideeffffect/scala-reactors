@@ -1685,3 +1685,28 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | CLAUDE.md symlink
 - `python3 scripts/wiki-lint.py` 0 errors.
+
+## [2026-12-30] ingest | Architecture Decision Records
+- Five sources in `raw/software-architecture/`. New: [Architecture Decision Records](project/architecture-decision-records.md). Six ADRs in `docs/adr/`, written from decisions that the wiki had recorded.
+- Updated (link to the ADR): [Build Tool Decision](project/build-tool-decision.md), [Runtime Implementation](project/runtime-implementation.md), [LF Tools](project/lf-tools.md), [Deterministic Supervision](project/deterministic-supervision.md), [Functional DSL and Model](project/functional-dsl-proposal.md), [Functional DSL with a Capability Layer](project/functional-capability-layer.md), [Capability Redesign](project/capability-redesign.md), [Level-Parallel Assembly](scheduling/level-parallel-footprints.md), [Allium Features](project/allium-features.md).
+
+## [2026-12-30] lint | Architecture Decision Records
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: no contradiction found; open: no recorded reason for two library families.
+
+## [2026-12-30] learn | Why two library families
+- Owner: support both ecosystems (broader user base, integration with their libraries). Updated: ADR 0002, [Runtime Implementation](project/runtime-implementation.md), [Architecture Decision Records](project/architecture-decision-records.md). Closes the open point of the entry above.
+
+## [2026-12-30] lint | Why two library families
+- `python3 scripts/wiki-lint.py` 0 errors.
+
+## [2026-12-30] learn | A global gitignore hid an ADR
+- CI failed on a broken link: `*-build-*` in the global gitignore hid ADR 0001. Renamed to `0001-use-mill.md`. Updated: [Architecture Decision Records](project/architecture-decision-records.md) (gotcha), [Build Tool Decision](project/build-tool-decision.md) (link).
+
+## [2026-12-30] lint | A global gitignore hid an ADR
+- `python3 scripts/wiki-lint.py` 0 errors, also in a clean clone.
+
+## [2026-12-30] learn | Load-proof LevelPool failure test
+- CI failed in `LevelPoolSuite` on `514b66a` (7 reactions ran, limit 4): a race in the test, not in `LevelPool`. The test now waits for the recorded failure. Updated: [Runtime Implementation](project/runtime-implementation.md).
+
+## [2026-12-30] lint | Load-proof LevelPool failure test
+- `python3 scripts/wiki-lint.py` 0 errors.

@@ -11,6 +11,7 @@ reactions of one reactor by priority. See [Deviations from upstream](#deviations
 | Spec | [`features/035-footprint-parallelism/035-footprint-parallelism.allium`](035-footprint-parallelism.allium) |
 | Scenarios | [`features/035-footprint-parallelism/footprint-parallelism.feature`](footprint-parallelism.feature) |
 | Code | `modules/core/src/reactors/Builder.scala` (`.state[F]`, `Footprint.of`); `Access.scala` (`Access.of`, `mayReorder`); `Assembly.scala` (`contribution`: relaxed edges, `proveLevelsSeparate`); `Engine.scala` (`Scheduler.runOne`: `Rec.focused`, `Rec.merge`); `Rec.scala` |
+| ADR | [0006 Run separate footprints in parallel](../../docs/adr/0006-run-separate-footprints-in-parallel.md) |
 | Wiki | [Level-Parallel Assembly from Declared Footprints](../../wiki/scheduling/level-parallel-footprints.md), [Functional DSL with a Capability Layer](../../wiki/project/functional-capability-layer.md) (owner decision E4) |
 | Steps | `modules/features/test/src/reactors/features/steps/FootprintSteps.scala`, `FootprintReactors.scala`; programs `modules/core/test/src/reactors/FootprintPrograms.scala` |
 

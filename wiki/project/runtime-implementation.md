@@ -5,6 +5,8 @@
 
 ## Overview
 
+Decision record: ADR [0002 One engine, two library families](../../docs/adr/0002-one-engine-two-library-families.md).
+
 The Scala 3 Reactor runtime is an embedded DSL with run-time graph analysis (option A of
 [Design Options](scala-design-options.md)). Since 2026-12-29 every reaction body is pure (option
 C); the imperative form is removed. A program is a tree of immutable `Reactor` definitions.
@@ -20,6 +22,9 @@ are ported and deleted.
 
 ## Engine and drivers
 
+- Why two library families (owner, 2026-12-30): support both ecosystems, for a potentially broader
+  user base and integration with other libraries of each ecosystem
+  ([ADR 0002](../../docs/adr/0002-one-engine-two-library-families.md)).
 - Decision (2026-12-02, owner): one shared engine, one small driver per effect system, instead
   of two full schedulers (duplicated coordinator with 4 fixed races) or one thread-based engine
   with thin adapters (loses `TestControl` virtual time).
@@ -159,6 +164,11 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
   level): 105 µs → 96 µs, ideal 93; helper start 7 → 1.4 µs, end barrier 4.3 → 0.5 µs.
 - A failure in a reaction: unclaimed reactions of the level do not run; the first failure is
   rethrown on the driver, also a fatal one from a helper (no hang).
+- Gotcha (2026-12-30): the pool records a failure some time after the throw. If the OS pauses the
+  thread in between, helpers correctly start more reactions. The test "the first failure reaches the
+  caller" bounded that number by time and failed in CI. The other reactions now wait until the
+  thrower parks (`spinNs = 0`), which happens only after the record. Checked: the old test fails
+  with a 10 ms pause before the throw, the new one passes; it fails if the pool ignores the failure.
 - Tests: `modules/core/test/src/reactors/LevelPoolSuite.scala` (order, heavy level uses helpers,
   back-to-back heavy levels with spinning helpers, no spin, 1000 trivial levels start no thread
   and stay on the caller, failure and fatal error).

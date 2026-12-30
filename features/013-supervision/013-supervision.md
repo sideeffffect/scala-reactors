@@ -15,6 +15,7 @@ Lingua Franca has no supervision. This feature is an extension of this project. 
 | Spec | [`features/013-supervision/013-supervision.allium`](013-supervision.allium) |
 | Scenarios | [`features/013-supervision/supervision.feature`](supervision.feature) |
 | Code | `modules/core/src/reactors/Supervision.scala` (`Thrown`, `Fault`, `Directive`, `RestartScope`, `Strategy`: `decide`, `onCrash`); `Throwing.scala` (`.throws[X]`); `Model.scala` (`Supervisor`, `Reaction.deadlineFault`, `Child(r, enclave = true, maxwait = ...)`); `Engine.scala` (`raise`, `raiseTo`, `tardy`, `affected`, `deliver`, `plan`, `stopTree`, `startTree`); LF form in `modules/lf/src/reactors/tools/SupervisionLf.scala` |
+| ADR | [0003 Supervise faults as logical events](../../docs/adr/0003-supervise-faults-as-logical-events.md) |
 | Wiki | [Deterministic Supervision](../../wiki/project/deterministic-supervision.md), [Dynamism, Location Transparency and Supervision](../../wiki/concurrency/dynamism-location-supervision.md), [Actors vs Reactors](../../wiki/concurrency/actors-vs-reactors.md) |
 | Sources | [OTP supervisor](../../raw/concurrency/2026-12-06-erlang-otp-supervisor-behaviour.md), [Pekko supervision](../../raw/concurrency/2026-12-06-pekko-supervision-and-monitoring.md), [Pekko typed fault tolerance](../../raw/concurrency/2026-12-06-pekko-typed-fault-tolerance.md) |
 

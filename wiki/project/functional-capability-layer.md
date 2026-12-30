@@ -5,6 +5,8 @@
 
 ## Overview
 
+Decision record: ADR [0005 Check reactions with capture checking](../../docs/adr/0005-check-reactions-with-capture-checking.md), ADR [0006 Run separate footprints in parallel](../../docs/adr/0006-run-separate-footprints-in-parallel.md).
+
 Status: **design accepted 2026-12-29, implementation in progress** on PR
 https://github.com/sideeffffect/scala-reactors/pull/8.
 

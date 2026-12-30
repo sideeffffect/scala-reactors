@@ -4,6 +4,7 @@ import reactors.Engine.Buffer
 
 import java.lang.management.ManagementFactory
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /** [[LevelPool]]: results in batch order, helpers only for heavy levels, failures reach the caller.
   */
@@ -79,21 +80,31 @@ class LevelPoolSuite extends munit.FunSuite:
   }
 
   test("the first failure reaches the caller; later reactions do not run") {
-    val p = LevelPool(4)
+    // No spin: a thread that has no more reactions parks.
+    val p = LevelPool(4, spinNs = 0L)
     val boom = RuntimeException("boom")
     val ran = ConcurrentHashMap.newKeySet[Int]()
+    val thrower = AtomicReference[Option[Thread]](None)
+    val deadline = System.nanoTime() + 20_000_000_000L
+    // The pool records the failure some time after the throw. The thrower parks only after that.
+    def failureRecorded: Boolean =
+      thrower.get.exists(t =>
+        t.getState == Thread.State.WAITING || t.getState == Thread.State.TIMED_WAITING
+      )
     val e = intercept[RuntimeException](
       p.run(
         Vector.range(0, 8),
         rid =>
           ran.add(rid)
-          if rid == 0 then throw boom
-          spin(1_000_000L)
+          if rid == 0 then
+            thrower.set(Some(Thread.currentThread()))
+            throw boom
+          while !failureRecorded && System.nanoTime() < deadline do Thread.`yield`()
           rid -> new Buffer()
       )
     )
     assert(e eq boom)
-    // At most one reaction per thread had started when reaction 0 failed.
+    // Each other thread had at most one reaction when the failure was recorded.
     assert(ran.size <= 4, s"ran: $ran")
   }
 

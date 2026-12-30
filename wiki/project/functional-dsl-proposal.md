@@ -5,6 +5,8 @@
 
 ## Overview
 
+Decision record: ADR [0004 Define reactors as immutable values](../../docs/adr/0004-define-reactors-as-immutable-values.md).
+
 Status note (2026-12-30): the arguments form `Reaction[S](on = ..., effects = ...)`, `Reaction.mutation`,
 `Reaction.declared` and `Watchdog.onExpiry` is **replaced by the typed builder** on PR
 https://github.com/sideeffffect/scala-reactors/pull/8 and removed from `Model.scala`

@@ -17,6 +17,7 @@ equal each other.
 | References | `features/028-cross-family-conformance/golden/traces/<group>/<program>.trace`, `features/028-cross-family-conformance/golden/parsers.tsv` |
 | Steps | `modules/features/test/src/reactors/features/steps/ConformanceSteps.scala` (`Reference`, `ConformanceSteps`) |
 | Programs | `modules/examples-common/lf/` (see [Examples](../027-examples/027-examples.md)); `modules/core/test/src/reactors/SupervisionPrograms.scala` and `InterplayPrograms.scala` (`deterministic`) |
+| ADR | [0002 One engine, two library families](../../docs/adr/0002-one-engine-two-library-families.md) |
 | Wiki | [Runtime Implementation](../../wiki/project/runtime-implementation.md), [LF Tools](../../wiki/project/lf-tools.md), [Allium Features](../../wiki/project/allium-features.md) |
 
 ## Agreement through a reference
