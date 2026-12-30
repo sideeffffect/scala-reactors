@@ -467,10 +467,6 @@ final class Reaction[S] private[reactors] (
       throws
     )
 
-  /** LF `deadline(d) {= handler =}`. */
-  inline def deadline(d: Duration)(inline handler: (S, View) -> (S, Effects)): Reaction[S] =
-    withDeadline(Deadline(d, Some(Body.Pure[S](handler, SourceText.of(handler)))))
-
   /** LF `deadline(d)` without a handler: a scheduling hint only. */
   def deadlineHint(d: Duration): Reaction[S] = withDeadline(Deadline(d, None))
 
@@ -488,8 +484,6 @@ final class Reaction[S] private[reactors] (
     * tardy message (it came after its federate passed its tag). An empty handler only silences the
     * error. `View.intendedTag(port)` gives the original tag.
     */
-  inline def tardy(inline handler: (S, View) -> (S, Effects)): Reaction[S] =
-    withTardy(Body.Pure[S](handler, SourceText.of(handler)))
 
   def withTardy(b: Body[S]): Reaction[S] = copy(tardyHandler = Some(b))
 

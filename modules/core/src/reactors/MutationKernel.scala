@@ -109,7 +109,8 @@ private[reactors] object Restructure:
     // An own output of the mutation's reactor is a destination only if the mutation declares it as
     // an effect: its readers are outside, so only that declaration orders them after the mutation.
     // Ports of contained reactors need no declaration: every reaction they contain comes after the
-    // mutation anyway.
+    // mutation anyway. Not fully static: `.connects(out)` admits an own output to the body's
+    // capture set without declaring it, and `Reaction.of` is unchecked (S7-2, `RuntimeCheckSuite`).
     val effects = m.effects.flatMap {
       case ps: PortSet[?] => ps.channels
       case _              => Vector.empty

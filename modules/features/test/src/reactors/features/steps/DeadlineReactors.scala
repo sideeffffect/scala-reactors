@@ -253,8 +253,9 @@ final class DeadlinePriorityProbe(inherited: Boolean, deadline: Boolean = true) 
       val first = Option.when(inherited)(
         Reaction[S].on(t)((s, _) => (s, Effects.none)).named("first")
       )
-      val r = Reaction[S].on(t)((s, _) => (s, Effects.none)).named("r")
-      first.toVector :+ (if deadline then r.deadline(100.sec)((s, _) => (s, Effects.none)) else r)
+      val named = Reaction[S].on(t).named("r")
+      val r = if deadline then named.deadline(100.sec)((s, _) => (s, Effects.none)) else named
+      first.toVector :+ r((s, _) => (s, Effects.none))
   val aR: NoDeadline = NoDeadline()
   val a: Child.One[NoDeadline] = Child(aR)
   val bR: WithDeadline = WithDeadline()
@@ -278,9 +279,11 @@ final class DeadlineAfterDelayProbe extends Stateless:
     val in: Input[Int] = Input[Int]
     override def inputs = Vector(in)
     override def reactions = Vector(
-      Reaction[S].on(in)((s, _) => (s, Effects.none))
+      Reaction[S]
+        .on(in)
         .named("r")
         .deadline(100.sec)((s, _) => (s, Effects.none))
+        .apply((s, _) => (s, Effects.none))
     )
   val aR: Source = new Source()
   val a: Child.One[Source] = Child(aR)
@@ -300,17 +303,21 @@ final class EqualDeadlineProbe extends Stateless:
     override def timers = Vector(t)
     override def reactions = Vector(
       Reaction[S].on(t)((s, _) => (s, Effects.none)).named("first"),
-      Reaction[S].on(t)((s, _) => (s, Effects.none))
+      Reaction[S]
+        .on(t)
         .named("r")
         .deadline(10.ms)((s, _) => (s, Effects.none))
+        .apply((s, _) => (s, Effects.none))
     )
   final class B extends Stateless:
     val t: Timer = Timer.named("t", Duration.Zero, None)
     override def timers = Vector(t)
     override def reactions = Vector(
-      Reaction[S].on(t)((s, _) => (s, Effects.none))
+      Reaction[S]
+        .on(t)
         .named("r")
         .deadline(10.ms)((s, _) => (s, Effects.none))
+        .apply((s, _) => (s, Effects.none))
     )
   val aR: A = A()
   val a: Child.One[A] = Child(aR)

@@ -1572,3 +1572,13 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | Old API removal
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the "Old API stays" line was false; replaced.
+
+## [2026-12-30] ingest | E2 static holes
+- [E2 static-hole probes](../raw/scala/2026-12-30-static-holes-runtime-checks.md) (raw): `.connects(out)` of an own output compiles and `MutationKernel.checkDeclared` rejects it; a `Reaction.of` body writing an undeclared port is rejected by `Engine` `Ctx.write`. Register rows S7-1 (`Rec.stray`), S7-2 (`.connects`), S7-3 (`Reaction.of`).
+
+## [2026-12-30] learn | E2: run-time effect checks stay; snippets on the builder
+- The `Engine` `Ctx` checks and `MutationKernel.checkDeclared` stay: the static check has holes (S5-3, S6-2, S7-1–S7-3). Comment above `Ctx`; core `RuntimeCheckSuite`. Design article: "Cleanup and E2 status". Also removed `Reaction#deadline(d)(h)` and `Reaction#tardy(h)` (unchecked; four uses in `DeadlineReactors` moved to the builder).
+- Every old-API snippet moved to the builder: feature docs 002, 005, 006, 007, 009, 010, 012, 014, 016, 024; specs 009, 012, 014 (comments); bully README; wiki [mutations](reactors/mutations.md) (API section was still direct style, `cap/` paths), [runtime implementation](project/runtime-implementation.md), [federation](project/federation-implementation.md), [supervision](project/deterministic-supervision.md), [gotchas](scala/implementation-gotchas.md). Historical [proposal](project/functional-dsl-proposal.md) and [migration guide](project/functional-dsl-migration.md): status note; the guide has an arguments-form-to-builder table. `docs/features/013-supervision.md` line 43 left for the 013 branch.
+
+## [2026-12-30] lint | Cleanup heuristic lint
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic fixes: [publishing](project/publishing.md) listed 9 published modules (now 10 with `library`, `./mill resolve __.publishArtifacts`); [design article](project/functional-capability-layer.md) said `DynamicBank` is in core/on the old API (now `library`, builder); register S2-10 workaround and [footprints](scheduling/level-parallel-footprints.md) table named the old API; the index row of [capability DSL](scala/capability-dsl.md) said "the only DSL" (historical since 2026-12-29). E7 is recorded as not done (run-time check kept) everywhere.

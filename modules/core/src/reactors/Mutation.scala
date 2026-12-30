@@ -38,7 +38,7 @@ enum Change:
   * and ordinary [[Effects]]. A pure description; the engine interprets it at the tag of the
   * mutation, after its level. Compose with `for` comprehensions:
   * {{{
-  * Reaction.mutation(on = Vector(spawn)) { (s, v) =>
+  * Reaction[S].on(spawn).connects(sink.in).mutation { (s, v) =>
   *   val m = for
   *     w <- Mutation.create(s"w${s.n}", Worker())
   *     _ <- Mutation.connect(w.out, sink.in)
