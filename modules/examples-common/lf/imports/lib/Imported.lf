@@ -8,5 +8,5 @@ reactor Imported {
   input x: Int
   a = new ImportedAgain()
 
-  reaction(x) -> a.x {= (s, v) => (s, a.reactor.x := v.get(x)) =}
+  reaction(x) -> a.x {= (s, v) => (s, a.x := v.get(x)) =}
 }

@@ -9,13 +9,13 @@ reactor TestCount(start: Int = 1, stride: Int = 1, num_inputs: Int = 1) {
   input in: Int
 
   reaction(in) {= (s, v) =>
-    if v.get(in) != s.count then throw AssertionError(s"Expected ${s.count}, got ${v.get(in)}.")
+    if v.get(in) != s.count then throw IllegalStateException(s"Expected ${s.count}, got ${v.get(in)}.")
     (s.withCount(s.count + stride).withInputs_received(s.inputs_received + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
     if s.inputs_received != num_inputs then
-      throw AssertionError(s"Expected $num_inputs inputs, got ${s.inputs_received}.")
+      throw IllegalStateException(s"Expected $num_inputs inputs, got ${s.inputs_received}.")
     (s, Effects.none)
   =}
 }

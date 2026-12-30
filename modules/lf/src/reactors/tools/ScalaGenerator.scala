@@ -193,28 +193,50 @@ object ScalaGenerator:
     reactors.Warning.TargetPropertyIgnored
   )
 
-  /** Generates one Scala file for one LF file. A warning (of the generator or of the validator)
+  /** The generated sources of one LF file: the reactor classes (capture-checked, in safe mode) and,
+    * for a main or federated reactor, the main object in its own file (`mainName.scala`): a program
+    * entry point stays outside safe mode.
+    */
+  final case class Generated(source: String, main: Option[(String, String)]):
+    /** Both files, the main object last. */
+    def text: String = (source +: main.toList.map(_._2)).mkString("\n")
+
+  /** Generates the Scala files for one LF file. A warning (of the generator or of the validator)
     * that no `@allow` allows fails it.
     */
-  def generate(prog: LfProgram, o: Options): Either[Vector[Diagnostic], String] =
-    generateWithWarnings(prog, o).flatMap((src, ds) =>
-      if ds.exists(_.isWarning) then Left(ds) else Right(src)
+  def generateFiles(prog: LfProgram, o: Options): Either[Vector[Diagnostic], Generated] =
+    generateFilesWithWarnings(prog, o).flatMap((g, ds) =>
+      if ds.exists(_.isWarning) then Left(ds) else Right(g)
     )
 
-  /** As [[generate]], with the infos and the warnings (that no `@allow` allows) of a successful
-    * generation.
+  /** As [[generateFiles]], with the infos and the warnings (that no `@allow` allows) of a
+    * successful generation.
     */
+  def generateFilesWithWarnings(
+      prog: LfProgram,
+      o: Options
+  ): Either[Vector[Diagnostic], (Generated, Vector[Diagnostic])] =
+    Gen(prog, o).run()
+
+  /** The text of the generated files ([[Generated.text]]). */
+  def generate(prog: LfProgram, o: Options): Either[Vector[Diagnostic], String] =
+    generateFiles(prog, o).map(_.text)
+
+  /** As [[generate]], with the infos and the warnings of a successful generation. */
   def generateWithWarnings(
       prog: LfProgram,
       o: Options
   ): Either[Vector[Diagnostic], (String, Vector[Diagnostic])] =
-    Gen(prog, o).run()
+    generateFilesWithWarnings(prog, o).map((g, ds) => (g.text, ds))
 
   // One generation run. Its builders and flags are local to `run()` (text output, not the model).
   private final class Gen(prog: LfProgram, o: Options):
     private val file = prog.file
     private val diags = Vector.newBuilder[Diagnostic]
-    private val out = StringBuilder()
+    private val classes = StringBuilder()
+    private val mainOut = StringBuilder()
+    // The file that `line` writes to: the classes, or the main object (tool-local state).
+    private var out = classes
     private def err(m: String, p: ast.Pos): Unit = diags += Diagnostic(Severity.Error, m, file, p)
     private def warn(k: reactors.Warning, m: String, p: ast.Pos): Unit =
       diags += Diagnostic.warning(k, m, file, p)
@@ -224,7 +246,7 @@ object ScalaGenerator:
     private def block(indent: Int, code: String): Unit =
       reactors.Code.dedent(code).split("\n", -1).foreach(l => line(indent, l))
 
-    def run(): Either[Vector[Diagnostic], (String, Vector[Diagnostic])] =
+    def run(): Either[Vector[Diagnostic], (Generated, Vector[Diagnostic])] =
       val m = prog.model
       m.target match
         case Some(t) if t.name == "Scala" => ()
@@ -236,7 +258,12 @@ object ScalaGenerator:
       else
         header(m)
         m.reactors.foreach(reactor)
-        m.reactors.find(_.kind != ast.ReactorKind.Plain).foreach(mainObject(m, _))
+        val mainName = m.reactors.find(_.kind != ast.ReactorKind.Plain).map { r =>
+          out = mainOut
+          mainObject(m, r)
+          out = classes
+          s"${className(r)}Main"
+        }
         // The validator's warnings fail generation too (as lfc validates before it generates).
         // Its errors do not (generation never depended on them); with them, the validator may
         // have skipped the checks that use an allow, so only the generator's kinds are checked.
@@ -244,7 +271,8 @@ object ScalaGenerator:
         val checked = if v.exists(_.isError) then kinds else kinds ++ Validator.kinds
         val all =
           Allows(prog, (diags.result() ++ v.filter(_.isWarning)).distinct, checked, Set(file))
-        if all.exists(_.isError) then Left(all) else Right(out.result() -> all)
+        if all.exists(_.isError) then Left(all)
+        else Right(Generated(classes.result(), mainName.map(_ -> mainOut.result())) -> all)
 
     private def fileClassName: String =
       java.nio.file.Path.of(file).getFileName.toString.stripSuffix(".lf")
@@ -258,19 +286,13 @@ object ScalaGenerator:
       )
       line(0, s"package ${o.pkg}")
       line(0, "")
+      // Reactor code is capture-checked and in safe mode (the main object is in its own file).
+      line(0, "import language.experimental.captureChecking")
+      line(0, "import language.experimental.safe")
+      line(0, "")
       line(0, "import reactors.*")
       m.imports.foreach { imp =>
-        imp.reactors.foreach { ir =>
-          val local = ir.alias.getOrElse(ir.name)
-          val pkg = (o.packageOf, prog.classes.get(local)) match
-            case (Some(f), Some(c)) => f(c.file)
-            case _                  => o.pkg
-          (pkg == o.pkg, ir.alias) match
-            case (true, None)     => ()
-            case (true, Some(a))  => line(0, s"import $pkg.{${ir.name} as $a}")
-            case (false, None)    => line(0, s"import $pkg.${ir.name}")
-            case (false, Some(a)) => line(0, s"import $pkg.{${ir.name} as $a}")
-        }
+        imp.reactors.foreach(ir => importLine(ir).foreach(line(0, _)))
         imp.source match
           case ast.ImportSource.Package(p) =>
             warn(
@@ -300,6 +322,18 @@ object ScalaGenerator:
         line(0, "")
         block(0, p.code.raw)
       }
+
+    /** The import of an imported reactor class, if it is in another package or renamed. */
+    private def importLine(ir: ast.ImportedReactor): Option[String] =
+      val local = ir.alias.getOrElse(ir.name)
+      val pkg = (o.packageOf, prog.classes.get(local)) match
+        case (Some(f), Some(c)) => f(c.file)
+        case _                  => o.pkg
+      (pkg == o.pkg, ir.alias) match
+        case (true, None)     => None
+        case (true, Some(a))  => Some(s"import $pkg.{${ir.name} as $a}")
+        case (false, None)    => Some(s"import $pkg.${ir.name}")
+        case (false, Some(a)) => Some(s"import $pkg.{${ir.name} as $a}")
 
     // Expressions and types
 
@@ -398,7 +432,8 @@ object ScalaGenerator:
         banks: Set[String],
         modes: Set[String],
         timersActions: Set[String],
-        federates: Option[Map[String, ast.Instantiation]] = None
+        federates: Option[Map[String, ast.Instantiation]] = None,
+        singles: Map[String, String] = Map.empty
     ):
       def inFederation: Boolean = federates.isDefined
 
@@ -455,7 +490,7 @@ object ScalaGenerator:
       val base = ref.container match
         case None                  => ident(ref.variable)
         case Some(c) if s.banks(c) => s"${ident(c)}.ports(_.${ident(ref.variable)})"
-        case Some(c)               => s"${ident(c)}.reactor.${ident(ref.variable)}"
+        case Some(c)               => s"${ident(c)}.${ident(ref.variable)}"
       if ref.interleaved then s"interleaved($base)" else base
 
     private def classOf(name: String): Option[ast.Reactor] = classRef(name).map(_.cls)
@@ -555,7 +590,10 @@ object ScalaGenerator:
           case t: ast.Timer  => t.name
           case a: ast.Action => a.name
         }.toSet,
-        Option.when(federated)(all.collect { case i: ast.Instantiation => i.name -> i }.toMap)
+        Option.when(federated)(all.collect { case i: ast.Instantiation => i.name -> i }.toMap),
+        memberAll.collect {
+          case i: ast.Instantiation if i.width.isEmpty => i.name -> i.reactorClass
+        }.toMap
       )
       if !federated then
         r.host.foreach(_ => warn(reactors.Warning.HostIgnored, "`at host` is ignored", r.pos))
@@ -607,6 +645,7 @@ object ScalaGenerator:
         )
       line(0, "")
       line(0, s"object ${ident(name)}:")
+      helpers(1, flat)
       // The state record of the class: the shapes of its bases and its own state variables.
       val ownStates = flat.collect { case (m, st: ast.StateVar) => (m, st) }
       if !federated then
@@ -624,6 +663,7 @@ object ScalaGenerator:
       val bodyBase = if federated then "Federation" else "Reactor"
       line(1, s"trait Body$tp extends ${(bodyBase +: mixins).mkString(", ")}:")
       val header = out.length
+      baseHelperImports(r).foreach(line(2, _))
       if !federated then
         line(2, s"type S <: ${ident(name)}.Shape${(tnames :+ "S").mkString("[", ", ", "]")}")
       r.params.foreach(p => checkName(p.name, r.pos))
@@ -642,10 +682,50 @@ object ScalaGenerator:
         out.setLength(header - 2)
         out ++= "\n"
 
+    /** The preambles and methods of a class body, in its companion object: a body may call them (a
+      * method of the reactor would capture the reactor). An LF method is a function of its
+      * arguments; it does not see the parameters or the state.
+      */
+    private def helpers(ind: Int, ms: List[(Option[String], ast.Member)]): Unit =
+      ms.foreach {
+        case (_, p: ast.Preamble) => block(ind, p.code.raw)
+        case (_, m: ast.Method)   =>
+          val args = m.args.map(a => s"${ident(a.name)}: ${a.tpe.fold("Any")(tpe(_, m.pos))}")
+          val ret = m.returnType.fold("")(t => s": ${tpe(t, m.pos)}")
+          line(ind, s"def ${ident(m.name)}(${args.mkString(", ")})$ret =")
+          block(ind + 1, m.code.raw)
+        case _ => ()
+      }
+
+    /** Names that the preambles and methods of class `c` define (in its companion object). */
+    private def helperNames(c: ast.Reactor): Vector[String] =
+      val ms = flatten(c.members).map(_._2)
+      val pre = preambleNames(ast.Model(None, Nil, ms.collect { case p: ast.Preamble => p }, Nil))
+      (pre ++ ms.collect { case m: ast.Method => m.name }).distinct
+
+    /** Imports of the helpers of the base classes of `r` that `r` uses (a subclass sees them, as in
+      * LF; an unused import would be a warning).
+      */
+    private def baseHelperImports(r: ast.Reactor): List[String] =
+      lazy val used = word
+        .findAllIn(
+          ast.Formatter.format(prog.model.copy(imports = Nil, preambles = Nil, reactors = List(r)))
+        )
+        .toSet
+      chain(r, file).init.flatMap { c =>
+        val ns = helperNames(c.cls).filter(used)
+        Option.when(ns.nonEmpty) {
+          val qual = s"${o.packageOf.fold(o.pkg)(_(c.file))}.${ident(c.name)}"
+          if ns.sizeIs == 1 then s"import $qual.${ident(ns.head)}"
+          else ns.map(ident).mkString(s"import $qual.{", ", ", "}")
+        }
+      }
+
     /** `override def m: T = super.m ++ Vector(...)`, if `items` is not empty. */
     private def listed(ind: Int, m: String, t: String, items: Seq[List[String]]): Unit =
       if items.nonEmpty then
-        line(ind, s"override def $m: $t = super.$m ++ Vector(")
+        // The element type is explicit: the inferred one would mix the capture sets.
+        line(ind, s"override def $m: $t = super.$m ++ $t(")
         items.zipWithIndex.foreach { (ls, i) =>
           val sep = if i < items.size - 1 then "," else ""
           ls.init.foreach(l => line(ind + 1, l))
@@ -664,17 +744,13 @@ object ScalaGenerator:
         extras: collection.mutable.Builder[String, Vector[String]]
     ): Unit =
       val federated = r.kind == ast.ReactorKind.Federated
+      // Preambles and methods are in the companion object (`helpers`).
       ms.foreach {
         case (_, p: ast.Preamble) =>
-          block(ind, p.code.raw)
           extras += s"reactors.LfExtra.Preamble(${lit(p.code.raw)})"
         case (mode, m: ast.Method) =>
-          val args = m.args.map(a => s"${ident(a.name)}: ${a.tpe.fold("Any")(tpe(_, m.pos))}")
-          val ret = m.returnType.fold("")(t => s": ${tpe(t, m.pos)}")
-          line(ind, s"def ${ident(m.name)}(${args.mkString(", ")})$ret =")
-          block(ind + 1, m.code.raw)
           val meta = m.args.map(a => s"${lit(a.name)} -> ${lit(a.tpe.fold("")(TypeText.of))}")
-          extras += s"reactors.LfExtra.Method(${modeArg(mode).getOrElse("None")}, ${lit(m.name)}, Vector(${meta
+          extras += s"reactors.LfExtra.method(${modeArg(mode).getOrElse("None")}, ${lit(m.name)}, Vector(${meta
               .mkString(", ")}), ${m.returnType
               .fold("None")(t => s"Some(${lit(TypeText.of(t))})")}, ${lit(m.code.raw)}, ${m.const})"
         case _ => ()
@@ -692,7 +768,7 @@ object ScalaGenerator:
               .mkString
         line(
           ind,
-          s"val ${ident(n)} = reactors.Mode.named[S](${lit(n)}, initial = ${m.initial}$onReset)"
+          s"val ${ident(n)}: reactors.Mode[S] = reactors.Mode.named[S](${lit(n)}, initial = ${m.initial}$onReset)"
         )
       }
       val inputs = Vector.newBuilder[String]
@@ -714,7 +790,7 @@ object ScalaGenerator:
             srcMap("offset" -> t.offset, "period" -> t.period).map(m => s", lfSources = $m")
           line(
             ind,
-            s"val ${ident(t.name)} = reactors.Timer.named(${lit(t.name)}, $off, $per${rest.mkString})"
+            s"val ${ident(t.name)}: reactors.Timer = reactors.Timer.named(${lit(t.name)}, $off, $per${rest.mkString})"
           )
           timers += ident(t.name)
         case (mode, a: ast.Action) if !a.attributes.exists(_.name == SupervisionLf.name) =>
@@ -730,7 +806,7 @@ object ScalaGenerator:
               .map(m => s", lfSources = $m")
           line(
             ind,
-            s"val ${ident(a.name)} = reactors.Action.named[$t](${lit(a.name)}, $physical, $md, $msp, Policy.$pol, ${lit(
+            s"val ${ident(a.name)}: reactors.Action[$t] = reactors.Action.named[$t](${lit(a.name)}, $physical, $md, $msp, Policy.$pol, ${lit(
                 a.tpe
                   .fold("")(TypeText.of)
               )}${rest.mkString})"
@@ -739,7 +815,7 @@ object ScalaGenerator:
         case (_, st: ast.StateVar) =>
           checkName(st.name, st.pos)
           val src = st.init.fold("")(initSource)
-          extras += s"reactors.LfExtra.State(${modeArg(ms.collectFirst {
+          extras += s"reactors.LfExtra.state(${modeArg(ms.collectFirst {
               case (m, x) if x eq st => m
             }.flatten)
               .getOrElse("None")}, ${lit(st.name)}, ${lit(st.tpe.fold("")(TypeText.of))}, ${lit(src)}, ${st.reset})"
@@ -758,17 +834,18 @@ object ScalaGenerator:
           }
           val m = modeArg(mode).fold("")(x => s", mode = $x")
           val head =
-            s"val ${ident(w.name)} = reactors.Watchdog.named(${lit(w.name)}, ${expr(w.timeout, asTime = true)}, Vector(${effs
-                .mkString(", ")})$m)"
-          if w.code.raw.trim.isEmpty then line(ind, head)
-          else
-            line(ind, head)
-            val b = bodyExpr("Pure", w.code)
-            line(ind + 1, s".withHandler(${b.head}")
-            b.tail.init.foreach(l => line(ind + 1, l))
-            line(ind + 1, b.last + ")")
+            s"val ${ident(w.name)}: reactors.Watchdog = reactors.Watchdog.named(${lit(w.name)}, ${expr(w.timeout, asTime = true)}$m)"
+          line(ind, head)
+          // The handler's effects are its capture set (typed builder); an empty handler with
+          // effects is the identity.
+          if !w.code.raw.trim.isEmpty || effs.nonEmpty then
+            line(ind + 1, ".handler[S]")
+            chained("effects", effs).foreach(l => line(ind + 2, l))
+            val b = codeBlock(w.code, mutation = false)
+            line(ind + 2, s".withCode(${lit(w.code.raw)}) ${b.head}")
+            b.tail.foreach(l => line(ind + 2, l))
           if !literal(w.timeout) then
-            extras += s"reactors.LfExtra.Source(${ident(w.name)}, \"timeout\", ${lit(exprSource(w.timeout))})"
+            extras += s"reactors.LfExtra.source(${ident(w.name)}, \"timeout\", ${lit(exprSource(w.timeout))})"
           watchdogs += ident(w.name)
         case _ => ()
       }
@@ -798,15 +875,23 @@ object ScalaGenerator:
         if resets.nonEmpty then
           line(
             ind,
-            "override def onReset: S => S = (s: S) => s" + resets
+            "override def onReset: S -> S = (s: S) => s" + resets
               .map(st => s".${withName(st.name)}(${stateInit(st)})")
               .mkString
           )
+      // State fields and their types, for footprints.
+      val fields =
+        if federated then Nil
+        else
+          chain(r, file).flatMap(c => flatten(c.cls.members)).collect {
+            case (_, st: ast.StateVar) =>
+              st.name -> stateType(st)
+          }
       val connections = Vector.newBuilder[List[String]]
       val reactions = Vector.newBuilder[List[String]]
       ms.foreach {
         case (mode, c: ast.Connection) => connection(c, s, mode).foreach(connections += List(_))
-        case (mode, x: ast.Reaction)   => reaction(x, s, mode).foreach(reactions += _)
+        case (mode, x: ast.Reaction)   => reaction(x, s, mode, fields).foreach(reactions += _)
         case _                         => ()
       }
       def one(xs: Vector[String]) = xs.map(List(_))
@@ -821,7 +906,7 @@ object ScalaGenerator:
         "Vector[reactors.Mode[S]]",
         one(modes.map(m => ident(m.name.getOrElse(""))).toVector)
       )
-      listed(ind, "children", "Vector[reactors.Child[reactors.Reactor]]", one(children.result()))
+      listed(ind, "children", "Vector[reactors.Child[?]]", one(children.result()))
       listed(ind, "supervisors", "Vector[reactors.Supervisor]", one(supervisors.result()))
       listed(ind, "connections", "Vector[reactors.Connection]", connections.result())
       listed(ind, "reactions", "Vector[reactors.Reaction[S]]", reactions.result())
@@ -834,17 +919,24 @@ object ScalaGenerator:
       }
       Option.when(kv.nonEmpty)(kv.mkString("Map(", ", ", ")"))
 
-    /** `reactors.Body.<kind>[S]({ code }, "code")`, as lines. An empty body (`{= =}`) is the
-      * identity: the state is unchanged, with no effects (and no changes, for a mutation).
+    /** `.m(a, b, c, d)` calls of at most 4 arguments each (the arities of the typed builder). */
+    private def chained(m: String, xs: List[String]): List[String] =
+      xs.grouped(4).map(g => s".$m(${g.mkString(", ")})").toList
+
+    /** `{ code }` as lines. An empty body (`{= =}`) is the identity: the state is unchanged, with
+      * no effects (and no changes, for a mutation).
       */
-    private def bodyExpr(kind: String, code: ast.Code): List[String] =
+    private def codeBlock(code: ast.Code, mutation: Boolean): List[String] =
       val src =
         if !code.raw.trim.isEmpty then code.raw
-        else if kind == "Mutate" then "(s, _) => (s, reactors.Mutation.unit)"
+        else if mutation then "(s, _) => (s, reactors.Mutation.unit)"
         else "(s, _) => (s, reactors.Effects.none)"
       val lines = reactors.Code.dedent(src).split("\n", -1).toList
-      (s"reactors.Body.$kind[S]({" :: lines.map(l => if l.isEmpty then l else "  " + l)) :+
-        s"}, ${lit(code.raw)})"
+      ("{" :: lines.map(l => if l.isEmpty then l else "  " + l)) :+ "}"
+
+    /** The field of the `Child` value of a single child `n` (the field `n` is the child reactor).
+      */
+    private def childName(n: String): String = ident(s"${n}_child")
 
     private def checkName(n: String, pos: ast.Pos): Unit =
       if reservedNames(n) then err(s"name $n clashes with a Reactor member", pos)
@@ -864,12 +956,12 @@ object ScalaGenerator:
       w match
         case None =>
           val f = if isInput then "Input" else "Output"
-          line(ind, s"val ${ident(n)} = $f.named[$st](${lit(n)}, $lfT)")
+          line(ind, s"val ${ident(n)}: $f[$st] = $f.named[$st](${lit(n)}, $lfT)")
         case Some(ws) =>
           val (e, src) = widthExpr(ws, pos, s)
           line(
             ind,
-            s"val ${ident(n)} = reactors.MultiPort.named[$st](${lit(n)}, $lfT, $isInput, $e, ${lit(src)})"
+            s"val ${ident(n)}: reactors.MultiPort[$st] = reactors.MultiPort.named[$st](${lit(n)}, $lfT, $isInput, $e, ${lit(src)})"
           )
 
     /** Declares a child; returns its name. */
@@ -899,10 +991,11 @@ object ScalaGenerator:
       val args = i.args.map(a =>
         s"${ident(a.param)} = ${init(a.init, paramTypes.getOrElse(a.param, false))}"
       )
-      def argSources(): Unit =
+      val clsType = s"${ident(i.reactorClass)}$targs"
+      def argSources(child: String = ident(i.name)): Unit =
         i.args.foreach {
           case ast.Assignment(p, ast.Initializer.Assign(e)) if !literal(e) =>
-            extras += s"reactors.LfExtra.Source(${ident(i.name)}, ${lit(s"arg:$p")}, ${lit(exprSource(e))})"
+            extras += s"reactors.LfExtra.source($child, ${lit(s"arg:$p")}, ${lit(exprSource(e))})"
           case _ => ()
         }
       val enclave = i.attributes.exists(_.name == "enclave")
@@ -937,7 +1030,7 @@ object ScalaGenerator:
             case _ => ""
           line(
             ind,
-            s"val ${ident(i.name)} = reactors.Federate.named(${lit(i.name)}, ${ident(i.reactorClass)}$targs(${args.mkString(", ")}), $at, $fmaxwait$policy)"
+            s"val ${ident(i.name)}: reactors.Federate[$clsType] = reactors.Federate.named(${lit(i.name)}, $clsType(${args.mkString(", ")}), $at, $fmaxwait$policy)"
           )
           argSources()
           Some(ident(i.name))
@@ -945,12 +1038,16 @@ object ScalaGenerator:
           err("a bank of federates is not supported", i.pos)
           None
         case None =>
+          // The child reactor is a field, so that a body names its ports as paths (`c.out`), which
+          // capture checking tracks; the `Child` value is `c_child`.
+          val child = childName(i.name)
+          line(ind, s"val ${ident(i.name)}: $clsType = $clsType(${args.mkString(", ")})")
           line(
             ind,
-            s"val ${ident(i.name)} = reactors.Child.named(${lit(i.name)}, ${ident(i.reactorClass)}$targs(${args.mkString(", ")})$opts)"
+            s"val $child: reactors.Child.One[$clsType] = reactors.Child.named(${lit(i.name)}, ${ident(i.name)}$opts)"
           )
-          argSources()
-          Some(ident(i.name))
+          argSources(child)
+          Some(child)
         case Some(w) =>
           val (e, _) = widthExpr(w, i.pos, Scope(Set.empty, Set.empty, Set.empty))
           val hasIndex = clsParams.exists(_.name == "bank_index")
@@ -962,13 +1059,13 @@ object ScalaGenerator:
           val param = if usesIndex then "bank_index" else "_"
           line(
             ind,
-            s"val ${ident(i.name)} = reactors.Bank.named(${lit(i.name)}, $e$opts)($param => ${ident(i.reactorClass)}$targs(${all.mkString(", ")}))"
+            s"val ${ident(i.name)}: reactors.Bank[$clsType] = reactors.Bank.named(${lit(i.name)}, $e$opts)($param => $clsType(${all.mkString(", ")}))"
           )
           val widthSrc = w match
             case ast.WidthSpec.Terms(List(ast.WidthTerm.Width(_))) => None
             case _ => Some(widthExpr(w, i.pos, Scope(Set.empty, Set.empty, Set.empty))._2)
           widthSrc.foreach(src =>
-            extras += s"reactors.LfExtra.Source(${ident(i.name)}, \"width\", ${lit(src)})"
+            extras += s"reactors.LfExtra.source(${ident(i.name)}, \"width\", ${lit(src)})"
           )
           argSources()
           Some(ident(i.name))
@@ -993,12 +1090,15 @@ object ScalaGenerator:
         case Right(spec) =>
           def dir(d: SupervisionLf.Dir): String = d match
             case SupervisionLf.Dir.Switch(m, h) =>
-              s"Directive.Switch(${ident(m)}.${if h then "history" else "reset"})"
+              s"Directive.switch(${ident(m)}.${if h then "history" else "reset"})"
             case other => s"Directive.$other"
-          val children = spec.children.map(n => s"${ident(n)}.members").mkString(" ++ ")
+          val children = spec.children
+            .map(n => if s.banks(n) then s"${ident(n)}.members" else s"${childName(n)}.members")
+            .mkString(" ++ ")
+          // `Strategy.watching` keeps pure views of the watchdogs.
           val watched = spec.watch.map { (c, w) =>
-            if s.banks(c) then s"${ident(c)}.members.map(_.${ident(w)})"
-            else s"Vector(${ident(c)}.reactor.${ident(w)})"
+            if s.banks(c) then s"${ident(c)}.members.map(_.${ident(w)})*"
+            else s"${ident(c)}.${ident(w)}"
           }
           val rules = spec.rules.map((k, d) => s"FaultKind.$k -> ${dir(d)}")
           val base = reactors.Strategy()
@@ -1008,16 +1108,16 @@ object ScalaGenerator:
             s"Vector(${rules.mkString(", ")})",
             spec.restartAfter.fold(s"Duration.nanos(${base.restartDelay.toNanos}L)")(time),
             spec.maxRestarts.getOrElse(base.maxRestarts).toString,
-            spec.within.fold(s"Duration.nanos(${base.within.toNanos}L)")(time),
-            if watched.isEmpty then "Vector()" else watched.mkString(" ++ ")
+            spec.within.fold(s"Duration.nanos(${base.within.toNanos}L)")(time)
           )
           val sv = ident(s"${a.name}_supervisor")
           val m = modeArg(mode).fold("")(x => s", $x")
           line(
             ind,
-            s"val $sv = reactors.Supervisor.named(${lit(a.name)}, $children, reactors.Strategy(${args.mkString(", ")})$m)"
+            s"val $sv: reactors.Supervisor = reactors.Supervisor.named(${lit(a.name)}, $children, reactors.Strategy(${args
+                .mkString(", ")})${watched.map(w => s".watching($w)").mkString}$m)"
           )
-          line(ind, s"val ${ident(a.name)} = $sv.faults")
+          line(ind, s"val ${ident(a.name)}: reactors.Action[Vector[reactors.Fault]] = $sv.faults")
           Some(sv)
 
     private def connection(c: ast.Connection, s: Scope, mode: Option[String]): Option[String] =
@@ -1154,7 +1254,7 @@ object ScalaGenerator:
       val kinds = Allows.assemblyKinds(c)
       val base = (l, r) match
         case (List(a), List(b)) => s"($a ~> $b)"
-        case _ => s"reactors.Connection(Vector(${l.mkString(", ")}), Vector(${r.mkString(", ")}))"
+        case _ => s"reactors.Connection.of(${l.mkString(", ")})(${r.mkString(", ")})"
       val mods = after.map(d => s".after($d)").toList ++
         Option.when(c.physical)(".asPhysical") ++
         Option.when(c.iterated)(".asBroadcast") ++
@@ -1165,7 +1265,12 @@ object ScalaGenerator:
         delaySrc.map(src => s".withLfSource(\"delay\", ${lit(src)})")
       base + mods.mkString
 
-    private def reaction(r: ast.Reaction, s: Scope, mode: Option[String]): Option[List[String]] =
+    private def reaction(
+        r: ast.Reaction,
+        s: Scope,
+        mode: Option[String],
+        fields: List[(String, String)]
+    ): Option[List[String]] =
       val tardy = r.lateness.flatMap {
         case ast.Lateness.Tardy(Some(code)) => Some(code)
         case ast.Lateness.Tardy(None)       =>
@@ -1189,18 +1294,20 @@ object ScalaGenerator:
         case ast.Effect.Transition(ast.TransitionKind.Reset, m)   => s"${ident(m)}.reset"
         case ast.Effect.Transition(ast.TransitionKind.History, m) => s"${ident(m)}.history"
       }
-      def vec(xs: List[String]) = xs.mkString("Vector(", ", ", ")")
-      val label = r.name.fold("None")(n => s"Some(${lit(n)})")
-      val m = modeArg(mode).getOrElse("None")
-      val head = s"reactors.Reaction.of[S](${vec(trig)}, ${vec(src)}, ${vec(eff)}, $label, $m, "
+      // The typed builder: triggers, sources and effects are the capture set of the body.
+      val head = "reactors.Reaction[S]" :: (chained("on", trig) ++ chained("uses", src) ++
+        chained("effects", eff) ++ r.name.map(n => s".named(${lit(n)})") ++
+        mode.map(m => s".inMode(${ident(m)})")).map("  " + _)
       val dl = r.deadline.map(d => (expr(d.delay, asTime = true), d.code))
       val dlSrc = r.deadline
         .map(_.delay)
         .filterNot(literal)
         .map(e => s".withLfSource(\"deadline\", ${lit(exprSource(e))})")
         .toList ++ wcetSource(r).map(w => s".withLfSource(\"wcet\", ${lit(w)})")
-      def withBody(b: List[String]): List[String] =
-        (head + b.head) :: b.tail.init ::: List(b.last + ")")
+      // `.m(raw) {` handler `}`, indented under the reaction.
+      def withCode(m: String, raw: ast.Code, mutation: Boolean): List[String] =
+        val b = codeBlock(raw, mutation)
+        (s"  $m ${b.head}" :: b.tail.map("  " + _))
       r.code match
         case None if r.mutation =>
           err("a mutation needs a body", r.pos)
@@ -1209,25 +1316,86 @@ object ScalaGenerator:
           dl.flatMap(_._2).foreach(_ => err("deadline handler on a reaction without a body", r.pos))
           tardy.foreach(_ => err("tardy handler on a reaction without a body", r.pos))
           Some(
-            List(head + "reactors.Body.Empty[S]())") ++
-              dl.map((d, _) => s"  .deadlineHint($d)") ++ dlSrc.map("  " + _)
+            head ++ dl.map((d, _) => s"  .deadlineHint($d)") ++ List("  .declared") ++
+              dlSrc.map("  " + _)
           )
         case Some(code) =>
-          val main = withBody(bodyExpr(if r.mutation then "Mutate" else "Pure", code))
+          val fp = footprint(code.raw, fields).map(f => s"  .state[$f]").toList
           val dlLines = dl match
             case None => Nil
             case Some((d, None)) if r.attributes.exists(_.name == SupervisionLf.deadlineFault) =>
               List(s"  .deadlineFault($d)")
             case Some((d, None))    => List(s"  .deadlineHint($d)")
             case Some((d, Some(h))) =>
-              val b = bodyExpr("Pure", h)
-              (s"  .withDeadline(reactors.Deadline($d, Some(${b.head}") ::
-                b.tail.init.map("  " + _) ::: List(s"  ${b.last})))")
+              withCode(s".deadlineWithCode($d, ${lit(h.raw)})", h, mutation = false)
           val tardyLines = tardy.toList.flatMap { h =>
-            val b = bodyExpr("Pure", h)
-            (s"  .withTardy(${b.head}") :: b.tail.init.map("  " + _) ::: List(s"  ${b.last})")
+            withCode(s".tardyWithCode(${lit(h.raw)})", h, mutation = false)
           }
-          Some(main ++ dlLines ++ dlSrc.map("  " + _) ++ tardyLines)
+          val m = if r.mutation then "mutationWithCode" else "withCode"
+          val main = withCode(s".$m(${lit(code.raw)})", code, r.mutation)
+          val connects =
+            if r.mutation then chained("connects", childPorts(code.raw, s)).map("  " + _) else Nil
+          Some(head ++ fp ++ dlLines ++ tardyLines ++ connects ++ main ++ dlSrc.map("  " + _))
+
+    /** The ports `c.p` of single children that a mutation body names: it may connect and disconnect
+      * them without declaring them (feature 012), so they join only its capture set.
+      */
+    private def childPorts(code: String, s: Scope): List[String] =
+      s.singles.toList.sortBy(_._1).flatMap { (c, cls) =>
+        classRef(cls).toList
+          .flatMap(k => chain(k.cls, k.file))
+          .flatMap(k => flatten(k.cls.members).map(_._2))
+          .collect {
+            case p: ast.Input  => p.name
+            case p: ast.Output => p.name
+          }
+          .distinct
+          .filter { p =>
+            val q = java.util.regex.Pattern.quote
+            (raw"(?<![A-Za-z0-9_$$.])" + q(c) + raw"\s*\.\s*" + q(p) + raw"(?![A-Za-z0-9_$$])").r
+              .findFirstIn(code)
+              .isDefined
+          }
+          .map(p => s"${ident(c)}.${ident(p)}")
+      }
+
+    /** The footprint of a reaction body (E4): the state fields that LF code `(s, v) => ...` reads
+      * (`s.x`) and writes (`s.withX(...)`), as a refinement of `reactors.Rec` for `.state[F]`. A
+      * syntactic over-approximation. None (the footprint is all of `S`) when the head is not such a
+      * lambda, when the code uses `s` otherwise (passes it on, returns it unchanged, names a member
+      * that is not a field), or when it uses no field.
+      */
+    private def footprint(code: String, fields: List[(String, String)]): Option[String] =
+      val head = raw"^\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s*=>".r
+      head.findPrefixMatchOf(code).filter(_.group(1) != "_").flatMap { m =>
+        val p = m.group(1)
+        val rest = code.substring(m.end)
+        // A use of `p` (not a member `x.p`, not an interpolator `p"..."`), with the member after it.
+        val use = (raw"(?<![A-Za-z0-9_$$.])" + java.util.regex.Pattern.quote(p) +
+          raw"""(?![A-Za-z0-9_$$"])(\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?""").r
+        val reads = fields.map(_._1).toSet
+        val writes = fields.map((f, _) => withName(f) -> f).toMap
+        val uses = use.findAllMatchIn(rest).map(x => Option(x.group(2))).toList
+        val found = uses.map {
+          case Some(n) if reads(n)           => Some(Left(n))
+          case Some(n) if writes.contains(n) => Some(Right(writes(n)))
+          case _                             => None
+        }
+        Option
+          .when(found.forall(_.isDefined)) {
+            val rs = found.flatten.collect { case Left(n) => n }.toSet
+            val ws = found.flatten.collect { case Right(n) => n }.toSet
+            (rs, ws)
+          }
+          .filter((rs, ws) => rs.nonEmpty || ws.nonEmpty)
+          .map { (rs, ws) =>
+            val parts = fields.flatMap { (f, t) =>
+              Option.when(rs(f))(s"val ${ident(f)}: $t").toList ++
+                Option.when(ws(f))(s"def ${withName(f)}(v: $t): S")
+            }
+            parts.mkString("reactors.Rec { ", "; ", " }")
+          }
+      }
 
     private def actions(ms: List[ast.Member]): List[ast.Action] = ms.flatMap {
       case a: ast.Action => List(a)
@@ -1320,6 +1488,31 @@ object ScalaGenerator:
         yield (p.name, t, k, init(i, isTime(p.tpe)))
       }
       val widths = widthParams(ClassRef(r, file), cli.map(_._1).toSet)
+      val wcet = wcetCases
+      // Its own file, outside safe mode: an entry point runs the program on a runtime.
+      line(
+        0,
+        s"// Generated from ${java.nio.file.Path.of(file).getFileName} by reactors-lf. Do not edit."
+      )
+      line(0, s"package ${o.pkg}")
+      line(0, "")
+      line(0, "import reactors.*")
+      // Imported classes that the `@wcet` cases name.
+      val named =
+        wcet.flatMap(c => word.findFirstIn(c.stripPrefix("case (x: ").stripPrefix("case (_: ")))
+      m.imports
+        .flatMap(_.reactors)
+        .filter(ir => named.contains(ident(ir.alias.getOrElse(ir.name))))
+        .flatMap(importLine)
+        .foreach(line(0, _))
+      // Classes of this file, imported by name: the wildcard `reactors.*` would hide them (for
+      // example a class `Source`).
+      val own = (name +: named.filter(n => m.reactors.exists(c => className(c) == n))).distinct
+      line(
+        0,
+        if own.sizeIs == 1 then s"import ${o.pkg}.${ident(own.head)}"
+        else own.map(ident).mkString(s"import ${o.pkg}.{", ", ", "}")
+      )
       line(0, "")
       line(0, s"object ${name}Main:")
       auto.foreach(a =>
@@ -1328,7 +1521,6 @@ object ScalaGenerator:
       if federated then line(1, "// keepalive = true for a federated program (as lfc)")
       val keep = Option.when(federated || auto.isDefined)("keepalive = true")
       line(1, s"val config: RunConfig = RunConfig(${(cfg ++ keep).mkString(", ")})")
-      val wcet = wcetCases
       if wcet.nonEmpty then
         line(1, "/** LF `@wcet`: the execution time of reaction bodies, a cost of the platform")
         line(1, "  * (`BodyTime.Virtual`), not code in the bodies.")

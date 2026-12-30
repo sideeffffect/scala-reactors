@@ -7,7 +7,7 @@ reactor Super {
   reaction(startup) {= (s, _) => (s.withCount(s.count + 1), Effects.none) =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.count == 0 then throw AssertionError("No startup reaction was invoked!")
+    if s.count == 0 then throw IllegalStateException("No startup reaction was invoked!")
     (s, Effects.none)
   =}
 }
@@ -15,7 +15,7 @@ reactor Super {
 reactor SubA(label: String = "SubA") extends Super {
   reaction(startup) {= (s, _) =>
     if s.count == 0 then
-      throw AssertionError(s"$label: base class startup reaction was not invoked!")
+      throw IllegalStateException(s"$label: base class startup reaction was not invoked!")
     (s, Effects.none)
   =}
 }
@@ -23,7 +23,7 @@ reactor SubA(label: String = "SubA") extends Super {
 reactor SubB(label: String = "SubB") extends Super {
   reaction(startup) {= (s, _) =>
     if s.count == 0 then
-      throw AssertionError(s"$label: base class startup reaction was not invoked!")
+      throw IllegalStateException(s"$label: base class startup reaction was not invoked!")
     (s, Effects.none)
   =}
 }

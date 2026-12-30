@@ -66,11 +66,14 @@ object Mutation:
   private def change(c: Change): Mutation[Unit] = Mutation((), Vector(c), Effects.none)
 
   /** Creates `reactor` as a child named `name`; its startup reactions run at the current tag. The
-    * value is the reactor itself, a typed handle for later changes.
+    * value is the reactor itself, a typed handle for later changes: a pure view, so that a
+    * capture-checked body can keep it (in a `for`, in its state) without a fresh capability that
+    * leaks out of its scope.
     */
-  def create[R <: Reactor](name: String, reactor: R): Mutation[R] =
-    // A pure view (`Untracked` cannot drop the capture set of a type parameter's bound).
-    Mutation(reactor, Vector(Change.Create(name, reactor.asInstanceOf[Reactor^{}])), Effects.none)
+  def create[R <: Reactor](name: String, reactor: R^): Mutation[R^{}] =
+    // Pure views (`Untracked` cannot drop the capture set of a type parameter's bound).
+    val r = reactor.asInstanceOf[R^{}]
+    Mutation(r, Vector(Change.Create(name, reactor.asInstanceOf[Reactor^{}])), Effects.none)
 
   /** Deletes a child: its shutdown reactions run at the current tag; it is gone after the tag. */
   def delete(reactor: Reactor^): Mutation[Unit] = change(Change.Delete(Untracked(reactor)))

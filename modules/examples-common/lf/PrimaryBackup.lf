@@ -68,17 +68,17 @@ main reactor PrimaryBackup {
   s.reading -> p.sensor
   s.reading -> b.sensor
 
-  reaction(sup) -> log.msg {= (s, v) => (s, log.reactor.msg := v.get(sup).mkString("; ")) =}
+  reaction(sup) -> log.msg {= (s, v) => (s, log.msg := v.get(sup).mkString("; ")) =}
 
   initial mode Normal {
     reaction(p.command) -> act.cmd {= (s, v) =>
-      (s, act.reactor.cmd := v.get(p.reactor.command))
+      (s, act.cmd := v.get(p.command))
     =}
   }
 
   mode Degraded {
     reaction(b.command) -> act.cmd {= (s, v) =>
-      (s, act.reactor.cmd := v.get(b.reactor.command))
+      (s, act.cmd := v.get(b.command))
     =}
   }
 }

@@ -13,7 +13,7 @@ main reactor {
   reaction(s.out) {= (st, v) =>
     for i <- 0 until s.width do
       if v.get(s(i).out) != st.count then
-        throw AssertionError(s"Expected ${st.count}, got ${v.get(s(i).out)}.")
+        throw IllegalStateException(s"Expected ${st.count}, got ${v.get(s(i).out)}.")
     (st.withCount(st.count + 1), Effects.none)
   =}
 }

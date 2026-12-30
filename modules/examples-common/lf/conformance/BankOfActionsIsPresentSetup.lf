@@ -13,7 +13,7 @@ reactor R1 {
   reaction(a2) {= (s, _) => (s.withSeen(s.seen + 1), Effects.none) =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.seen != 2 then throw AssertionError(s"Expected 2 actions, got ${s.seen}.")
+    if s.seen != 2 then throw IllegalStateException(s"Expected 2 actions, got ${s.seen}.")
     (s, Effects.none)
   =}
 }

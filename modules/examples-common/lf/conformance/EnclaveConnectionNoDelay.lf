@@ -13,13 +13,13 @@ reactor Sink {
   state check: Boolean = false
 
   reaction(in) {= (s, v) =>
-    if v.get(in) != 42 then throw AssertionError("Expected 42.")
-    if v.elapsedTag != Tag(1.ms.toNanos, 0) then throw AssertionError(s"Got it at ${v.elapsedTag}.")
+    if v.get(in) != 42 then throw IllegalStateException("Expected 42.")
+    if v.elapsedTag != Tag(1.ms.toNanos, 0) then throw IllegalStateException(s"Got it at ${v.elapsedTag}.")
     (s.withCheck(true), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.check then throw AssertionError("No input.")
+    if !s.check then throw IllegalStateException("No input.")
     (s, Effects.none)
   =}
 }

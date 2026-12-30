@@ -12,8 +12,8 @@ main reactor GenericTemplate {
   hello = new Hello<Double>(zero = 0.5)
 
   reaction(hello.out) {= (s, v) =>
-    if v.get(hello.reactor.out) != 0.5 then
-      throw AssertionError(s"Expected 0.5, got ${v.get(hello.reactor.out)}.")
+    if v.get(hello.out) != 0.5 then
+      throw IllegalStateException(s"Expected 0.5, got ${v.get(hello.out)}.")
     (s, Effects.none)
   =}
 }

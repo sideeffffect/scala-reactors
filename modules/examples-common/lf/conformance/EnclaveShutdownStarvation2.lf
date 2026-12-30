@@ -11,7 +11,7 @@ reactor E(id: Int = 0) {
 
   reaction(shutdown) {= (s, _) =>
     val exp = if id == 0 then 1 else 0
-    if s.cnt != exp then throw AssertionError(s"Enclave $id: cnt ${s.cnt}.")
+    if s.cnt != exp then throw IllegalStateException(s"Enclave $id: cnt ${s.cnt}.")
     (s, Effects.none)
   =}
 }

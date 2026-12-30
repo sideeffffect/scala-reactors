@@ -234,7 +234,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
         .load(f)
         .flatMap { prog =>
           val o = ScalaGenerator.Options(runtime, packageOf(prog.file), Some(packageOf))
-          ScalaGenerator.generateWithWarnings(prog, o)
+          ScalaGenerator.generateFilesWithWarnings(prog, o)
         }
         .map(root.relativize(f) -> _)
     }
@@ -244,13 +244,25 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
     }.flatten
     if fails(errs) then Outcome(1, "", show(errs))
     else
-      val written = results.collect { case Right((rel, (src, _))) =>
+      val written = results.collect { case Right((rel, (g, _))) =>
         val target = out.resolve(rel.toString.stripSuffix(".lf") + ".scala")
         Files.createDirectories(target.getParent)
-        Files.writeString(target, src)
-        target.toString
-      }
+        writeGenerated(target, g)
+      }.flatten
       Outcome(0, written.mkString("", "\n", "\n"), if errs.isEmpty then "" else show(errs))
+
+  /** Writes the classes to `target` (`X.scala`) and the main object, if any, next to it
+    * (`X.main.scala`). Returns the paths written.
+    */
+  private def writeGenerated(target: Path, g: ScalaGenerator.Generated): Vector[String] =
+    Files.writeString(target, g.source)
+    val main = g.main.map { (_, src) =>
+      val t =
+        target.resolveSibling(target.getFileName.toString.stripSuffix(".scala") + ".main.scala")
+      Files.writeString(t, src)
+      t.toString
+    }
+    target.toString +: main.toVector
 
   private def genFile(rest: List[String]): Outcome =
     one(rest, Set("--package", "--out")) { p =>
@@ -258,7 +270,7 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
         val o = ScalaGenerator.Options(runtime, opt(rest, "--package").getOrElse("generated"))
         val files = (prog.file +: prog.imported.keys.toVector).map { f =>
           val sub = if f == prog.file then prog else LfProgram(f, prog.imported(f), prog.imported)
-          f -> ScalaGenerator.generateWithWarnings(sub, o)
+          f -> ScalaGenerator.generateFilesWithWarnings(sub, o)
         }
         val errs = files.collect {
           case (_, Left(ds))       => ds
@@ -270,17 +282,17 @@ private final class Commands(usage: String, runtime: String)(using ast.LfParser)
             case Some(dir) =>
               val d = Path.of(dir)
               Files.createDirectories(d)
-              val written = files.collect { case (f, Right((src, _))) =>
-                val target =
-                  d.resolve(Path.of(f).getFileName.toString.stripSuffix(".lf") + ".scala")
-                Files.writeString(target, src)
-                target.toString
-              }
+              val written = files.collect { case (f, Right((g, _))) =>
+                writeGenerated(
+                  d.resolve(Path.of(f).getFileName.toString.stripSuffix(".lf") + ".scala"),
+                  g
+                )
+              }.flatten
               Outcome(0, written.mkString("", "\n", "\n"), show(errs).trim)
             case None =>
               Outcome(
                 0,
-                files.collect { case (_, Right((s, _))) => s }.mkString("\n"),
+                files.collect { case (_, Right((g, _))) => g.text }.mkString("\n"),
                 show(errs).trim
               )
       }

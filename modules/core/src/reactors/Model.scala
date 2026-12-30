@@ -648,18 +648,25 @@ final class Bank[+R <: Reactor] private[reactors] (
   def memberName(i: Int): String = s"$name[$i]"
   def bankIndex(i: Int): Option[Int] = Some(i)
 
-  /** The same port of every member, bank-major: LF `b.out`. */
-  def ports[T](f: R => PortSet[T]): BankPorts[T] =
-    val sets = members.map(m => Untracked(f(m)))
-    val portName = sets.headOption match
-      case Some(p: Port[T] @unchecked)      => p.name
-      case Some(m: MultiPort[T] @unchecked) => m.name
-      case _                                => "?"
-    BankPorts(this, portName, sets.flatMap(s => Untracked.all(s.channels)))
   override def toString: String = name
 
 @caps.assumeSafe
 object Bank:
+  // Extensions, not members: with a member, the selector of a field of type `Bank[R]` does not
+  // type-check in capture-checked code (`R` there carries the field's own root capability).
+  extension [R <: Reactor](b: Bank[R])
+    /** The same port of every member, bank-major: LF `b.out`. The selector returns a port of its
+      * argument.
+      */
+    def ports[T](f: (r: R^) -> PortSet[T]^{r}): BankPorts[T] =
+      // Members are pure views (`R^{}`); the selector takes `R^`.
+      val sets = Untracked.all(b.members.asInstanceOf[Vector[R^]]).map(m => Untracked(f(m)))
+      val portName = sets.headOption match
+        case Some(p: Port[T] @unchecked)      => p.name
+        case Some(m: MultiPort[T] @unchecked) => m.name
+        case _                                => "?"
+      BankPorts(b, portName, sets.flatMap(s => Untracked.all(s.channels)))
+
   /** `val b = Bank(4)(i => Worker(i))`. `enclave`: every member is an enclave. */
   def apply[R <: Reactor](
       width: Int,
@@ -696,12 +703,8 @@ final class Federate[+R <: Reactor] private[reactors] (
   def memberName(i: Int): String = name
   def bankIndex(i: Int): Option[Int] = None
   override def federateSpec: Option[FederateSpec] = Some(spec)
-  def out[T](select: R => Output[T]): Federate.Out[T] = Federate.Out(Untracked(select(reactor)))
-  def in[T](select: R => Input[T]): Federate.In[T] = Federate.In(Untracked(select(reactor)))
-
   /** Capture-checked code: a port of the federate's reactor, named through a field that holds the
-    * reactor (`src.port(source.out)` for `val source: Src = Src()` and
-    * `Federate.named("src", source, ...)`); a selector does not type there (S2-6).
+    * reactor (`src.port(source.out)` for `val source: Src = Src()` and `Federate(source)`).
     */
   def port[T](p: Output[T]^): Federate.Out[T] = Federate.Out(Untracked(p))
   def port[T](p: Input[T]^): Federate.In[T] = Federate.In(Untracked(p))
@@ -709,6 +712,13 @@ final class Federate[+R <: Reactor] private[reactors] (
 
 @caps.assumeSafe
 object Federate:
+  // Extensions, as `Bank.ports`.
+  extension [R <: Reactor](f: Federate[R])
+    def out[T](select: (r: R^) -> Output[T]^{r}): Federate.Out[T] =
+      Federate.Out(Untracked(select(f.reactor)))
+    def in[T](select: (r: R^) -> Input[T]^{r}): Federate.In[T] =
+      Federate.In(Untracked(select(f.reactor)))
+
   /** LF `@maxwait(d) name = new R() at host`. No maxwait: wait forever (reactor-c PR #583).
     * `onUnhandledFault`: see [[OnUnhandledFault]] (LF: `@on_unhandled_fault("fail_federate")`).
     */
@@ -736,9 +746,13 @@ object Federate:
 
 @caps.assumeSafe
 object Connection:
-  /** LF `a, b -> c, d` from capture-checked code (the case-class fields are pure views). */
-  def between(left: Vector[PortSet[?]^], right: Vector[PortSet[?]^]): Connection =
-    Connection(Untracked.all(left), Untracked.all(right))
+  /** LF `a, b -> c, d`: several port sets on each side (`a ~> c` for one on each side). */
+  def of[C^](left: (PortSet[?]^{C})*)(right: (PortSet[?]^{C})*): Connection =
+    // Pure views, as `~>`.
+    Connection(
+      left.toVector.asInstanceOf[Vector[PortSet[?]^{}]],
+      right.toVector.asInstanceOf[Vector[PortSet[?]^{}]]
+    )
 
 /** A connection statement: LF `left -> right`. Channels are paired at assembly. `delay`: LF `after
   * d`; `physical`: LF `~>`; `iterated`: LF `(left)+ -> right`; `allow`: warnings this statement may
@@ -777,7 +791,31 @@ final case class Connection(
 /** Target code and parameters kept only for LF export. */
 // Companion: the enum cases live here.
 @caps.assumeSafe
-object LfExtra
+object LfExtra:
+  // Factories for capture-checked code (generated LF): they keep pure views of the elements.
+
+  /** [[Source]] of an element (a child, a bank, a watchdog). */
+  def source(element: AnyRef^, field: String, source: String): LfExtra =
+    Source(Untracked(element), field, source)
+
+  /** [[Method]] in `mode`, if any. */
+  def method(
+      mode: Option[Mode[?]^],
+      name: String,
+      args: Vector[(String, String)],
+      returnType: Option[String],
+      body: String,
+      const: Boolean
+  ): LfExtra = Method(Untracked.opt(mode), name, args, returnType, body, const)
+
+  /** [[State]] in `mode`, if any. */
+  def state(
+      mode: Option[Mode[?]^],
+      name: String,
+      typeName: String,
+      initSource: String,
+      reset: Boolean
+  ): LfExtra = State(Untracked.opt(mode), name, typeName, initSource, reset)
 
 @caps.assumeSafe
 enum LfExtra:

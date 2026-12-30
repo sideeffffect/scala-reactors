@@ -60,13 +60,13 @@ reactor Bank(capacity: Int = 2) {
     val m = for
       _ <- Mutation.traverse(freed)(i =>
         s.slots(i).fold(Mutation.unit)(r =>
-          Mutation.disconnect(r.response, gather.reactor.in(i)) *> Mutation.delete(r)
+          Mutation.disconnect(r.response, gather.in(i)) *> Mutation.delete(r)
         )
       )
       made <- Mutation.traverse(now.zip(free).zipWithIndex) { case ((req, slot), k) =>
         for
           r <- Mutation.create(s"r${n0 + k}", Job(req))
-          _ <- Mutation.connect(r.response, gather.reactor.in(slot))
+          _ <- Mutation.connect(r.response, gather.in(slot))
         yield slot -> r
       }
     yield made
@@ -75,7 +75,7 @@ reactor Bank(capacity: Int = 2) {
   =}
 
   reaction(gather.out) -> out, release {= (s, v) =>
-    val rs = v.get(gather.reactor.out)
+    val rs = v.get(gather.out)
     (s, (out := rs.map(_._2)) ++ release.scheduled(rs.map(_._1)))
   =}
 }
@@ -93,7 +93,7 @@ reactor Pool {
 
   reaction(sup) -> log {= (s, v) => (s, log := v.get(sup).mkString("; ")) =}
 
-  reaction(bank.out) -> out {= (s, v) => (s, out := v.get(bank.reactor.out).sum) =}
+  reaction(bank.out) -> out {= (s, v) => (s, out := v.get(bank.out).sum) =}
 }
 
 reactor Primary(hang_at: time = 40 ms) {
@@ -136,11 +136,11 @@ reactor Controller {
   reaction(sup) -> log {= (s, v) => (s, log := v.get(sup).mkString("; ")) =}
 
   initial mode Normal {
-    reaction(p.command) -> applied {= (s, v) => (s, applied := v.get(p.reactor.command)) =}
+    reaction(p.command) -> applied {= (s, v) => (s, applied := v.get(p.command)) =}
   }
 
   mode Degraded {
-    reaction(b.command) -> applied {= (s, v) => (s, applied := v.get(b.reactor.command)) =}
+    reaction(b.command) -> applied {= (s, v) => (s, applied := v.get(b.command)) =}
   }
 }
 

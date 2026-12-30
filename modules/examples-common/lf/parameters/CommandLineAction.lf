@@ -16,13 +16,13 @@ reactor Spaced(min_delay: time = 1 ns, min_spacing: time = 10 ns) {
 
   reaction(a) -> elapsed_ns {= (s, v) =>
     val expected = min_spacing * s.count + min_delay
-    if v.elapsed != expected then throw AssertionError(s"Expected $expected but got ${v.elapsed}")
+    if v.elapsed != expected then throw IllegalStateException(s"Expected $expected but got ${v.elapsed}")
     val count = s.count + 1
     (s.withCount(count), (elapsed_ns := v.elapsed.toNanos) ++ Effects.when(count == 10)(Effects.stop))
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.count != 10 then throw AssertionError(s"Expected 10 events but got ${s.count}")
+    if s.count != 10 then throw IllegalStateException(s"Expected 10 events but got ${s.count}")
     (s, Effects.none)
   =}
 }

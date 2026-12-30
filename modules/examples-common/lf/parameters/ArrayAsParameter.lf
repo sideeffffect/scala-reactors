@@ -21,12 +21,12 @@ reactor Print {
   state received: Int = 0
 
   reaction(in) {= (s, v) =>
-    if v.get(in) != s.count then throw AssertionError(s"Expected ${s.count}.")
+    if v.get(in) != s.count then throw IllegalStateException(s"Expected ${s.count}.")
     (s.withReceived(s.received + 1).withCount(s.count + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.received == 0 then throw AssertionError("No data received.")
+    if s.received == 0 then throw IllegalStateException("No data received.")
     (s, Effects.none)
   =}
 }

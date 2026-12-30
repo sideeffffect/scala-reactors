@@ -16,13 +16,13 @@ reactor R(bank_index: Int = 0) {
     val present = (0 until in.width).filter(i => v.present(in(i)))
     present.foreach { i =>
       if v.get(in(i)) != bank_index * 2 + i then
-        throw AssertionError(s"Expected ${bank_index * 2 + i}, got ${v.get(in(i))}.")
+        throw IllegalStateException(s"Expected ${bank_index * 2 + i}, got ${v.get(in(i))}.")
     }
     (if present.nonEmpty then s.withReceived(true) else s, Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError("Received no input.")
+    if !s.received then throw IllegalStateException("Received no input.")
     (s, Effects.none)
   =}
 }
@@ -42,13 +42,13 @@ main reactor {
       yield (j, i)
     present.foreach { (j, i) =>
       if v.get(s(j).out(i)) != j * 2 + i then
-        throw AssertionError(s"Expected ${j * 2 + i}, got ${v.get(s(j).out(i))}.")
+        throw IllegalStateException(s"Expected ${j * 2 + i}, got ${v.get(s(j).out(i))}.")
     }
     (if present.nonEmpty then st.withReceived(true) else st, Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError("Received no input.")
+    if !s.received then throw IllegalStateException("Received no input.")
     (s, Effects.none)
   =}
 }

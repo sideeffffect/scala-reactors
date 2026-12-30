@@ -214,10 +214,14 @@ trait FeaturesModule extends Common:
       "-Wconf:msg=Could not verify that the method argument is transitively initialized:s"
     )
     override def mvnDeps = super.mvnDeps() ++ familyTestDeps
-    // Compile-fail scenarios (`reactors.Compile`) compile snippets against this classpath.
+    // `COMPILE_CLASSPATH`: feature 023 compiles generated Scala, compile-fail scenarios compile
+    // snippets (`reactors.Compile`).
     def forkEnv = Task {
       val cp = runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator)
-      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString, "COMPILE_CLASSPATH" -> cp)
+      super.forkEnv() ++ Map(
+        "REPO_ROOT" -> BuildCtx.workspaceRoot.toString,
+        "COMPILE_CLASSPATH" -> cp
+      )
     }
 
 object `features-typelevel` extends FeaturesModule:

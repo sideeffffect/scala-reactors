@@ -17,13 +17,13 @@ reactor Destination(bank_index: Int = 0) {
   input in: Int
 
   reaction(in) {= (s, v) =>
-    if v.get(in) != s.s then throw AssertionError(s"Expected ${s.s}, got ${v.get(in)}.")
+    if v.get(in) != s.s then throw IllegalStateException(s"Expected ${s.s}, got ${v.get(in)}.")
     (s.withS(s.s + bank_index), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
     if s.s == 0 && bank_index != 0 then
-      throw AssertionError(s"Destination $bank_index received no input!")
+      throw IllegalStateException(s"Destination $bank_index received no input!")
     (s, Effects.none)
   =}
 }

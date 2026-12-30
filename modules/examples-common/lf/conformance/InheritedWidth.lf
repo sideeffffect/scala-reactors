@@ -7,7 +7,7 @@ reactor Child extends Parent {
   input[n_triggers] in: Int
 
   reaction(in) {= (s, v) =>
-    if v.get(in(0)) != 42 then throw AssertionError(s"Expected 42, got ${v.get(in(0))}.")
+    if v.get(in(0)) != 42 then throw IllegalStateException(s"Expected 42, got ${v.get(in(0))}.")
     (s, Effects.none)
   =}
 }
@@ -15,5 +15,5 @@ reactor Child extends Parent {
 main reactor {
   c = new Child()
 
-  reaction(startup) -> c.in {= (s, _) => (s, c.reactor.in(0) := 42) =}
+  reaction(startup) -> c.in {= (s, _) => (s, c.in(0) := 42) =}
 }

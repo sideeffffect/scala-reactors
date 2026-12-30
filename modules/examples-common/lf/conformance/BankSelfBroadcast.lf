@@ -13,13 +13,13 @@ reactor A(bank_index: Int = 0) {
 
   reaction(in) {= (s, v) =>
     for i <- 0 until in.width do
-      if !v.present(in(i)) then throw AssertionError(s"Reactor $bank_index channel $i is absent.")
-      if v.get(in(i)) != i then throw AssertionError(s"Expected $i, got ${v.get(in(i))}.")
+      if !v.present(in(i)) then throw IllegalStateException(s"Reactor $bank_index channel $i is absent.")
+      if v.get(in(i)) != i then throw IllegalStateException(s"Expected $i, got ${v.get(in(i))}.")
     (if in.width > 0 then s.withReceived(true) else s, Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError("No inputs received.")
+    if !s.received then throw IllegalStateException("No inputs received.")
     (s, Effects.none)
   =}
 }

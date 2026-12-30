@@ -21,23 +21,23 @@ reactor R4 {
   state received: Int = 0
 
   reaction(in) {= (s, v) =>
-    if v.values(in).flatten.size != 3 then throw AssertionError(s"in = ${v.values(in)}")
+    if v.values(in).flatten.size != 3 then throw IllegalStateException(s"in = ${v.values(in)}")
     (s.withReceived(s.received + 1), Effects.none)
   =}
 
   reaction(in2) {= (s, v) =>
-    if v.values(in2).flatten.size != 3 then throw AssertionError(s"in2 = ${v.values(in2)}")
+    if v.values(in2).flatten.size != 3 then throw IllegalStateException(s"in2 = ${v.values(in2)}")
     (s.withReceived(s.received + 1), Effects.none)
   =}
 
   reaction(in3) {= (s, v) =>
-    if v.values(in3).flatten.size != 2 then throw AssertionError(s"in3 = ${v.values(in3)}")
+    if v.values(in3).flatten.size != 2 then throw IllegalStateException(s"in3 = ${v.values(in3)}")
     (s.withReceived(s.received + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
     if s.received != 3 then
-      throw AssertionError(s"Expected 3 reactions, got ${s.received}.")
+      throw IllegalStateException(s"Expected 3 reactions, got ${s.received}.")
     (s, Effects.none)
   =}
 }

@@ -165,7 +165,7 @@ object BankUpstreamReactors:
     val bR: Gather = Gather(5)
     val b: Child.One[Gather] = Child(bR)
     override def children = Vector(a1, a2, b)
-    override def connections = Vector(Connection.between(Vector(a1R.out, a2R.out), Vector(bR.in)))
+    override def connections = Vector(Connection.of(a1R.out, a2R.out)(bR.in))
 
   // BankIndexInitializer.lf: `value = table[bank_index]`.
 
@@ -196,7 +196,7 @@ object BankUpstreamReactors:
     val g: Child.One[Echo] = Child(gR)
     override def inputs = Vector(z)
     override def children = Vector(f, g)
-    override def connections = Vector(Connection.between(Vector(z), Vector(fR.in, gR.in)))
+    override def connections = Vector(Connection.of(z)(fR.in, gR.in))
 
   // ReactionToContainedBank.lf, ReactionToContainedBank2.lf, ReactionToContainedBankMultiport.lf
 
