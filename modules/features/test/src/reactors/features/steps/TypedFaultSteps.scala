@@ -28,7 +28,7 @@ object TypedFaultSteps:
       |""".stripMargin
 
 /** Steps of `features/013-supervision` for typed faults (E6). Experimental: the reactors use
-  * `.throws`, whose `CanThrow` is experimental (register S7-1).
+  * `.throws`, whose `CanThrow` is experimental (register S8-1).
   */
 @experimental
 trait TypedFaultSteps extends World:

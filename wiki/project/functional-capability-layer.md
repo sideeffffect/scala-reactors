@@ -144,7 +144,8 @@ Step 2b (elements as capabilities and the builder), 2026-12-30:
 
 - **Per-file capture checking.** Each DSL file of `core` starts with
   `import language.experimental.captureChecking`; the kernel (`Assembly`, `Engine`, `Instance`,
-  `MutationKernel`, `DynamicBank`) does not. Capability elements in kernel collections give about
+  `MutationKernel`, `DynamicBank`) does not (`DynamicBank` later moved to the capture-checked
+  module `library`, step 3a). Capability elements in kernel collections give about
   190 errors (register S2-2); the kernel gets capture checking with E5 (step 3). The flag in
   `build.mill` is gone.
 - **Elements are capabilities (E2, G1).** `TriggerRef`, `SourceRef`, `EffectRef`, `Reactor`,
@@ -159,8 +160,12 @@ Step 2b (elements as capabilities and the builder), 2026-12-30:
   in `Reaction.footprint`), `.deadline(d)(h)`, `.deadlineHint`, `.deadlineFault`, `.tardy(h)`,
   `.apply(body)`, `.mutation(body)`, `.throws[E]` (last; gives a `ThrowingBuilder`). Watchdog
   handler: `wd.handler[S].uses(..).effects(..) { (s, v) => ... }`.
-- **Old API stays** (`Reaction(on = Vector(...))(body)`, `Reaction.mutation`, `Reaction.declared`,
-  `Watchdog.onExpiry`): not capture-checked, removed when all modules use the builder.
+- **Old API removed (2026-12-30, branch `pr8-cleanup`).** `Reaction(on = Vector(...))(body)`,
+  `Reaction.mutation`, `Reaction.declared` and `Watchdog.onExpiry` are gone from `Model.scala`;
+  the last two `onExpiry` users (feature steps) moved to `.handler[S]`. Also removed: the
+  unchecked handlers added after the body, `Reaction#deadline(d)(h)` and `Reaction#tardy(h)`;
+  their four uses (`DeadlineReactors`, feature 009) moved to the builder's `.deadline(d)(h)`. `Reaction.of` stays, `private[reactors]`, only for reactions built from
+  data (the LF `Elaborator`); it is unchecked. Mapping: [Migration Guide](functional-dsl-migration.md).
 
 Deviations from the design, with reasons:
 
@@ -289,7 +294,7 @@ Step 6 (hand-written reactors), 2026-12-30 (branch `pr8-handwritten`, agent H):
   (`FedReactors`, `InterplayReactors`, `MutationPrograms`, `RandomReactors`, `ModeReactors`),
   `DeterminismNetworks`, literature-zio (15 examples), `bench` (`BenchReactors.scala`),
   examples-common test `ResilientDsl`. Only `DynamicBank` (core library, P3-F13) stays on the old
-  API. Files without capture checking now hold only data: factory tables (`deterministic`,
+  API (later on 2026-12-30: on the builder in the module `library`, step 3a). Files without capture checking now hold only data: factory tables (`deterministic`,
   `programs`; S2-9), step definitions, drivers.
 - **Drivers apart (E3)**: literature `X.scala` holds the reactors; `XMain.scala` (no safe mode)
   holds the `@main`, the costs (`*Costs`, `BodyTime.Virtual`) and threads (`keyboard`,
@@ -356,6 +361,29 @@ Step 3a, footprint parallelism (E4), 2026-12-30:
   reactions with separate accesses is not observable, port effects still commit in priority
   order, and the causality-loop check keeps the priority edges, so the outputs equal LF's.
 
+Cleanup and E2 status, 2026-12-30 (branch `pr8-cleanup`):
+
+- **The old reaction API is removed** (see step 2b above). Every snippet in `docs/features/`,
+  the wiki and the bully README uses the builder; the historical DSL articles got a status note
+  and a mapping table ([Migration Guide](functional-dsl-migration.md)).
+- **E2: the run-time effect checks stay.** The checks in `Engine.scala` `Ctx` ("does not
+  declare", "not among its effects", "not among its triggers", "sets mode ... without declaring
+  it") and `MutationKernel.checkDeclared` are not redundant, because the static check has holes:
+  - a write to a bank member `b(i).p` (feature 011 deviation) or through `c.reactor.p` (register
+    S5-3);
+  - a port reached through a method call or field result (S6-2);
+  - a reaction built from data by the LF `Elaborator` (`Reaction.of`, S7-3);
+  - a mutation's `.connects(out)` of an own output (S7-2): it compiles, `checkDeclared` rejects it;
+  - footprint writes through chained `withX` (`Rec.stray`, S7-1).
+  A comment above `Ctx` names them. `RuntimeCheckSuite` (core) pins S7-2 and S7-3: each program
+  compiles and fails at run time with "is not among its effects"
+  ([raw](../../raw/scala/2026-12-30-static-holes-runtime-checks.md)). The owner rule "what the
+  compiler checks need not be checked again" does not apply while these holes exist. A check
+  could go only if every hole closed; none has a compiler fix to wait for (all are ours).
+- **`MutationKernel.checkDeclared` is not covered statically**: the mutation result type is
+  `Mutation[Any]` (no capture set of effects), and `.connects` cannot tell an own output from a
+  child port by type.
+
 Step 7, E6 (typed faults), 2026-12-30 (branch `pr8-features`):
 
 - **Done: supervisors decide by exception type.** `Fault.Crashed.error` is `Thrown(text, types)`:
@@ -368,7 +396,7 @@ Step 7, E6 (typed faults), 2026-12-30 (branch `pr8-features`):
 - **Feature 013** has the rules `BodyThrowsCheckedException` (an undeclared checked exception does
   not compile: "The capability to throw exception Overheated is missing") and `CrashRuleDecides`,
   7 scenarios on both families.
-- **Findings** (register S7-1, S7-2): a `.throws` file is experimental and so is every referrer
+- **Findings** (register S8-1, S8-2): a `.throws` file is experimental and so is every referrer
   (`@experimental` on `TypedFaultSteps`, `AllSteps`, the Typelevel `Glue`); safe code cannot make
   `java.io` exceptions, so reactors declare their own checked exceptions.
 - **No LF form for crash rules**: the exporter reports them instead of dropping them.

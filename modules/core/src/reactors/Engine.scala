@@ -1621,6 +1621,15 @@ object Engine:
 
     // Reaction execution
 
+    // The declared-access checks below ("does not declare", "not among its effects", "not among
+    // its triggers", "sets mode ... without declaring it") stay although the typed builder checks
+    // the body statically (E2), because the static check has holes: a write to a bank member
+    // `b(i).p` (feature 011) or through `c.reactor.p` (register S5-3); a port reached through a
+    // method call or field result (S6-2); a reaction built from data (`Reaction.of`, the LF
+    // Elaborator); a mutation's `.connects(out)` of an own output (S7-2, `MutationKernel`).
+    // Footprint writes through chained `withX` are checked by `Rec.stray` (S7-1).
+    // Tests: `RuntimeCheckSuite`.
+
     /** What a running reaction sees: a [[View]] over the values of the current tag. */
     private final class Ctx(ri: ReactionInfo, buf: Buffer, val physicalTime: Long) extends View:
       private def r = ri.reaction

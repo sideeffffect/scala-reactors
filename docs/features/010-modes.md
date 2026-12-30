@@ -33,20 +33,16 @@ reactor TwoModes {
 final class TwoModes extends Reactor:
   type S <: Rec { val count: Int; def withCount(c: Int): S }
   def initial: S = Rec.of[S](count = 0)
-  val next = Input[Unit]
-  val one = Mode[S](initial = true)
-  val two = Mode[S](onReset = _.withCount(0)) // LF `reset state count` in mode two
-  val t = Timer(Duration.Zero, 100.ms, mode = Some(one))
+  val next: Input[Unit] = Input[Unit]
+  val one: Mode[S] = Mode[S](initial = true)
+  val two: Mode[S] = Mode[S](onReset = _.withCount(0)) // LF `reset state count` in mode two
+  val t: Timer = Timer(Duration.Zero, 100.ms, mode = Some(one))
   override def inputs = Vector(next)
   override def modes = Vector(one, two)
   override def timers = Vector(t)
   override def reactions = Vector(
-    Reaction(on = Vector(next), effects = Vector(two.reset), mode = Some(one)) { (s, _) =>
-      (s, two.reset.effect)
-    },
-    Reaction(on = Vector(next), effects = Vector(one.history), mode = Some(two)) { (s, _) =>
-      (s, one.history.effect)
-    }
+    Reaction[S].on(next).effects(two.reset).inMode(one)((s, _) => (s, two.reset.effect)),
+    Reaction[S].on(next).effects(one.history).inMode(two)((s, _) => (s, one.history.effect))
   )
 ```
 

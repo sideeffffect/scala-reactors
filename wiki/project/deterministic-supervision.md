@@ -17,11 +17,11 @@ with code. Own design (2026-12-06); LF has no supervision, the LF form is an own
 
 ```scala
 final class Controller extends Stateless:
-  val p = Child(Primary())
-  val b = Child(Backup())
-  val normal = Mode[Rec](initial = true)
-  val degraded = Mode[Rec]()
-  val sup = Supervisor(
+  val p: Child.One[Primary] = Child(Primary())
+  val b: Child.One[Backup] = Child(Backup())
+  val normal: Mode[Rec] = Mode[Rec](initial = true)
+  val degraded: Mode[Rec] = Mode[Rec]()
+  val sup: Supervisor = Supervisor(
     Strategy.oneForOne
       .intensity(3, 1.sec)                 // logical time
       .restartAfter(10.ms)
@@ -29,19 +29,19 @@ final class Controller extends Stateless:
       .on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset)),
     p
   )
-  val log = Output[String]
+  val log: Output[String] = Output[String]
   override def children = Vector(p, b)
   override def modes = Vector(normal, degraded)
   override def supervisors = Vector(sup)
   override def outputs = Vector(log)
   override def reactions = Vector(
-    Reaction[S](on = Vector(sup.faults), effects = Vector(log)) { (s, v) =>
+    Reaction[S].on(sup.faults).effects(log) { (s, v) =>
       (s, log := v.get(sup.faults).mkString("; "))
     }
   )
 ```
 
-Shape as `Controller` in `modules/core/test/src/reactors/SupervisionPrograms.scala`.
+Shape as `Controller` in `modules/core/test/src/reactors/SupervisionReactors.scala`.
 
 - `Fault` (plain data, no `Throwable`, no physical times): `Crashed(reactor, reaction, error)`
   (`error: Thrown` = the exception's `toString` and its type names, class first, then the
@@ -62,7 +62,7 @@ Shape as `Controller` in `modules/core/test/src/reactors/SupervisionPrograms.sca
 - `Supervisor.faults` is an ordinary logical action of type `Vector[Fault]` (all faults of one
   tag, in commit order). It can trigger reactions, be stashed by modes, and be scheduled by hand
   to inject faults in tests.
-- `Reaction[S](...)(body).deadlineFault(d)` (`Model.scala` `Reaction.deadlineFault`): a miss is `Fault.DeadlineMissed`; the body does not run.
+- `Reaction[S].on(...).deadlineFault(d)(body)` (`Builder.scala` `ReactionBuilder.deadlineFault`): a miss is `Fault.DeadlineMissed`; the body does not run.
 - `enclave(r, maxwait)`: see Tardy below.
 
 ## Semantics (`Engine.scala`: `runOne`, `commit`, `raise`, `raiseTo`, `stopTree`, `startTree`)

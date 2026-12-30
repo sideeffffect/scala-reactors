@@ -348,7 +348,7 @@ object ModeUpstreamReactors:
     val in2: Input[Double] = Input[Double]
     val expired: Output[Int] = Output[Int]
     private val watcher =
-      Watchdog(100.ms).onExpiry[S]((s, _) => (s.withHandled(s.handled + 1), Effects.none))
+      Watchdog(100.ms).handler[S]((s, _) => (s.withHandled(s.handled + 1), Effects.none))
     private val primary = Mode.named[S]("Primary", initial = true)
     private val backup = Mode.named[S]("Backup", initial = false)
     override def inputs = Vector(in1, in2)

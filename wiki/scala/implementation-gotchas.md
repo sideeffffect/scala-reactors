@@ -217,7 +217,9 @@ From the [port of the project](../../raw/scala/2026-12-19-nightly-port-of-core.m
 - The expected type does not reach a call that a method chain follows: in
   `override def reactions = Vector(Reaction(...){ (s, v) => s.n }.named("x"))` the body's `s` is
   `Any`. Write `Reaction[S](...)` / `Reaction.mutation[S](...)` explicitly
-  ([Migration Guide](../project/functional-dsl-migration.md)).
+  ([Migration Guide](../project/functional-dsl-migration.md)). Since 2026-12-30 this arguments
+  form is removed; the typed builder `Reaction[S].on(...)...` always names `S` and puts the body
+  last ([Functional Capability Layer](../project/functional-capability-layer.md)).
 - `-Wsafe-init` rejects passing `this` (or a method of `this`) to another object in a constructor:
   a `MultiPort` whose channels point back to it needs `lazy val channels`; a constructor that
   registers `receive` with a transport needs `(receive(_, _): @unchecked)`.

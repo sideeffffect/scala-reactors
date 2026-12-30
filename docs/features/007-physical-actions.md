@@ -17,16 +17,17 @@ when the call happens. Everything after it is deterministic again.
 
 ```scala
 final class Sensor extends Stateless:
-  val a = PhysicalAction[Int](5.ms) // min_delay 5 ms; or `source = Some(Source.callback(...))`
-  val out = Output[Int]
+  val a: Action[Int] = PhysicalAction[Int](5.ms) // min_delay 5 ms; or `source = Some(Source.callback(...))`
+  val out: Output[Int] = Output[Int]
   override def actions = Vector(a)
   override def outputs = Vector(out)
   override def reactions = Vector(
-    Reaction(on = Vector(a), effects = Vector(out))((s, v) => (s, out := v.get(a)))
+    Reaction[S].on(a).effects(out)((s, v) => (s, out := v.get(a)))
   )
 
 // Typelevel
-Runtime.start(Sensor(), RunConfig(keepalive = true)).use { run =>
+val sensor = Sensor()
+Runtime.start(sensor, RunConfig(keepalive = true)).use { run =>
   run.schedule(sensor.a, 42) *> IO.sleep(1.second) *> run.stop *> run.join
 }
 // ZIO family: run.schedule(sensor.a, 42); run.stop(); run.join.block

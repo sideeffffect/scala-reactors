@@ -33,18 +33,18 @@ sequenceDiagram
 final class Hello extends Reactor:
   type S <: Rec { val n: Int; def withN(v: Int): S }
   def initial: S = Rec.of[S](n = 0)
-  val out = Output[Int]
-  val t = Timer(Duration.Zero, 10.ms)
+  val out: Output[Int] = Output[Int]
+  val t: Timer = Timer(Duration.Zero, 10.ms)
   override def outputs = Vector(out)
   override def timers = Vector(t)
   override def lfExtras = Vector(LfExtra.State(None, "n", "Int", "0", false))
   override def reactions = Vector(
-    Reaction[S](on = Vector(t), effects = Vector(out))((s, _) =>
+    Reaction[S].on(t).effects(out)((s, _) =>
       (s.withN(s.n + 1), out := s.n + 1)
     )
   )
 final class Top extends Stateless:
-  val h = Child(Hello())
+  val h: Child.One[Hello] = Child(Hello())
   override def children = Vector(h)
 ```
 
@@ -79,7 +79,7 @@ Recorded LF expressions (`lfSource`) win over values.
   The Scala generator generates it back with the same policy.
 - **DefaultFederatePolicyIsNotExported**: a federate with the default policy (`StopFederation`)
   writes no attribute and generates back with the default.
-- **WatchdogIsExported**: `Watchdog(5.ms, Vector(a)).onExpiry(...)` exports as `watchdog w(5 ms) -> a {= ... =}`.
+- **WatchdogIsExported**: `Watchdog(5.ms).handler[S].effects(a)(...)` exports as `watchdog w(5 ms) -> a {= ... =}`.
 - **EnclaveIsExported**: `Child(Leaf(), enclave = true)` exports as `@enclave`; with
   `maxwait = Some(20.ms)` also `@maxwait(20 ms)`.
 - **DeadlineFaultIsExported**: `.deadlineFault(3.ms)` exports as `@deadline_fault` on the

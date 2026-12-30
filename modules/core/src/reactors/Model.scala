@@ -283,12 +283,6 @@ final class Watchdog private[reactors] (
   /** Effect: disarms the watchdog. */
   def stopped: Effects^{this} = Effects(Vector(Effect.WatchdogStop(Untracked(this))))
 
-  /** A copy with this expiry handler. Old API, not capture-checked; removed when all modules use
-    * [[handler]].
-    */
-  inline def onExpiry[S](inline h: (S, View) -> (S, Effects)): Watchdog =
-    withHandler(Body.Pure[S](h, SourceText.of(h)))
-
   /** Typed handler: `Watchdog(5.ms).handler[S].effects(a) { (s, v) => (s, a.scheduled(1)) }` gives
     * a copy whose handler may use only `uses` and `effects` and return only `effects`.
     */
@@ -307,7 +301,7 @@ final class Watchdog private[reactors] (
 
 @caps.assumeSafe
 object Watchdog:
-  /** `val wd = Watchdog(25.ms)`; add a handler with [[Watchdog.onExpiry]]. */
+  /** `val wd = Watchdog(25.ms)`; add a handler with [[Watchdog.handler]]. */
   def apply(
       timeout: Duration,
       effects: Vector[EffectRef^{}] = Vector.empty[EffectRef^{}],
@@ -473,10 +467,6 @@ final class Reaction[S] private[reactors] (
       throws
     )
 
-  /** LF `deadline(d) {= handler =}`. */
-  inline def deadline(d: Duration)(inline handler: (S, View) -> (S, Effects)): Reaction[S] =
-    withDeadline(Deadline(d, Some(Body.Pure[S](handler, SourceText.of(handler)))))
-
   /** LF `deadline(d)` without a handler: a scheduling hint only. */
   def deadlineHint(d: Duration): Reaction[S] = withDeadline(Deadline(d, None))
 
@@ -494,8 +484,6 @@ final class Reaction[S] private[reactors] (
     * tardy message (it came after its federate passed its tag). An empty handler only silences the
     * error. `View.intendedTag(port)` gives the original tag.
     */
-  inline def tardy(inline handler: (S, View) -> (S, Effects)): Reaction[S] =
-    withTardy(Body.Pure[S](handler, SourceText.of(handler)))
 
   def withTardy(b: Body[S]): Reaction[S] = copy(tardyHandler = Some(b))
 
@@ -523,40 +511,11 @@ object Reaction:
     */
   def apply[S]: ReactionBuilder[S, S, {}, {}] = ReactionBuilder.start[S]
 
-  // Old API below (`apply` with arguments, `mutation`): bodies are not capture-checked. Removed when
-  // all modules use the builder.
-
-  /** `Reaction(on = Vector(in), effects = Vector(out)) { (s, v) => (s, out := v.get(in)) }`. */
-  inline def apply[S](
-      on: Vector[TriggerRef] = Vector.empty,
-      uses: Vector[SourceRef] = Vector.empty,
-      effects: Vector[EffectRef] = Vector.empty,
-      label: Option[String] = None,
-      mode: Option[Mode[?]^] = None
-  )(inline body: (S, View) -> (S, Effects)): Reaction[S] =
-    of(on, uses, effects, label, mode, Body.Pure[S](body, SourceText.of(body)))
-
-  /** LF `mutation(triggers)`: a reaction that may create, delete, connect and disconnect. */
-  inline def mutation[S](
-      on: Vector[TriggerRef] = Vector.empty,
-      uses: Vector[SourceRef] = Vector.empty,
-      effects: Vector[EffectRef] = Vector.empty,
-      label: Option[String] = None,
-      mode: Option[Mode[?]^] = None
-  )(inline body: (S, View) -> (S, Mutation[Any])): Reaction[S] =
-    of(on, uses, effects, label, mode, Body.Mutate[S](body, SourceText.of(body)))
-
-  /** A reaction declaration without a body (LF). */
-  def declared[S](
-      on: Vector[TriggerRef] = Vector.empty,
-      uses: Vector[SourceRef] = Vector.empty,
-      effects: Vector[EffectRef] = Vector.empty,
-      label: Option[String] = None,
-      mode: Option[Mode[?]^] = None
-  ): Reaction[S] = of(on, uses, effects, label, mode, Body.Empty())
-
-  /** From all parts (generated code and tools). */
-  def of[S](
+  /** From all parts, for reactions built from data (the LF [[reactors.tools.Elaborator]]).
+    * Unchecked: the compiler does not check that the body uses only the declared elements; the
+    * engine checks the effects at run time.
+    */
+  private[reactors] def of[S](
       on: Vector[TriggerRef],
       uses: Vector[SourceRef],
       effects: Vector[EffectRef],
@@ -868,12 +827,12 @@ object ReactorError
   * final class Counter extends Reactor:
   *   type S <: Counter.Shape[S]
   *   def initial: S = Rec.of[S](count = 0)
-  *   val tick = Timer(Duration.Zero, 1.sec)
-  *   val out = Output[Int]
+  *   val tick: Timer = Timer(Duration.Zero, 1.sec)
+  *   val out: Output[Int] = Output[Int]
   *   override def timers = Vector(tick)
   *   override def outputs = Vector(out)
   *   override def reactions = Vector(
-  *     Reaction(on = Vector(tick), effects = Vector(out)) { (s, _) =>
+  *     Reaction[S].on(tick).effects(out) { (s, _) =>
   *       (s.withCount(s.count + 1), out := s.count + 1)
   *     }
   *   )

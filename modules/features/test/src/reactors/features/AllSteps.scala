@@ -5,7 +5,7 @@ import scala.annotation.experimental
 import reactors.features.steps.*
 
 /** Every step trait. Each family's glue class extends this with its `Family`. Experimental because
-  * of [[TypedFaultSteps]] (`.throws`, register S7-1).
+  * of [[TypedFaultSteps]] (`.throws`, register S8-1).
   */
 @experimental
 trait AllSteps

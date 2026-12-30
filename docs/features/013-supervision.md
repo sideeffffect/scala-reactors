@@ -225,7 +225,7 @@ Limits, with reasons:
 - **`.throws` is experimental.** `CanThrow` is `@experimental`, so a file with `saferExceptions`
   is experimental, and so is every definition that refers to it, up to the program's entry point
   (in the feature tests: `TypedFaultSteps`, `AllSteps` and the Typelevel `Glue` are
-  `@experimental`; register S7-1).
+  `@experimental`; register S8-1).
 - **Only checked exceptions are tracked.** A `RuntimeException` or an `Error` needs no
   declaration (Scala's rule), and the check works only in a file that imports `saferExceptions`;
   elsewhere Scala treats every exception as unchecked. The crash is a fault in every case.
