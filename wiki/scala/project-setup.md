@@ -63,6 +63,7 @@ the build uses one pinned nightly compiler, never a dynamic "latest".
   `Common.repositories` adds `https://repo.scala-lang.org/artifactory/maven-nightlies/`.
 - Find the newest: `curl -s https://repo.scala-lang.org/artifactory/maven-nightlies/org/scala-lang/scala3-compiler_3/maven-metadata.xml`
   (`<latest>`).
+- Next bump: the first nightly with commit `b8fd62d` ([#27883](https://github.com/scala/scala3/pull/27883), safe-mode race S9-1 in the [register](capture-checking-compiler-issues.md)); then drop the `./mill -j 1 __.compile` steps in `.github/workflows/ci.yml`.
 - Bump on purpose: change `Versions.scala`, then `./mill clean && ./mill -k __.compile` (Zinc
   does not recompile inline-macro call sites), fix, `./mill __.test`. Write one raw file per bump
   with the new errors and fixes (as [the first port](../../raw/scala/2026-12-19-nightly-port-of-core.md)),

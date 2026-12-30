@@ -1594,3 +1594,10 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | Step 7 features
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: register ids clashed with the cleanup branch (both used S7); E6 rows renumbered S8-1, S8-2 in the merge. Stale feature-list rows 034/035 (`reactors.cap`) replaced. No orphan: 034/035 docs link the wiki; wiki links the features.
+
+## [2026-12-30] learn | CI: safe-mode race in parallel compiles (S9-1)
+- First CI run of PR #8 (billing fixed) failed: `features.test.compile` reported `extends Stateless` in `DeadlineReactors.scala` as "neither compiled in safe mode nor tagged with @assumedSafe". A fresh local checkout compiled. Cause: [scala/scala3#27737](https://github.com/scala/scala3/issues/27737) (shared flag in `SafeRefs` between parallel compiler runs), fixed by [#27883](https://github.com/scala/scala3/pull/27883) on 2026-12-29, after our pinned nightly 12-18; no published nightly has it yet. Workaround: `./mill -j 1 __.compile` in CI (both jobs). Rejected: `@caps.assumeSafe` on `Reactor`/`Stateless` (the race can hit any type). Updated: [register](scala/capture-checking-compiler-issues.md) S9-1, [project setup](scala/project-setup.md) next bump.
+
+## [2026-12-30] lint | S9-1
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the tooling row "assumeSafe is marked @experimental" may be the same race; noted there.
+

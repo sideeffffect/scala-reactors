@@ -103,7 +103,7 @@ Scala 3 skills, library APIs, idioms and gotchas.
 
 | Article | Summary | Updated |
 |---------|---------|---------|
-| [Scala Project Setup](scala/project-setup.md) | Mill modules under modules/ (shared core/lfsyntax, typelevel and zio-blocks runtimes and parsers, crosscheck, literature-zio), versions (pinned Scala nightly, how to bump), flags, commands, CI, Mill gotchas | 2026-12-29 |
+| [Scala Project Setup](scala/project-setup.md) | Mill modules under modules/ (shared core/lfsyntax, typelevel and zio-blocks runtimes and parsers, crosscheck, literature-zio), versions (pinned Scala nightly, how to bump), flags, commands, CI, Mill gotchas | 2026-12-30 |
 | [cats-parse Gotchas](scala/cats-parse-gotchas.md) | Backtracking, `~` vs `*>` precedence, error offsets, LF time ambiguity, corpus testing skill | 2026-12-06 |
 | [Tpolecat Scalac Options](scala/tpolecat-scalac-options.md) | sbt-tpolecat ported to Mill (`tpolecat.mill`, scalac-options 0.1.11): modes by `MILL_TPOLECAT_*`, option sets, console excludes, `-Wsafe-init` extra; fixes for `-Wnonunit-statement`/`-Wvalue-discard` (`this.type`, `: Unit`, `val _ =`, `locked[Unit]`) | 2026-12-29 |
 | [Scala Implementation Gotchas](scala/implementation-gotchas.md) | Macros (val names, source capture of closures/constants), name clashes, trait initialization order, unused context bounds, eager IO, blocking reactions vs IO.sleep timers (maxwait wakes via `Platform.wakeAfter`), race hunting, JVM warm-up (first tag 31 ms late cold; warm up each program), `-Wsafe-init` with Cucumber glue, silent zero cost on a wrong fqn | 2026-12-30 |
