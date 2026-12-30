@@ -164,6 +164,11 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
   level): 105 µs → 96 µs, ideal 93; helper start 7 → 1.4 µs, end barrier 4.3 → 0.5 µs.
 - A failure in a reaction: unclaimed reactions of the level do not run; the first failure is
   rethrown on the driver, also a fatal one from a helper (no hang).
+- Gotcha (2026-12-30): the pool records a failure some time after the throw. If the OS pauses the
+  thread in between, helpers correctly start more reactions. The test "the first failure reaches the
+  caller" bounded that number by time and failed in CI. The other reactions now wait until the
+  thrower parks (`spinNs = 0`), which happens only after the record. Checked: the old test fails
+  with a 10 ms pause before the throw, the new one passes; it fails if the pool ignores the failure.
 - Tests: `modules/core/test/src/reactors/LevelPoolSuite.scala` (order, heavy level uses helpers,
   back-to-back heavy levels with spinning helpers, no spin, 1000 trivial levels start no thread
   and stay on the caller, failure and fatal error).

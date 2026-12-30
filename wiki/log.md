@@ -1704,3 +1704,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | A global gitignore hid an ADR
 - `python3 scripts/wiki-lint.py` 0 errors, also in a clean clone.
+
+## [2026-12-30] learn | Load-proof LevelPool failure test
+- CI failed in `LevelPoolSuite` on `514b66a` (7 reactions ran, limit 4): a race in the test, not in `LevelPool`. The test now waits for the recorded failure. Updated: [Runtime Implementation](project/runtime-implementation.md).
+
+## [2026-12-30] lint | Load-proof LevelPool failure test
+- `python3 scripts/wiki-lint.py` 0 errors.
