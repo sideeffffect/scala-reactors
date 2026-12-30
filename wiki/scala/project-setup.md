@@ -123,6 +123,9 @@ the build uses one pinned nightly compiler, never a dynamic "latest".
 - A source file with only a `package` clause gave the Zinc warning "No class, trait or object is
   defined in the compilation unit" under sbt. Under `-Werror` this fails the build. Do not add
   placeholder package-only files.
+- `CLAUDE.md` is a symlink to `AGENTS.md`; edit only `AGENTS.md`. Commit 5b4aebc (2026-12-03) turned it
+  into a copy, and the copies drifted. GNU `sed -i` does this to a symlink (use `--follow-symlinks`, or
+  skip `CLAUDE.md`). Check: `git ls-files -s CLAUDE.md` shows mode `120000`.
 
 ## See Also
 

@@ -1679,6 +1679,13 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 - No article outside `log.md` still names `specs/NNN-*.allium` or `docs/features/` as current. AGENTS.md matches the tree (`features/NNN-name/`, `features/out-of-scope.json`).
 - Fixed [Feature Review 2026-12](project/feature-review-2026-12.md): the old `specs/plan/out-of-scope.json` path now also names its new place.
 
+## [2026-12-30] learn | CLAUDE.md is a symlink again
+- `CLAUDE.md` was a drifted copy of `AGENTS.md` since 5b4aebc; now a symlink. Updated: [Project Setup](scala/project-setup.md) (gotcha).
+- Checks: checkFormat clean; `./mill -k __.test`: 1 failed (known flaky `CarBrakeSuite`; passes alone).
+
+## [2026-12-30] lint | CLAUDE.md symlink
+- `python3 scripts/wiki-lint.py` 0 errors.
+
 ## [2026-12-30] ingest | Architecture Decision Records
 - Five sources in `raw/software-architecture/`. New: [Architecture Decision Records](project/architecture-decision-records.md). Six ADRs in `docs/adr/`, written from decisions that the wiki had recorded.
 - Updated (link to the ADR): [Build Tool Decision](project/build-tool-decision.md), [Runtime Implementation](project/runtime-implementation.md), [LF Tools](project/lf-tools.md), [Deterministic Supervision](project/deterministic-supervision.md), [Functional DSL and Model](project/functional-dsl-proposal.md), [Functional DSL with a Capability Layer](project/functional-capability-layer.md), [Capability Redesign](project/capability-redesign.md), [Level-Parallel Assembly](scheduling/level-parallel-footprints.md), [Allium Features](project/allium-features.md).
