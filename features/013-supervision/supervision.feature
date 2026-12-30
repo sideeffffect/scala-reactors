@@ -246,3 +246,58 @@ Feature: Supervision
     Given a reactor that supervises one child twice and supervises a grandchild
     When the program runs in fast mode with timeout 45 ms
     Then assembly fails with "two supervisors" and "is not a child of"
+
+  # Typed faults (E6): `.throws[X]` declares checked exceptions; `onCrash[X](d)` decides by type.
+
+  @obligation:rule-success.CrashRuleDecides @obligation:rule-success.BodyThrowsCheckedException
+  Scenario: rule CrashRuleDecides, BodyThrowsCheckedException — a crash rule chooses the directive by the type of the exception
+    # The strategy is built in safe code: Strategy.oneForOne.otherwise(Directive.Stop).onCrash[DeviceError](Directive.Resume).
+    # The worker's body declares the checked exception: .throws[DeviceError].
+    Given a team of counting workers "a", "b", "c" whose supervisor stops by default and resumes on a DeviceError, where worker "a" throws a "reactors.features.steps.DeviceError" at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms; 3 at 30 ms; 4 at 40 ms"
+
+  @obligation:rule-success.CrashRuleDecides
+  Scenario: rule CrashRuleDecides — a rule for a class matches its subclasses; the crash carries the type names of the exception
+    Given a team of counting workers "a", "b", "c" whose supervisor stops by default and resumes on a DeviceError, where worker "a" throws a "reactors.features.steps.DeviceTimeout" at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then the team supervisor receives only a crash of worker "a" at "20 ms microstep 1", with the exception types "reactors.features.steps.DeviceTimeout, reactors.features.steps.DeviceError, java.lang.Exception, java.lang.Throwable"
+    And worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms; 3 at 30 ms; 4 at 40 ms"
+
+  @obligation:rule-success.CrashRuleDecides
+  Scenario Outline: rule CrashRuleDecides — the rule of the nearest type wins, whatever the order of the rules, before the kind rule
+    Given a team of counting workers "a", "b", "c" under a supervisor with strategy "<strategy>", where worker "a" throws a "reactors.features.steps.DeviceTimeout" at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms; 3 at 30 ms; 4 at 40 ms"
+
+    Examples:
+      | strategy                                                                                                             |
+      | one-for-one, on crash reactors.features.steps.DeviceError stop, on crash reactors.features.steps.DeviceTimeout resume |
+      | one-for-one, on crash reactors.features.steps.DeviceTimeout resume, on crash reactors.features.steps.DeviceError stop |
+      | one-for-one, default stop, on crashed stop, on crash java.lang.Exception resume                                      |
+
+  @obligation:rule-failure.CrashRuleDecides.2
+  Scenario: rule CrashRuleDecides — without a crash rule for a type of the exception, the default decides
+    Given a team of counting workers "a", "b", "c" whose supervisor stops by default and resumes on a DeviceError, where worker "a" throws a "java.lang.IllegalStateException" at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms"
+
+  @obligation:rule-failure.CrashRuleDecides.2
+  Scenario: rule CrashRuleDecides — without a crash rule for a type of the exception, the rule for the kind crashed decides
+    Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one, default stop, on crashed restart, on crash reactors.features.steps.DeviceError resume", where worker "a" throws a "java.lang.IllegalStateException" at 20 ms
+    When the program runs in fast mode with timeout 45 ms
+    Then worker "a" outputs the counts "1 at 0 ms; 2 at 10 ms; 1 at 20 ms microstep 1; 2 at 30 ms; 3 at 40 ms"
+
+  @obligation:rule-failure.CrashRuleDecides.1
+  Scenario: rule CrashRuleDecides — crash rules do not decide a fault of another kind, such as an escalated crash
+    Given a team of counting workers "a", "b", "c" under a supervisor with strategy "one-for-one, default escalate"
+    And worker "a" of the team throws at 20 ms
+    And the team is supervised by an outer supervisor with strategy "one-for-one, default stop, on crash java.lang.Throwable restart"
+    When the program runs in fast mode with timeout 45 ms
+    Then the outer supervisor receives only an escalation from the team supervisor at "20 ms microstep 1", of a crash of worker "a"
+    And worker "b" outputs the values "1, 2, 3"
+
+  @obligation:rule-failure.BodyThrowsCheckedException.1
+  Scenario: rule BodyThrowsCheckedException — a body that throws a checked exception it does not declare does not compile
+    Given a reaction that throws a checked exception it does not declare with throws
+    Then the program does not compile, with an error that contains "The capability to throw exception Overheated is missing"

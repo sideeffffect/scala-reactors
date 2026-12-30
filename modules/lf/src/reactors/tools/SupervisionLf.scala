@@ -181,6 +181,11 @@ object SupervisionLf:
       owner.children.flatMap(_.members).find(_.watchdogs.exists(_ eq w))
     val st = s.strategy
     for
+      _ <- Either.cond(
+        st.crashRules.isEmpty,
+        (),
+        s"supervisor ${s.name}: rules by exception type (onCrash) have no LF form"
+      )
       children <- s.children.foldLeft[Either[String, Vector[String]]](Right(Vector.empty))(
         (acc, c) => acc.flatMap(v => nameOf(c).map(v :+ _))
       )

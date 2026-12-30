@@ -1566,3 +1566,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | DynamicBank move
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the stale `reactors.cap.DynamicBank` row in project setup was fixed.
+
+## [2026-12-30] ingest | E6 typed-fault probes
+- [E6 typed-fault probes](../raw/scala/2026-12-30-e6-typed-faults-probes.md) (raw): `onCrash[X]` with a `ClassTag` compiles in safe mode; safe code cannot construct `java.io` exceptions; a `.throws` file makes every referrer experimental; an undeclared checked exception fails "The capability to throw exception Overheated is missing". Register rows S7-1, S7-2.
+
+## [2026-12-30] learn | E6 typed faults
+- `Fault.Crashed.error: Thrown(text, types)`, `Strategy.onCrash[X]`/`onCrashOf`, nearest type wins before the kind rule. Feature 013: rules `BodyThrowsCheckedException`, `CrashRuleDecides`, 7 scenarios. Updated: [design article](project/functional-capability-layer.md) step 7 E6, [Deterministic Supervision](project/deterministic-supervision.md), [register](scala/capture-checking-compiler-issues.md).

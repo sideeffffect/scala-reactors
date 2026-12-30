@@ -3,6 +3,8 @@ package reactors
 import language.experimental.captureChecking
 import language.experimental.separationChecking
 
+import scala.reflect.ClassTag
+
 /** Kinds of [[Fault]], for the rules of a [[Strategy]]. */
 // Companion: the enum cases live here.
 @caps.assumeSafe
@@ -11,6 +13,27 @@ object FaultKind
 @caps.assumeSafe
 enum FaultKind:
   case Crashed, DeadlineMissed, WatchdogExpired, Tardy, TooManyRestarts, Escalated
+
+/** An exception as plain data. `text` is its `toString`; `types` are its class name and the names
+  * of its superclasses, nearest first, up to `java.lang.Throwable` (JVM binary names, as
+  * `Class.getName`). It prints as `text`: `types` follow from the class name.
+  */
+@caps.assumeSafe
+final case class Thrown(text: String, types: Vector[String]):
+  /** True if the exception is a `className` or a subclass of it. */
+  def is(className: String): Boolean = types.contains(className)
+  override def toString: String = text
+
+@caps.assumeSafe
+object Thrown:
+  /** The data of `e`. The kernel calls it where it catches the exception of a body. */
+  def of(e: Throwable): Thrown =
+    val chain = Iterator
+      .iterate[Class[?]](e.getClass)(_.getSuperclass)
+      .takeWhile(c => c != null && c != classOf[Object])
+      .map(_.getName)
+      .toVector
+    Thrown(e.toString, chain)
 
 /** A fault of a supervised reactor, delivered to its supervisor as a logical event. Plain data (no
   * `Throwable`, no physical times), so equal faults compare equal across runs and runtimes.
@@ -24,8 +47,8 @@ object Fault
 enum Fault:
   def reactor: String
 
-  /** A reaction body, deadline handler or watchdog handler threw `error` (its `toString`). */
-  case Crashed(reactor: String, reaction: String, error: String)
+  /** A reaction body, deadline handler or watchdog handler threw `error`. */
+  case Crashed(reactor: String, reaction: String, error: Thrown)
 
   /** A reaction declared with `deadlineFault` started too late; its body did not run. */
   case DeadlineMissed(reactor: String, reaction: String)
@@ -106,7 +129,9 @@ enum RestartScope:
   /** The child that failed and the children after it, in the supervisor's order. */
   case RestForOne
 
-/** How a supervisor handles faults. `rules` choose a directive by fault kind; other faults get
+/** How a supervisor handles faults. `crashRules` choose a directive for a crash by the type of its
+  * exception (class name, matching subclasses; see [[onCrash]]); `rules` choose a directive by
+  * fault kind; other faults get `default`. Precedence: a crash rule, then the kind rule, then
   * `default`. Restart intensity as in Erlang/OTP, in logical time: a `Restart` that would make more
   * than `maxRestarts` restarts within `within` stops all children and escalates
   * [[Fault.TooManyRestarts]]. `watched` watchdogs report [[Fault.WatchdogExpired]] when they
@@ -119,11 +144,30 @@ final case class Strategy(
     restartDelay: Duration = Duration.Zero,
     maxRestarts: Int = 1,
     within: Duration = Duration.nanos(5000000000L),
-    watched: Vector[Watchdog^{}] = Vector.empty[Watchdog^{}]
+    watched: Vector[Watchdog^{}] = Vector.empty[Watchdog^{}],
+    crashRules: Vector[(String, Directive)] = Vector.empty
 ):
-  /** The directive for `f`. */
+  /** The directive for `f`. For a crash, the rule of the nearest type of its exception (its class,
+    * then its superclasses) wins, whatever the order of the rules.
+    */
   def decide(f: Fault): Directive =
-    rules.collectFirst { case (k, d) if k == f.kind => d }.getOrElse(default)
+    val byType = f match
+      case Fault.Crashed(_, _, e) =>
+        e.types.iterator.flatMap(t => crashRules.find(_._1 == t).map(_._2)).nextOption()
+      case _ => None
+    byType
+      .orElse(rules.collectFirst { case (k, d) if k == f.kind => d })
+      .getOrElse(default)
+
+  /** Crashes whose exception is an `X` or a subclass of it get directive `d`. A crash rule comes
+    * before the rule of [[FaultKind.Crashed]]; of two crash rules, the one of the nearer type wins.
+    */
+  def onCrash[X <: Throwable](d: Directive)(using c: ClassTag[X]): Strategy =
+    onCrashOf(c.runtimeClass.getName, d)
+
+  /** [[onCrash]] by the JVM binary class name (`Class.getName`), for strategies built from data. */
+  def onCrashOf(className: String, d: Directive): Strategy =
+    copy(crashRules = crashRules.filterNot(_._1 == className) :+ (className -> d))
 
   /** Faults of kind `k` get directive `d`. */
   def on(k: FaultKind, d: Directive): Strategy =

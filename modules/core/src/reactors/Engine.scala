@@ -931,7 +931,7 @@ object Engine:
   /** A watchdog expiry event: its generation (fast mode) and the error of a real-time handler of a
     * supervised reactor.
     */
-  private final case class WdFire(gen: Long, error: Option[String])
+  private final case class WdFire(gen: Long, error: Option[Thrown])
 
   /** Supervised children to stop, then to start, at one tag. Reactors, not ids: a mutation may
     * reassemble before the plan applies.
@@ -1077,7 +1077,7 @@ object Engine:
     private val wdGen = java.util.concurrent.ConcurrentHashMap[Watchdog^{}, AtomicLong]()
     private def gen(w: Watchdog^{}): AtomicLong = wdGen.computeIfAbsent(w, _ => AtomicLong())
     private var wdEpoch: Array[Long]^ = Array.fill(asm.watchdogs.size)(-1L)
-    private val wdInbox = ConcurrentLinkedQueue[(Watchdog^{}, Long, Option[String])]()
+    private val wdInbox = ConcurrentLinkedQueue[(Watchdog^{}, Long, Option[Thrown])]()
 
     /** Real time: armed watchdogs (generation, expiration). The handler thread or, if it lags, the
       * loop claims an expiry with a generation CAS (see [[begin]]).
@@ -1338,7 +1338,7 @@ object Engine:
           drained = math.min(drained, p.time)
           b += p
           p = inbox.poll()
-        val c = mutable.ArrayBuffer.empty[(Watchdog^{}, Long, Option[String])]
+        val c = mutable.ArrayBuffer.empty[(Watchdog^{}, Long, Option[Thrown])]
         var w = wdInbox.poll()
         while w != null do
           drained = math.min(drained, w._2)
@@ -1495,7 +1495,7 @@ object Engine:
         i: Int,
         t: Tag,
         physNow: Long
-    ): (Option[String], Vector[HandlerOp], Vector[Phys]) =
+    ): (Option[Thrown], Vector[HandlerOp], Vector[Phys]) =
       val w = asm.watchdogs(i)
       val owner = asm.watchdogOwner(i)
       val oid = asm.reactorId(owner)
@@ -1530,7 +1530,7 @@ object Engine:
           case Some(_) => no("be a mutation")
           case None    => (None, Vector.empty, Vector.empty)
       catch
-        case NonFatal(e) if faultable(owner) => (Some(e.toString), Vector.empty, Vector.empty)
+        case NonFatal(e) if faultable(owner) => (Some(Thrown.of(e)), Vector.empty, Vector.empty)
         case e: ReactorError                 => throw e
         case e: Exception                    =>
           throw ReactorError(
@@ -1808,7 +1808,7 @@ object Engine:
           rid -> buf
         catch
           case NonFatal(e) if faultable(owner) =>
-            rid -> Buffer.failed(Fault.Crashed(owner.fqn, ri.fqn, e.toString))
+            rid -> Buffer.failed(Fault.Crashed(owner.fqn, ri.fqn, Thrown.of(e)))
           case e: ReactorError => throw e
           case e: Exception    =>
             throw ReactorError(s"reaction ${ri.fqn} failed at ${current.relativeTo(startTime)}: $e")
@@ -1996,7 +1996,7 @@ object Engine:
                 a.copy(failed =
                   a.failed.updated(
                     rid,
-                    Buffer.failed(Fault.Crashed(owner.fqn, ri.fqn, ReactorError(why).toString))
+                    Buffer.failed(Fault.Crashed(owner.fqn, ri.fqn, Thrown.of(ReactorError(why))))
                   )
                 )
               else throw ReactorError(why)

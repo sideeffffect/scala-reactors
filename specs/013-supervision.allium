@@ -14,15 +14,22 @@
 -- Why this extension keeps determinism: a fault is detected at a tag g (a reaction runs at g, a
 -- watchdog expires at its logical expiration, a message is late for a known tag); it is delivered
 -- as a logical event one microstep after g; every directive applies at tags computed from g and
--- from logical durations only (restart delay, intensity window). Faults are plain data (names
--- and the error text, no physical times). A failed reaction commits no effect, so the result does
+-- from logical durations only (restart delay, intensity window). Faults are plain data (names,
+-- the error text and the exception's type names, no physical times, no Throwable). A failed reaction commits no effect, so the result does
 -- not depend on where in its body the exception happened. Hence for a given program and given
 -- inputs the trace is one, for any worker count and both runtimes. Only WHETHER a physical fault
 -- (deadline miss, tardy message, real-time watchdog expiry) happens depends on physical time, as
 -- in LF; its tag does not.
 --
--- Implementation: modules/core/src/reactors/Supervision.scala (Fault, Directive, RestartScope,
--- Strategy); Model.scala (Supervisor, Reaction.deadlineFault, Child enclave maxwait);
+-- Typed faults (owner decision E6, wiki/project/functional-capability-layer.md): a body declares
+-- the checked exceptions it may throw (`.throws[X]`, Scala's saferExceptions); an undeclared one
+-- does not compile. A crash carries the exception's class name and superclass names, and a
+-- strategy can choose a directive by them (`onCrash[X](d)`). Pekko typed decides per exception
+-- type too (`Behaviors.supervise(b).onFailure[E](strategy)`, nested: the innermost match decides);
+-- DEVIATION: here the rule of the nearest type wins, whatever the order of the rules.
+--
+-- Implementation: modules/core/src/reactors/Supervision.scala (Thrown, Fault, Directive,
+-- RestartScope, Strategy.decide/onCrash); Throwing.scala (`.throws[X]`); Model.scala (Supervisor, Reaction.deadlineFault, Child enclave maxwait);
 -- Engine.scala (raise, raiseTo, tardy, affected, deliver, plan, stopTree, startTree).
 
 ------------------------------------------------------------
@@ -54,6 +61,8 @@ external entity Body {
     owner: Reactor
     -- `deadlineFault(d)` / LF `@deadline_fault`: a deadline miss is a fault, no handler runs.
     has_deadline_fault: Boolean
+    -- The checked exceptions of `.throws[X]` (class names).
+    declared_exceptions: Set<String>
 }
 
 -- A watchdog (see 014-watchdogs).
@@ -89,8 +98,17 @@ entity Supervisor {
     max_restarts: Integer
     within: Duration
     watched: Set<Watchdog>
+    crash_rules: CrashRule with supervisor = this
     restarts: RestartRecord with supervisor = this
     faults: Fault with supervisor = this
+}
+
+-- `onCrash[X](d)` of a strategy: a crash whose exception is an `X` or a subclass of it gets
+-- directive `d`. One rule per class name (a later `onCrash` for the same class replaces it).
+entity CrashRule {
+    supervisor: Supervisor
+    class_name: String
+    directive: resume | restart | stop | escalate | switch
 }
 
 -- A restart that counts towards the intensity of its supervisor (logical time).
@@ -107,11 +125,15 @@ entity Fault {
     child: Reactor
     reactor: Reactor
     kind: crashed | deadline_missed | watchdog_expired | tardy | too_many_restarts | escalated
+    -- For a crash: the class name of the exception and the names of its superclasses, nearest
+    -- first, up to java.lang.Throwable (`Thrown.types`). Empty for the other kinds.
+    exception_types: List<String>
     detected_time: Duration
     detected_microstep: Integer
     delivered_time: Duration
     delivered_microstep: Integer
-    -- The rule of the strategy for `kind`, else its default directive.
+    -- For a crash, the crash rule of the nearest exception type (CrashRuleDecides); else the rule
+    -- of the strategy for `kind`; else its default directive.
     directive: resume | restart | stop | escalate | switch
     switch_to: ModeTransition?
 }
@@ -145,6 +167,15 @@ rule BodyCrashes {
     when: BodyThrows(run)
     ensures: run.committed = false
     ensures: FaultRaised(run.body.owner, crashed, run.time, run.microstep)
+}
+
+-- A body may throw a checked exception only if its reaction declares it with `.throws[X]`
+-- (saferExceptions: the body gets a `CanThrow[X]`). An undeclared checked exception does not
+-- compile. Unchecked exceptions (RuntimeException, Error) need no declaration.
+rule BodyThrowsCheckedException {
+    when: BodyThrowsChecked(run, exception_type)
+    requires: exception_type in run.body.declared_exceptions
+    ensures: BodyThrows(run)
 }
 
 -- A reaction with `@deadline_fault` starts later than its deadline: its body does not run and
@@ -204,6 +235,17 @@ rule UnsupervisedFaultFailsRun {
 ------------------------------------------------------------
 -- Rules: directives
 ------------------------------------------------------------
+
+-- A crash rule decides a crash: of the rules whose class is a type of the exception, the one of
+-- the nearest type (the class, then its superclasses in order) wins, whatever the order of the
+-- rules. It comes before the rule for the kind `crashed` and before the default.
+rule CrashRuleDecides {
+    when: fault: Fault.created
+    requires: fault.kind = crashed
+    let matching = fault.supervisor.crash_rules where class_name in fault.exception_types
+    requires: matching.count > 0
+    ensures: fault.directive = nearest_rule(matching, fault.exception_types).directive
+}
 
 -- Resume: the child keeps running with its state; only the failed run's effects are lost.
 rule ResumeChild {

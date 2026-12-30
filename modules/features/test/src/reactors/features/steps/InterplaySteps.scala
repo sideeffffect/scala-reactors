@@ -149,8 +149,9 @@ trait InterplaySteps extends FederationSteps:
     """fault {int} in the log {string} is a crash of {string} in {string} with an error containing {string}"""
   ) { (k: Int, port: String, r: String, reaction: String, text: String) =>
     ir.valuesOf(port)(k - 1)._2 match
-      case Vector(Fault.Crashed(`r`, `reaction`, err)) => Steps.check(err.contains(text), err)
-      case other                                       => throw AssertionError(s"fault $k: $other")
+      case Vector(Fault.Crashed(`r`, `reaction`, err)) =>
+        Steps.check(err.text.contains(text), err.text)
+      case other => throw AssertionError(s"fault $k: $other")
   }
 
   Then("""the shutdown reactions run at {string}""") { (exp: String) =>

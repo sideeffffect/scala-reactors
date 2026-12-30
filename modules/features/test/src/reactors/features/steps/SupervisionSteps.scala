@@ -12,6 +12,12 @@ object SupervisionSteps:
   private val DefaultR = """default (resume|restart|stop|escalate)""".r
   private val AfterR = """restart after (\d+ \w+)""".r
   private val IntensityR = """at most (\d+) restarts? within (\d+ \w+)""".r
+  private val OnCrashR = """on crash ([\w.$]+) (resume|restart|stop|escalate)""".r
+  private val OnKindR =
+    """on (crashed|deadline missed|watchdog expired|tardy|escalated) (resume|restart|stop|escalate)""".r
+
+  private def kind(k: String): FaultKind =
+    FaultKind.valueOf(k.split(" ").map(_.capitalize).mkString)
 
   /** `"one-for-one, default resume, restart after 15 ms, at most 2 restarts within 100 ms"`. */
   def strategy(s: String): Strategy =
@@ -23,6 +29,8 @@ object SupervisionSteps:
         case DefaultR(d)           => st.otherwise(directive(d))
         case AfterR(d)             => st.restartAfter(Steps.duration(d))
         case IntensityR(n, d)      => st.intensity(n.toInt, Steps.duration(d))
+        case OnCrashR(c, d)        => st.onCrashOf(c, directive(d))
+        case OnKindR(k, d)         => st.on(kind(k), directive(d))
         case other                 => sys.error(s"unknown strategy part: $other")
     }
 
@@ -48,7 +56,7 @@ object SupervisionSteps:
     }
 
   def crash(r: String): Fault =
-    Fault.Crashed(r, s"$r.reaction_1", "java.lang.IllegalStateException: boom")
+    Fault.Crashed(r, s"$r.reaction_1", Thrown.of(IllegalStateException("boom")))
 
   def errorText(t: Throwable): String =
     Iterator.iterate(t)(_.getCause).takeWhile(_ != null).map(_.toString).mkString(" / ")
@@ -181,6 +189,16 @@ trait SupervisionSteps extends VirtualClockSteps:
       Steps.equal(faultsOf(s"$team.log"), Vector(tag(t) -> Vector(crash(s"$team.$w"))), "faults")
   }
 
+  Then(
+    """the team supervisor receives only a crash of worker {string} at {string}, with the exception types {string}"""
+  ) { (w: String, t: String, types: String) =>
+    faultsOf(s"$team.log") match
+      case Vector((at, Vector(Fault.Crashed(r, _, e)))) =>
+        Steps.equal(at -> r, tag(t) -> s"$team.$w", "tag and reactor of the crash")
+        Steps.equal(e.types, types.split(",").toVector.map(_.trim), "exception types")
+      case other => throw AssertionError(s"faults: $other")
+  }
+
   Then("""the failed reaction of worker {string} at {duration} recorded only the fault""") {
     (w: String, d: Duration) =>
       val r = s"$team.$w"
@@ -267,7 +285,7 @@ trait SupervisionSteps extends VirtualClockSteps:
 
   Then("""the supervisor receives only a crash of the watchdog handler at {string}""") {
     (t: String) =>
-      val f = Fault.Crashed("main.h", "main.h.wd", "java.lang.IllegalStateException: handler")
+      val f = Fault.Crashed("main.h", "main.h.wd", Thrown.of(IllegalStateException("handler")))
       Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "faults")
   }
 
@@ -408,7 +426,7 @@ trait SupervisionSteps extends VirtualClockSteps:
   Then("""the pool supervisor receives only a crash of the pool's second reaction at {string}""") {
     (t: String) =>
       val f =
-        Fault.Crashed("main.pool", "main.pool.reaction_2", "java.lang.IllegalStateException: pool")
+        Fault.Crashed("main.pool", "main.pool.reaction_2", Thrown.of(IllegalStateException("pool")))
       Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "pool faults")
   }
 

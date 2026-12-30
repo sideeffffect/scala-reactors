@@ -356,6 +356,23 @@ Step 3a, footprint parallelism (E4), 2026-12-30:
   reactions with separate accesses is not observable, port effects still commit in priority
   order, and the causality-loop check keeps the priority edges, so the outputs equal LF's.
 
+Step 7, E6 (typed faults), 2026-12-30 (branch `pr8-features`):
+
+- **Done: supervisors decide by exception type.** `Fault.Crashed.error` is `Thrown(text, types)`:
+  plain data, the class name and superclass names (nearest first), computed in the kernel where
+  it catches the exception (`Thrown.of`). `Strategy.onCrash[X](d)` (a `ClassTag` gives the JVM
+  name) and `onCrashOf(name, d)` add crash rules. Precedence: the crash rule of the nearest type,
+  whatever the rule order; then the `FaultKind` rule; then the default. Crash rules do not decide
+  other kinds (an `Escalated` crash). `Thrown` prints as its text, so traces and goldens did not
+  change.
+- **Feature 013** has the rules `BodyThrowsCheckedException` (an undeclared checked exception does
+  not compile: "The capability to throw exception Overheated is missing") and `CrashRuleDecides`,
+  7 scenarios on both families.
+- **Findings** (register S7-1, S7-2): a `.throws` file is experimental and so is every referrer
+  (`@experimental` on `TypedFaultSteps`, `AllSteps`, the Typelevel `Glue`); safe code cannot make
+  `java.io` exceptions, so reactors declare their own checked exceptions.
+- **No LF form for crash rules**: the exporter reports them instead of dropping them.
+
 ## See Also
 
 - [Functional DSL and Model](functional-dsl-proposal.md): the base design (D1–D9)
