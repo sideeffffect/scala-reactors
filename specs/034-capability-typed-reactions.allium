@@ -1,0 +1,131 @@
+-- allium: 3
+-- Capability-typed reactions (the safe DSL): the compiler checks what a reaction body may use.
+-- Ports, actions, timers, watchdogs and mode transitions are capabilities; the builder
+-- `Reaction[S].on(..).uses(..).effects(..)` makes the declared elements the capture set of the
+-- body; `Effects^{effects}` is its result type. Reactor code is compiled in safe mode.
+--
+-- NO UPSTREAM LF EQUIVALENT for the mechanism. LF checks the same rule (a body uses only its
+-- declared triggers, sources and effects) in its code generators: lfc generates a C struct that
+-- has only the declared ports, so an undeclared port does not compile in the target code
+-- (reactor-c `self->`, reactor-cpp, reactor-rs typed contexts). This feature does it with Scala 3
+-- capture checking (owner decision E2, wiki/project/functional-capability-layer.md) and safe
+-- mode (E3). Pure bodies are the functional DSL (D5, wiki/project/functional-dsl-proposal.md).
+--
+-- Static holes (E2; documented in docs/features/034-capability-typed-reactions.md): the compiler
+-- tracks only paths. A write through a member of a pure view (`c.reactor.p`, `b(i).p`), through
+-- the result of a method or field (`test(0).in`, register S6-2), and the reactions built from
+-- data (the LF Elaborator, mutations' `Mutation.effects`) are not tracked. For them the run-time
+-- check of the engine stays (UndeclaredWriteFailsAtRunTime). What the compiler checks is not
+-- checked again (owner rule).
+--
+-- Kernel (E5): the scheduler kernel is capture- and separation-checked (`caps.Mutable`,
+-- `update def`). That is a property of the implementation's types, not observable by a
+-- program, so it has no rule here (wiki/scala/engine-separation-checking.md).
+--
+-- One reactor object at two places (E7): `consume` cannot reject it at compile time (a Reactor
+-- is a SharedCapability; register S3-2), so the elaboration check stays (ReactorAtOnePlace).
+--
+-- Implementation: modules/core/src/reactors/Builder.scala (ReactionBuilder), Throwing.scala,
+-- Model.scala (Effects, elements as caps.SharedCapability, Untracked), Engine.scala (run-time
+-- effect check in commit), Instance.scala (`tree`: used at more than one place).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A program (see 008-startup-shutdown-stop).
+external entity Program {
+    failed: Boolean
+    elaborated: Boolean
+}
+
+-- A source file with reactor code.
+external entity SourceFile {
+    compiles: Boolean
+    -- `import language.experimental.safe`: reactor code (E3). Entry points and drivers
+    -- (`@main`, threads, printing) stay in files without it.
+    safe_mode: Boolean
+}
+
+-- A reactor class; its elements are capabilities (`caps.SharedCapability`).
+external entity Reactor {
+    file: SourceFile
+}
+
+-- A port, action, timer, watchdog or mode transition of a reactor.
+external entity Element {
+    owner: Reactor
+}
+
+-- A reaction made with the builder.
+external entity Reaction {
+    owner: Reactor
+    -- `.on(..)` and `.uses(..)`: what the body may read.
+    readable: Set<Element>
+    -- `.effects(..)`: what the body may write, schedule, start, stop or switch to.
+    effects: Set<Element>
+}
+
+-- Something a body refers to: an element, a local or field `var`, or the reactor itself (a call
+-- of one of its methods captures `this`).
+external entity Capture {
+    reaction: Reaction
+    kind: element | variable | reactor
+    element: Element?
+}
+
+-- An operation that a body calls. Unsafe: `println`, `asInstanceOf`, Java classes that are not
+-- compiled in safe mode or tagged `@assumeSafe` (`java.io`, threads, clocks).
+external entity Operation {
+    reaction: Reaction
+    safe: Boolean
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- The capture set of a body is its declarations: it may refer to a declared element; a
+-- captured `var` or a call of a reactor method (which captures `this`) does not compile, and nor
+-- does an undeclared element, also when a helper gets it as an argument. Helpers live in the
+-- companion object and take elements as capability parameters.
+rule BodyCapturesOnlyDeclaredElements {
+    when: BodyRefersTo(capture)
+    requires: capture.kind = element
+    requires: capture.element in capture.reaction.readable
+        or capture.element in capture.reaction.effects
+    ensures: capture.reaction.owner.file.compiles = true
+}
+
+-- The result of a body is `(S, Effects^{E})`: `p := v` has the capture set `{p}`, and `a ++ b`
+-- the union of both. The union must be within the declared effects, else the body does not
+-- compile. All declared effects of one result commit at the tag.
+rule EffectsWithinDeclaredEffects {
+    when: BodyReturnsEffects(reaction, written)
+    requires: written.all(e => e in reaction.effects)
+    ensures: EffectsCommitted(reaction, written)
+}
+
+-- Reactor code is in safe mode: an unsafe operation in a body does not compile. Safe
+-- operations compile; so does any operation in a file without safe mode (drivers, entry points).
+rule ReactorCodeIsSafe {
+    when: BodyCalls(operation)
+    requires: operation.safe or not operation.reaction.owner.file.safe_mode
+    ensures: operation.reaction.owner.file.compiles = true
+}
+
+-- A static hole: a write through a path that the compiler does not track compiles. The engine
+-- then checks it at run time: a write of a port that is not among the effects fails the run.
+rule UndeclaredWriteFailsAtRunTime {
+    when: ReactionWritesAtRunTime(reaction, port, program)
+    requires: port in reaction.effects
+    ensures: PortWritten(reaction, port)
+}
+
+-- E7: one reactor object at two places of the program (two children, or a child and a bank
+-- member) is an elaboration error, as `consume` cannot reject it statically.
+rule ReactorAtOnePlace {
+    when: ProgramElaborates(program, reused)
+    requires: reused.count = 0
+    ensures: program.elaborated = true
+}

@@ -2,26 +2,12 @@ package reactors
 
 /** E7: one reactor at two places. `consume` on `Child`/`Bank`/`Federate` cannot reject it at
   * compile time (a `Reactor` is a `SharedCapability`, which separation checking does not track), so
-  * the elaboration check stays. The compile tests pin the compiler's behaviour: if one starts to
-  * fail, static rejection became possible.
+  * the elaboration check stays (feature 034, rule ReactorAtOnePlace). The compile tests pin the
+  * compiler's behaviour: if one starts to fail, static rejection became possible.
   */
 class ChildConsumeSuite extends munit.FunSuite:
 
   private val sep = Seq("-language:experimental.separationChecking", "-experimental")
-
-  private final class W extends Stateless:
-    val out: Output[Int] = Output[Int]
-    override def outputs = Vector(out)
-
-  private final class Twice extends Stateless:
-    val wR: W = W()
-    val a: Child.One[W] = Child(wR)
-    val b: Child.One[W] = Child(wR)
-    override def children = Vector(a, b)
-
-  test("run time: a reactor in two children is an assembly error"):
-    val e = intercept[AssemblyError](Assembly.of(Twice()))
-    assert(e.errors.exists(_.contains("is used at more than one place")), clue(e.errors))
 
   private val consumeOnReactor = Compile.checked(
     """object Take:

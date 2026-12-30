@@ -1,0 +1,113 @@
+-- allium: 3
+-- Footprint parallelism: a reaction may declare the part of its reactor's state that it uses
+-- (`.state[F]`); reactions of one reactor with separate footprints and separate port, action,
+-- watchdog and mode accesses may run at the same level, in parallel. The result equals the
+-- serial (LF) order.
+--
+-- DEVIATION FROM UPSTREAM LF (owner decision E4, wiki/project/functional-capability-layer.md;
+-- wiki/scheduling/level-parallel-footprints.md). LF puts all reactions of one reactor in a total
+-- order by priority (Lohstroh et al.; reactor-c `lf_reaction_t.index`, lfc's priority edges), so
+-- they never share a level. Here the priority edge between two reactions with separate declared
+-- accesses is left out for the levels. Argument: the order of the two is not observable (no
+-- write of one meets a read or write of the other; System Capybara, theorem 5.7, raw/scala/
+-- 2026-12-19-arxiv-2607-09383-system-capybara.md); port writes, schedules and mode requests
+-- still commit in priority order; the causality-loop check keeps the priority edges (as lfc).
+-- Programs without `.state[F]` keep LF's order.
+--
+-- The compiler checks the reads (the body sees the state as `F`) and `S <: F`. It does not check
+-- every write: an updater `def withX(v): S` returns the whole state, so a chained
+-- `f.withA(1).withB(2)` compiles. The engine checks it (StrayWriteFails).
+--
+-- Implementation: modules/core/src/reactors/Builder.scala (`.state[F]`, Footprint.of),
+-- Access.scala (Access.of, mayReorder), Assembly.scala (contribution: relaxed edges,
+-- proveLevelsSeparate), Engine.scala (Scheduler.runOne: Rec.merge, Rec.stray), Model.scala (Rec).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A fast-mode run of a program (see 008-startup-shutdown-stop) with a worker count, with or
+-- without the footprints of its reactions.
+external entity Run {
+    -- The program without its `.state[F]` declarations: runs with and without footprints share it.
+    program_text: String
+    workers: Integer
+    with_footprints: Boolean
+    -- Port values per tag (the order of the reactions inside a level is free).
+    outputs: String
+}
+
+-- A reactor with a record state `S` (Rec).
+external entity Reactor {
+    state_fields: Set<String>
+}
+
+-- A reaction of a reactor (002-reactions).
+external entity Reaction {
+    owner: Reactor
+    -- `.state[F]` was declared.
+    has_footprint: Boolean
+    -- `S <: F` holds (checked by the compiler).
+    footprint_is_supertype: Boolean
+    -- `val x` of F: fields the body may read.
+    footprint_reads: Set<String>
+    -- `def withX` of F: fields the body may write.
+    footprint_writes: Set<String>
+    -- A mutation, a deadline, a tardy handler or `.throws`: these keep the priority order.
+    keeps_order: Boolean
+    level: Integer
+    priority: Integer
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- `.state[F]` needs `S <: F` ("Cannot prove" otherwise). The body then sees the state as `F`:
+-- it reads only the fields of `F` (a read of another field does not compile).
+rule FootprintIsChecked {
+    when: BodyReadsField(reaction, field)
+    requires: reaction.footprint_is_supertype
+    requires: field in reaction.footprint_reads
+    ensures: FieldRead(reaction, field)
+}
+
+-- Two reactions of one reactor share a level when both declare a footprint, neither keeps the
+-- order (mutation, deadline, tardy handler, `.throws`), and their accesses are separate: no
+-- field, port, action, watchdog or mode that one writes is read or written by the other.
+rule SeparateFootprintsShareLevel {
+    when: ReactionsAssembled(a, b)
+    requires: a.owner = b.owner
+    requires: a.has_footprint and b.has_footprint
+    requires: not a.keeps_order and not b.keeps_order
+    requires: separate(a, b)
+    ensures: a.level = b.level
+}
+
+-- The priority edges stay for the causality-loop check: a loop through two reactions of one
+-- reactor is rejected even if their footprints are separate (as lfc).
+rule LoopCheckKeepsPriority {
+    when: ProgramAssembled(cycle)
+    requires: cycle.count = 0
+    ensures: Assembled()
+}
+
+-- A footprint reaction whose result changes a field outside its footprint's writes (a chained
+-- updater) fails the run: the write is not lost silently.
+rule StrayWriteFails {
+    when: FootprintReactionCommits(reaction, changed, run)
+    requires: changed.all(f => f in reaction.footprint_writes)
+    ensures: StateMerged(reaction, changed)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Runs of one program give one output, with or without footprints, for any worker count: the
+-- footprint-parallel run equals the serial LF order.
+invariant ParallelEqualsSerial {
+    for a in Runs:
+        for b in Runs:
+            a.program_text = b.program_text implies a.outputs = b.outputs
+}

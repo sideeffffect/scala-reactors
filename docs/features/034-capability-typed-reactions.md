@@ -1,0 +1,137 @@
+# Capability-Typed Reactions
+
+The compiler checks what a reaction body may use. Ports, actions, timers, watchdogs and mode
+transitions are **capabilities**. The builder `Reaction[S].on(..).uses(..).effects(..)` makes the
+declared elements the **capture set** of the body, so a body that uses anything else does not
+compile. Reactor code is compiled in **safe mode**, which rejects unsafe operations. Where the
+compiler cannot see a path, the engine checks the write at run time.
+
+| Artefact | Path |
+|---|---|
+| Spec | [`specs/034-capability-typed-reactions.allium`](../../specs/034-capability-typed-reactions.allium) |
+| Scenarios | [`features/034-capability-typed-reactions/`](../../features/034-capability-typed-reactions/) |
+| Code | `modules/core/src/reactors/Builder.scala` (`ReactionBuilder`); `Model.scala` (`Effects`, elements as `caps.SharedCapability`, `Untracked`); `Engine.scala` (run-time effect check in `Ctx`); `Instance.scala` (`tree`: "used at more than one place") |
+| Wiki | [Functional DSL with a Capability Layer](../../wiki/project/functional-capability-layer.md) (owner decisions E2, E3, E5, E7; section "Cleanup and E2 status"), [Safe Mode and Capture Checking](../../wiki/scala/safe-mode-and-capture-checking.md), [Compiler issues](../../wiki/scala/capture-checking-compiler-issues.md) |
+| Steps | `modules/features/test/src/reactors/features/steps/CapabilitySteps.scala`, `CapabilityReactors.scala` |
+
+## A reaction and its capture set
+
+```scala
+import language.experimental.captureChecking
+import language.experimental.safe          // reactor code (E3)
+import reactors.*
+
+object Helpers:
+  // A helper takes the element as a capability parameter: the caller is charged for it.
+  def send(out: Output[Int]^, v: Int): Effects^{out} = out := v
+
+final class X extends Stateless:
+  val in: Input[Int] = Input[Int]          // public element fields need an explicit type
+  val out: Output[Int] = Output[Int]
+  val log: Output[Int] = Output[Int]
+  override def inputs = Vector(in)
+  override def outputs = Vector(out, log)
+  override def reactions = Vector(
+    Reaction[S].on(in).effects(out, log) { (s, v) =>
+      (s, Helpers.send(out, v.get(in)) ++ (log := 1))   // Effects^{out, log}
+    }
+  )
+```
+
+Each step of the builder returns a new builder whose capture-set type parameter grows by exactly
+its arguments. The body has the type `(S, View) ->{in, out, log} (S, Effects^{out, log})`.
+
+```mermaid
+flowchart LR
+  b0["Reaction[S]"] -->|".on(in)"| b1["C = {in}"]
+  b1 -->|".effects(out, log)"| b2["C = {in, out, log}<br/>E = {out, log}"]
+  b2 -->|"body"| t["(S, View) ->{C} (S, Effects^{E})"]
+  t --> ok{"body uses only C,<br/>result within E?"}
+  ok -- yes --> c["compiles"]
+  ok -- no --> e["compile error:<br/>is not included in the allowed capture set"]
+```
+
+## What does not compile
+
+| Body | Error (fragment) | Why |
+|---|---|---|
+| captures a local `var` | `->{n}` | a mutable variable is not a declaration |
+| calls a method of its reactor | `->{X.this.out, X.this}` | the call captures `this` (register S6-7); helpers go to the companion |
+| gives an undeclared port to a helper | `Effects^{X.this.out}` | the helper's result is charged to the caller |
+| joins an undeclared effect with `++` | `X.this.out2` | `a ++ b` has the union of both capture sets |
+| calls `println` in safe mode | `method println` | not safe code (`@rejectSafe`) |
+| calls `asInstanceOf` in safe mode | `Cannot use asInstanceOf in safe mode` | an unchecked cast |
+
+Feature 002 has the undeclared read and write, 010 the undeclared mode transition, 012 the
+undeclared connection in a mutation, 013 the undeclared checked exception, 014 the undeclared
+watchdog start and stop, 035 the footprint.
+
+Safe mode is for reactor code: generated LF code, `library`, literature examples, feature and test
+reactors. Entry points and drivers (`@main`, threads, printing, costs) live in files without
+safe mode (E3); there `println` compiles.
+
+## Static holes and the run-time check
+
+The compiler tracks **paths** only. A few ways to reach an element are not paths, and the
+reactions built from data have no typed body. For them the engine's run-time check stays (E2):
+a write of a port that is not among the reaction's effects fails the run. The full list, with
+its reasons and the tests, is in the design article, section "Cleanup and E2 status"
+([Functional DSL with a Capability Layer](../../wiki/project/functional-capability-layer.md)):
+
+- a member of a pure view: `c.reactor.p`, a bank member `b(i).p` (register S5-3);
+- the result of a method or a field: `test(0).in` (S6-2);
+- reactions built from data by the LF `Elaborator` (`Reaction.of`, S7-3);
+- a mutation's `.connects(out)` of an own output (S7-2);
+- a footprint write through a chained `withX` (S7-1; feature 035).
+
+```mermaid
+sequenceDiagram
+  participant P as parent reaction
+  participant K as engine (Ctx)
+  participant C as child c
+  Note over P: body: c.reactor.in := 5<br/>(not a path: compiles)
+  P->>K: write c.in
+  alt c.in among the effects
+    K->>C: c.in present at the tag
+  else not declared
+    K-->>P: ReactorError: writes main.c.in, which is not among its effects
+  end
+```
+
+## One reactor object at one place
+
+A reactor object may be a child at one place only. `consume` on `Child`, `Bank` and `Federate`
+cannot reject a second use at compile time: a `Reactor` is a `SharedCapability`, and separation
+checking tracks only exclusive capabilities (register S3-2, owner decision E7). So elaboration
+rejects it: "reactor ... is used at more than one place".
+
+## The kernel
+
+The scheduler kernel is capture- and separation-checked (`caps.Mutable`, `update def`, owner
+decision E5; [Engine Separation Checking](../../wiki/scala/engine-separation-checking.md)). This
+is a property of the implementation's types. A program cannot observe it, so it has no rule.
+
+## Rules
+
+- **BodyCapturesOnlyDeclaredElements**: a body may refer to its declared elements; a captured
+  `var`, a call of a reactor method and an undeclared element (also through a helper) do not
+  compile.
+- **EffectsWithinDeclaredEffects**: the result's capture set (`p := v`, `a ++ b`) must be within
+  the declared effects; all of them commit at the tag.
+- **ReactorCodeIsSafe**: an unsafe operation in safe mode does not compile; outside safe mode it
+  does.
+- **UndeclaredWriteFailsAtRunTime**: a write through an untracked path compiles; the engine
+  rejects it at run time when the port is not an effect.
+- **ReactorAtOnePlace**: one reactor object at two places is an elaboration error.
+
+## Deviations from upstream
+
+- **The mechanism differs, the rule is LF's.** LF checks that a body uses only its declared
+  triggers, sources and effects in the target code: lfc generates a struct with only the
+  declared ports (reactor-c `self->`, typed contexts in reactor-cpp and reactor-rs), so an
+  undeclared port does not compile in C, C++ or Rust. Here Scala 3 capture checking checks the
+  same rule on a pure function. Safe mode has no LF counterpart (LF bodies are target code).
+- **Some writes are checked at run time**, as listed above; LF has no such holes in its
+  generated code, but LF also has no data-built reactions.
+- **One reactor object at two places** cannot happen in LF (an instantiation creates the
+  instance). In this DSL a reactor is a value, so elaboration checks it.

@@ -213,7 +213,7 @@ Step 2d (tests of the builder), 2026-12-30:
   (`Footprint(Set("hits"), Set("hits"))` for `.state[HitsOnly[S]]`), deadline handler, hint and
   fault, tardy handler, `uses`, watchdog handler, body text, elaboration. The migrated test reactors
   run on both runtimes in the feature suites.
-- Compile-fail snippets (`Compile.scala`: the Scala 3 compiler on the test classpath,
+- Compile-fail snippets (moved to the scenarios of features 013, 034 and 035 in step 7; `Compile.scala`: the Scala 3 compiler on the test classpath,
   `COMPILE_CLASSPATH` in `build.mill`), each with its expected message: undeclared port
   (`Effects^{X.this.out}`), undeclared effect through `++`, captured `var` (`->{n}`), reactor
   method call (`->{..., X.this}`), `println` and `asInstanceOf` in safe mode, `.state[F]` with
@@ -283,9 +283,9 @@ does not track a `Reactor` (a `SharedCapability`): two `Child(w)` compile. A rea
 exclusive (classifier rule; F3 for consuming fields), and `consume` would also forbid the step 6
 pattern `xR.p` after `Child(xR)`. So `Child`, `Bank` and `Federate` take no `consume`;
 `Instance.tree` keeps "reactor ... is used at more than one place" (comment cites #26665, #26584,
-#27533). `modules/core/test/src/reactors/ChildConsumeSuite.scala` tests the run-time error and
-pins the compiler behaviour (consume no-op on reactors; control: consume rejects an exclusive
-value with the same options).
+#27533). `modules/core/test/src/reactors/ChildConsumeSuite.scala` pins the compiler behaviour
+(consume no-op on reactors; control: consume rejects an exclusive value with the same options).
+The run-time error moved to feature 034, rule `ReactorAtOnePlace`.
 
 Step 6 (hand-written reactors), 2026-12-30 (branch `pr8-handwritten`, agent H):
 
@@ -400,6 +400,25 @@ Step 7, E6 (typed faults), 2026-12-30 (branch `pr8-features`):
   (`@experimental` on `TypedFaultSteps`, `AllSteps`, the Typelevel `Glue`); safe code cannot make
   `java.io` exceptions, so reactors declare their own checked exceptions.
 - **No LF form for crash rules**: the exporter reports them instead of dropping them.
+
+Step 7, features 034 and 035, 2026-12-30 (branch `pr8-features`):
+
+- **034 capability-typed reactions** (rules `BodyCapturesOnlyDeclaredElements`,
+  `EffectsWithinDeclaredEffects`, `ReactorCodeIsSafe`, `UndeclaredWriteFailsAtRunTime`,
+  `ReactorAtOnePlace`; 13 scenario runs per family): captured `var`, reactor method, undeclared
+  port through a companion helper, `++` with an undeclared effect, `println` and `asInstanceOf`
+  in safe mode do not compile; `println` outside safe mode does; a write through `c.reactor.in`
+  compiles and the engine rejects it when undeclared (E2 holes, linked to "Cleanup and E2
+  status" above); one reactor object as two children is an elaboration error (E7).
+- **035 footprint parallelism** (rules `FootprintIsChecked`, `SeparateFootprintsShareLevel`,
+  `LoopCheckKeepsPriority`, `StrayWriteFails`, invariant `ParallelEqualsSerial`; 11 scenarios
+  per family): levels for separate, missing, overlapping footprints, a deadline and two connected
+  reactors; the stray write; the random property on both families.
+- **Kernel rules**: E5 (separation checking) is not observable by a program, so it has no rule
+  (stated in the 034 spec and document); E7 is `ReactorAtOnePlace`. Nothing went to
+  `specs/plan/out-of-scope.json` (it holds categories only).
+- **Ported and deleted**: `FootprintParallelSuite` (all cases in 035), the compile-fail cases of
+  `BuilderSuite` (in 002, 013, 034, 035) and the run-time case of `ChildConsumeSuite` (034).
 
 ## See Also
 

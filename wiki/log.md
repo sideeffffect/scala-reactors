@@ -1588,3 +1588,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] learn | E6 typed faults
 - `Fault.Crashed.error: Thrown(text, types)`, `Strategy.onCrash[X]`/`onCrashOf`, nearest type wins before the kind rule. Feature 013: rules `BodyThrowsCheckedException`, `CrashRuleDecides`, 7 scenarios. Updated: [design article](project/functional-capability-layer.md) step 7 E6, [Deterministic Supervision](project/deterministic-supervision.md), [register](scala/capture-checking-compiler-issues.md).
+
+## [2026-12-30] learn | Features 034 and 035 (step 7)
+- New features 1:1:1: 034 capability-typed reactions (rules BodyCapturesOnlyDeclaredElements, EffectsWithinDeclaredEffects, ReactorCodeIsSafe, UndeclaredWriteFailsAtRunTime, ReactorAtOnePlace) and 035 footprint parallelism (FootprintIsChecked, SeparateFootprintsShareLevel, LoopCheckKeepsPriority, StrayWriteFails, invariant ParallelEqualsSerial); both families. Ported and deleted `FootprintParallelSuite`, the compile-fail cases of `BuilderSuite` and the run-time case of `ChildConsumeSuite`. Updated: [design article](project/functional-capability-layer.md) step 7, [Allium features](project/allium-features.md) (034/035 rows replaced the `reactors.cap` ones), [footprints](scheduling/level-parallel-footprints.md) evidence, [register](scala/capture-checking-compiler-issues.md) S7-1 test.
+
+## [2026-12-30] lint | Step 7 features
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: register ids clashed with the cleanup branch (both used S7); E6 rows renumbered S8-1, S8-2 in the merge. Stale feature-list rows 034/035 (`reactors.cap`) replaced. No orphan: 034/035 docs link the wiki; wiki links the features.

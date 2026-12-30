@@ -11,6 +11,7 @@ import reactors.features.steps.*
 trait AllSteps
     extends World
     with BankSteps
+    with CapabilitySteps
     with CentralizedSteps
     with CliSteps
     with ConformanceSteps
@@ -20,6 +21,7 @@ trait AllSteps
     with EnclaveSteps
     with ExampleSteps
     with FederationSteps
+    with FootprintSteps
     with ImportSteps
     with InheritanceSteps
     with FedPortSteps

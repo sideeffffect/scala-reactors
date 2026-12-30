@@ -70,12 +70,16 @@ inheritance). Two fixes:
 A static check would need `withX` to return `F` (a recursive refinement, which Scala types cannot
 name inline) or a macro that walks the body for `withX` selections. Not done (open).
 
-Evidence: `modules/core/test/src/reactors/FootprintParallelSuite.scala` (programs in
-`FootprintPrograms.scala`): `Quad` on one level, `Shared` (one field) on two levels with the LF
+Evidence: feature 035 (`features/035-footprint-parallelism/`, both runtime families; it replaced
+`FootprintParallelSuite` on 2026-12-30; programs in `modules/core/test/src/reactors/FootprintPrograms.scala`
+and `FootprintReactors.scala` of the feature steps): `Quad` on one level, without footprints on
+four levels, with a deadline on the first reaction on two, `Shared` (one field) on two levels with the LF
 values, `Quad` with 4 workers = 1 worker, a causality loop through a relaxed edge is rejected,
 a write outside the footprint (`Stray`) is a `ReactorError`, and a property test: 60 random reactors from a menu of footprints (separate, overlapping,
 none) give the same outputs with footprints on 4 workers, with footprints on 1 worker and
-without footprints (LF order) on 1 worker. Without the merge (whole-state replace), the `Quad`
+without footprints (LF order) on 1 worker. The feature also has the compile errors of
+`.state[F]` ("Cannot prove", "value b is not a member of") and the levels of two connected
+reactors. Without the merge (whole-state replace), the `Quad`
 and property tests fail; without the full-graph loop check, the loop test fails.
 
 ### Deviation from LF
