@@ -1,0 +1,264 @@
+-- allium: 3
+-- Centralized coordination: the RTI fixes the start time, runs stop consensus, forwards every link
+-- frame and grants tag advances (TAG, PTAG) from the federates' NET and LTC.
+-- Sources: LF handbook "Distributed Execution" (raw/distributed/lf-handbook-distributed-execution.md);
+-- Bateni et al. 2022 (Xronos, section IV-B: LTC, NET, TAG, EIMT); reactor-c `rti_common.c`
+-- (`tag_advance_grant_if_safe`, `earliest_future_incoming_message_tag`, `in_transit_message_tags`;
+-- raw/distributed/2026-12-06-reactor-c-rti-common-c-grants.md); reactor-c `net_common.h`
+-- (raw/distributed/reactor-c-net-common-h.md); reactor-c `federate.c` `bounded_NET`
+-- (raw/distributed/2026-12-06-reactor-c-lost-connection.md).
+-- Implementation: modules/core/src/reactors/Rti.scala `Rti` (`grants`, `eot`, `stopReady`);
+-- Engine.scala `Coordinator`; Transport.scala `Frame`.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A federation (see 016-federation-decentralized).
+external entity Federation {
+    coordination: decentralized | centralized
+    federate_count: Integer
+    -- The largest `after` delay of the links (0 without delays).
+    largest_after: Duration
+}
+
+-- A tag (see 001-logical-time).
+external entity Tag {
+    time: Duration
+    microstep: Integer
+
+    -- Lexicographic order on (time, microstep), as reactor-c `lf_tag_compare`.
+    precedes(other): time < other.time or (time = other.time and microstep < other.microstep)
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- The runtime infrastructure of one federation (reactor-c `rti_remote.c`).
+entity Rti {
+    federation: Federation
+    hellos: Integer
+    -- The largest clock in the hellos so far (null: none yet).
+    largest_clock: Duration?
+    -- LF: about 1 s; 0 in the tests.
+    start_delay: Duration
+    start_time: Duration?
+    stop_round_open: Boolean
+    stop_replies: Integer
+    -- The largest reply of the open stop round (null: none yet).
+    largest_reply: Tag?
+    stop_tag: Tag?
+    federates: FederateState with rti = this
+    live_federates: federates where done = false
+}
+
+-- What the RTI knows of one federate.
+entity FederateState {
+    rti: Rti
+    -- NET: the earliest tag in the federate's event queue (null: none).
+    net: Tag?
+    -- LTC: the latest tag the federate has completed.
+    ltc: Tag?
+    -- Tags of messages forwarded to the federate and not yet completed there.
+    in_transit: Set<Tag>
+    -- EIMT: the earliest tag at which an upstream federate may still send to this one
+    -- (min over upstreams of min(NET, in-transit, EIMT) + link delay; a fixed point).
+    eimt: Tag?
+    -- The EIMT over the immediate upstreams that are not in a zero-delay cycle (reactor-c
+    -- `eimt_strict`; null: none).
+    eimt_strict: Tag?
+    -- The federate is on a cycle of links without `after` (reactor-c `is_in_zero_delay_cycle`).
+    in_zero_delay_cycle: Boolean
+    -- Own: the federate has a physical path to an output (or the program has mutations), so its
+    -- NET can grow with its clock alone (`Coordinator.floorBounded`).
+    floor_bounded: Boolean
+    -- Upstream federates that have not resigned (reactor-c `NOT_CONNECTED` excluded).
+    connected_upstreams: Integer
+    -- The least over the connected upstreams of LTC delayed strictly by the link delay (reactor-c
+    -- `lf_delay_strict`: no delay keeps the LTC, `after 0` adds a microstep, `after d` gives
+    -- (LTC.time + d - 1 ns, largest microstep)). Null: an upstream has no LTC yet.
+    ltc_bound: Tag?
+    -- reactor-c `lf_tag_latest_earlier(eimt)`: the latest tag before the EIMT.
+    before_eimt: Tag?
+    -- reactor-c `FOREVER_TAG`.
+    forever: Tag
+    granted: Tag?
+    provisionally_granted: Tag?
+    done: Boolean
+    -- The latest physical time the federate claimed as a bound of its NET (null: none).
+    claimed_floor: Duration?
+    -- The least delay from a physical source of the federate to an output link (reactor-c
+    -- `min_delay_from_physical_action_to_federate_output`; null: no such path).
+    physical_to_output: Duration?
+}
+
+-- The end of the run of one federate.
+entity FederateRun {
+    rti: Rti
+    final_tag: Tag
+    twin_final_tag: Tag
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Start: each federate sends its clock once its program is built (reactor-c initializes its
+-- reactors, then connects to the RTI; the start tag and the first events are set after the start
+-- time comes); at the last hello the RTI answers max(clocks) + start delay to every federate, once.
+rule RtiFixesStartTime {
+    when: HelloReceived(rti, clock)
+    requires: rti.hellos + 1 = rti.federation.federate_count
+    requires: rti.start_time = null
+    let largest = if rti.largest_clock != null and clock < rti.largest_clock: rti.largest_clock else: clock
+    ensures: rti.hellos = rti.hellos + 1
+    ensures: rti.start_time = largest + rti.start_delay
+    ensures: StartSent(rti, largest + rti.start_delay)
+}
+
+-- The RTI forwards every message and remembers its tag until the receiver completes it
+-- (reactor-c `in_transit_message_tags`): a NET the receiver sent before the message reached it
+-- must not hide the message.
+rule RtiCountsMessagesInTransit {
+    when: MessageForwarded(state, tag)
+    ensures: state.in_transit = state.in_transit + {tag}
+}
+
+-- A completed tag clears the messages in transit up to it, in tag order (reactor-c
+-- `pqueue_tag_remove_up_to`): a message for (t, 1) stays after LTC (t, 0).
+rule LtcClearsMessagesInTransit {
+    when: LtcReceived(state, completed)
+    ensures: state.ltc = completed
+    ensures: state.in_transit = state.in_transit
+        where time > completed.time or (time = completed.time and microstep > completed.microstep)
+}
+
+-- TAG(g): no message with a tag at or below g can still come to the federate. Tags compare as
+-- (time, microstep) pairs (reactor-c `lf_tag_compare`), here and in every rule below. As reactor-c
+-- `tag_advance_grant_if_safe`, g is, in this order: forever when no upstream is connected; the
+-- LTC bound when it is at or above the NET; the latest tag before the EIMT when the EIMT is above
+-- the NET. g may be past the NET: the federate then advances up to g without a new grant. A grant
+-- goes out only above the last TAG and the last PTAG (reactor-c `notify_tag_advance_grant`).
+-- Deviation (017-federation-centralized.md): no minimum-delay matrix and no DNET;
+-- EOT is a fixed point over the direct upstream sets, recomputed per frame. Same grants.
+rule RtiGrantsTag {
+    when: GrantsComputed(state, g)
+    requires: state.rti.federation.coordination = centralized
+    requires: (state.connected_upstreams = 0 and g = state.forever)
+        or (state.ltc_bound != null and (state.net = null or not state.ltc_bound.precedes(state.net))
+            and g = state.ltc_bound)
+        or (state.eimt != null and state.net != null and state.net.precedes(state.eimt)
+            and g = state.before_eimt)
+    requires: (state.granted = null or state.granted.precedes(g))
+        and (state.provisionally_granted = null or state.provisionally_granted.precedes(g))
+    ensures: state.granted = g
+}
+
+-- PTAG(g): no message below g can still come, but one at g may. The federate may start g and waits
+-- inside the tag for links whose status at g is unknown. This lets zero-delay cycles between
+-- federates progress. As reactor-c `tag_advance_grant_if_safe`, only when EIMT = g, the federate is
+-- in a zero-delay cycle, and the upstreams outside such cycles cannot send at g (strict EIMT > g).
+-- Elsewhere the federate waits for a TAG (its upstreams' LTC).
+rule RtiGrantsProvisionalTag {
+    when: ProvisionalGrantsComputed(state, g)
+    requires: state.rti.federation.coordination = centralized
+    requires: state.eimt = g
+    requires: state.in_zero_delay_cycle
+    requires: state.eimt_strict = null or g.precedes(state.eimt_strict)
+    requires: state.provisionally_granted = null or state.provisionally_granted.precedes(g)
+    ensures: state.provisionally_granted = g
+}
+
+-- A federate with a path from a physical source to an output link claims as NET at most
+-- (clock + least delay on that path - 1 ns, 0) (reactor-c `bounded_NET`): an event of that source
+-- cannot reach an output earlier. The path follows reactions, ports, local connections and logical
+-- actions (with their delays), as LF `FederateInstance.findOutputsConnectedToPhysicalActions`.
+-- Without such a path the NET is the earliest queued tag.
+-- Deviation (017-federation-centralized.md): physical sources are physical actions
+-- (as reactor-c), watchdogs and receivers of physical links: they too schedule from a physical
+-- clock outside the event queue. Decentralized federates bound the horizons of their outputs the
+-- same way (LF generates the delay for centralized federates only).
+rule NetBoundedByPhysicalPath {
+    when: NetComputed(state, queued, clock, bound)
+    requires: state.physical_to_output != null
+        and bound.time = clock + state.physical_to_output - 1.nanosecond and bound.microstep = 0
+    let at = if queued != null and queued.precedes(bound): queued else: bound
+    ensures: NetSent(state, at)
+}
+
+-- NET on demand (own, decision 2026-12-07; replaces a 5 ms heartbeat). When the RTI cannot grant a
+-- federate its NET, it asks each upstream federate whose NET is below the tag the grant needs
+-- (`Frame.PullNet`), and the federates upstream of those, transitively. The federate republishes at
+-- once, and again at the physical time when its NetBoundedByPhysicalPath floor reaches that tag. A
+-- federate without such a floor is never asked (requires 1): its NET grows only with logical
+-- progress, which sends it anyway. In fast mode there is no floor and a pull only republishes.
+rule NetOnDemand {
+    when: GrantWaits(state, upstream, needed)
+    requires: upstream.floor_bounded
+    ensures: NetPulled(upstream, needed)
+}
+
+-- A physical event gets a tag at or above every NET bound already claimed (reactor-c reads the
+-- clock for `lf_schedule` under the mutex that `bounded_NET` holds). So the NET never goes back,
+-- and a PTAG granted on it stays safe. Without this, LF `StpViolation.lf` hung: an event read its
+-- clock, a NET above that time went out, and then the event came below it. A watchdog expiry
+-- counts as a physical event.
+rule PhysicalEventNotBelowClaimedNet {
+    when: PhysicalEventScheduled(state, physical)
+    let at = if state.claimed_floor != null and physical < state.claimed_floor: state.claimed_floor else: physical
+    ensures: PhysicalEventQueued(state, at)
+}
+
+-- Stop consensus, both coordinations: a stop request opens one round; the RTI queries every live
+-- federate.
+rule StopRequestOpensRound {
+    when: StopRequestReceived(rti, tag)
+    requires: not rti.stop_round_open
+    requires: rti.stop_tag = null
+    ensures: rti.stop_round_open = true
+    ensures: StopQuerySent(rti, tag)
+}
+
+-- When every live federate has replied (each with a tag at or above the request and above what it
+-- has already begun), the RTI grants the largest reply; every federate stops there. Until the
+-- grant, a federate does not reach its reply (nor a requester its proposal): reactor-c tag barrier
+-- `_lf_increment_tag_barrier_locked`. Without it a requester began its proposal, answered the
+-- query one microstep later and DistributedStop ended at (1 us, 2).
+rule StopGrantedAtLargestReply {
+    when: StopReplyReceived(rti, reply)
+    requires: rti.stop_replies + 1 >= rti.live_federates.count
+    let largest = if rti.largest_reply != null and reply.precedes(rti.largest_reply): rti.largest_reply else: reply
+    ensures: rti.stop_round_open = false
+    ensures: rti.stop_tag = largest
+    ensures: StopGrantSent(rti, largest)
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- A centralized federation behaves as the same program without federates: same trace, and every
+-- federate ends at the twin's final tag (also for zero-delay cycles, through PTAG, and with deadline
+-- priority across levels).
+invariant CentralizedEqualsTwin {
+    for r in FederateRuns:
+        r.rti.federation.coordination = centralized implies r.final_tag = r.twin_final_tag
+}
+
+-- After stop consensus all federates of one federation end at one tag. Centralized, or without
+-- `after` delays: exactly the twin's (LF DistributedStop: (1 us, 1); DistributedStopZero: (0, 1)).
+-- Decentralized with `after`: from the twin's final tag (t, m) up to (t + largest after, m). A
+-- receiver may begin a tag up to that delay past the stop tag before the stop query reaches it,
+-- and then replies with that tag plus one microstep (reactor-c `handle_stop_request_message`
+-- counteroffer). A stop that is ignored ends at the timeout and breaks this invariant.
+invariant FederatesStopAtOneTag {
+    for a in FederateRuns:
+        for b in FederateRuns:
+            a.rti = b.rti implies a.final_tag = b.final_tag
+                and not a.final_tag.precedes(a.twin_final_tag)
+                and (a.final_tag = a.twin_final_tag
+                    or (a.rti.federation.coordination = decentralized
+                        and a.rti.federation.largest_after > 0
+                        and a.final_tag.time <= a.twin_final_tag.time + a.rti.federation.largest_after))
+}

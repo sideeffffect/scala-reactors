@@ -57,7 +57,7 @@ validator. The `@cross` scenario "each federated example gives one trace on both
 (feature 028, run by `crosscheck`; was `CrossFederationSuite`) compares the two families.
 
 Since 2026-12-06 the interplay tests are the scenarios of `features/019-feature-interplay/`
-(spec `specs/019-feature-interplay.allium`, steps `InterplaySteps.scala`), which also run
+(spec `features/019-feature-interplay/019-feature-interplay.allium`, steps `InterplaySteps.scala`), which also run
 ResilientFederation and its DSL twin. They keep every old case and add two: an exception in a
 mutation without a supervisor fails the run, and a guarded pipeline in fast mode gets no `Tardy`
 fault. The old enclave-bank test compared only milliseconds; the scenario pins the answer at

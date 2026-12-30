@@ -3,7 +3,7 @@ Feature: Parameters
   the argument of the instantiation, evaluated in the container. Parameters set state initial
   values, widths, times, deadlines and the arguments of contained instances. The main reactor's
   parameters of a simple type can be set on the command line: `--name value`, `--name value unit`.
-  Spec: specs/031-parameters.allium. Document: docs/features/031-parameters.md.
+  Spec: 031-parameters.allium. Document: 031-parameters.md.
 
   @obligation:rule-success.DefaultApplies @obligation:rule-entity-creation.DefaultApplies.1 @obligation:rule-success.ParameterSetsDerivedValues
   Scenario: rule DefaultApplies — without an argument a state variable starts at the parameter's default

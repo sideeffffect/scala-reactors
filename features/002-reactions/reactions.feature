@@ -1,7 +1,7 @@
 Feature: Reactions
   A reactor has ports, state and an ordered list of reactions. A reaction runs at a tag when one of
   its triggers is present. It reads only what it declares and writes only its effects.
-  Spec: specs/002-reactions.allium. Document: docs/features/002-reactions.md.
+  Spec: 002-reactions.allium. Document: 002-reactions.md.
 
   @obligation:rule-success.ReactionDeclared @obligation:rule-entity-creation.ReactionDeclared.1
   Scenario: rule ReactionDeclared — reactions get the next index and the name reaction_N unless named

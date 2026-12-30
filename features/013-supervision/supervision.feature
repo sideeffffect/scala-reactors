@@ -2,7 +2,7 @@ Feature: Supervision
   A fault (an exception, a missed deadline fault, a watched watchdog expiry, a tardy message) is a
   logical event. The nearest supervisor gets it one microstep later and resumes, restarts, stops,
   escalates or switches to a fallback mode, at defined tags. An extension: LF has no supervision.
-  Spec: specs/013-supervision.allium. Document: docs/features/013-supervision.md.
+  Spec: 013-supervision.allium. Document: 013-supervision.md.
 
   @obligation:rule-success.BodyCrashes @obligation:rule-success.FaultDelivered
   @obligation:rule-entity-creation.FaultDelivered.1

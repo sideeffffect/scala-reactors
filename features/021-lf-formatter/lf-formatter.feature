@@ -1,7 +1,7 @@
 Feature: LF formatter
   The formatter writes an AST as Lingua Franca text in one canonical layout. The text parses back
   to the same AST, and formatting it again changes nothing.
-  Spec: specs/021-lf-formatter.allium. Document: docs/features/021-lf-formatter.md.
+  Spec: 021-lf-formatter.allium. Document: 021-lf-formatter.md.
 
   # ------------------------------------------------------------ layout
 

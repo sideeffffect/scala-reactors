@@ -208,7 +208,7 @@ Code: `modules/library/src/reactors/DynamicBank.scala` (module `library`, typed 
 ## Tests
 
 - Since 2026-12-06: Gherkin scenarios `features/012-mutations/mutations.feature` (spec
-  `specs/012-mutations.allium`, document `docs/features/012-mutations.md`), run on both families.
+  `features/012-mutations/012-mutations.allium`, document `features/012-mutations/012-mutations.md`), run on both families.
   The test programs (`Worker`, `Spawner`, `LazyTop`, `Rewire`, `Sieve`, `BankTop`, ...) are in
   `modules/core/test/src/reactors/MutationPrograms.scala`. The scenarios replace the old
   `MutationContract` (and its `TypelevelMutationSuite`, `ZioMutationSuite`) and add rejections:

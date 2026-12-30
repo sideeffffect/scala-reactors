@@ -1,0 +1,771 @@
+-- allium: 3
+-- LF validator and elaborator: the semantic checks of an LF program, and the elaboration of its
+-- classes into reactor instances that the runtime assembles (levels, enclaves, supervisors).
+-- Sources: upstream lingua-franca `LFValidator.java` (commit f98cfbe;
+-- raw/lingua-franca/2026-12-06-lfvalidator-java-checks.md): checkConnection, checkReaction, checkTimer,
+-- checkInitialMode, checkAttributes; the LF handbook (raw/lingua-franca/lf-handbook-*.md) on
+-- causality loops, modes, enclaves and watchdogs; Lohstroh 2020 thesis on levels.
+-- Implementation: modules/lf/src/reactors/tools/Validator.scala `Validator.validate`,
+-- Elaborator.scala `Elaborator.assemble` / `Elaborator.maxwaitOf`, SupervisionLf.scala
+-- `SupervisionLf.parse`; levels and causality loops come from the runtime's
+-- modules/core/src/reactors/Assembly.scala `Assembly.of` (the same code that runs programs).
+--
+-- Deviations from upstream (see 022-lf-validator.md):
+-- * Causality loops are found by assembling the elaborated program (the runtime's precedence
+--   graph), not by a separate topology pass; the message names the loop ("causality loop").
+-- * `@supervise`, `@deadline_fault` and `@maxwait` on an enclave are own extensions for
+--   deterministic supervision; upstream LF has no such attributes (upstream `@maxwait` exists
+--   only on federates). The validator checks them as LF attributes.
+-- * `@on_unhandled_fault("stop_federation" | "fail_federate")` on a federate is an own extension:
+--   it carries the DSL's per-federate `OnUnhandledFault` (019 UnhandledFaultFailsOnlyItsFederate),
+--   for which LF has no syntax. The validator checks it as an LF attribute.
+-- * A watchdog handler may only have actions as effects (upstream also allows outputs and modes;
+--   the Scala runtime runs a handler outside a tag, where only scheduling an action is safe).
+-- * Names: upstream (Xtext NamesAreUnique) has two clusters per reactor, "Variable" (inputs,
+--   outputs, timers, actions, parameters, instantiations) and everything else (state variables,
+--   watchdogs, methods, modes). Here all named declarations of a class share one scope, mode
+--   members included: the Scala target makes one member of one class for each of them.
+-- * Reserved names: upstream checks the reserved words of each target; here the Scala target
+--   reserves the names of `Reactor` members (`name`, `parent`, `startup`, ...). Scala keywords are
+--   allowed (the generator quotes them). The `__` prefix is checked for every target.
+-- * Times: the checks leave target code (`{= ... =}`) as a time to the target compiler, as
+--   upstream does for C++; but elaboration cannot evaluate it, and that is an error (owner
+--   decision 2026-12-19, wiki/project/fail-on-warning.md: guessing 0 changes the timing).
+-- * Each warning has a kind with a stable id (033-warnings); the width check and assembly
+--   report one width problem of a connection once.
+-- * Widths: upstream uses parameter defaults; here an instance's literal arguments count too, so
+--   an instance that overrides a width parameter gets no false warning.
+-- * Not checked: the main reactor name against the file name, target properties, host addresses,
+--   preambles, types (`Input must have a type.`), unknown attributes, and target-specific checks
+--   (C enclaves, C++ `preamble`, Python types, TypeScript `actions`).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A parsed LF file (see 020-lf-parser).
+external entity LfFile {
+    -- The name in `target X`; null when the file has no target declaration.
+    target: String?
+    main_reactor_count: Integer
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- The LF time units (seconds and below, and the long units); others are invalid.
+    -- Upstream TimeUnit.java: every unit and its aliases (WEEK has "wk").
+    time_units: Set<String> = { "nsec", "nsecs", "ns", "usec", "usecs", "us", "msec", "msecs", "ms", "sec", "secs", "s", "second", "seconds", "min", "mins", "minute", "minutes", "hour", "hours", "h", "day", "days", "d", "week", "wk", "weeks" }
+    -- Upstream Target.java, plus this project's Scala target.
+    targets: Set<String> = { "C", "CCpp", "Cpp", "Python", "TypeScript", "Rust", "uC", "Polyglot", "Scala" }
+    -- Upstream LFValidator.SPACING_VIOLATION_POLICIES.
+    spacing_policies: Set<String> = { "defer", "drop", "replace", "update" }
+    -- Targets that run mutations.
+    mutation_targets: Set<String> = { "TypeScript", "Scala" }
+    -- Upstream SupportedSerializers (names compared in lower case).
+    serializers: Set<String> = { "native", "ros2", "proto", "custom" }
+    -- Values of `@on_unhandled_fault` (own extension, see header).
+    unhandled_fault_policies: Set<String> = { "stop_federation", "fail_federate" }
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- One finding of the validator.
+entity Diagnostic {
+    file: LfFile
+    severity: error | warning
+    -- Text that names the problem (a port, a unit, an attribute).
+    subject: String
+}
+
+-- A reference to a port on one side of a connection statement.
+entity ConnectionEnd {
+    file: LfFile
+    name: String
+    side: left | right
+    -- What the name resolves to; `unresolved` when nothing has that name.
+    resolves_to: input | output | child_input | child_output | timer | action | unresolved
+}
+
+-- A time value written in the program (timer offset or period, `after`, deadline, min_delay).
+entity TimeLiteral {
+    file: LfFile
+    unit: String
+}
+
+-- A reactor class declaration.
+entity ClassDeclaration {
+    file: LfFile
+    name: String?
+    kind: plain | main | federated
+    -- Classes of the file with this name, this one included.
+    same_name_count: Integer
+    -- Inputs and outputs declared at the top of the class.
+    port_count: Integer
+}
+
+-- A named declaration of a class: a member (mode members included) or a parameter.
+entity Declaration {
+    file: LfFile
+    name: String
+    kind: input | output | timer | action | parameter | instantiation | state | watchdog | method | mode
+    -- Declarations of the class (and its bases) with this name, this one included.
+    same_name_count: Integer
+    -- The name starts with `__` or is a reserved word of the target.
+    reserved_word: Boolean
+}
+
+-- A parameter of a reactor class.
+entity ParameterDeclaration {
+    file: LfFile
+    name: String
+    default: none | value | parameter_reference
+}
+
+-- An instantiation `x = new X(...)`.
+entity Instantiation {
+    file: LfFile
+    class_name: String
+    class_kind: plain | main | federated | unknown
+    -- Argument names that are not parameters of the class.
+    unknown_arguments: Set<String>
+    -- The class of the container and the class of the instance are on one instantiation cycle.
+    in_cycle: Boolean
+}
+
+-- A reactor class named in an import.
+entity ImportedClass {
+    file: LfFile
+    name: String
+    used: Boolean
+    -- The class instantiates (transitively) a class on an instantiation cycle.
+    reaches_cycle: Boolean
+}
+
+-- An `import ... from "file.lf"` statement.
+entity ImportStatement {
+    file: LfFile
+    class_count: Integer
+    unused_count: Integer
+}
+
+-- A time written as an expression (timer, `after`, deadline, action delays, time parameters).
+entity TimeExpression {
+    file: LfFile
+    position: after | other
+    form: time | zero | integer | parameter | code | other
+    parameter_known: Boolean
+    parameter_is_time: Boolean
+}
+
+-- An action declaration.
+entity ActionDeclaration {
+    file: LfFile
+    name: String
+    origin: logical | physical | none
+    policy: String?
+}
+
+-- A state variable declaration.
+entity StateDeclaration {
+    file: LfFile
+    name: String
+    reset: Boolean
+    has_initial_value: Boolean
+}
+
+-- A reaction declaration.
+entity ReactionDeclaration {
+    file: LfFile
+    trigger_count: Integer
+    mutation: Boolean
+    reset_trigger: Boolean
+    -- The class has modes or is instantiated inside a mode.
+    in_modal_context: Boolean
+}
+
+-- A trigger, source or effect of a reaction.
+entity ReactionRef {
+    file: LfFile
+    name: String
+    role: trigger | source | effect
+    resolves_to: input | output | child_input | child_output | timer | action | mode | unresolved
+    -- A source that is also a trigger of the same reaction.
+    also_trigger: Boolean
+    -- An effect `M` without `reset(M)` or `history(M)`, on a mode where they differ (the mode
+    -- has state, timers, actions, delayed connections or instances that do).
+    ambiguous_transition: Boolean
+}
+
+-- A connection statement, with the widths of its two sides where literals and parameter values
+-- give them.
+entity ConnectionStatement {
+    file: LfFile
+    -- `serializer "s"` in lower case; null without it.
+    serializer: String?
+    iterated: Boolean
+    left_width: Integer?
+    right_width: Integer?
+    -- Width warnings that the validator reports for this statement.
+    width_warning_count: Integer
+}
+
+-- A port on the right side of a connection, with the writers that can be active with it: two
+-- writers in different modes of one reactor never are.
+entity DrivenPort {
+    file: LfFile
+    name: String
+    other_connections: Integer
+    reaction_writers: Integer
+}
+
+-- A mode with what a reset entry would leave unchanged.
+entity ModeDeclaration {
+    file: LfFile
+    name: String
+    entered_with_reset: Boolean
+    -- Its own state variables without `reset` and without a `reaction(reset)` in the mode.
+    unreset_states: Integer
+    -- State variables of instances in the mode (transitively) that are neither `reset` nor reset
+    -- by a `reaction(reset)` of their class.
+    unreset_contained_states: Integer
+}
+
+-- A reactor class with modes.
+entity ReactorClass {
+    file: LfFile
+    mode_count: Integer
+    initial_mode_count: Integer
+}
+
+-- A dependency cycle among reactions and ports of the elaborated program. `delayed` is true when
+-- a connection with `after` (or a logical action) is on the cycle.
+entity DependencyCycle {
+    file: LfFile
+    delayed: Boolean
+}
+
+-- An effect of a watchdog handler.
+entity WatchdogEffect {
+    file: LfFile
+    name: String
+    kind: action | output | mode
+}
+
+-- An `@supervise(...)` attribute on a logical action.
+entity SuperviseAttribute {
+    file: LfFile
+    action_name: String
+    -- Names as written: `children = "a, b"`, `watch = "a.wd, b.wd"`.
+    children: List<String>
+    watch: List<String>
+    -- Problems found: unknown child, unknown directive, unknown scope, unknown mode, missing
+    -- children, bad max_restarts.
+    problems: Set<String>
+}
+
+-- An instance (`x = new X()` or a bank `x = new[n] X()`) in an elaborated program.
+entity Instance {
+    file: LfFile
+    name: String
+    width: Integer?
+    enclave_attribute: Boolean
+    in_federated_reactor: Boolean
+    maxwait_attribute: Duration?
+    -- The value of `@on_unhandled_fault(...)` as written; null when absent.
+    on_unhandled_fault_attribute: String?
+    members: ReactorInstance with instance = this
+}
+
+-- A reactor of the elaborated program: one per instance, one per bank member.
+entity ReactorInstance {
+    instance: Instance
+    -- `main.a`, or `main.b[i]` for bank member i.
+    fqn: String
+    is_enclave: Boolean
+    maxwait: Duration?
+}
+
+-- A reaction of the elaborated program with its level.
+entity ReactionInstance {
+    file: LfFile
+    fqn: String
+    level: Integer
+    deadline_fault_attribute: Boolean
+    deadline_is_fault: Boolean
+}
+
+-- An undelayed dependency: `upstream` writes a port (or a chain of connections) that triggers or
+-- is read by `downstream`.
+entity DataDependency {
+    upstream: ReactionInstance
+    downstream: ReactionInstance
+}
+
+-- A supervisor built from `@supervise`.
+entity Supervisor {
+    file: LfFile
+    action_name: String
+    -- Children in order; a bank contributes each member.
+    children: List<String>
+    watched: List<String>
+}
+
+------------------------------------------------------------
+-- Validation rules
+------------------------------------------------------------
+
+-- Upstream checkModel: a file needs a target declaration.
+rule MissingTargetIsError {
+    when: file: LfFile.created
+    requires: file.target = null
+    ensures: Diagnostic.created(file: file, severity: error, subject: "Target declaration is required")
+}
+
+-- Upstream checkTargetDecl.
+rule UnknownTargetIsError {
+    when: file: LfFile.created
+    requires: file.target != null and file.target not in config.targets
+    ensures: Diagnostic.created(file: file, severity: error, subject: "Unrecognized target")
+}
+
+-- Upstream checkReactor: at most one main or federated reactor.
+rule MultipleMainReactorsIsError {
+    when: file: LfFile.created
+    requires: file.main_reactor_count > 1
+    ensures: Diagnostic.created(file: file, severity: error, subject: "Multiple definitions of main or federated reactor")
+}
+
+-- Xtext NamesAreUnique: two classes of a file cannot share a name.
+rule DuplicateReactorClassIsError {
+    when: cls: ClassDeclaration.created
+    requires: cls.same_name_count > 1
+    ensures: Diagnostic.created(file: cls.file, severity: error, subject: "Duplicate Reactor")
+}
+
+-- Upstream checkReactor: only a main or federated reactor may be unnamed.
+rule UnnamedReactorIsError {
+    when: cls: ClassDeclaration.created
+    requires: cls.name = null and cls.kind = plain
+    ensures: Diagnostic.created(file: cls.file, severity: error, subject: "Reactor must be named")
+}
+
+-- Upstream checkInput / checkOutput: a main or federated reactor has no ports.
+rule MainReactorHasNoPorts {
+    when: cls: ClassDeclaration.created
+    requires: cls.kind != plain and cls.port_count > 0
+    ensures: Diagnostic.created(file: cls.file, severity: error, subject: "Main reactor cannot have")
+}
+
+-- One name per declaration of a class (deviation: one scope, see header). Upstream messages:
+-- "Duplicate Variable 'x' in Reactor 'R'"; in a mode "Duplicate state variable 'x'. (State
+-- variables are currently scoped on reactor level not modes)" (same for timers, actions,
+-- instantiations); across inheritance "Cannot extend B due to the following conflicts: x.".
+rule DuplicateNameIsError {
+    when: decl: Declaration.created
+    requires: decl.same_name_count > 1
+    ensures: Diagnostic.created(file: decl.file, severity: error, subject: decl.name)
+}
+
+-- Upstream checkName: no `__` prefix and no reserved word of the target.
+rule ReservedNameIsError {
+    when: decl: Declaration.created
+    requires: decl.reserved_word
+    ensures: Diagnostic.created(file: decl.file, severity: error, subject: decl.name)
+}
+
+-- Upstream checkParameter: a parameter has a default, and the default is not a parameter.
+rule ParameterNeedsDefault {
+    when: param: ParameterDeclaration.created
+    requires: param.default = none
+    ensures: Diagnostic.created(file: param.file, severity: error, subject: "Parameter must have a default value")
+}
+
+rule ParameterDefaultIsNotParameter {
+    when: param: ParameterDeclaration.created
+    requires: param.default = parameter_reference
+    ensures: Diagnostic.created(file: param.file, severity: error, subject: "Parameter cannot be initialized using parameter")
+}
+
+-- An instantiation names a known class.
+rule UnknownReactorClassIsError {
+    when: inst: Instantiation.created
+    requires: inst.class_kind = unknown
+    ensures: Diagnostic.created(file: inst.file, severity: error, subject: inst.class_name)
+}
+
+-- Each argument names a parameter of the class.
+rule UnknownArgumentIsError {
+    when: inst: Instantiation.created
+    requires: inst.unknown_arguments.count > 0
+    ensures:
+        for a in inst.unknown_arguments:
+            Diagnostic.created(file: inst.file, severity: error, subject: a)
+}
+
+-- Upstream checkInstantiation.
+rule MainReactorCannotBeInstantiated {
+    when: inst: Instantiation.created
+    requires: inst.class_kind in { main, federated }
+    ensures: Diagnostic.created(file: inst.file, severity: error, subject: "Cannot instantiate a main (or federated) reactor")
+}
+
+-- Upstream checkInstantiation: the instantiation graph is acyclic (else elaboration never ends).
+rule InstantiationCycleIsError {
+    when: inst: Instantiation.created
+    requires: inst.in_cycle
+    ensures: Diagnostic.created(file: inst.file, severity: error, subject: "Instantiation is part of a cycle")
+}
+
+-- Upstream checkImportedReactor.
+rule ImportedCycleIsError {
+    when: imported: ImportedClass.created
+    requires: imported.reaches_cycle
+    ensures: Diagnostic.created(file: imported.file, severity: error, subject: "has cyclic instantiation")
+}
+
+rule UnusedImportedClassIsWarning {
+    when: imported: ImportedClass.created
+    requires: not imported.used
+    ensures: Diagnostic.created(file: imported.file, severity: warning, subject: "Unused reactor class")
+}
+
+-- Upstream checkImport: an import whose classes are all unused.
+rule UnusedImportIsWarning {
+    when: imp: ImportStatement.created
+    requires: imp.class_count > 0 and imp.unused_count = imp.class_count
+    ensures: Diagnostic.created(file: imp.file, severity: warning, subject: "Unused import")
+}
+
+-- Upstream checkExpressionIsTime.
+rule TimeNeedsUnit {
+    when: time: TimeExpression.created
+    requires: time.form = integer
+    ensures: Diagnostic.created(file: time.file, severity: error, subject: "Missing time unit")
+}
+
+rule UnknownTimeParameterIsError {
+    when: time: TimeExpression.created
+    requires: time.form = parameter and not time.parameter_known
+    ensures: Diagnostic.created(file: time.file, severity: error, subject: "unknown parameter")
+}
+
+rule TimeParameterMustBeTime {
+    when: time: TimeExpression.created
+    requires: time.form = parameter and time.parameter_known and not time.parameter_is_time
+    ensures: Diagnostic.created(file: time.file, severity: error, subject: "Referenced parameter is not of time type")
+}
+
+rule InvalidTimeValueIsError {
+    when: time: TimeExpression.created
+    requires: time.form = other
+    ensures: Diagnostic.created(file: time.file, severity: error, subject: "Invalid time value")
+}
+
+-- Upstream checkConnection: an `after` delay is a time or a parameter, not target code.
+rule AfterDelayNeedsTimeOrParameter {
+    when: time: TimeExpression.created
+    requires: time.position = after and time.form = code
+    ensures: Diagnostic.created(file: time.file, severity: error, subject: "After delays can only be given by time literals or parameters")
+}
+
+-- Upstream checkSerializer: one of SupportedSerializers; Python accepts any package name.
+rule UnknownSerializerIsError {
+    when: connection: ConnectionStatement.created
+    requires: connection.serializer != null and connection.serializer not in config.serializers and connection.file.target != "Python"
+    ensures: Diagnostic.created(file: connection.file, severity: error, subject: "Serializer can be [NATIVE, ROS2, PROTO, CUSTOM]")
+}
+
+-- Upstream checkAction.
+rule ActionNeedsOrigin {
+    when: action: ActionDeclaration.created
+    requires: action.origin = none
+    ensures: Diagnostic.created(file: action.file, severity: error, subject: "Action must have modifier")
+}
+
+rule UnknownSpacingPolicyIsError {
+    when: action: ActionDeclaration.created
+    requires: action.policy != null and action.policy not in config.spacing_policies
+    ensures: Diagnostic.created(file: action.file, severity: error, subject: "Unrecognized spacing violation policy")
+}
+
+-- Upstream checkStateResetWithoutInitialValue.
+rule ResetStateNeedsInitialValue {
+    when: state: StateDeclaration.created
+    requires: state.reset and not state.has_initial_value
+    ensures: Diagnostic.created(file: state.file, severity: error, subject: "can not be automatically reset without an initial value")
+}
+
+-- Upstream checkReaction.
+rule ReactionWithoutTriggerIsWarning {
+    when: reaction: ReactionDeclaration.created
+    requires: reaction.trigger_count = 0
+    ensures: Diagnostic.created(file: reaction.file, severity: warning, subject: "Reaction has no trigger")
+}
+
+-- `reaction(reset)` means something only in a modal context.
+rule ResetTriggerOutsideModeIsWarning {
+    when: reaction: ReactionDeclaration.created
+    requires: reaction.reset_trigger and not reaction.in_modal_context
+    ensures: Diagnostic.created(file: reaction.file, severity: warning, subject: "reset trigger outside a modal context")
+}
+
+-- Mutations run only on targets that support them.
+rule MutationTargetIsWarning {
+    when: reaction: ReactionDeclaration.created
+    requires: reaction.mutation and reaction.file.target not in config.mutation_targets
+    ensures: Diagnostic.created(file: reaction.file, severity: warning, subject: "mutations are only supported")
+}
+
+-- A trigger, source or effect names something of this reactor or a port of a child.
+rule UnknownReactionRefIsError {
+    when: ref: ReactionRef.created
+    requires: ref.resolves_to = unresolved
+    ensures: Diagnostic.created(file: ref.file, severity: error, subject: ref.name)
+}
+
+-- Upstream checkReaction: triggers are inputs, outputs of children, timers and actions; sources
+-- are inputs and outputs of children; effects are outputs, inputs of children, actions and modes.
+rule ReactionRefKindIsChecked {
+    when: ref: ReactionRef.created
+    requires:
+        (ref.role = trigger and ref.resolves_to not in { input, child_output, timer, action, unresolved })
+        or (ref.role = source and ref.resolves_to not in { input, child_output, unresolved })
+        or (ref.role = effect and ref.resolves_to not in { output, child_input, action, mode, unresolved })
+    ensures: Diagnostic.created(file: ref.file, severity: error, subject: ref.name)
+}
+
+-- Upstream checkReaction.
+rule SourceAlreadyTriggerIsError {
+    when: ref: ReactionRef.created
+    requires: ref.role = source and ref.also_trigger
+    ensures: Diagnostic.created(file: ref.file, severity: error, subject: "Source is already listed as a trigger")
+}
+
+-- Upstream checkUnspecifiedTransitionType.
+rule UnspecifiedTransitionIsWarning {
+    when: ref: ReactionRef.created
+    requires: ref.ambiguous_transition
+    ensures: Diagnostic.created(file: ref.file, severity: warning, subject: "You should specify a transition type")
+}
+
+-- Upstream checkConnection: the widths of the two sides match (a warning upstream).
+rule WidthMismatchIsWarning {
+    when: conn: ConnectionStatement.created
+    requires: not conn.iterated and conn.left_width != null and conn.right_width != null and conn.left_width != conn.right_width
+    ensures: Diagnostic.created(file: conn.file, severity: warning, subject: "does not match right width")
+}
+
+-- An iterated connection `(a)+ -> b` repeats the left side; its width must divide the right one.
+rule IteratedWidthMustDivide {
+    when: conn: ConnectionStatement.created
+    requires: conn.iterated and conn.left_width != null and conn.right_width != null and not divides(conn.left_width, conn.right_width)
+    ensures: Diagnostic.created(file: conn.file, severity: warning, subject: "does not divide right width")
+}
+
+-- A time that elaboration cannot evaluate (target code; a time parameter without a value) is an
+-- error. Before 2026-12-19 it was a warning and elaboration used 0.
+rule UnevaluatedTimeIsError {
+    when: time: TimeExpression.created
+    requires: time.position = other and time.form = code
+    ensures: Diagnostic.created(file: time.file, severity: error, subject: "cannot evaluate")
+}
+
+-- Upstream checkConnection: a port has one writer, counting only writers that can be active
+-- together (a connection and a reaction in different modes of one reactor do not conflict).
+rule PortAlreadyEffectIsError {
+    when: port: DrivenPort.created
+    requires: port.reaction_writers > 0
+    ensures: Diagnostic.created(file: port.file, severity: error, subject: "is already effect of a reaction")
+}
+
+rule PortDrivenTwiceIsError {
+    when: port: DrivenPort.created
+    requires: port.other_connections > 0
+    ensures: Diagnostic.created(file: port.file, severity: error, subject: "may only appear once on the right side of a connection")
+}
+
+-- Upstream checkMissingStateResetInMode (an error upstream).
+rule StateNotResetIsError {
+    when: mode: ModeDeclaration.created
+    requires: mode.entered_with_reset and mode.unreset_states > 0
+    ensures: Diagnostic.created(file: mode.file, severity: error, subject: "State variable is not reset upon mode entry")
+}
+
+rule ContainedStateNotResetIsError {
+    when: mode: ModeDeclaration.created
+    requires: mode.entered_with_reset and mode.unreset_contained_states > 0
+    ensures: Diagnostic.created(file: mode.file, severity: error, subject: "This reactor contains state variables that are not reset upon mode entry")
+}
+
+-- A connection end must name a port of this reactor or of a contained instance.
+rule UnknownPortIsError {
+    when: end: ConnectionEnd.created
+    requires: end.resolves_to = unresolved
+    ensures: Diagnostic.created(file: end.file, severity: error, subject: end.name)
+}
+
+-- Upstream checkConnection and the LF grammar: data flows from the left (an input of this reactor
+-- or an output of a child) to the right (an output of this reactor or an input of a child).
+rule ConnectionDirectionIsChecked {
+    when: end: ConnectionEnd.created
+    requires: end.resolves_to != unresolved
+    requires:
+        (end.side = left and end.resolves_to not in { input, child_output })
+        or (end.side = right and end.resolves_to not in { output, child_input })
+    ensures: Diagnostic.created(file: end.file, severity: error, subject: end.name)
+}
+
+-- Upstream checkConnection: a cycle without delay is a causality loop. An `after` delay on the
+-- cycle breaks it (the handbook, "Causality Loops").
+rule CausalityLoopIsError {
+    when: cycle: DependencyCycle.created
+    requires: not cycle.delayed
+    ensures: Diagnostic.created(file: cycle.file, severity: error, subject: "causality loop")
+}
+
+-- Upstream checkTimer / checkExpressionIsTime: a time needs a known unit.
+rule BadTimeUnitIsError {
+    when: time: TimeLiteral.created
+    requires: time.unit not in config.time_units
+    ensures: Diagnostic.created(file: time.file, severity: error, subject: time.unit)
+}
+
+-- Upstream checkInitialMode: a modal reactor has exactly one initial mode ("Every modal reactor
+-- requires one initial mode.", "A modal reactor can only have one initial mode.").
+rule InitialModeCountIsChecked {
+    when: cls: ReactorClass.created
+    requires: cls.mode_count > 0
+    requires: cls.initial_mode_count != 1
+    ensures: Diagnostic.created(file: cls.file, severity: error, subject: "initial mode")
+}
+
+-- A watchdog handler may only schedule actions (deviation, see header).
+rule WatchdogEffectMustBeAction {
+    when: effect: WatchdogEffect.created
+    requires: effect.kind != action
+    ensures: Diagnostic.created(file: effect.file, severity: error, subject: "must be an action")
+}
+
+-- Each problem of an `@supervise` attribute is an error.
+rule BadSuperviseAttributeIsError {
+    when: attr: SuperviseAttribute.created
+    requires: attr.problems.count > 0
+    ensures:
+        for p in attr.problems:
+            Diagnostic.created(file: attr.file, severity: error, subject: p)
+}
+
+-- `@maxwait` bounds the wait of an enclave or a federate; elsewhere it is an error.
+rule MaxwaitNeedsEnclaveOrFederate {
+    when: inst: Instance.created
+    requires: inst.maxwait_attribute != null
+    requires: not inst.enclave_attribute
+    requires: not inst.in_federated_reactor
+    ensures: Diagnostic.created(file: inst.file, severity: error, subject: "@maxwait needs @enclave")
+}
+
+-- `@on_unhandled_fault("p")` sets the policy of a federate (own extension, see header); on any
+-- other instance it is an error.
+rule UnhandledFaultPolicyNeedsFederate {
+    when: inst: Instance.created
+    requires: inst.on_unhandled_fault_attribute != null
+    requires: not inst.in_federated_reactor
+    ensures: Diagnostic.created(file: inst.file, severity: error, subject: "@on_unhandled_fault needs a federate")
+}
+
+-- On a federate, the policy is `stop_federation` (the default) or `fail_federate`.
+rule UnknownUnhandledFaultPolicyIsError {
+    when: inst: Instance.created
+    requires: inst.in_federated_reactor
+    requires: inst.on_unhandled_fault_attribute != null and inst.on_unhandled_fault_attribute not in config.unhandled_fault_policies
+    ensures: Diagnostic.created(file: inst.file, severity: error, subject: "unknown policy")
+}
+
+------------------------------------------------------------
+-- Elaboration rules
+------------------------------------------------------------
+
+-- An instance becomes one reactor; a bank of width n becomes n members `name[0]` .. `name[n-1]`.
+-- `@enclave` marks every reactor of the instance as an enclave.
+rule InstanceElaborates {
+    when: inst: Instance.created
+    requires: inst.width = null
+    ensures:
+        ReactorInstance.created(
+            instance: inst,
+            fqn: inst.name,
+            is_enclave: inst.enclave_attribute,
+            maxwait: if inst.enclave_attribute: inst.maxwait_attribute else: null
+        )
+}
+
+rule BankElaborates {
+    when: inst: Instance.created
+    requires: inst.width != null
+    ensures: inst.members.count = inst.width
+    ensures:
+        for m in inst.members:
+            m.is_enclave = inst.enclave_attribute
+}
+
+-- `@deadline_fault` on a reaction makes a missed deadline a fault for the supervisor.
+rule DeadlineFaultMarksReaction {
+    when: reaction: ReactionInstance.created
+    requires: reaction.deadline_fault_attribute
+    ensures: reaction.deadline_is_fault = true
+}
+
+-- A valid `@supervise` attribute builds a supervisor over the named children, bank members
+-- expanded in order, with the strategy of the attribute.
+rule SuperviseBuildsSupervisor {
+    when: attr: SuperviseAttribute.created
+    requires: attr.problems.count = 0
+    ensures:
+        Supervisor.created(
+            file: attr.file,
+            action_name: attr.action_name,
+            children: expand_banks(attr.children),
+            watched: expand_banks(attr.watch)
+        )
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- Levels follow the data path: an undelayed dependency goes to a higher level (thesis: the
+-- level of a reaction is the length of the longest precedence chain before it). Checked on
+-- random networks: a reaction that writes a port runs at a lower level than every reaction that
+-- reads a port reached from it over undelayed connections.
+invariant LevelsFollowDataPath {
+    for d in DataDependencies:
+        d.upstream.level < d.downstream.level
+}
+
+-- The validator reports a causality loop exactly when assembling the same network (built with
+-- the Scala DSL) fails with a causality loop. Both sides use the runtime's Assembly, so the
+-- verdict is also checked against a graph oracle that does not use it: a cycle of the precedence
+-- graph built from the network spec (RandomNetworks.expectedLevels).
+invariant LoopVerdictAgreesWithDsl {
+    for c in DependencyCycles:
+        c.delayed or exists Diagnostic{file: c.file, severity: error, subject: "causality loop"}
+}
+
+-- The width check of the statement and the assembly of the elaborated program find the same
+-- width problem; the validator reports it once (the first one, at the connection).
+invariant WidthWarningReportedOnce {
+    for c in ConnectionStatements:
+        c.width_warning_count <= 1
+}
+
+-- The elaborated LF program and the same network built with the Scala DSL have the same levels,
+-- precedence edges and connections.
+invariant ElaborationAgreesWithDsl {
+    for r in ReactionInstances:
+        r.level = dsl_level(r.fqn)
+}

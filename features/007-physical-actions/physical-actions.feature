@@ -1,7 +1,7 @@
 Feature: Physical actions
   Code outside the program (another thread, a callback) schedules a physical action. The tag of
   the event is the physical time of the call plus the delay. The outside can also stop the run.
-  Spec: specs/007-physical-actions.allium. Document: docs/features/007-physical-actions.md.
+  Spec: 007-physical-actions.allium. Document: 007-physical-actions.md.
   Most scenarios run under a virtual clock: physical time starts at 0 and moves only when every
   task waits, so physical tags are exact.
 

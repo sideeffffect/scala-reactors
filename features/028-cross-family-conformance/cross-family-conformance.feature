@@ -3,7 +3,7 @@ Feature: Cross-family conformance
   the same ASTs, the same generated Scala and the same accept/reject decisions. Each scenario runs
   on one family and compares it with a reference stored in golden/; a family that equals the
   reference equals the other family.
-  Spec: specs/028-cross-family-conformance.allium. Document: docs/features/028-cross-family-conformance.md.
+  Spec: 028-cross-family-conformance.allium. Document: 028-cross-family-conformance.md.
 
   @obligation:rule-success.RunMatchesReference @obligation:rule-entity-creation.RunMatchesReference.1 @obligation:rule-failure.TimingDependentProgramRuns.1
   Scenario: rule RunMatchesReference, TimingDependentProgramRuns — each deterministic conformance program gives the reference trace

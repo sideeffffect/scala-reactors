@@ -3,7 +3,7 @@ Feature: Determinism
   reactions with the values they wrote. It depends only on the program and its inputs: not on the
   worker count, the schedule, the duration of reaction bodies, the runtime family or the latency
   of the transport. A mutant scheduler that ignores the precedence graph must fail these checks.
-  Spec: specs/029-determinism.allium. Document: docs/features/029-determinism.md.
+  Spec: 029-determinism.allium. Document: 029-determinism.md.
 
   @obligation:rule-success.RunObserved @obligation:rule-entity-creation.RunObserved.1
   Scenario: rule RunObserved — the observation lists each tag, each reaction and its writes, then the final tag (the queue is empty after (0, 0))

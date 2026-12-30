@@ -1,0 +1,454 @@
+-- allium: 3
+-- LF to Scala generator (`lfs gen-scala`): turns an LF file with `target Scala` into Scala source
+-- on top of the runtime DSL of this project.
+-- Upstream: none. LF has no Scala target; this generator and its conventions are own work
+-- (wiki/project/lf-tools.md). The LF constructs it accepts keep their upstream meaning (LF
+-- handbook, raw/lingua-franca/lf-handbook-distributed-execution.md for federations, `at`,
+-- `@maxwait`, `tardy`, `coordination`).
+-- Implementation: modules/lf/src/reactors/tools/ScalaGenerator.scala `ScalaGenerator.generate`,
+-- SupervisionLf.scala for `@supervise`.
+--
+-- Deviations from upstream (see 023-lf-scala-generator.md):
+-- * A bank of federates is an error; upstream LF allows it (`new[n]` in a federated reactor,
+--   test C/federated/DistributedBank.lf).
+-- * A federated reactor holds only federates, connections, preambles and methods. Upstream
+--   (FedValidator.validateFederatedReactor) also allows reactions of the top level that touch the
+--   ports of one federate; the Scala runtime has no place to run them (a Federation has no
+--   reactions), so they are an error.
+-- * Multiports and banks on a link between federates are errors (upstream allows them).
+-- * `@supervise` and `@maxwait` on an enclave are own extensions (no upstream equivalent).
+-- * `@on_unhandled_fault("fail_federate")` on a federate is an own extension (no upstream
+--   equivalent): it gives the DSL's `OnUnhandledFault.FailFederate` (019).
+-- * Serializers: a link uses the `Codec` in scope, which is the `native` (and `custom`) serializer
+--   of upstream `SupportedSerializers`. `proto` and `ros2` are errors: the runtime has no such
+--   codec. A serializer on a connection inside a federate is a warning; upstream ignores it.
+-- * The keepalive notice of lfc (a warning) is an info here (033-warnings).
+-- * `@wcet(t)` on a reaction is the execution time of its body on the platform: the generated
+--   main runs with `BodyTime.Virtual`, whose cost is `t` for that reaction (the driver waits `t`
+--   after the pure body). Upstream `@wcet` is a worst-case execution time for timing analysis and
+--   does not change a run; there the body itself takes the time (`lf_sleep`). The functional DSL has
+--   no sleep (wiki/project/functional-dsl-proposal.md, D6). `@wcet(p)` with a time parameter `p` is
+--   an own extension (upstream takes a string literal).
+-- * `@absent_after` on a physical link is an error. A physical link does not hold back the
+--   receiver (the value takes the receiver's physical time), so upstream ignores the attribute
+--   there.
+-- * Capability-typed output (own work, design step 5): LF methods and preambles go to the
+--   companion object (a method is a function of its arguments); a mutation names the static child
+--   ports it rewires in `.connects(...)`; example bodies throw `IllegalStateException`, because
+--   safe mode rejects `java.lang.AssertionError`.
+-- Upstream sources for links: raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md
+-- (SupportedSerializers) and FedASTUtils.findMaxSTAA (STP/STAA value as the `absent_after` of a
+-- link), reactor-c/CReactionGenerator (STP/STAA handler = tardy handler).
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- A parsed LF file (see 020-lf-parser).
+external entity LfFile {
+    target: String
+    -- The target property `coordination`; null when absent.
+    coordination: String?
+    -- The target property `keepalive`; null when absent.
+    keepalive: Boolean?
+    -- A reactor of the file or of a file it imports declares a physical action.
+    has_physical_action: Boolean
+    -- The main reactor is a `federated reactor`.
+    federated: Boolean
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    default_coordination: String = "centralized"
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- One `gen-scala` call.
+entity GenerationRequest {
+    file: LfFile
+    package: String
+    -- Errors found while generating (federation constraints, bad attributes, ...).
+    error_count: Integer
+}
+
+entity Diagnostic {
+    file: LfFile
+    severity: error | warning | info
+    subject: String
+}
+
+-- The Scala source of one LF file.
+entity GeneratedSource {
+    request: GenerationRequest
+    package: String
+    -- `keepalive` in the `RunConfig` of the main object.
+    keepalive: Boolean
+    -- The reactor classes import `language.experimental.captureChecking`.
+    capture_checked: Boolean
+    -- The reactor classes import `language.experimental.safe`.
+    safe_mode: Boolean
+    -- The main object (`<Main>Main`, in its own file) is in safe mode. It is not: it calls the
+    -- runtime (`LfMain`), which is not safe code.
+    main_safe_mode: Boolean
+}
+
+-- The body of a generated reaction or mutation, `{= (s, v) => ... =}`, and the state variables of
+-- its class.
+entity ReactionBody {
+    file: LfFile
+    -- The head names the state (`(s, v) =>`, not `(_, v) =>`), and every use of it is a read
+    -- `s.x` or an update `s.withX(...)` of a state variable x, at least one, or the unchanged
+    -- state in the result (`(s, effects)`).
+    only_field_access: Boolean
+    -- The builder gets `.state[[S] =>> reactors.Rec { val x: T; def withX(v: T): S ... }]` with
+    -- the state variables that the body reads and updates. False: no `.state`, the body sees all of S.
+    generates_footprint: Boolean
+}
+
+-- A port, action or other element that a reaction body writes, sends to or schedules.
+entity BodyEffect {
+    file: LfFile
+    -- The reaction declares the element as an effect (`-> x`).
+    declared: Boolean
+}
+
+-- A `federated reactor X at host { ... }`.
+entity FederatedReactor {
+    file: LfFile
+    coordination: String?
+}
+
+-- A member of a federated reactor body.
+entity FederatedMember {
+    reactor: FederatedReactor
+    kind: federate | connection | preamble | method | reaction | port | state | timer | action
+    -- For a federate: the width of a bank, null for a single instance.
+    width: Integer?
+}
+
+-- An instance in a federated reactor: one federate.
+entity Federate {
+    reactor: FederatedReactor
+    name: String
+    -- `at user@addr:port`; null when absent.
+    host: String?
+    maxwait: Duration?
+    maxwait_forever: Boolean
+    -- The host and bound in the generated `Federate.named(...)`; null is `None`.
+    generated_host: String?
+    generated_maxwait: Duration?
+    -- The value of `@on_unhandled_fault(...)`; null when absent.
+    on_unhandled_fault: String?
+    -- The `onUnhandledFault` argument of the generated `Federate.named(...)`; null when the
+    -- default (`StopFederation`) is left out.
+    generated_on_unhandled_fault: String?
+}
+
+-- A reaction with a `tardy {= =}` handler (decentralized coordination: an input arrived late).
+entity TardyReaction {
+    file: LfFile
+    generates_tardy: Boolean
+}
+
+-- A reaction, mutation, deadline handler or tardy handler whose body is empty (`{= =}`, only
+-- white space between the delimiters).
+entity EmptyBody {
+    file: LfFile
+    -- The generated body is the identity: `(s, _) => (s, Effects.none)`, or
+    -- `(s, _) => (s, Mutation.unit)` for a mutation. The state is unchanged and there are no
+    -- effects (and no changes).
+    generates_identity: Boolean
+}
+
+-- A reaction with `STP(v) {= =}` or `STAA(v) {= =}` (upstream, kept for backward compatibility).
+entity StpReaction {
+    file: LfFile
+    generates_tardy: Boolean
+}
+
+-- A connection between two federates.
+entity FederateLink {
+    reactor: FederatedReactor
+    -- `~>`.
+    physical: Boolean
+    after: Duration?
+    -- `@absent_after(d)` with d not zero; null without it (upstream: zero is no attribute).
+    absent_after: Duration?
+    has_absent_after_attribute: Boolean
+    -- `serializer "s"`; null without it.
+    serializer: String?
+    -- The largest STP/STAA value of the reactions that trigger on or read the destination port,
+    -- in the federate and in the children that the port feeds; zero without one.
+    max_stp: Duration
+    -- What `link(...)` or `linkPhysical(...)` gets.
+    generated_after: Duration?
+    generated_absent_after: Duration
+}
+
+-- An `@enclave` instance; `maxwait` from `@maxwait(d)`.
+entity EnclaveInstance {
+    file: LfFile
+    name: String
+    maxwait: Duration?
+    -- The bound in the generated `Child.named(..., enclave = true, maxwait = ...)`; null is no bound.
+    generated_maxwait: Duration?
+}
+
+-- A logical action with `@supervise(...)`.
+entity SuperviseAction {
+    file: LfFile
+    name: String
+    problems: Set<String>
+}
+
+-- A reaction with a `@wcet(...)` attribute.
+entity WcetReaction {
+    file: LfFile
+    -- The attribute holds one time (`@wcet(5 ms)`) or the name of a time parameter of the
+    -- reaction's class (`@wcet(work)`).
+    valid: Boolean
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Only `target Scala` is generated.
+rule NonScalaTargetIsRejected {
+    when: request: GenerationRequest.created
+    requires: request.file.target != "Scala"
+    ensures: Diagnostic.created(file: request.file, severity: error, subject: "only `target Scala`")
+}
+
+-- Scala files: the package, one class per LF reactor class and a `<Main>Main` object that runs
+-- the main or federated reactor. The main object is in its own file (`lfs`: `<Name>.main.scala`,
+-- 026-lfs-cli).
+rule ScalaSourceIsEmitted {
+    when: request: GenerationRequest.created
+    requires: request.file.target = "Scala"
+    requires: request.error_count = 0
+    ensures: GeneratedSource.created(request: request, package: request.package)
+}
+
+-- lfc (GeneratorUtils.accommodatePhysicalActionsIfPresent, for the C, Python and TypeScript
+-- targets, not Cpp or Rust; raw/lingua-franca/2026-12-06-lfc-keepalive-physical-actions.md): a
+-- program with a physical action and no `keepalive` property runs with keepalive = true, and a
+-- notice (severity info, owner decision 2026-12-19: upstream means it as information; it never
+-- fails and needs no allow, see 033-warnings) says so. Without it the run would starve before any outside event (008, Starvation).
+-- Only physical actions of the program count. A connection between enclaves does not: lfc runs this
+-- check before CEnclavedReactorTransformation adds `_EnclaveConnection` and its physical action
+-- (raw/lingua-franca/2026-12-06-lfc-generator-order-keepalive-enclaves.md).
+rule PhysicalActionImpliesKeepalive {
+    when: source: GeneratedSource.created
+    requires: source.request.file.keepalive = null
+    requires: source.request.file.has_physical_action
+    requires: not source.request.file.federated
+    ensures: source.keepalive = true
+    ensures: Diagnostic.created(file: source.request.file, severity: info, subject: "keepalive")
+}
+
+-- An explicit `keepalive` property is kept, also `keepalive: false` with a physical action.
+rule KeepaliveFromTarget {
+    when: source: GeneratedSource.created
+    requires: source.request.file.keepalive != null
+    requires: not source.request.file.federated
+    ensures: source.keepalive = source.request.file.keepalive
+}
+
+-- lfc (FedGenerator.doGenerate and CExtension.initializeTargetConfig,
+-- raw/lingua-franca/2026-12-06-lfc-federated-keepalive.md) overrides `keepalive` to true for a
+-- federated program, also over an explicit `keepalive: false`, without a warning: "otherwise a
+-- federate could exit simply because it hasn't received any messages". A federate then never
+-- starves; it ends at the timeout or a stop (016, 017). The DSL stays explicit (`RunConfig`).
+rule FederatedProgramKeepsAlive {
+    when: source: GeneratedSource.created
+    requires: source.request.file.federated
+    ensures: source.keepalive = true
+}
+
+-- A federated reactor becomes a `Federation` with the coordination of the target property.
+rule FederatedReactorBecomesFederation {
+    when: fed: FederatedReactor.created
+    requires: fed.file.coordination != null
+    ensures: fed.coordination = fed.file.coordination
+}
+
+-- Without the property, coordination is centralized, as upstream LF (since 2026-12-07; before,
+-- this project defaulted to decentralized).
+rule CoordinationDefaultsToCentralized {
+    when: fed: FederatedReactor.created
+    requires: fed.file.coordination = null
+    ensures: fed.coordination = config.default_coordination
+}
+
+-- `@maxwait(d) a = new A() at host;` → a federate at the host with maxwait d; `forever` is no
+-- bound.
+rule FederateKeepsHostAndMaxwait {
+    when: federate: Federate.created
+    requires: not federate.maxwait_forever
+    requires: federate.maxwait != null
+    ensures: federate.generated_host = federate.host
+    ensures: federate.generated_maxwait = federate.maxwait
+}
+
+-- `@on_unhandled_fault("fail_federate") a = new A();` → `reactors.Federate.named(...,
+-- onUnhandledFault = OnUnhandledFault.FailFederate)`. No attribute or `"stop_federation"` gives the default.
+rule FederateKeepsUnhandledFaultPolicy {
+    when: federate: Federate.created
+    requires: federate.on_unhandled_fault = "fail_federate"
+    ensures: federate.generated_on_unhandled_fault = "FailFederate"
+}
+
+-- An empty body does nothing, as an empty reaction body upstream (a C function with no
+-- statements): the generated body is the identity, so the Scala source type-checks.
+rule EmptyBodyIsIdentity {
+    when: body: EmptyBody.created
+    ensures: body.generates_identity = true
+}
+
+-- The reactor classes are capture-checked and in safe mode (wiki/project/functional-capability-layer.md,
+-- design step 5): an element is a capability, and a body can only touch the elements that its
+-- reaction declares. The main object is outside safe mode (it calls the runtime).
+rule GeneratedCodeIsCaptureChecked {
+    when: source: GeneratedSource.created
+    ensures: source.capture_checked = true
+    ensures: source.safe_mode = true
+    ensures: source.main_safe_mode = false
+}
+
+-- Footprint inference: a body that only reads and updates state variables gets `.state[F]` with
+-- exactly those variables. The analysis is syntactic and may over-approximate (a match in a string
+-- or comment counts), never under-approximate: the compiler checks the body against F. The
+-- deadline and tardy handlers see all of S, as in the builder (Builder.scala `deadline`).
+rule FootprintIsInferred {
+    when: body: ReactionBody.created
+    requires: body.only_field_access
+    ensures: body.generates_footprint = true
+}
+
+-- A body that passes the state on, or uses no state variable, gets no `.state`.
+rule NoFootprintWhenUnknown {
+    when: body: ReactionBody.created
+    requires: not body.only_field_access
+    ensures: body.generates_footprint = false
+}
+
+-- A body that writes an element its reaction does not declare does not compile: the element is not
+-- in the capture set of the body. The generator does not check it; the Scala compiler does.
+rule UndeclaredEffectDoesNotCompile {
+    when: effect: BodyEffect.created
+    requires: not effect.declared
+    ensures: CompileErrorReported(effect.file)
+}
+
+-- A `tardy` handler is generated after the body.
+rule TardyHandlerIsGenerated {
+    when: reaction: TardyReaction.created
+    ensures: reaction.generates_tardy = true
+}
+
+-- `STP(v) {= h =}` and `STAA(v) {= h =}`: `h` is the tardy handler (upstream
+-- CReactionGenerator: "Handle STAA or STP for backward compatibility"); `v` goes to the links.
+rule StpHandlerIsTardy {
+    when: reaction: StpReaction.created
+    ensures: reaction.generates_tardy = true
+}
+
+-- `a.out ~> b.in after d` → `linkPhysical(..., Some(d))`: the receiver tags the value with its
+-- physical time plus d (runtime: Engine.deliverRemote).
+rule PhysicalLinkKeepsAfter {
+    when: link: FederateLink.created
+    requires: link.physical
+    ensures: link.generated_after = link.after
+}
+
+-- `@absent_after` on a physical link has no effect (deviation, see header).
+rule AbsentAfterOnPhysicalLinkIsError {
+    when: link: FederateLink.created
+    requires: link.physical and link.has_absent_after_attribute
+    ensures: Diagnostic.created(file: link.reactor.file, severity: error, subject: "@absent_after on a physical link")
+}
+
+-- An explicit `@absent_after(d)` on a logical link is the bound of the link.
+rule ExplicitAbsentAfterIsKept {
+    when: link: FederateLink.created
+    requires: link.absent_after != null
+    ensures: link.generated_absent_after = link.absent_after
+}
+
+-- Without `@absent_after`, a decentralized link waits as long as the largest STP/STAA value of
+-- the reactions that react to its destination port (upstream FedASTUtils.findMaxSTAA).
+rule StpValueIsAbsentAfterFallback {
+    when: link: FederateLink.created
+    requires: link.absent_after = null
+    requires: link.reactor.coordination = "decentralized"
+    ensures: link.generated_absent_after = link.max_stp
+}
+
+-- `proto` and `ros2` are not supported: a link uses the Codec in scope (deviation, see header).
+rule UnsupportedSerializerIsError {
+    when: link: FederateLink.created
+    requires: link.serializer in { "proto", "ros2" }
+    ensures: Diagnostic.created(file: link.reactor.file, severity: error, subject: "serializer")
+}
+
+-- A federated reactor holds only federates, connections, preambles and methods (deviation, see
+-- header). Reactions, ports, state, timers and actions are errors.
+rule FederationHoldsOnlyFederates {
+    when: member: FederatedMember.created
+    requires: member.kind not in { federate, connection, preamble, method }
+    ensures: Diagnostic.created(file: member.reactor.file, severity: error, subject: "only federates")
+}
+
+-- A bank of federates is not supported (deviation, see header).
+rule BankOfFederatesIsError {
+    when: member: FederatedMember.created
+    requires: member.kind = federate
+    requires: member.width != null
+    ensures: Diagnostic.created(file: member.reactor.file, severity: error, subject: "bank of federates")
+}
+
+-- `@enclave @maxwait(d)` → `reactors.Child.named(name, R(), enclave = true, maxwait = Some(d))`.
+rule EnclaveMaxwaitIsGenerated {
+    when: enclave: EnclaveInstance.created
+    requires: enclave.maxwait != null
+    ensures: enclave.generated_maxwait = enclave.maxwait
+}
+
+-- `@supervise(...)` on a logical action → `Supervisor.named(name, children, Strategy(...))`.
+rule SuperviseIsGenerated {
+    when: action: SuperviseAction.created
+    requires: action.problems.count = 0
+    ensures: SupervisorDeclared(action.file, action.name)
+}
+
+-- `@wcet(t)` / `@wcet(p)`: the main object gets `cost(main)` (by reaction fqn: `t`, or the value of
+-- `p` in the instance), and the generated `main` runs with `BodyTime.Virtual(cost(program))`.
+rule WcetIsBodyCost {
+    when: reaction: WcetReaction.created
+    requires: reaction.valid
+    ensures: BodyCostGenerated(reaction.file)
+}
+
+-- `@wcet` without one time or time parameter is an error.
+rule BadWcetIsError {
+    when: reaction: WcetReaction.created
+    requires: not reaction.valid
+    ensures: Diagnostic.created(file: reaction.file, severity: error, subject: "@wcet")
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- The source declares the package of the request.
+invariant SourceUsesRequestedPackage {
+    for s in GeneratedSources:
+        s.package = s.request.package
+}

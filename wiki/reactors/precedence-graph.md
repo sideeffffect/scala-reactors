@@ -121,7 +121,7 @@ Design observations, not LF facts.
   the same; `Assembly.precedence` therefore lists `r1 -> r3` too. With modes, the full set keeps
   `r1 -> r3` when `r2` is in another mode. Found while specifying feature 004 (2026-12-06);
   recorded as a deviation in
-  [docs/features/004-precedence-and-levels.md](../../docs/features/004-precedence-and-levels.md).
+  [features/004-precedence-and-levels/004-precedence-and-levels.md](../../features/004-precedence-and-levels/004-precedence-and-levels.md).
 - Declaration order and modes (checked 2026-12-06 with lfc 0.13.0): lfc orders reactions of
   different modes (chain), this project does not (deviation, argued in 004: they never run at one
   tag; levels differ and a loop closed only by that order assembles here). A reaction in a mode

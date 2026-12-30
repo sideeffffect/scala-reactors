@@ -79,7 +79,7 @@ flowchart LR
 
 The repository rule "1 feature = 1 Allium spec = 1 document = 1 Gherkin directory" applies to
 features of the runtime. This module adds no runtime behaviour: it is documentation that uses
-existing features. The features themselves are specified in `specs/` and tested in
+existing features. The features themselves are specified in `features/` and tested in
 `modules/features`.
 
 See also `wiki/project/literature-examples.md`.

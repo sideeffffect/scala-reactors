@@ -2,7 +2,7 @@ Feature: Federation and decentralized coordination
   A federation runs each top-level instance (a federate) as its own program. Values cross between
   federates only through links, which keep the tag (plus `after`). In decentralized coordination a
   federate waits for its inputs up to its `maxwait`; a message that comes later is tardy.
-  Spec: specs/016-federation-decentralized.allium. Document: docs/features/016-federation-decentralized.md.
+  Spec: 016-federation-decentralized.allium. Document: 016-federation-decentralized.md.
 
   The pipeline: a source sends 1 to 6 every 10 ms; a relay multiplies by 10; the sink records what
   it sees and, in its `tardy` handler, the intended tag. The second link has `after 5 ms`.

@@ -3,7 +3,7 @@ Feature: Deadlines
   lag is larger, the deadline handler runs instead of the body. A deadline passes upstream to the
   reactions the reaction depends on (inferred deadline). Among the reactions triggered at one tag,
   a shorter inferred deadline runs first (deadline priority).
-  Spec: specs/009-deadlines.allium. Document: docs/features/009-deadlines.md.
+  Spec: 009-deadlines.allium. Document: 009-deadlines.md.
 
   @obligation:rule-success.DeadlineHandlerRuns @obligation:rule-failure.ReactionBodyRuns.1
   Scenario: rule DeadlineHandlerRuns, ReactionBodyRuns — the handler runs when the reaction starts too late (real clock)

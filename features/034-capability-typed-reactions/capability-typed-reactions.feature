@@ -3,7 +3,7 @@ Feature: Capability-typed reactions
   declared elements the capture set of a reaction body, so the compiler rejects a body that uses
   anything else. Reactor code is in safe mode. Where the compiler does not track a path, the
   engine checks the write at run time.
-  Spec: specs/034-capability-typed-reactions.allium. Document: docs/features/034-capability-typed-reactions.md.
+  Spec: 034-capability-typed-reactions.allium. Document: 034-capability-typed-reactions.md.
 
   @obligation:rule-success.BodyCapturesOnlyDeclaredElements
   Scenario: rule BodyCapturesOnlyDeclaredElements — a body that refers only to its declared elements, also through a companion helper, compiles and runs

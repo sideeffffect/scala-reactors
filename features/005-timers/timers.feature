@@ -1,6 +1,6 @@
 Feature: Timers
   A timer makes events at fixed logical times: the first at its offset, then one per period.
-  Spec: specs/005-timers.allium. Document: docs/features/005-timers.md.
+  Spec: 005-timers.allium. Document: 005-timers.md.
 
   @obligation:rule-success.TimerArmsAtStart
   Scenario: rule TimerArmsAtStart — the first event is at the offset

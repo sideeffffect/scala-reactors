@@ -2,7 +2,7 @@ Feature: The lfs command-line tool
   `lfs` parses, formats, validates, prints levels and diagrams, and generates Scala from LF and LF
   from Scala. Each library family has its own tool (`lfs-typelevel`, `lfs-zio`) with its own
   parser and runtime. Exit codes: 0 success, 1 bad input, 2 bad command line.
-  Spec: specs/026-lfs-cli.allium. Document: docs/features/026-lfs-cli.md.
+  Spec: 026-lfs-cli.allium. Document: 026-lfs-cli.md.
 
   Background:
     Given the lfs input file "Top.lf":

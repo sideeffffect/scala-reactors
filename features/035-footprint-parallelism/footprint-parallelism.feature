@@ -3,7 +3,7 @@ Feature: Footprint parallelism
   of one reactor with separate footprints and separate accesses share a level and run in
   parallel; the outputs equal the serial LF order. A deviation from LF, which orders all reactions
   of one reactor by priority.
-  Spec: specs/035-footprint-parallelism.allium. Document: docs/features/035-footprint-parallelism.md.
+  Spec: 035-footprint-parallelism.allium. Document: 035-footprint-parallelism.md.
 
   @obligation:rule-success.FootprintIsChecked @obligation:rule-success.WritesStayInFootprint @obligation:rule-success.HiddenFieldFailsAtRunTime
   Scenario: rule FootprintIsChecked, WritesStayInFootprint, HiddenFieldFailsAtRunTime — bodies read and write their own fields; parallel writes are all kept

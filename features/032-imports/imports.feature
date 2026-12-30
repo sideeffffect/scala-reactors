@@ -3,7 +3,7 @@ Feature: Imports
   names or aliases. The path is relative to the importing file; an imported file's own imports
   resolve from that file, and its file-level preambles are visible to the importer. A missing file,
   a missing class and a clash of names are errors. Unused imports: feature 022.
-  Spec: specs/032-imports.allium. Document: docs/features/032-imports.md.
+  Spec: 032-imports.allium. Document: 032-imports.md.
 
   @obligation:rule-success.ImportResolved @obligation:rule-entity-creation.ImportResolved.1
   Scenario: rule ImportResolved — a class that itself imports a class, by paths relative to each file

@@ -2,7 +2,7 @@ Feature: LF diagrams
   `lfs diagram` draws an elaborated LF program as Graphviz `dot` or as a Mermaid `flowchart`:
   reactors as clusters, ports, timers, actions, reactions with their levels, connections, and
   optional precedence edges.
-  Spec: specs/025-lf-diagrams.allium. Document: docs/features/025-lf-diagrams.md.
+  Spec: 025-lf-diagrams.allium. Document: 025-lf-diagrams.md.
 
   Background:
     Given the LF program for the tools:

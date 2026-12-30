@@ -1,7 +1,7 @@
 Feature: Banks and multiports
   A bank is several instances of one reactor, each with its bank index. A multiport is a port
   with several channels. A connection flattens both sides into lists of channels and pairs them.
-  Spec: specs/011-banks-and-multiports.allium. Document: docs/features/011-banks-and-multiports.md.
+  Spec: 011-banks-and-multiports.allium. Document: 011-banks-and-multiports.md.
 
   @obligation:invariant.BankHasWidthMembers @obligation:invariant.BankIndexInRange
   Scenario: invariant BankIndexInRange — a bank of width 3 has members with the indexes 0, 1 and 2

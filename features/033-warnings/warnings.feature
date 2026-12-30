@@ -2,7 +2,7 @@ Feature: Warnings
   Every warning of the runtime's assembly and of the LF tools has a kind with a stable kebab-case
   id; its message shows the id: `warning[width-mismatch]: ...`. A notice that never fails is an
   info.
-  Spec: specs/033-warnings.allium. Document: docs/features/033-warnings.md.
+  Spec: 033-warnings.allium. Document: 033-warnings.md.
 
   @obligation:rule-success.WarningShowsKind @obligation:rule-failure.InfoShownPlain.1
   Scenario: rule WarningShowsKind, InfoShownPlain — a width mismatch prints its kind, not as an info

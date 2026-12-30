@@ -3,7 +3,7 @@ Feature: LF validator and elaborator
   units, modes, watchdogs and the supervision attributes. The elaborator turns the classes into
   reactor instances and assembles them with the runtime, so levels and loops come from the same
   code that runs programs.
-  Spec: specs/022-lf-validator.allium. Document: docs/features/022-lf-validator.md.
+  Spec: 022-lf-validator.allium. Document: 022-lf-validator.md.
 
   @obligation:invariant.LevelsFollowDataPath
   Scenario: a valid pipeline has no errors, and its levels follow the data path

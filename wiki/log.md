@@ -1655,3 +1655,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 - The 11 new articles each have inbound links and an index row.
 - Fixed [Capability Redesign](project/capability-redesign.md): "draft PR #8 waits for review" (merged 2026-12-30) and the compiler pin row (now `20261230-043d705`, per `build.mill` and [Project Setup](scala/project-setup.md)).
 - Open: [Tpolecat Scalac Options](scala/tpolecat-scalac-options.md) lists the flags for Scala 3.10.1; the build now uses the 3.11 nightly, so the list may differ (not checked).
+
+## [2026-12-30] learn | One directory per feature
+- Owner decision: spec, document and scenarios of a feature are together in `features/NNN-name/` (before: `specs/`, `docs/features/`, `features/`); the out-of-scope file is `features/out-of-scope.json`. Older entries of this log keep the old paths. Updated: [Allium Features](project/allium-features.md) (layout, gate over many spec directories), paths in the other articles.
+
+## [2026-12-30] lint | One directory per feature
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: no other article states the old layout as current; [Feature Review 2026-12](project/feature-review-2026-12.md) keeps it as history.

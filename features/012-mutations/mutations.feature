@@ -2,7 +2,7 @@ Feature: Mutations
   A mutation is a reaction that changes the structure of the program at run time: it creates and
   deletes child reactors, and adds and removes connections. It returns a pure description of the
   changes; the runtime applies them at the tag of the mutation, after the mutation's level.
-  Spec: specs/012-mutations.allium. Document: docs/features/012-mutations.md.
+  Spec: 012-mutations.allium. Document: 012-mutations.md.
 
   @obligation:rule-success.CreatedReactorStartsAtTag @obligation:rule-entity-creation.CreatedReactorStartsAtTag.1
   Scenario: rule CreatedReactorStartsAtTag — a created reactor runs startup at the creation tag, after the mutation

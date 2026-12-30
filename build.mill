@@ -197,7 +197,7 @@ object `literature-zio` extends Common:
   def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
   object test extends CommonTests
 
-/** Feature tests: Gherkin scenarios under `features/`, one directory per Allium spec in `specs/`.
+/** Feature tests: `features/NNN-name/` has the Allium spec, the document and the Gherkin scenarios.
   * Test-only. The step definitions are traits over `Family`; each `features-*` module mixes them
   * into one glue class with its family and runs every scenario. The Allium coverage gate is here.
   */

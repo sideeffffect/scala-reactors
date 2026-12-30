@@ -365,7 +365,7 @@ Step 3a, footprint parallelism (E4), 2026-12-30:
 Cleanup and E2 status, 2026-12-30 (branch `pr8-cleanup`; the list of holes is out of date, see
 "Review" below):
 
-- **The old reaction API is removed** (see step 2b above). Every snippet in `docs/features/`,
+- **The old reaction API is removed** (see step 2b above). Every snippet in the feature documents,
   the wiki and the bully README uses the builder; the historical DSL articles got a status note
   and a mapping table ([Migration Guide](functional-dsl-migration.md)).
 - **E2: the run-time effect checks stay.** The checks in `Engine.scala` `Ctx` ("does not
@@ -418,7 +418,7 @@ Step 7, features 034 and 035, 2026-12-30 (branch `pr8-features`):
   reactors; the stray write; the random property on both families.
 - **Kernel rules**: E5 (separation checking) is not observable by a program, so it has no rule
   (stated in the 034 spec and document); E7 is `ReactorAtOnePlace`. Nothing went to
-  `specs/plan/out-of-scope.json` (it holds categories only).
+  `features/out-of-scope.json` (it holds categories only).
 - **Ported and deleted**: `FootprintParallelSuite` (all cases in 035), the compile-fail cases of
   `BuilderSuite` (in 002, 013, 034, 035) and the run-time case of `ChildConsumeSuite` (034).
 

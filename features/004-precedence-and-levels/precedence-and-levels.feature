@@ -2,7 +2,7 @@ Feature: Precedence and levels
   The precedence graph orders the reactions of one tag. Levels (Kahn) let independent reactions run
   in parallel. A cycle without a logical delay is a causality loop and is rejected. The result does
   not depend on the number of workers.
-  Spec: specs/004-precedence-and-levels.allium. Document: docs/features/004-precedence-and-levels.md.
+  Spec: 004-precedence-and-levels.allium. Document: 004-precedence-and-levels.md.
 
   @obligation:rule-success.DeclarationOrderEdge @obligation:rule-entity-creation.DeclarationOrderEdge.1
   Scenario: rule DeclarationOrderEdge — each reaction of a reactor precedes every later one

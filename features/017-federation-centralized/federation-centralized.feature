@@ -2,7 +2,7 @@ Feature: Centralized coordination, the RTI and stop consensus
   In centralized coordination the RTI forwards every link message and grants tag advances: TAG(g)
   when no message at or below g can still come, PTAG(g) when none below g can. In both
   coordinations it fixes the start time and runs stop consensus.
-  Spec: specs/017-federation-centralized.allium. Document: docs/features/017-federation-centralized.md.
+  Spec: 017-federation-centralized.allium. Document: 017-federation-centralized.md.
 
   The pipeline (src, relay, sink) and the zero-delay loop (counter, doubler) are those of
   features/016-federation-decentralized. "The RTI fed by hand" runs the RTI alone: the scenario

@@ -2,7 +2,7 @@ Feature: Startup, shutdown and the end of a run
   A run starts at the tag (0, 0) with startup and ends at its final tag with shutdown. The final
   tag comes from the timeout, a stop request or starvation; keepalive waits for outside events.
   Real time waits for the physical clock; fast mode does not; both give the same tags and values.
-  Spec: specs/008-startup-shutdown-stop.allium. Document: docs/features/008-startup-shutdown-stop.md.
+  Spec: 008-startup-shutdown-stop.allium. Document: 008-startup-shutdown-stop.md.
 
   @obligation:rule-success.StartupAtStartTag @obligation:rule-success.ShutdownAtFinalTag
   Scenario: rule StartupAtStartTag, ShutdownAtFinalTag — startup at (0, 0), shutdown at the final tag

@@ -126,7 +126,7 @@ See [Reactor Papers](reactor-papers.md) for links.
 - The same observer compares workers 1..8, both runtime families, enclaves vs one program, and
   federations under transport jitter vs their single-program twin. That last comparison found the
   colliding-microstep bug ([Federation Implementation](../project/federation-implementation.md)).
-- Spec, document, scenarios: `specs/029-determinism.allium`, `docs/features/029-determinism.md`,
+- Spec, document, scenarios: `features/029-determinism/029-determinism.allium`, `features/029-determinism/029-determinism.md`,
   `features/029-determinism/` ([Allium Features](../project/allium-features.md)).
 
 ## Open questions

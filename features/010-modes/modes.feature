@@ -2,7 +2,7 @@ Feature: Modes
   A modal reactor has disjoint modes, and exactly one of them is active. A reaction requests a
   transition; the old mode stops at the end of the tag and the new one starts one microstep later.
   Timers and actions in a mode follow mode-local time.
-  Spec: specs/010-modes.allium. Document: docs/features/010-modes.md.
+  Spec: 010-modes.allium. Document: 010-modes.md.
 
   @obligation:rule-success.ModalReactorStarts @obligation:projection.ModalReactor.initial_modes
   Scenario: rule ModalReactorStarts — only the initial mode is active at start

@@ -2,7 +2,7 @@ Feature: Enclaves
   An enclave runs a part of the program in parallel, with its own event queue and scheduler.
   Coordination (next event tags, last completed tags, earliest output tags) keeps the result
   equal to the result without enclaves.
-  Spec: specs/015-enclaves.allium. Document: docs/features/015-enclaves.md.
+  Spec: 015-enclaves.allium. Document: 015-enclaves.md.
 
   @obligation:rule-success.EnclaveStartsTag @obligation:rule-success.MessageCrosses
   @obligation:invariant.OneTracePerProgram

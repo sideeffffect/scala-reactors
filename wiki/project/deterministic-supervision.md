@@ -58,7 +58,7 @@ Shape as `Controller` in `modules/core/test/src/reactors/SupervisionReactors.sca
   Precedence: the crash rule of the nearest exception type (class, then superclasses; rule order
   does not matter), then the kind rule, then the default. Defaults as OTP: 1 restart within 5 s.
   A body declares its checked exceptions with `.throws[X]`; details in feature 013
-  (`docs/features/013-supervision.md`, "Typed faults").
+  (`features/013-supervision/013-supervision.md`, "Typed faults").
 - `Supervisor.faults` is an ordinary logical action of type `Vector[Fault]` (all faults of one
   tag, in commit order). It can trigger reactions, be stashed by modes, and be scheduled by hand
   to inject faults in tests.
@@ -166,7 +166,7 @@ reaction(sup) -> log.msg {= (s, v) => (s, log.reactor.msg := v.get(sup).mkString
   "restart intensity" expects only two inner fault events.
 - Siblings already ran at the fault tag; with OneForAll they restart one microstep later.
 - Tests: the scenarios of `features/013-supervision` (both families; spec
-  `specs/013-supervision.allium`, document `docs/features/013-supervision.md`). They replaced
+  `features/013-supervision/013-supervision.allium`, document `features/013-supervision/013-supervision.md`). They replaced
   `SupervisionContract` on 2026-12-06. Programs stay in `SupervisionPrograms` (shared with
   `crosscheck`).
 - Real-time tests need wide margins (80 ms watchdog with 10 ms kicks; maxwait 20 ms with an

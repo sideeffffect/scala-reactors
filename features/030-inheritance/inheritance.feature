@@ -2,7 +2,7 @@ Feature: Inheritance
   `reactor A extends B, C` gives A every member of B and C. The classes of A's chain come deepest
   base first, then the bases in declaration order, each once, and A last; reactions run in that
   order. A cycle, an unknown base class or a name declared twice in a chain is an error.
-  Spec: specs/030-inheritance.allium. Document: docs/features/030-inheritance.md.
+  Spec: 030-inheritance.allium. Document: 030-inheritance.md.
 
   Background:
     Given the LF program for the tools:
