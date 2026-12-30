@@ -25,7 +25,7 @@ object Versions:
   // 0.0.58. Use the next release when it is out.
   val zioBlocks = "0.0.58+20-8bbf3635-SNAPSHOT"
   val cucumberScala = "9.3.0"
-  val allium = "0.1.0"
+  val allium = "0.2.0"
 
 /** Version of the published libraries, from git (`Dynver` in `publish.mill`). */
 def publishVersion: T[String] = Task.Input(Dynver.version(BuildCtx.workspaceRoot))
