@@ -11,7 +11,7 @@ and the inferred deadline gives a reaction **priority** over independent reactio
 | Spec | [`specs/009-deadlines.allium`](../../specs/009-deadlines.allium) |
 | Scenarios | [`features/009-deadlines/`](../../features/009-deadlines/) |
 | Steps | `modules/features/test/src/reactors/features/steps/DeadlineSteps.scala` |
-| Code | `modules/core/src/reactors/Model.scala` (`Reaction.deadline`, `deadlineHint`, `deadlineFault`), `Engine.scala` (`Scheduler.runOne`, `Scheduler.Priority`, `nextBatch`, `commit`, `deadlineOf`, `BodyTime.Virtual`), `Context.scala` (`View.deadlineMissed`, `View.physicalNow`, `Effects.updateDeadline`), `Assembly.scala` (`inferDeadlines`, `ReactionInfo.inferredDeadline`), `lfs-common` `Lfs.scala` (shows inferred deadlines) |
+| Code | `modules/core/src/reactors/Builder.scala` (`ReactionBuilder.deadline`, `deadlineHint`, `deadlineFault`), `Engine.scala` (`Scheduler.runOne`, `Scheduler.Priority`, `nextBatch`, `commit`, `deadlineOf`, `BodyTime.Virtual`), `Context.scala` (`View.deadlineMissed`, `View.physicalNow`, `Effects.updateDeadline`), `Assembly.scala` (`inferDeadlines`, `ReactionInfo.inferredDeadline`), `lfs-common` `Lfs.scala` (shows inferred deadlines) |
 | Wiki | [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (deadlines), [Precedence Graph](../../wiki/reactors/precedence-graph.md) (deadline inference), [LF Schedulers](../../wiki/scheduling/lf-schedulers.md) (deadline priority) |
 | Upstream | [reactor-c and lfc deadline priority](../../raw/runtimes/2026-12-06-reactor-c-deadline-priority.md) (LF tests `DeadlinePriority.lf`, `DeadlineInherited.lf`, `DeadlineWithAfterDelay.lf`, `DeadlineWithBanks.lf`) |
 
@@ -19,14 +19,17 @@ and the inferred deadline gives a reaction **priority** over independent reactio
 
 ```scala
 final class Control extends Stateless:
-  val t = Timer(Duration.Zero, 10.ms)
-  val out = Output[String]
+  val t: Timer = Timer(Duration.Zero, 10.ms)
+  val out: Output[String] = Output[String]
   override def timers = Vector(t)
   override def outputs = Vector(out)
   override def reactions = Vector(
-    Reaction[S](on = Vector(t), effects = Vector(out))((s, _) => (s, out := "on time"))
-      .deadline(5.ms)((s, _) => (s, out := "late")), // handler: same triggers, sources, effects
-    Reaction[S](on = Vector(t))((s, _) => (s, Effects.none)).deadlineHint(5.ms) // a hint only
+    Reaction[S]
+      .on(t)
+      .effects(out)
+      .deadline(5.ms)((s, _) => (s, out := "late")) // handler: same triggers, sources, effects
+      .apply((s, _) => (s, out := "on time")),
+    Reaction[S].on(t).deadlineHint(5.ms)((s, _) => (s, Effects.none)) // a hint only
   )
 ```
 
@@ -40,13 +43,15 @@ Inside a body (LF C API names in the comments). A body is pure: it reads a `View
 the new state and its effects.
 
 ```scala
-def late(s: S, v: View) = (s, out := "late")
-Reaction[S](on = Vector(t), effects = Vector(out)) { (s, v) =>
-  val (s1, es) = if v.deadlineMissed then late(s, v) // lf_check_deadline(self, true): late now?
-                 else (s, Effects.none)              //   the body calls the handler itself
-  (s1, es ++ (out := v.physicalNow.toString) ++      // lf_time_physical
-    Effects.updateDeadline(50.ms))                   // lf_update_deadline: from the next run on
-}.deadline(100.ms)(late)
+Reaction[S]
+  .on(t)
+  .effects(out)
+  .deadline(100.ms)((s, _) => (s, out := "late")) { (s, v) =>
+    val es = if v.deadlineMissed then out := "late" // lf_check_deadline(self, true): late now?
+             else Effects.none                      //   the body does the handler's work itself
+    (s, es ++ (out := v.physicalNow.toString) ++    // lf_time_physical
+      Effects.updateDeadline(50.ms))                // lf_update_deadline: from the next run on
+  }
 ```
 
 A body cannot sleep (LF `lf_sleep`): its run time is a property of the platform. Under a virtual

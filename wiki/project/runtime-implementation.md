@@ -95,8 +95,8 @@ D1–D9); the step-by-step mapping from the old API is in the
 - State: one record per reactor, the abstract type member
   `type S <: Rec { val n: Int; def withN(n: Int): S }`, built by `def initial: S = Rec.of[S](n = 0)`
   (`modules/core/src/reactors/Rec.scala`). `Stateless` fixes `S = Rec` with no fields.
-- A reaction body is pure: `Reaction(on = ..., uses = ..., effects = ...) { (s, v) => (s1, effects) }`
-  takes the state and a read-only `View` and returns the new state and `Effects` (`out := x`,
+- A reaction body is pure: `Reaction[S].on(...).uses(...).effects(...) { (s, v) => (s1, effects) }`
+  (the typed builder, `Builder.scala`; the body may use only the declared elements) takes the state and a read-only `View` and returns the new state and `Effects` (`out := x`,
   `a.scheduled(v)`, `w.started()`, `m.reset.effect`, `Effects.stop`). A body does not see its own
   writes. A mutation body returns `(state, Mutation[Any])`. Deadline and tardy handlers and
   watchdog handlers are pure bodies too.
@@ -208,7 +208,7 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
 - Timers: a first event after the timeout is not queued (`afterStop`, as reactor-c), so a timer
   with an offset after the timeout lets the run starve at (0, 1).
 - **Watchdogs** (2026-12-02, `Watchdog` in `Model.scala`, `watch` in `Engine.scala`):
-  `Watchdog(timeout, effects).onExpiry { (s, v) => (s1, effects) }` (a pure handler); reactions
+  `Watchdog(timeout).handler[S].effects(e) { (s, v) => (s1, effects) }` (a pure handler); reactions
   start it with the effect `w.started(extra)` (expiration = current logical time + timeout +
   extra) and stop it with `w.stopped`, both declared as effects; a reaction triggered by `w`
   reacts to the expiry.

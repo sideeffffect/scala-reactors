@@ -23,18 +23,18 @@ position in its reactor.
 final class Counter extends Reactor:
   type S <: Rec { val count: Int; def withCount(c: Int): S }
   def initial: S = Rec.of[S](count = 0)
-  val out = Output[Int]
-  val t = Timer(Duration.Zero, 1.sec)
+  val out: Output[Int] = Output[Int]
+  val t: Timer = Timer(Duration.Zero, 1.sec)
   override def outputs = Vector(out)
   override def timers = Vector(t)
   override def reactions = Vector(
-    Reaction(on = Vector(t), effects = Vector(out)) { (s, _) =>
+    Reaction[S].on(t).effects(out) { (s, _) =>
       (s.withCount(s.count + 1), out := s.count + 1)
     }
   )
 
 final class Top extends Stateless:
-  val c = Child(Counter())   // main.c, its reaction is main.c.reaction_1
+  val c: Child.One[Counter] = Child(Counter())   // main.c, its reaction is main.c.reaction_1
   override def children = Vector(c)
 ```
 
@@ -154,8 +154,8 @@ state and a list of effects. The imperative form (writes through a reaction cont
 (see [Functional DSL](../../wiki/project/functional-dsl-proposal.md)).
 
 ```scala
-Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in) * 2))
-Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>   // counts in its state
+Reaction[S].on(in).effects(out)((s, v) => (s, out := v.get(in) * 2))
+Reaction[S].on(in).effects(out) { (s, v) =>   // counts in its state
   v(in).fold((s, Effects.none))(x => (s.withN(s.n + 1), out := x * 2))
 }
 ```

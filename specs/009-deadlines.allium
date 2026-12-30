@@ -7,7 +7,7 @@
 -- reactor-c deadline check, `lf_check_deadline`, `lf_update_deadline`
 -- (raw/runtimes/2026-12-06-reactor-c-timers-deadlines-next-tag.md); LF tests DeadlineZero.lf,
 -- DeadlineAnytime.lf, DeadlineUpdateDecrease.lf.
--- Implementation: modules/core/src/reactors/Model.scala `Reaction.deadline`, `deadlineHint`,
+-- Implementation: modules/core/src/reactors/Builder.scala `ReactionBuilder.deadline`, `deadlineHint`,
 -- `deadlineFault`; Engine.scala `Scheduler.runOne`, `deadlineOf`, `BodyTime.Virtual`;
 -- Context.scala `View.deadlineMissed`, `View.physicalNow`, `Effects.updateDeadline`; Assembly.scala
 -- `inferDeadlines`, `ReactionInfo.inferredDeadline`.

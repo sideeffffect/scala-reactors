@@ -10,7 +10,7 @@ run-time state. Any number of workers gives the same trace.
 |---|---|
 | Spec | [`specs/012-mutations.allium`](../../specs/012-mutations.allium) |
 | Scenarios | [`features/012-mutations/`](../../features/012-mutations/) |
-| Code | `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`), `Model.scala` (`Reaction.mutation`, `Body.Mutate`), `Engine.scala` (`restructure`, `applyChanges`, `finishMutations`, `remap`), `Assembly.scala` (`reassemble`), `Dag.scala` (`Dag`, `DagDelta`), `DynamicBank.scala` (`DynamicBank`, `Responder`) |
+| Code | `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`), `Builder.scala` (`ReactionBuilder.mutation`, `ReactionBuilder.connects`), `Model.scala` (`Body.Mutate`), `Engine.scala` (`restructure`, `applyChanges`, `finishMutations`, `remap`), `Assembly.scala` (`reassemble`), `Dag.scala` (`Dag`, `DagDelta`), `modules/library/src/reactors/DynamicBank.scala` (`DynamicBank`, `Responder`) |
 | Test programs | `modules/core/test/src/reactors/MutationPrograms.scala` (`Spawner`, `LazyTop`, `Rewire`, `Sieve`, `BankTop`, ...) |
 | Wiki | [Mutations in the Scala Runtime](../../wiki/reactors/mutations.md), [Dynamism, Location Transparency and Supervision](../../wiki/concurrency/dynamism-location-supervision.md), [Feature Interplay](../../wiki/project/feature-interplay.md) |
 
@@ -101,7 +101,9 @@ A change that breaks the program fails the run with an error that names the muta
 - deleting a reactor that is not a direct child, or a member of a bank;
 - an own output as a destination that the mutation does not declare as an effect (with the
   typed builder, `Reaction[S].on(...).mutation { ... }`, such a mutation does not compile: capture
-  checking rejects the undeclared port in the body; the run-time check stays for the untyped API);
+  checking rejects the undeclared port in the body; the run-time check stays, because
+  `.connects(out)` also accepts an own output and puts it in the capture set without declaring it,
+  and a reaction built from data by the LF elaborator is not checked by the compiler);
 - a connection that closes a causality loop, or a second source for a port;
 - disconnecting a connection that does not exist.
 

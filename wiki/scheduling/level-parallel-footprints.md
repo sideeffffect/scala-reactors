@@ -29,7 +29,7 @@ writes, from its declarations.
 | mode transition effect | | `ModeOf` |
 | `.state[F]`: `val x` of `F` | `Field(x)`, `AllState` | |
 | `.state[F]`: `def withX` of `F` | | `Field(x)` |
-| no `.state` (old API, or builder without it) | | `AllState` |
+| no `.state` (builder without it, or `Reaction.of`) | | `AllState` |
 
 - `Access.mayReorder(a, b)`: both declare a footprint, neither is a mutation or has a deadline,
   a tardy handler or `.throws`, and their accesses are separate. Deadline and tardy handlers see

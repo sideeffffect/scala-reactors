@@ -9,7 +9,7 @@ tag. The expiration is logical time: start tag + timeout + extra.
 |---|---|
 | Spec | [`specs/014-watchdogs.allium`](../../specs/014-watchdogs.allium) |
 | Scenarios | [`features/014-watchdogs/`](../../features/014-watchdogs/) |
-| Code | `modules/core/src/reactors/Model.scala` (`Watchdog`, `Watchdog.onExpiry`, `Reactor.watchdogs`); `Engine.scala` (`watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `armedOnly`); `Assembly.scala` (handler effects) |
+| Code | `modules/core/src/reactors/Model.scala` (`Watchdog`, `Watchdog.handler`, `Reactor.watchdogs`); `Engine.scala` (`watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`, `armedOnly`); `Assembly.scala` (handler effects) |
 | Wiki | [Runtime Implementation](../../wiki/project/runtime-implementation.md) (Watchdogs), [LF Advanced Features](../../wiki/reactors/lf-advanced-features.md) (Watchdogs), [Feature Interplay](../../wiki/project/feature-interplay.md) |
 | Sources | [reactor-c watchdog.c and CWatchdogGenerator](../../raw/runtimes/2026-12-02-reactor-c-watchdog.md), [starvation](../../raw/runtimes/2026-12-03-reactor-c-watchdog-starvation.md), [Asch et al. 2025](../../raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md) |
 
@@ -19,15 +19,15 @@ tag. The expiration is logical time: start tag + timeout + extra.
 final class Watcher extends Reactor:
   type S <: Rec { val handled: Int; def withHandled(n: Int): S }
   def initial: S = Rec.of[S](handled = 0)
-  val t = Timer(Duration.Zero, 10.ms)
-  val fired = Output[Int]
-  val w = Watchdog(25.ms).onExpiry[S]((s, _) => (s.withHandled(s.handled + 1), Effects.none)) // handler
+  val t: Timer = Timer(Duration.Zero, 10.ms)
+  val fired: Output[Int] = Output[Int]
+  val w: Watchdog = Watchdog(25.ms).handler[S]((s, _) => (s.withHandled(s.handled + 1), Effects.none)) // handler
   override def timers = Vector(t)
   override def outputs = Vector(fired)
   override def watchdogs = Vector(w)
   override def reactions = Vector(
-    Reaction(on = Vector(t), effects = Vector(w))((s, _) => (s, w.started())), // start or restart
-    Reaction(on = Vector(w), effects = Vector(fired))((s, _) => (s, fired := s.handled))
+    Reaction[S].on(t).effects(w)((s, _) => (s, w.started())), // start or restart
+    Reaction[S].on(w).effects(fired)((s, _) => (s, fired := s.handled))
   )
 ```
 

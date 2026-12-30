@@ -15,12 +15,12 @@ on the program, never on the physical clock.
 
 ```scala
 final class Blink extends Stateless:
-  val t = Timer(30.ms, 100.ms) // offset 30 ms, period 100 ms
-  val at = Output[Tag]
+  val t: Timer = Timer(30.ms, 100.ms) // offset 30 ms, period 100 ms
+  val at: Output[Tag] = Output[Tag]
   override def timers = Vector(t)
   override def outputs = Vector(at)
   override def reactions = Vector(
-    Reaction(on = Vector(t), effects = Vector(at))((s, v) => (s, at := v.elapsedTag))
+    Reaction[S].on(t).effects(at)((s, v) => (s, at := v.elapsedTag))
   )
 ```
 
