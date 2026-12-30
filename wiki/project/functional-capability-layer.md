@@ -122,7 +122,7 @@ All on the pinned nightly, scratchpad probes, 2026-12-29:
 6. Migration of all hand-written reactors (mechanical: field types, builder, helpers).
 7. Features 1:1:1: safe DSL and typed effects, footprint parallelism, typed faults, kernel
    rules; compile-fail scenarios.
-8. JMH: before/after against main; QuadBench back.
+8. JMH: before/after against main; QuadBench back. Done 2026-12-30: [Capability Layer Benchmarks](../scheduling/capability-layer-benchmarks.md) (Typelevel unchanged, zio trivial +5 to +11 %, half from the nightly).
 9. Wiki, PR body.
 
 ## Implementation status

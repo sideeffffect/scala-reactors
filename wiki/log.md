@@ -1601,3 +1601,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 ## [2026-12-30] lint | S9-1
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the tooling row "assumeSafe is marked @experimental" may be the same race; noted there.
 
+
+## [2026-12-30] learn | JMH of the capability layer vs main (step 8)
+- New [Capability Layer Benchmarks](scheduling/capability-layer-benchmarks.md), raw [JMH vs main](../raw/scala/2026-12-30-capability-layer-jmh-vs-main.md): main bb44d1c vs PR 84e7530, plus main on the nightly for attribution. Typelevel and `BodyBench` unchanged; zio trivial reactions +5 % to +11 %, about half from the nightly compiler. Updated: [design article](project/functional-capability-layer.md) step 8, [old benchmarks](scheduling/capability-redesign-benchmarks.md) status.
+
+## [2026-12-30] lint | Step 8
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the old benchmark article now points to the new one; no orphan (index row, design article and old article link it).
