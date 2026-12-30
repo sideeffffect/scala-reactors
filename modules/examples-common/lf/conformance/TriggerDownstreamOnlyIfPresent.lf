@@ -22,17 +22,17 @@ reactor Destination {
   state seen: Int = 0
 
   reaction(a) {= (s, v) =>
-    if !v.present(a) then throw AssertionError("a triggered but absent.")
+    if !v.present(a) then throw IllegalStateException("a triggered but absent.")
     (s.withSeen(s.seen + 1), Effects.none)
   =}
 
   reaction(b) {= (s, v) =>
-    if !v.present(b) then throw AssertionError("b triggered but absent.")
+    if !v.present(b) then throw IllegalStateException("b triggered but absent.")
     (s.withSeen(s.seen + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.seen != 6 then throw AssertionError(s"Expected 6 inputs, got ${s.seen}.")
+    if s.seen != 6 then throw IllegalStateException(s"Expected 6 inputs, got ${s.seen}.")
     (s, Effects.none)
   =}
 }

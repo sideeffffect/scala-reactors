@@ -35,16 +35,18 @@ main reactor Sieve {
   state last: {= Option[Filter] =} = {= None =}
   numbers.out -> found.in
 
-  reaction(found.out) -> prime {= (s, v) => (s, prime.scheduled(v.get(found.reactor.out))) =}
+  reaction(found.out) -> prime {= (s, v) => (s, prime.scheduled(v.get(found.out))) =}
 
   mutation(prime) {= (s, v) =>
     val p = v(prime).getOrElse(0)
-    val tail: PortSet[Int] = s.last.fold(numbers.reactor.out)(_.out)
+    // The new filter goes between the tail (the last filter, or the numbers) and `found`. One
+    // branch per tail: a value of either port type would mix their capture sets.
     val m = for
       f <- Mutation.create(s"f$p", Filter(p))
-      _ <- Mutation.disconnect(tail, found.reactor.in)
-      _ <- Mutation.connect(tail, f.in)
-      _ <- Mutation.connect(f.out, found.reactor.in)
+      _ <- s.last match
+        case Some(l) => Mutation.disconnect(l.out, found.in) *> Mutation.connect(l.out, f.in)
+        case None    => Mutation.disconnect(numbers.out, found.in) *> Mutation.connect(numbers.out, f.in)
+      _ <- Mutation.connect(f.out, found.in)
     yield f
     (s.withLast(Some(m.value)), m)
   =}

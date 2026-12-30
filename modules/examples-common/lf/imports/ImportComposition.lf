@@ -12,16 +12,16 @@ reactor Receiver {
   state received: Boolean = false
   output seen: Int
 
-  reaction(startup) -> a.x {= (s, _) => (s, a.reactor.x := 42) =}
+  reaction(startup) -> a.x {= (s, _) => (s, a.x := 42) =}
 
   reaction(a.y) -> seen {= (s, v) =>
-    if v.elapsed != 55.ms then throw AssertionError(s"Received at ${v.elapsed}, expected 55 ms.")
-    if v.get(a.reactor.y) != 42 * 2 * 2 then throw AssertionError(s"Received ${v.get(a.reactor.y)}.")
-    (s.withReceived(true), seen := v.get(a.reactor.y))
+    if v.elapsed != 55.ms then throw IllegalStateException(s"Received at ${v.elapsed}, expected 55 ms.")
+    if v.get(a.y) != 42 * 2 * 2 then throw IllegalStateException(s"Received ${v.get(a.y)}.")
+    (s.withReceived(true), seen := v.get(a.y))
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError("Nothing received.")
+    if !s.received then throw IllegalStateException("Nothing received.")
     (s, Effects.none)
   =}
 }

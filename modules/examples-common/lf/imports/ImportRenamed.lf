@@ -14,5 +14,5 @@ main reactor ImportRenamed {
   b = new Y()
   c = new Z()
 
-  reaction(t) -> a.x {= (s, _) => (s, a.reactor.x := 42) =}
+  reaction(t) -> a.x {= (s, _) => (s, a.x := 42) =}
 }

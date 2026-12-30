@@ -30,13 +30,13 @@ reactor Actuator(period: time = 10 ms) {
   reaction(in) -> log {= (s, v) =>
     val count = s.count + 1
     val ms = v.elapsed.toNanos / 1000000L
-    if v.get(in) != count * 10 then throw AssertionError(s"value ${v.get(in)} at $ms ms")
-    if v.elapsed != period * count then throw AssertionError(s"value ${v.get(in)} at $ms ms")
+    if v.get(in) != count * 10 then throw IllegalStateException(s"value ${v.get(in)} at $ms ms")
+    if v.elapsed != period * count then throw IllegalStateException(s"value ${v.get(in)} at $ms ms")
     (s.withCount(count), log := ms)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.count != 4 then throw AssertionError(s"${s.count} outputs")
+    if s.count != 4 then throw IllegalStateException(s"${s.count} outputs")
     (s, Effects.none)
   =}
 }

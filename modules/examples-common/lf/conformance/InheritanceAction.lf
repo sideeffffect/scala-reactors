@@ -18,12 +18,12 @@ reactor Test {
   state count: Int = 0
 
   reaction(x) {= (s, v) =>
-    if v.get(x) != 42 then throw AssertionError(s"Expected 42, got ${v.get(x)}.")
+    if v.get(x) != 42 then throw IllegalStateException(s"Expected 42, got ${v.get(x)}.")
     (s.withCount(s.count + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.count == 0 then throw AssertionError("No data received.")
+    if s.count == 0 then throw IllegalStateException("No data received.")
     (s, Effects.none)
   =}
 }

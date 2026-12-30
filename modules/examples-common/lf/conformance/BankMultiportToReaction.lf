@@ -22,13 +22,13 @@ main reactor {
       for i <- 0 until s.width; j <- 0 until s(0).out.width if v.present(s(i).out(j))
       yield v.get(s(i).out(j))
     present.foreach { x =>
-      if st.count != x then throw AssertionError(s"Expected ${st.count}, got $x.")
+      if st.count != x then throw IllegalStateException(s"Expected ${st.count}, got $x.")
     }
     (st.withReceived(st.received || present.nonEmpty).withCount(st.count + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError("No inputs present.")
+    if !s.received then throw IllegalStateException("No inputs present.")
     (s, Effects.none)
   =}
 }

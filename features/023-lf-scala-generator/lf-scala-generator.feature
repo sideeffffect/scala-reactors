@@ -83,8 +83,8 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      val s = reactors.Federate.named("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
-      val d = reactors.Federate.named("d", Dst(), Host("::1", 15102), None)
+      val s: reactors.Federate[Src] = reactors.Federate.named("s", Src(), Host("10.0.0.2", 15101), Some(10.ms))
+      val d: reactors.Federate[Dst] = reactors.Federate.named("d", Dst(), Host("::1", 15102), None)
       """
 
   @obligation:rule-success.TardyHandlerIsGenerated
@@ -101,7 +101,7 @@ Feature: LF to Scala generator
       }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains ".withTardy(reactors.Body.Pure[S]({"
+    Then the generated Scala contains ".tardyWithCode(\" (s, _) => (s, Effects.none) \") {"
 
   @obligation:rule-success.FederatedReactorBecomesFederation @obligation:rule-failure.CoordinationDefaultsToCentralized.1
   Scenario: rule FederatedReactorBecomesFederation, CoordinationDefaultsToCentralized — the target property coordination: decentralized
@@ -126,7 +126,7 @@ Feature: LF to Scala generator
       federated reactor { a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = reactors.Federate.named(\"a\", A(), Host.local, None)"
+    Then the generated Scala contains "val a: reactors.Federate[A] = reactors.Federate.named(\"a\", A(), Host.local, None)"
 
   @obligation:rule-success.FederateKeepsUnhandledFaultPolicy
   Scenario: rule FederateKeepsUnhandledFaultPolicy — @on_unhandled_fault("fail_federate") gives OnUnhandledFault.FailFederate
@@ -138,8 +138,8 @@ Feature: LF to Scala generator
       federated reactor { @maxwait(10 ms) @on_unhandled_fault("fail_federate") a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = reactors.Federate.named(\"a\", A(), Host.local, Some(10.ms), onUnhandledFault = OnUnhandledFault.FailFederate)"
-    And the generated Scala contains "val b = reactors.Federate.named(\"b\", B(), Host.local, None)"
+    Then the generated Scala contains "val a: reactors.Federate[A] = reactors.Federate.named(\"a\", A(), Host.local, Some(10.ms), onUnhandledFault = OnUnhandledFault.FailFederate)"
+    And the generated Scala contains "val b: reactors.Federate[B] = reactors.Federate.named(\"b\", B(), Host.local, None)"
 
   @obligation:rule-failure.FederateKeepsUnhandledFaultPolicy.1
   Scenario: rule FederateKeepsUnhandledFaultPolicy — "stop_federation" and no attribute give the default policy
@@ -151,7 +151,7 @@ Feature: LF to Scala generator
       federated reactor { @on_unhandled_fault("stop_federation") a = new A()  b = new B()  a.out -> b.in }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = reactors.Federate.named(\"a\", A(), Host.local, None)"
+    Then the generated Scala contains "val a: reactors.Federate[A] = reactors.Federate.named(\"a\", A(), Host.local, None)"
     And the generated Scala does not contain "onUnhandledFault"
 
   @obligation:rule-success.FederationHoldsOnlyFederates @obligation:rule-entity-creation.FederationHoldsOnlyFederates.1
@@ -198,7 +198,7 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      reactors.Child.named("a", A(), enclave = true, maxwait = Some(Duration.nanos(20000000L)))
+      reactors.Child.named("a", a, enclave = true, maxwait = Some(Duration.nanos(20000000L)))
       reactors.Bank.named("b", 2, enclave = true, maxwait = Some(Duration.nanos(5000000L)))
       """
 
@@ -211,7 +211,7 @@ Feature: LF to Scala generator
       main reactor { @enclave a = new A() }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "val a = reactors.Child.named(\"a\", A(), enclave = true)"
+    Then the generated Scala contains "val a_child: reactors.Child.One[A] = reactors.Child.named(\"a\", a, enclave = true)"
 
   @obligation:rule-success.SuperviseIsGenerated
   Scenario: rule SuperviseIsGenerated — @supervise becomes Supervisor.named with the strategy
@@ -233,10 +233,10 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      val sup_supervisor = reactors.Supervisor.named("sup", a.members ++ b.members, reactors.Strategy(
+      val sup_supervisor: reactors.Supervisor = reactors.Supervisor.named("sup", a_child.members ++ b.members, reactors.Strategy(
       RestartScope.RestForOne
-      Vector(a.reactor.wd) ++ b.members.map(_.wd)
-      FaultKind.WatchdogExpired -> Directive.Switch(Down.reset)
+      .watching(a.wd).watching(b.members.map(_.wd)*)
+      FaultKind.WatchdogExpired -> Directive.switch(Down.reset)
       """
 
   @obligation:rule-failure.SuperviseIsGenerated.1
@@ -388,7 +388,7 @@ Feature: LF to Scala generator
       }
       """
     When the Scala generator generates the program
-    Then the generated Scala contains "reactors.Child.named(\"src\", Src(), enclave = true)"
+    Then the generated Scala contains "reactors.Child.named(\"src\", src, enclave = true)"
     And the generated Scala contains "val config: RunConfig = RunConfig()"
     And the Scala generator says nothing about keepalive
 
@@ -418,7 +418,7 @@ Feature: LF to Scala generator
     When the Scala generator generates the program
     Then the generated Scala contains these lines:
       """
-      .withTardy(reactors.Body.Pure[S]({
+      .tardyWithCode(" (s, _) => (s, Effects.stop) ") {
       (s, _) => (s, Effects.stop)
       reactors.Federation.link(s.out(_.out), w.in(_.in), None, absentAfter = Duration.nanos(200000000L))
       reactors.Federation.link(s.out(_.out), r.in(_.in), None, absentAfter = Duration.nanos(60000000L))
@@ -557,9 +557,10 @@ Feature: LF to Scala generator
     Then the Scala generator reports no errors
     And the generated Scala contains these lines:
       """
+      .deadlineWithCode(1.sec, "  ") {
       (s, _) => (s, reactors.Effects.none)
-      }, " "))
-      .withDeadline(reactors.Deadline(1.sec, Some(reactors.Body.Pure[S]({
+      .withCode(" ") {
+      .mutationWithCode(" ") {
       (s, _) => (s, reactors.Mutation.unit)
       """
     # Generated and compiled by the family's examples module: `got` is 5 + 1, so the empty reactions

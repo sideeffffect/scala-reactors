@@ -160,6 +160,48 @@ final class ReactionBuilder[S, F, C^, E^] private[reactors] (
   inline def mutation(inline body: (F, View) ->{C} (S, Mutation[Any])): Reaction[S] =
     mutate(body, SourceText.of(body))
 
+  // Bodies with their source text given, for generated code (LF `{= ... =}` as written): the
+  // inline forms above record the text of the Scala lambda instead.
+
+  /** As [[apply]]; `code`: the source text of the body. */
+  def withCode(code: String)(body: (F, View) ->{C} (S, Effects^{E})): Reaction[S] =
+    pure(body, code)
+
+  /** As [[mutation]]; `code`: the source text of the body. */
+  def mutationWithCode(code: String)(body: (F, View) ->{C} (S, Mutation[Any])): Reaction[S] =
+    mutate(body, code)
+
+  /** As [[deadline]]; `code`: the source text of the handler. */
+  def deadlineWithCode(d: Duration, code: String)(
+      handler: (S, View) ->{C} (S, Effects^{E})
+  ): ReactionBuilder[S, F, C, E] =
+    withDeadline(Deadline(d, Some(handlerBody(handler, code))))
+
+  /** As [[tardy]]; `code`: the source text of the handler. */
+  def tardyWithCode(code: String)(
+      handler: (S, View) ->{C} (S, Effects^{E})
+  ): ReactionBuilder[S, F, C, E] =
+    withTardy(handlerBody(handler, code))
+
+  /** Mutation only: ports of static children that the mutation may connect and disconnect. They join
+    * the capture set of the body but are not triggers, sources or effects: feature 012 needs no
+    * declaration for them (only an own output as a destination is a declared effect).
+    */
+  def connects(p1: PortSet[?]^): ReactionBuilder.Connecting[S, F, {C, p1}, E] =
+    ReactionBuilder.Connecting(widen)
+  def connects(p1: PortSet[?]^, p2: PortSet[?]^): ReactionBuilder.Connecting[S, F, {C, p1, p2}, E] =
+    ReactionBuilder.Connecting(widen)
+  def connects(p1: PortSet[?]^, p2: PortSet[?]^, p3: PortSet[?]^): ReactionBuilder.Connecting[S, F, {C, p1, p2, p3}, E] =
+    ReactionBuilder.Connecting(widen)
+  def connects(p1: PortSet[?]^, p2: PortSet[?]^, p3: PortSet[?]^, p4: PortSet[?]^): ReactionBuilder.Connecting[S, F, {C, p1, p2, p3, p4}, E] =
+    ReactionBuilder.Connecting(widen)
+
+  // This builder without its capture sets (phantom parameters), for `Connecting`.
+  private def widen: ReactionBuilder[S, F, {}, {}] = this.asInstanceOf[ReactionBuilder[S, F, {}, {}]]
+
+  /** LF reaction declaration without a body: it does nothing. */
+  def declared: Reaction[S] = reaction(Vector.empty, Body.Empty[S]())
+
   private[reactors] def pure(body: (F, View) ->{C} (S, Effects^{E}), code: String): Reaction[S] =
     // Checked at the call site: the capture set and the effects. The kernel runs the body as a
     // plain function of the whole state (`S <: F`).
@@ -175,6 +217,26 @@ final class ReactionBuilder[S, F, C^, E^] private[reactors] (
 object ReactionBuilder:
   private[reactors] def start[S]: ReactionBuilder[S, S, {}, {}] =
     ReactionBuilder(Vector.empty, Vector.empty, Vector.empty, None, None, None, None, None)
+
+  /** A mutation builder after [[ReactionBuilder.connects]]: more ports, then the body. `C` and `E`
+    * are phantom: the body is checked at the call site, then stored as a plain function.
+    */
+  final class Connecting[S, F, C^, E^] private[reactors] (b: ReactionBuilder[S, F, {}, {}]):
+    def connects(p1: PortSet[?]^): Connecting[S, F, {C, p1}, E] = Connecting(b)
+    def connects(p1: PortSet[?]^, p2: PortSet[?]^): Connecting[S, F, {C, p1, p2}, E] = Connecting(b)
+    def connects(p1: PortSet[?]^, p2: PortSet[?]^, p3: PortSet[?]^): Connecting[S, F, {C, p1, p2, p3}, E] =
+      Connecting(b)
+    def connects(p1: PortSet[?]^, p2: PortSet[?]^, p3: PortSet[?]^, p4: PortSet[?]^): Connecting[S, F, {C, p1, p2, p3, p4}, E] =
+      Connecting(b)
+
+    /** The mutation with this body (see [[ReactionBuilder.mutation]]). */
+    inline def mutation(inline body: (F, View) ->{C} (S, Mutation[Any])): Reaction[S] =
+      mutationWithCode(SourceText.of(body))(body)
+
+    /** As [[mutation]]; `code`: the source text of the body. */
+    def mutationWithCode(code: String)(body: (F, View) ->{C} (S, Mutation[Any])): Reaction[S] =
+      // Checked at the call site (capture set).
+      b.mutate(body.asInstanceOf[(F, View) -> (S, Mutation[Any])], code)
 
 /** Immutable builder of a typed watchdog handler: `Watchdog(5.ms).handler[S].effects(a) { ... }`.
   * As [[ReactionBuilder]]: the handler may use only `uses` and `effects` and return effects only on
@@ -208,6 +270,10 @@ final class WatchdogHandler[S, C^, E^] private[reactors] (
   /** The watchdog with this handler. */
   inline def apply(inline handler: (S, View) ->{C} (S, Effects^{E})): Watchdog =
     build(handler, SourceText.of(handler))
+
+  /** As [[apply]]; `code`: the source text of the handler (generated code). */
+  def withCode(code: String)(handler: (S, View) ->{C} (S, Effects^{E})): Watchdog =
+    build(handler, code)
 
   private[reactors] def build(h: (S, View) ->{C} (S, Effects^{E}), code: String): Watchdog =
     // Checked at the call site (capture set and effects).

@@ -18,13 +18,13 @@ main reactor MultiportToReaction {
   b = new Source(width = 4)
 
   reaction(b.out) {= (s, v) =>
-    val sum = (0 until b.reactor.out.width).flatMap(i => v(b.reactor.out(i))).sum
-    if sum != s.s then throw AssertionError(s"Expected ${s.s}, got $sum.")
+    val sum = (0 until b.out.width).flatMap(i => v(b.out(i))).sum
+    if sum != s.s then throw IllegalStateException(s"Expected ${s.s}, got $sum.")
     (s.withS(s.s + 16), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.s <= 6 then throw AssertionError("No input received!")
+    if s.s <= 6 then throw IllegalStateException("No input received!")
     (s, Effects.none)
   =}
 }

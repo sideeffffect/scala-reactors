@@ -14,13 +14,13 @@ reactor Sink(width: Int = 4) {
   reaction(in) {= (s, v) =>
     val present = (0 until in.width).filter(i => v.present(in(i)))
     present.foreach { i =>
-      if v.get(in(i)) != i then throw AssertionError(s"Expected $i, got ${v.get(in(i))}.")
+      if v.get(in(i)) != i then throw IllegalStateException(s"Expected $i, got ${v.get(in(i))}.")
     }
     (if present.nonEmpty then s.withReceived(true) else s, Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError("Sink received no data.")
+    if !s.received then throw IllegalStateException("Sink received no data.")
     (s, Effects.none)
   =}
 }

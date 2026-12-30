@@ -9,12 +9,12 @@ reactor WithWatchdog {
 
   reaction(watch) {= (s, v) =>
     if v.elapsed != 10.ms then
-      throw AssertionError(s"Watchdog triggered at ${v.elapsed}, expected 10 ms.")
+      throw IllegalStateException(s"Watchdog triggered at ${v.elapsed}, expected 10 ms.")
     (s.withCnt(s.cnt + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.cnt != 1 then throw AssertionError("Watchdog did not time out.")
+    if s.cnt != 1 then throw IllegalStateException("Watchdog did not time out.")
     (s, Effects.none)
   =}
 }
