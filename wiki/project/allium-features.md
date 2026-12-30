@@ -299,6 +299,7 @@ mentions ...`.
 
 ## See Also
 
+- [Architecture Decision Records](architecture-decision-records.md): why these documents are not ADRs
 - [Runtime Implementation](runtime-implementation.md)
 - [LF Tools](lf-tools.md)
 - [Federation Implementation](federation-implementation.md): the determinism bug that 029 found

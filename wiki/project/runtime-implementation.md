@@ -5,6 +5,8 @@
 
 ## Overview
 
+Decision record: ADR [0002 One engine, two library families](../../docs/adr/0002-one-engine-two-library-families.md).
+
 The Scala 3 Reactor runtime is an embedded DSL with run-time graph analysis (option A of
 [Design Options](scala-design-options.md)). Since 2026-12-29 every reaction body is pure (option
 C); the imperative form is removed. A program is a tree of immutable `Reactor` definitions.

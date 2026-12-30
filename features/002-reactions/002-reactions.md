@@ -11,6 +11,7 @@ races, and the result of a program does not depend on threads.
 | Spec | [`features/002-reactions/002-reactions.allium`](002-reactions.allium) |
 | Scenarios | [`features/002-reactions/reactions.feature`](reactions.feature) |
 | Code | `modules/core/src/reactors/Model.scala` (`Reactor`, `Stateless`, `Reaction`, `Body`), `Rec.scala` (`Rec`, `Rec.of`), `Context.scala` (`View`, `Effects`), `Engine.scala` (`commit`), `Meta.scala` (`SourceText`, `Code.strip`, `Code.dedent`) |
+| ADR | [0004 Define reactors as immutable values](../../docs/adr/0004-define-reactors-as-immutable-values.md) |
 | Wiki | [Reactor Model](../../wiki/reactors/reactor-model.md), [Runtime Implementation](../../wiki/project/runtime-implementation.md), [Scala 3 Features for a Reactor DSL](../../wiki/scala/scala3-features-for-reactor-dsl.md) |
 
 ## Reactors and their hierarchy

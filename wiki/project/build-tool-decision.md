@@ -5,6 +5,8 @@
 
 ## Overview
 
+Decision record: ADR [0001 Build with Mill](../../docs/adr/0001-build-with-mill.md).
+
 Decision (project owner, 2026-12-02): the build tool was **Scala CLI**, with **Mill** as the next
 step when Scala CLI is not enough. Later the same day the owner chose to **switch to Mill now**,
 because the implementation needs five modules. The build is now Mill 1.4.0 (`build.mill`).

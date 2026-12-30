@@ -12,7 +12,7 @@ Seed sources (talks):
 - <https://www.youtube.com/watch?v=25x0UuSCKuU>
 - <https://www.youtube.com/watch?v=SebmjYDu86U>
 
-The repository has two parts:
+The repository has four parts:
 
 1. **Scala 3 code**: Mill build (`build.mill`), modules under `modules/`. Shared, no third-party
    dependencies: `core` (DSL, effect-free engine), `library` (`DynamicBank` on the typed builder;
@@ -27,7 +27,8 @@ The repository has two parts:
    extends.
 2. **Features**: `features/NNN-name/`: spec (Allium), document (Markdown), scenarios (Gherkin);
    see below.
-3. **LLM wiki**: `raw/` + `wiki/`, in the Karpathy LLM wiki format. It is the long-term memory of
+3. **Decision records**: `docs/adr/`: one ADR per architecturally significant decision; see below.
+4. **LLM wiki**: `raw/` + `wiki/`, in the Karpathy LLM wiki format. It is the long-term memory of
    this project.
 
 ## Features: spec, document, scenarios (STRICT)
@@ -53,6 +54,14 @@ The source of truth for semantics is the reactor papers, theses and upstream imp
 A change to a feature changes its spec, its document and its scenarios in the same commit.
 See `wiki/project/allium-features.md`.
 
+## Architecture decision records
+
+`docs/adr/NNNN-title.md` holds the decisions that shape the whole system, are costly to reverse, or
+change the reactor model. Rules and template: `docs/adr/README.md`. In short: one decision per
+file, about one page. Never change the content of an accepted ADR: write a new one that supersedes
+it and change only the status of the old one. The ADR owns the reason; feature documents and the
+wiki link to it. Details of one feature stay in "Deviations from upstream" of its document.
+
 ## The wiki is mandatory (STRICT)
 
 The wiki is not optional documentation. It is how this project remembers. Obey all rules below
@@ -69,7 +78,8 @@ in every session. No exceptions.
    - concepts: reactors, actors, Lingua Franca, logical time, determinism, causality,
      schedulers, deadlines, discrete-event semantics, and all related theory;
    - papers, talks, blog posts, specs and code that you read (save the source in `raw/`);
-   - design decisions and their reasons; alternatives rejected and why;
+   - design decisions and their reasons; alternatives rejected and why (significant ones: an ADR,
+     and a link to it from the wiki);
    - experiments, benchmarks and their results (with the exact command and setup);
    - Scala 3 skills: language features, library APIs (cats-effect, fs2, ...), idioms, compiler
      errors and their fixes, performance tricks;

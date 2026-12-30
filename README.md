@@ -18,6 +18,7 @@ Seed talks:
 - **Two Lingua Franca parsers**: cats-parse, and a hand-written one without dependencies.
 - LF tools (`lfs`): validate, format, diagrams, LF → Scala, Scala → LF.
 - 86 conformance programs ported from the LF C target. Both runtimes run them; traces must agree.
+- Architecture decision records: [`docs/adr/`](docs/adr/README.md).
 - An LLM wiki (`raw/` + `wiki/`): the long-term memory of the project. Start at
   [`wiki/index.md`](wiki/index.md).
 

@@ -5,6 +5,8 @@
 
 ## Overview
 
+Decision record: ADR [0003 Supervise faults as logical events](../../docs/adr/0003-supervise-faults-as-logical-events.md).
+
 Erlang/Pekko-style supervision for the Scala reactor runtime, without giving up determinism.
 A fault (exception, missed deadline, watchdog expiry, tardy message) is a **logical event**:
 it is detected at a tag, delivered to a supervisor one microstep later, and the supervisor's

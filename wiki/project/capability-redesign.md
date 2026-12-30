@@ -5,6 +5,8 @@
 
 ## Overview
 
+Decision record: ADR [0005 Check reactions with capture checking](../../docs/adr/0005-check-reactions-with-capture-checking.md).
+
 > **Superseded 2026-12-29.** Phases 1–5 below were done, then replaced: `main`'s functional DSL (PR #10) became the only DSL, and capture checking is re-applied as its typed layer ([Functional DSL with a Capability Layer](functional-capability-layer.md)). Still valid: the pinned nightly (phase 1) and the compiler findings.
 
 Owner decision (2026-12-19): go all in on capture checking, separation checking (System

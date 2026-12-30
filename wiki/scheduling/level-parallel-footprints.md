@@ -5,6 +5,8 @@
 
 ## Overview
 
+Decision record: ADR [0006 Run separate footprints in parallel](../../docs/adr/0006-run-separate-footprints-in-parallel.md).
+
 > **Status 2026-12-29:** the implementation was removed with `reactors.cap` in the merge of `main`. Decision E4 ([Functional DSL with a Capability Layer](../project/functional-capability-layer.md)) brings it back on state-field footprints (`.state[F]`) of the functional DSL.
 >
 > **Status 2026-12-30:** back, on the functional DSL (section "Functional DSL (E4)" below). The sections after it describe the phase 2b implementation (`reactors.cap`, `par`); the rules are the same, the resources and the merge are new.

@@ -11,6 +11,7 @@ compiler cannot see a path, the engine checks the write at run time.
 | Spec | [`features/034-capability-typed-reactions/034-capability-typed-reactions.allium`](034-capability-typed-reactions.allium) |
 | Scenarios | [`features/034-capability-typed-reactions/capability-typed-reactions.feature`](capability-typed-reactions.feature) |
 | Code | `modules/core/src/reactors/Builder.scala` (`ReactionBuilder`); `Model.scala` (`Effects`, elements as `caps.SharedCapability`, `Untracked`); `Engine.scala` (run-time effect check in `Ctx`); `Instance.scala` (`tree`: "used at more than one place") |
+| ADR | [0005 Check reactions with capture checking](../../docs/adr/0005-check-reactions-with-capture-checking.md) |
 | Wiki | [Functional DSL with a Capability Layer](../../wiki/project/functional-capability-layer.md) (owner decisions E2, E3, E5, E7; section "Cleanup and E2 status"), [Safe Mode and Capture Checking](../../wiki/scala/safe-mode-and-capture-checking.md), [Compiler issues](../../wiki/scala/capture-checking-compiler-issues.md) |
 | Steps | `modules/features/test/src/reactors/features/steps/CapabilitySteps.scala`, `CapabilityReactors.scala` |
 
