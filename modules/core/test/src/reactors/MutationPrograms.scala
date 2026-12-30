@@ -150,12 +150,12 @@ final class Requests(reqs: Vector[Int]) extends Reactor:
     }
   )
 
-/** Connects a generator to a new worker at startup, disconnects it at the third tick. A mutation
-  * reaches child ports through the pure view `g.reactor`: it need not declare them (features/012).
+/** Connects a generator to a new worker at startup, disconnects it at the third tick. The mutation
+  * names the child port it connects with `connects` (no dependency, features/012).
   */
 final class Rewire extends Reactor:
-  type S <: Rec { val w: Option[Worker^{}]; def withW(v: Option[Worker^{}]): S }
-  def initial: S = Rec.of[S](w = Option.empty[Worker^{}])
+  type S <: Rec { val w: Option[Worker ^ {}]; def withW(v: Option[Worker ^ {}]): S }
+  def initial: S = Rec.of[S](w = Option.empty[Worker ^ {}])
   val gR: Ticker = Ticker(10.ms)
   val g: Child.One[Ticker] = Child(gR)
   val t: Timer = Timer(20.ms)
@@ -165,20 +165,22 @@ final class Rewire extends Reactor:
     Reaction[S]
       .on(startup)
       .named("wire")
+      .connects(gR.out)
       .mutation { (s, _) =>
         s.w match
           case Some(_) => (s, Mutation.unit)
           case None    =>
             val m = Mutation.create("w", Worker(1)).flatMap { x =>
-              Mutation.connect(g.reactor.out, x.in).map(_ => x)
+              Mutation.connect(gR.out, x.in).map(_ => x)
             }
             (s.withW(Some(m.value)), m)
       },
     Reaction[S]
       .on(t)
       .named("unwire")
+      .connects(gR.out)
       .mutation { (s, _) =>
-        (s, s.w.fold(Mutation.unit)(x => Mutation.disconnect(g.reactor.out, x.in)))
+        (s, s.w.fold(Mutation.unit)(x => Mutation.disconnect(gR.out, x.in)))
       }
   )
 
@@ -186,8 +188,8 @@ final class Rewire extends Reactor:
   * that passes every filter is prime; a mutation one microstep later appends a filter for it.
   */
 final class Sieve extends Reactor:
-  type S <: Rec { val last: Option[Filter^{}]; def withLast(v: Option[Filter^{}]): S }
-  def initial: S = Rec.of[S](last = Option.empty[Filter^{}])
+  type S <: Rec { val last: Option[Filter ^ {}]; def withLast(v: Option[Filter ^ {}]): S }
+  def initial: S = Rec.of[S](last = Option.empty[Filter ^ {}])
   val numbersR: Numbers = Numbers(2)
   val foundR: Found = Found()
   val numbers: Child.One[Numbers] = Child(numbersR)
@@ -200,18 +202,17 @@ final class Sieve extends Reactor:
     Reaction[S].on(foundR.out).effects(prime) { (s, v) =>
       (s, prime.scheduled(v.get(foundR.out)))
     },
-    Reaction[S].on(prime).mutation { (s, v) =>
+    Reaction[S].on(prime).connects(numbersR.out, foundR.in).mutation { (s, v) =>
       val p = v(prime).getOrElse(0)
-      // The last filter's output, or the generator's; passed on, not stored (a local of a
-      // capability type cannot hold a lambda parameter's port).
-      def onTail(f: PortSet[Int]^ => Mutation[Unit]): Mutation[Unit] = s.last match
-        case Some(l) => f(l.out)
-        case None    => f(numbers.reactor.out)
+      // One branch per tail (the last filter or the numbers): a value of either port type would
+      // mix their capture sets.
       val m = for
         f <- Mutation.create(s"f$p", Filter(p))
-        _ <- onTail(Mutation.disconnect(_, found.reactor.in))
-        _ <- onTail(Mutation.connect(_, f.in))
-        _ <- Mutation.connect(f.out, found.reactor.in)
+        _ <- s.last match
+          case Some(l) => Mutation.disconnect(l.out, foundR.in) *> Mutation.connect(l.out, f.in)
+          case None    =>
+            Mutation.disconnect(numbersR.out, foundR.in) *> Mutation.connect(numbersR.out, f.in)
+        _ <- Mutation.connect(f.out, foundR.in)
       yield f
       (s.withLast(Some(m.value)), m)
     }

@@ -6,8 +6,8 @@ import language.experimental.safe
 import reactors.*
 
 /* Reactors of `features/012-mutations` that `MutationPrograms` does not have (capture-checked,
- * safe mode). A mutation reaches child ports through the pure view `c.reactor`: it need not
- * declare them (spec 012, rule ConnectionAdded). */
+ * safe mode). A mutation names the child ports it connects with `connects` (no dependency, spec
+ * 012, rule ConnectionAdded); a deleted child is a pure view (`c.reactor`). */
 
 /** Sends `requests`, one per ms, to a dynamic bank of `capacity` doubling responders. */
 final class BankOf(capacity: Int, requests: Vector[Int]) extends Stateless:
@@ -67,19 +67,21 @@ final class MutSecondSource extends Stateless:
   override def children = Vector(g, s)
   override def connections = Vector(gR.out ~> sR.in)
   override def reactions = Vector(
-    Reaction[S].on(startup).mutation { (st, _) =>
-      (st, Mutation.create("w", Worker(2)).flatMap(w => Mutation.connect(w.out, s.reactor.in)))
+    Reaction[S].on(startup).connects(sR.in).mutation { (st, _) =>
+      (st, Mutation.create("w", Worker(2)).flatMap(w => Mutation.connect(w.out, sR.in)))
     }
   )
 
 /** At startup, disconnects a connection that does not exist. */
 final class MutDisconnectMissing extends Stateless:
-  val g: Child.One[Ticker] = Child(Ticker(10.ms))
-  val s: Child.One[Worker] = Child(Worker(1))
+  val gR: Ticker = Ticker(10.ms)
+  val sR: Worker = Worker(1)
+  val g: Child.One[Ticker] = Child(gR)
+  val s: Child.One[Worker] = Child(sR)
   override def children = Vector(g, s)
   override def reactions = Vector(
-    Reaction[S].on(startup).mutation { (st, _) =>
-      (st, Mutation.disconnect(g.reactor.out, s.reactor.in))
+    Reaction[S].on(startup).connects(gR.out, sR.in).mutation { (st, _) =>
+      (st, Mutation.disconnect(gR.out, sR.in))
     }
   )
 
@@ -124,12 +126,13 @@ final class MutScript(ops: Vector[MutOp]) extends Reactor:
     live = Vector.empty[Worker ^ {}],
     fed = Vector.empty[(Feed, Worker ^ {})]
   )
-  val g: Child.One[Ticker] = Child(Ticker(5.ms))
+  val gR: Ticker = Ticker(5.ms)
+  val g: Child.One[Ticker] = Child(gR)
   private val t: Timer = Timer(Duration.Zero, 5.ms)
   override def children = Vector(g)
   override def timers = Vector(t)
   override def reactions = Vector(
-    Reaction[S].on(t).mutation { (s, _) =>
+    Reaction[S].on(t).connects(gR.out).mutation { (s, _) =>
       val k = s.step
       val ws = s.live
       val cs = s.fed
@@ -139,7 +142,7 @@ final class MutScript(ops: Vector[MutOp]) extends Reactor:
         case (Some(x), Some(y)) => x eq y
         case _                  => false
       def disconnect(f: Feed, to: Worker ^ {}): Mutation[Unit] = f match
-        case None    => Mutation.disconnect(g.reactor.out, to.in)
+        case None    => Mutation.disconnect(gR.out, to.in)
         case Some(w) => Mutation.disconnect(w.out, to.in)
       val next = s.withStep(k + 1)
       if k >= ops.size then (s, Mutation.unit)
@@ -149,7 +152,7 @@ final class MutScript(ops: Vector[MutOp]) extends Reactor:
             val feed = k % 3 == 0
             val c = Mutation.create(s"w$k", Worker(k))
             val w = c.value
-            val m = c *> (if feed then Mutation.connect(g.reactor.out, w.in) else Mutation.unit)
+            val m = c *> (if feed then Mutation.connect(gR.out, w.in) else Mutation.unit)
             (next.withLive(ws :+ w).withFed(if feed then cs :+ (None -> w) else cs), m)
           case Op.Connect(i, j, delayed) if ws.nonEmpty =>
             val (a, b) = (ws(i % ws.size), ws(j % ws.size))

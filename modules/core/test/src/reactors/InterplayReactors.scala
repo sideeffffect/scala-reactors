@@ -258,11 +258,15 @@ object InterplayReactors:
 
   /** Connects a child to an enclave at run time. */
   final class CrossConnect extends Stateless:
-    val w: Child.One[Worker] = Child(mworker(1))
-    val e: Child.One[Worker] = Child(mworker(2), enclave = true)
+    val wR: Worker = mworker(1)
+    val eR: Worker = mworker(2)
+    val w: Child.One[Worker] = Child(wR)
+    val e: Child.One[Worker] = Child(eR, enclave = true)
     override def children = Vector(w, e)
     override def reactions = Vector(
-      Reaction[S].on(startup).mutation((s, _) => (s, Mutation.connect(w.reactor.out, e.reactor.in)))
+      Reaction[S].on(startup).connects(wR.out, eR.in).mutation { (s, _) =>
+        (s, Mutation.connect(wR.out, eR.in))
+      }
     )
 
   /** A dynamic bank of [[Flaky]] responders under a supervisor: a bad request restarts the bank
@@ -344,17 +348,19 @@ object InterplayReactors:
     override def children = Vector(src, sink)
     override def connections = Vector(Federation.link(src.port(srcR.out), sink.port(sinkR.in)))
 
-  /** Connects a port of another federate to its child at startup. `victim` is a pure view: the
-    * mutation must not need to declare it (the run-time check rejects the connection).
+  /** Connects a port of another federate to its child at startup (the run-time check rejects it).
+    * `victim` is a pure view: a port of another federate cannot be declared.
     */
   final class Thief(victim: Output[Int] ^ {}) extends Stateless:
-    val w: Child.One[Worker] = Child(mworker(1))
+    val wR: Worker = mworker(1)
+    val w: Child.One[Worker] = Child(wR)
     override def children = Vector(w)
     override def reactions = Vector(
       Reaction[S]
         .on(startup)
         .named("steal")
-        .mutation((s, _) => (s, Mutation.connect(victim, w.reactor.in)))
+        .connects(wR.in)
+        .mutation((s, _) => (s, Mutation.connect(victim, wR.in)))
     )
 
   final class ThiefFed(c: Coordination) extends Federation(c):
