@@ -1678,3 +1678,10 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 - `python3 scripts/wiki-lint.py` (80 articles, 0 errors); every article has a `> Raw:` line; path and `./mill <module>` checks: only known hits.
 - No article outside `log.md` still names `specs/NNN-*.allium` or `docs/features/` as current. AGENTS.md matches the tree (`features/NNN-name/`, `features/out-of-scope.json`).
 - Fixed [Feature Review 2026-12](project/feature-review-2026-12.md): the old `specs/plan/out-of-scope.json` path now also names its new place.
+
+## [2026-12-30] learn | CLAUDE.md is a symlink again
+- `CLAUDE.md` was a drifted copy of `AGENTS.md` since 5b4aebc; now a symlink. Updated: [Project Setup](scala/project-setup.md) (gotcha).
+- Checks: checkFormat clean; `./mill -k __.test`: 1 failed (known flaky `CarBrakeSuite`; passes alone).
+
+## [2026-12-30] lint | CLAUDE.md symlink
+- `python3 scripts/wiki-lint.py` 0 errors.
