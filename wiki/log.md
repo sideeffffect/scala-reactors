@@ -1642,3 +1642,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | User code in safe mode
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the E3 statement on entry points is replaced in the design article and in feature 034.
+
+## [2026-12-30] learn | Load-proof LevelPool test
+- CI failed in `LevelPoolSuite` on `eecd330`. The old and new `LevelPool` gave the same counts under load, so the test was at fault; it now waits for a helper instead of counting. Updated: [Runtime Implementation](project/runtime-implementation.md).
+
+## [2026-12-30] lint | Load-proof LevelPool test
+- `python3 scripts/wiki-lint.py` 0 errors.

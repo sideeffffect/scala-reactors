@@ -162,6 +162,10 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
 - Tests: `modules/core/test/src/reactors/LevelPoolSuite.scala` (order, heavy level uses helpers,
   back-to-back heavy levels with spinning helpers, no spin, 1000 trivial levels start no thread
   and stay on the caller, failure and fatal error).
+  The back-to-back test counted levels with helpers (more than 100 of 200) and failed on a busy
+  machine: with 4 cores and 8 busy loops the count was 19 to 101. Since 2026-12-30 each level waits for
+  a second thread, so all 200 must have a helper, at any load; a pool whose helpers do not work
+  fails it at level 1.
 
 ## Scheduler (`modules/core/src/reactors/Engine.scala`)
 

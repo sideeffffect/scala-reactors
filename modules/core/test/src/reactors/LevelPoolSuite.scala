@@ -43,12 +43,21 @@ class LevelPoolSuite extends munit.FunSuite:
     // Long spin: helpers of one level are still spinning when the next level starts.
     val p = LevelPool(4, spinNs = 1_000_000_000L)
     val batch = Vector.range(0, 6)
-    val multi = (1 to 200).count { _ =>
-      val (out, threads) = level(p, batch, 30_000L)
-      assertEquals(out, batch)
-      threads > 1
-    }
-    assert(multi > 100, s"levels with helpers: $multi of 200")
+    // Each reaction waits until a second thread runs one, so a busy machine cannot fail the test. A
+    // level without a helper ends at the deadline.
+    for n <- 1 to 200 do
+      val threads = ConcurrentHashMap.newKeySet[Thread]()
+      val deadline = System.nanoTime() + 20_000_000_000L
+      val out = p.run(
+        batch,
+        rid =>
+          threads.add(Thread.currentThread())
+          spin(30_000L)
+          while threads.size < 2 && System.nanoTime() < deadline do Thread.`yield`()
+          rid -> new Buffer()
+      )
+      assertEquals(out.map(_._1), batch)
+      assert(threads.size > 1, s"level $n ran without a helper")
   }
 
   test("no spin: helpers park and are woken for each level") {
