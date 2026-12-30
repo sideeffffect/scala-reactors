@@ -123,6 +123,11 @@ scenario that proves the failure of another rule: name both in the head,
 `rule StopChildren, RestartChildren — stop ends a child for good`.
 - `features-typelevel` / `features-zio`: the `Family` object and `class Glue extends AllSteps`.
   Cucumber makes one glue instance per scenario, so trait `var`s are per scenario.
+- Specs next to their features (`features/NNN-name/NNN-name.allium`) need
+  `Layout(specsDir = features, specFiles = SpecFiles.PerDirectory)`, proposed in
+  <https://github.com/Chili-Piper/scala-allium/pull/31> (open on 2026-12-30; this project does not
+  use it). Pass the same `Layout` to `ObligationGate.findRoot` and `ObligationGate`. At `096fb69`, if
+  every spec is misplaced or misnamed, the gate says only "no .allium spec" (probe test).
 - The gate downloads the pinned `allium` CLI (3.7.2, `Release.latest` of scala-allium 0.1.0) to
   `out/allium-cli`. The local `allium` may be older; use `out/allium-cli/3.7.2/allium` for the
   same diagnostics as CI.
