@@ -1661,3 +1661,15 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | One directory per feature
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: no other article states the old layout as current; [Feature Review 2026-12](project/feature-review-2026-12.md) keeps it as history.
+
+## [2026-12-30] learn | scala-allium PR #31 (a directory per spec)
+- Review with probe tests at `096fb69`. Updated: [Allium Features](project/allium-features.md).
+
+## [2026-12-30] lint | scala-allium PR #31
+- `python3 scripts/wiki-lint.py` 0 errors.
+
+## [2026-12-30] learn | Coverage gate of scala-allium 0.2.0
+- scala-allium 0.2.0 has `SpecFiles.PerDirectory` ([PR 31](https://github.com/Chili-Piper/scala-allium/pull/31)); `CoverageGateSuite` uses `ObligationGate.run` and `lint` again. The CLI is 3.10.0. Updated: [Allium Features](project/allium-features.md), [Project Setup](scala/project-setup.md), [Capture Checking: Compiler Issues](scala/capture-checking-compiler-issues.md) (`assumeSafe` error also after a dependency change).
+
+## [2026-12-30] lint | Coverage gate of scala-allium 0.2.0
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: replaced the notes that said 0.1.0 and PR 31 "open, not used".

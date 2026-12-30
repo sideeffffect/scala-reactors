@@ -123,8 +123,12 @@ scenario that proves the failure of another rule: name both in the head,
 `rule StopChildren, RestartChildren — stop ends a child for good`.
 - `features-typelevel` / `features-zio`: the `Family` object and `class Glue extends AllSteps`.
   Cucumber makes one glue instance per scenario, so trait `var`s are per scenario.
-- The gate downloads the pinned `allium` CLI (3.7.2, `Release.latest` of scala-allium 0.1.0) to
-  `out/allium-cli`. The local `allium` may be older; use `out/allium-cli/3.7.2/allium` for the
+- The specs are next to their features (`features/NNN-name/NNN-name.allium`): the gate has
+  `Layout(specsDir = features, specFiles = SpecFiles.PerDirectory)`, new in scala-allium 0.2.0
+  (<https://github.com/Chili-Piper/scala-allium/pull/31>). A `.allium` file elsewhere under
+  `features/` is a `Problem.NestedSpec`. `ObligationGate.findRoot` needs the same `Layout`.
+- The gate downloads the pinned `allium` CLI (3.10.0, `Release.latest` of scala-allium 0.2.0) to
+  `out/allium-cli`. The local `allium` may be older; use `out/allium-cli/3.10.0/allium` for the
   same diagnostics as CI.
 
 ## Status (2026-12-06)
@@ -224,12 +228,6 @@ mentions ...`.
 
 ## Gotchas
 
-- `ObligationGate` of scala-allium 0.1.0 plans only specs directly in one directory; a spec in a
-  subdirectory is a `Problem.NestedSpec`. With a directory per feature, `CoverageGateSuite` makes
-  the steps itself: `cli.plan`/`cli.parse` per spec, one `Coverage.reconcile` over all specs,
-  `cli.check` over all specs. One gate per directory does not work: a category in
-  `out-of-scope.json` that a spec does not have is reported as `EntryIssue.NoMatch`.
-  `SpecRef` has no public constructor: use `Layout(specsDir = dir).spec(name)`.
 - A Gherkin doc string has no final newline; a step that writes it as a file should add one
   (the formatter's output ends with `\n`, so `fmt --check` fails otherwise).
 - Generated programs (`examples-*`) are invisible to `features.test` at compile time but on the

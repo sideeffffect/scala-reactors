@@ -8,7 +8,7 @@
 The build uses **Mill 1.4.0** (see [build tool decision](../project/build-tool-decision.md)).
 All config is in `build.mill`; the launcher script `./mill` is committed. Versions: Scala
 `3.11.0-RC1-bin-20261230-043d705-NIGHTLY` (pinned nightly, see below; `3.10.1`
-before), JVM `21`, zio-blocks `0.0.58+20-8bbf3635-SNAPSHOT` (snapshots repository, see [ZIO Blocks](zio-blocks.md)), cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`, cucumber-scala `9.3.0`, scala-allium `0.1.0`,
+before), JVM `21`, zio-blocks `0.0.58+20-8bbf3635-SNAPSHOT` (snapshots repository, see [ZIO Blocks](zio-blocks.md)), cats-effect `3.7.1`, fs2 `3.16.0`, cats-parse `1.1.0`, munit `1.3.6`, cucumber-scala `9.3.0`, scala-allium `0.2.0`,
 munit-scalacheck `1.3.1`, scalafmt `3.11.5`.
 
 ## Modules
