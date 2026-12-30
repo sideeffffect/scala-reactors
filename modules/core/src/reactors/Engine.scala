@@ -1783,7 +1783,17 @@ object Engine:
           // The body gets the context only for this call: bodies are pure functions that return
           // data, so they cannot keep it.
           runBody(body, ctx.unsafeAssumePure, buf, stateVal(ri.owner))
-          buf.state.foreach(s => stateVal(ri.owner) = s)
+          buf.state.foreach { s =>
+            r.footprint match
+              // Reactions with separate footprints of one reactor may share a level and run in
+              // parallel from the same state (see `Access`): each commits only the fields it
+              // writes. A handler (deadline, tardy) sees the whole state and replaces it.
+              case Some(fp) if body eq r.body =>
+                merging.synchronized {
+                  stateVal(ri.owner) = Rec.merge(stateVal(ri.owner), s, fp.writes)
+                }
+              case _ => stateVal(ri.owner) = s
+          }
           buf.after.foreach(runAfter)
         try
           Option(locks.get(owner)) match
@@ -1796,6 +1806,9 @@ object Engine:
           case e: ReactorError => throw e
           case e: Exception    =>
             throw ReactorError(s"reaction ${ri.fqn} failed at ${current.relativeTo(startTime)}: $e")
+
+    // Kernel: guards the field merge of parallel reactions of one reactor (a few map updates).
+    private val merging = new Object
 
     /** Worker count for running a batch in parallel. */
     def workers: Int = cfg.workers

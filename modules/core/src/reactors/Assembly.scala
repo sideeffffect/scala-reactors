@@ -355,8 +355,15 @@ final class Assembly private (
 
 object Assembly:
 
-  /** Nodes (reactions weigh 1, ports 0) and edges that one reactor adds to the precedence DAG. */
-  final case class Contribution(nodes: Map[AnyRef, Int], edges: Set[(AnyRef, AnyRef)])
+  /** Nodes (reactions weigh 1, ports 0) and edges that one reactor adds to the precedence DAG.
+    * `relaxed`: priority edges left out because the two reactions may reorder ([[Access]]); they
+    * still count for causality loops.
+    */
+  final case class Contribution(
+      nodes: Map[AnyRef, Int],
+      edges: Set[(AnyRef, AnyRef)],
+      relaxed: Set[(AnyRef, AnyRef)] = Set.empty
+  )
 
   /** Channel pairs of a connection, as assembly pairs them (no checks). */
   private[reactors] def pairs(c: Connection): Vector[(Port[?]^{}, Port[?]^{})] =
@@ -372,6 +379,32 @@ object Assembly:
       find(q)
         .flatMap(_.members.reactions.filter(_.isMutation).lastOption)
         .orElse(nearestMutation(q, find))
+    }
+
+  /** The engine runs a level in parallel: no two reactions of one reactor on one level may
+    * interfere ([[Access]]), except reactions of different modes (never active together). Other
+    * reactors cannot share state, and ports between them are DAG edges. A violation is a bug of
+    * the level assignment.
+    */
+  private def proveLevelsSeparate(infos: Vector[ReactionInfo]): Unit =
+    def exclusive(a: ReactionInfo, b: ReactionInfo): Boolean =
+      (a.reaction.mode, b.reaction.mode) match
+        case (Some(x), Some(y)) => x ne y
+        case _                  => false
+    infos.groupBy(ri => (ri.level, ri.owner)).valuesIterator.filter(_.size > 1).foreach { rs =>
+      for
+        i <- rs.indices
+        j <- (i + 1) until rs.size
+        if !exclusive(rs(i), rs(j))
+      do
+        val o = Access.of(rs(i).reaction).overlap(Access.of(rs(j).reaction))
+        if o.nonEmpty then
+          throw AssemblyError(
+            Vector(
+              s"internal: ${rs(i).fqn} and ${rs(j).fqn} share level ${rs(i).level} but both use " +
+                o.mkString(", ")
+            )
+          )
     }
 
   /** The part of the precedence DAG that instance `i` declares: its ports and reactions, edges from
@@ -403,16 +436,24 @@ object Assembly:
     def differentModes(a: Reaction[?], b: Reaction[?]): Boolean = (a.mode, b.mode) match
       case (Some(x), Some(y)) => x ne y
       case _                  => false
-    val priority = for
+    // Reactions of one reactor run in priority order, unless their accesses are separate (then
+    // the order is not observable and they may share a level; a deviation from LF).
+    val (priority, relaxed) = (for
       a <- g.indices
       b <- (a + 1) until g.size
       if !differentModes(g(a), g(b))
-    yield (g(a): AnyRef) -> (g(b): AnyRef)
+    yield (g(a), g(b))).partition((x, y) => !Access.mayReorder(x, y))
+    def refs(ps: IndexedSeq[(Reaction[?], Reaction[?])]) =
+      ps.map((x, y) => (x: AnyRef) -> (y: AnyRef))
     val fromAncestor =
       nearestMutation(i.path, find).toVector.flatMap(m =>
         reactions.map(x => (m: AnyRef) -> (x: AnyRef))
       )
-    Contribution(nodes, (fromReactions ++ fromConnections ++ priority ++ fromAncestor).toSet)
+    Contribution(
+      nodes,
+      (fromReactions ++ fromConnections ++ refs(priority) ++ fromAncestor).toSet,
+      refs(relaxed).toSet
+    )
 
   /** Reaction-to-reaction edges: from each reaction, the reactions reachable through ports only.
     * `keep` restricts the nodes walked.
@@ -984,19 +1025,26 @@ object Assembly:
           }.toSet
         )
         old.dag.update(delta)
+    def loop(left: Set[AnyRef], es: Vector[(AnyRef, AnyRef)]): Nothing =
+      val leftR = pres.filter(p => left.contains(p.reaction))
+      val order = leftR.map(p => (p.reaction: AnyRef) -> p.order).toMap
+      val succR = contract(left.contains, es)
+      val cyc = findCycle(
+        leftR.map(_.order).toSet,
+        i => succR.getOrElse(pres(i).reaction, Set.empty).flatMap(order.get)
+      )
+      throw AssemblyError(Vector(s"causality loop: ${cyc.map(pres(_).fqn).mkString(" -> ")}"))
     val dag = dagResult match
       case Right(d)   => d
-      case Left(left) =>
-        val leftR = pres.filter(p => left.contains(p.reaction))
-        val order = leftR.map(p => (p.reaction: AnyRef) -> p.order).toMap
-        val succR = contract(left.contains, allEdges)
-        val cyc = findCycle(
-          leftR.map(_.order).toSet,
-          i => succR.getOrElse(pres(i).reaction, Set.empty).flatMap(order.get)
-        )
-        throw AssemblyError(
-          Vector(s"causality loop: ${cyc.map(pres(_).fqn).mkString(" -> ")}")
-        )
+      case Left(left) => loop(left.toSet, allEdges)
+    // The full priority order of LF (lfc rejects a loop through it), with the relaxed edges.
+    val relaxedEdges = contrib.valuesIterator.flatMap(_.relaxed).toVector
+    if relaxedEdges.nonEmpty then
+      val full = allEdges ++ relaxedEdges
+      Dag
+        .build(contrib.valuesIterator.flatMap(_.nodes).toMap, full)
+        .left
+        .foreach(l => loop(l.toSet, full))
 
     // Deadline inference: minimum over downstream reactions.
     val inferredBy = inferDeadlines(dag)
@@ -1027,6 +1075,8 @@ object Assembly:
         p.effWatchdogs
       )
     }
+
+    if relaxedEdges.nonEmpty then proveLevelsSeparate(infos)
 
     // An allow is used when a connection of its statement gives the warning: the statement is the
     // owner's class and the connection's place among the owner's connections, so the instances

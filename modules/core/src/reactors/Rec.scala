@@ -52,6 +52,15 @@ object Rec extends Dynamic:
   /** The record without fields: the state of a stateless reactor. */
   val empty: Rec = Rec(Map.empty)
 
+  /** `base` with the fields `written` of `next`: the engine's commit of a reaction with a state
+    * footprint, so that reactions with separate footprints of one level, which all start from the
+    * same state, keep each other's writes. A state that is not a record is replaced.
+    */
+  private[reactors] def merge(base: Any, next: Any, written: Set[String]): Any = (base, next) match
+    case (b: Rec, n: Rec) =>
+      Rec(written.foldLeft(b.fields)((m, f) => n.fields.get(f).fold(m)(m.updated(f, _))))
+    case _ => next
+
   /** A record from field values, unchecked. For generated code and tools; prefer [[Rec.of]]. */
   def unsafe[S](fields: Map[String, Any]): S = Rec(fields).asInstanceOf[S]
 
