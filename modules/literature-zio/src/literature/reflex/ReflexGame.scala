@@ -36,17 +36,25 @@ final class RandomSource(minTime: Duration, maxTime: Duration, seed: Long) exten
   override def outputs = Vector(out)
   override def actions = Vector(prompt)
   override def reactions = Vector(
-    Reaction[S].on(startup).effects(prompt)((s, _) => RandomSource.schedulePrompt(s, minTime, maxTime, prompt)),
-    Reaction[S].on(prompt).effects(out)((s, _) =>
+    Reaction[S].on(startup).effects(prompt).state[RandomSource.Seed[S]]((s, _) =>
+      RandomSource.schedulePrompt(s, minTime, maxTime, prompt)
+    ),
+    Reaction[S].on(prompt).effects(out).state[RandomSource.Count[S]]((s, _) =>
       (s.withCount(s.count + 1), out := s.count + 1)
     ),
-    Reaction[S].on(another).effects(prompt)((s, _) => RandomSource.schedulePrompt(s, minTime, maxTime, prompt))
+    Reaction[S].on(another).effects(prompt).state[RandomSource.Seed[S]]((s, _) =>
+      RandomSource.schedulePrompt(s, minTime, maxTime, prompt)
+    )
   )
 
 object RandomSource:
+  // Footprints: the prompt reaction counts, the other two draw from the seed.
+  type Seed[S] = Rec { val seed: Long; def withSeed(s: Long): S }
+  type Count[S] = Rec { val count: Int; def withCount(c: Int): S }
+
   /** Schedules the next prompt after a random extra delay in `[0, maxTime - minTime)`. */
-  def schedulePrompt[S <: Rec { val seed: Long; def withSeed(s: Long): S }](
-      s: S,
+  def schedulePrompt[S](
+      s: Seed[S],
       minTime: Duration,
       maxTime: Duration,
       prompt: Action[Unit]^

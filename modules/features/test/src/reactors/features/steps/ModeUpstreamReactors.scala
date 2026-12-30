@@ -290,6 +290,11 @@ object ModeUpstreamReactors:
   /** `ModalStateReset` (`auto = false`: `reaction(reset)` resets the counters) and
     * `ModalStateResetAuto` (`auto = true`: `reset state`).
     */
+  // Footprints of `StateReset`: each reaction uses one counter.
+  type Counter0[S] = Rec { val counter0: Int; def withCounter0(v: Int): S }
+  type Counter1[S] = Rec { val counter1: Int; def withCounter1(v: Int): S }
+  type Counter2[S] = Rec { val counter2: Int; def withCounter2(v: Int): S }
+
   final class StateReset(auto: Boolean) extends Reactor:
     type S <: Rec {
       val counter0: Int; val counter1: Int; val counter2: Int
@@ -312,24 +317,24 @@ object ModeUpstreamReactors:
     override def timers = Vector(t1, t2)
     override def reactions =
       Vector(
-        Reaction[S].on(next).effects(count0) { (s, _) =>
+        Reaction[S].on(next).effects(count0).state[Counter0[S]] { (s, _) =>
           (s.withCounter0(s.counter0 + 1), count0 := s.counter0)
         }
       ) ++ Vector(
-        Reaction[S].on(reset).inMode(one)((s, _) =>
+        Reaction[S].on(reset).inMode(one).state[Counter1[S]]((s, _) =>
           (s.withCounter1(0), Effects.none)
         )
       ).filter(_ => !auto) ++ Vector(
-        Reaction[S].on(t1).effects(count1).inMode(one) { (s, _) =>
+        Reaction[S].on(t1).effects(count1).inMode(one).state[Counter1[S]] { (s, _) =>
           (s.withCounter1(s.counter1 + 1), count1 := s.counter1)
         },
         switchOn[S](next, one, two.reset)
       ) ++ Vector(
-        Reaction[S].on(reset).inMode(two)((s, _) =>
+        Reaction[S].on(reset).inMode(two).state[Counter2[S]]((s, _) =>
           (s.withCounter2(-2), Effects.none)
         )
       ).filter(_ => !auto) ++ Vector(
-        Reaction[S].on(t2).effects(count2).inMode(two) { (s, _) =>
+        Reaction[S].on(t2).effects(count2).inMode(two).state[Counter2[S]] { (s, _) =>
           (s.withCounter2(s.counter2 + 1), count2 := s.counter2)
         },
         switchOn[S](next, two, one.history)

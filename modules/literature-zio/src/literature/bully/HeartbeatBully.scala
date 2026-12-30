@@ -65,13 +65,14 @@ final class Node(
           case (acc, _) => acc
         }
     },
-    Reaction[S].on(t).effects(prospect.reset).inMode(backup) { (s, _) =>
+    Reaction[S].on(t).effects(prospect.reset).inMode(backup).state[Node.Missed[S]] { (s, _) =>
       (
         s.withHeartbeatsMissed(s.heartbeatsMissed + 1),
         Effects.when(s.heartbeatsMissed > maxMissed)(prospect.reset.effect)
       )
     },
-    Reaction[S].on(heartbeat).effects(out, failed.reset, log).inMode(primary) { (s, _) =>
+    Reaction[S].on(heartbeat).effects(out, failed.reset, log).inMode(primary).state[Node.Sent[S]] {
+      (s, _) =>
       val effects =
         if s.heartbeatsSent >= primaryFailsAfter then
           (log := s"primary $index fails") ++ failed.reset.effect
@@ -104,6 +105,10 @@ final class Node(
   )
 
 object Node:
+  // Footprints: a backup counts missed heartbeats, the primary counts sent ones.
+  type Missed[S] = Rec { val heartbeatsMissed: Int; def withHeartbeatsMissed(n: Int): S }
+  type Sent[S] = Rec { val heartbeatsSent: Int; def withHeartbeatsSent(n: Int): S }
+
   /** Sends `kind` from node `index` on channel `to`. */
   def send(out: MultiPort[Message]^, to: Int, kind: Kind, index: Int): Effects^{out} =
     out(to) := Message(kind, index)
