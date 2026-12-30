@@ -1,12 +1,14 @@
 package literature.bully
 
-import literature.Run
+import language.experimental.captureChecking
+import language.experimental.safe
+
 import reactors.*
 
 /* LF playground `leader-election/HeartbeatBully.lf` (Edward A. Lee, Marjan Sirjani): leader
  * election with heartbeats and the bully algorithm (Garcia-Molina, 1982). */
 
-enum Kind:
+enum Kind derives CanEqual:
   case Heartbeat, Reveal, Sorry
 
 final case class Message(kind: Kind, id: Int)
@@ -28,24 +30,19 @@ final class Node(
   }
   def initial: S = Rec.of[S](heartbeatsMissed = 0, heartbeatsSent = 0)
 
-  val in = MultiPort.input[Message](numNodes)
-  val out = MultiPort.output[Message](numNodes)
-  val log = Output[String]
+  val in: MultiPort[Message] = MultiPort.input[Message](numNodes)
+  val out: MultiPort[Message] = MultiPort.output[Message](numNodes)
+  val log: Output[String] = Output[String]
 
-  val idle = Mode[S](initial = true)
-  val backup = Mode[S]()
-  val primary = Mode[S]()
-  val failed = Mode[S]()
-  val prospect = Mode[S]()
+  val idle: Mode[S] = Mode[S](initial = true)
+  val backup: Mode[S] = Mode[S]()
+  val primary: Mode[S] = Mode[S]()
+  val failed: Mode[S] = Mode[S]()
+  val prospect: Mode[S] = Mode[S]()
 
-  val t = Timer(period, period, mode = Some(backup))
-  val heartbeat = Timer(Duration.Zero, period, mode = Some(primary))
-  val waitForSorry = LogicalAction[Unit](mode = Some(prospect))
-
-  private def send(to: Int, kind: Kind): Effects = out(to) := Message(kind, index)
-
-  /** The messages of the present channels, by channel. */
-  private def received(v: View): Vector[Message] = v.values(in).flatten
+  val t: Timer = Timer(period, period, mode = Some(backup))
+  val heartbeat: Timer = Timer(Duration.Zero, period, mode = Some(primary))
+  val waitForSorry: Action[Unit] = LogicalAction[Unit](mode = Some(prospect))
 
   override def inputs = Vector(in)
   override def outputs = Vector(out, log)
@@ -53,78 +50,77 @@ final class Node(
   override def timers = Vector(t, heartbeat)
   override def actions = Vector(waitForSorry)
   override def reactions = Vector(
-    Reaction(
-      on = Vector(startup),
-      effects = Vector(backup.reset, primary.reset, log),
-      mode = Some(idle)
-    ) { (s, _) =>
-      val next = if index == numNodes - 1 then primary else backup
-      (s, (log := s"start node $index") ++ next.reset.effect)
+    Reaction[S].on(startup).effects(backup.reset, primary.reset, log).inMode(idle) { (s, _) =>
+      val next = if index == numNodes - 1 then primary.reset.effect else backup.reset.effect
+      (s, (log := s"start node $index") ++ next)
     },
-    Reaction(on = Vector(in), effects = Vector(out, prospect.reset, log), mode = Some(backup)) {
+    Reaction[S].on(in).effects(out, prospect.reset, log).inMode(backup) {
       (s, v) =>
-        received(v).filter(_.id != index).foldLeft((s, Effects.none)) {
+        Node.received(v, in).filter(_.id != index).foldLeft[(S, Effects^{out, prospect.reset, log})]((s, Effects.none)) {
           case ((s, e), Message(Kind.Heartbeat, from)) =>
             (s.withHeartbeatsMissed(0), e ++ (log := s"heartbeat from $from"))
           case ((s, e), Message(Kind.Reveal, from)) if from < index =>
             // Only after a fault: by the semantics, all backups detect a failure at the same tag.
-            (s, e ++ send(from, Kind.Sorry) ++ prospect.reset.effect)
+            (s, e ++ Node.send(out, from, Kind.Sorry, index) ++ prospect.reset.effect)
           case (acc, _) => acc
         }
     },
-    Reaction(on = Vector(t), effects = Vector(prospect.reset), mode = Some(backup)) { (s, _) =>
+    Reaction[S].on(t).effects(prospect.reset).inMode(backup).state[Node.Missed] { (s, _) =>
       (
         s.withHeartbeatsMissed(s.heartbeatsMissed + 1),
         Effects.when(s.heartbeatsMissed > maxMissed)(prospect.reset.effect)
       )
     },
-    Reaction(
-      on = Vector(heartbeat),
-      effects = Vector(out, failed.reset, log),
-      mode = Some(primary)
-    ) { (s, _) =>
+    Reaction[S].on(heartbeat).effects(out, failed.reset, log).inMode(primary).state[Node.Sent] {
+      (s, _) =>
       val effects =
         if s.heartbeatsSent >= primaryFailsAfter then
           (log := s"primary $index fails") ++ failed.reset.effect
         else
           (log := s"primary $index sends heartbeat") ++
-            Effects.all((0 until numNodes).filter(_ != index).map(send(_, Kind.Heartbeat)))
+            Effects.all((0 until numNodes).filter(_ != index).map(Node.send(out, _, Kind.Heartbeat, index)))
       (s.withHeartbeatsSent(s.heartbeatsSent + 1), effects)
     },
-    Reaction(on = Vector(reset), effects = Vector(out, waitForSorry, log), mode = Some(prospect)) {
+    Reaction[S].on(reset).effects(out, waitForSorry, log).inMode(prospect) {
       (s, _) =>
         (
           s,
           (log := s"node $index is a prospect") ++
-            Effects.all((index + 1 until numNodes).map(send(_, Kind.Reveal))) ++
+            Effects.all((index + 1 until numNodes).map(Node.send(out, _, Kind.Reveal, index))) ++
             // The reveal takes one period to arrive and a sorry one more.
             waitForSorry.scheduled((), Duration.nanos(2 * period.toNanos))
         )
     },
-    Reaction(on = Vector(in), effects = Vector(out), mode = Some(prospect)) { (s, v) =>
-      val sorries = received(v).collect {
-        case Message(Kind.Reveal, from) if from < index => send(from, Kind.Sorry)
+    Reaction[S].on(in).effects(out).inMode(prospect) { (s, v) =>
+      val sorries = Node.received(v, in).collect[Effects^{out}] {
+        case Message(Kind.Reveal, from) if from < index => Node.send(out, from, Kind.Sorry, index)
       }
-      (s, Effects.all(sorries))
+      (s, Effects.all[{out}](sorries))
     },
-    Reaction(
-      on = Vector(waitForSorry),
-      uses = Vector(in),
-      effects = Vector(backup.reset, primary.reset),
-      mode = Some(prospect)
-    ) { (s, v) =>
-      val sorry = received(v).exists(_.kind == Kind.Sorry)
-      (s, (if sorry then backup else primary).reset.effect)
+    Reaction[S].on(waitForSorry).uses(in).effects(backup.reset, primary.reset).inMode(prospect) {
+      (s, v) =>
+      val sorry = Node.received(v, in).exists(_.kind == Kind.Sorry)
+      (s, if sorry then backup.reset.effect else primary.reset.effect)
     }
   )
 
+object Node:
+  // Footprints: a backup counts missed heartbeats, the primary counts sent ones.
+  type Missed[S] = Rec { val heartbeatsMissed: Int; def withHeartbeatsMissed(n: Int): S }
+  type Sent[S] = Rec { val heartbeatsSent: Int; def withHeartbeatsSent(n: Int): S }
+
+  /** Sends `kind` from node `index` on channel `to`. */
+  def send(out: MultiPort[Message]^, to: Int, kind: Kind, index: Int): Effects^{out} =
+    out(to) := Message(kind, index)
+
+  /** The messages of the present channels. */
+  def received(v: View, in: MultiPort[Message]^): Vector[Message] = v.values(in).flatten
+
 /** `numNodes` nodes, every output channel to every node, each message delayed by one period. */
 final class HeartbeatBully(numNodes: Int = 4, period: Duration = 1.sec) extends Stateless:
-  val nodes = Bank(numNodes)(i => Node(i, numNodes, period))
+  val nodes: Bank[Node] = Bank(numNodes)(i => Node(i, numNodes, period))
 
   override def children = Vector(nodes)
   override def connections = Vector(
     (nodes.ports(_.out) ~> interleaved(nodes.ports(_.in))).after(period)
   )
-
-@main def bullyMain(): Unit = Run.print(Run.fast(HeartbeatBully(), 30.sec))

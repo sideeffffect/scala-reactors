@@ -37,7 +37,7 @@ reactor D {
 
   reaction(u) {= (s, v) =>
     for i <- 0 until u.width do
-      if v.get(u(i)) != 6 + i then throw AssertionError(s"Expected ${6 + i}, got ${v.get(u(i))}.")
+      if v.get(u(i)) != 6 + i then throw IllegalStateException(s"Expected ${6 + i}, got ${v.get(u(i))}.")
     (s, Effects.none)
   =}
 }
@@ -47,7 +47,7 @@ reactor E {
 
   reaction(t) {= (s, v) =>
     for i <- 0 until t.width do
-      if v.get(t(i)) != i then throw AssertionError(s"Expected $i, got ${v.get(t(i))}.")
+      if v.get(t(i)) != i then throw IllegalStateException(s"Expected $i, got ${v.get(t(i))}.")
     (s, Effects.none)
   =}
 }
@@ -57,7 +57,7 @@ reactor F(c_bank_index: Int = 0) {
 
   reaction(w) {= (s, v) =>
     if v.get(w) != c_bank_index * 2 then
-      throw AssertionError(s"Expected ${c_bank_index * 2}, got ${v.get(w)}.")
+      throw IllegalStateException(s"Expected ${c_bank_index * 2}, got ${v.get(w)}.")
     (s, Effects.none)
   =}
 }
@@ -67,7 +67,7 @@ reactor G(c_bank_index: Int = 0) {
 
   reaction(s) {= (st, v) =>
     if v.get(s) != c_bank_index * 2 + 1 then
-      throw AssertionError(s"Expected ${c_bank_index * 2 + 1}, got ${v.get(s)}.")
+      throw IllegalStateException(s"Expected ${c_bank_index * 2 + 1}, got ${v.get(s)}.")
     (st, Effects.none)
   =}
 }

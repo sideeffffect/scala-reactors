@@ -17,12 +17,12 @@ reactor Watcher(timeout: time = 1500 ms) {
   =}
 
   reaction(a) -> d {= (s, v) =>
-    if v.elapsedTag != Tag(2500.ms.toNanos, 1) then throw AssertionError(s"Action at ${v.elapsedTag}.")
+    if v.elapsedTag != Tag(2500.ms.toNanos, 1) then throw IllegalStateException(s"Action at ${v.elapsedTag}.")
     (s, d := 1)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.count != 1 then throw AssertionError(s"Expired ${s.count} times.")
+    if s.count != 1 then throw IllegalStateException(s"Expired ${s.count} times.")
     (s, Effects.none)
   =}
 }
@@ -31,10 +31,10 @@ main reactor {
   state got: {= List[Int] =} = {= Nil =}
   w = new Watcher()
 
-  reaction(w.d) {= (s, v) => (s.withGot(s.got :+ v.get(w.reactor.d)), Effects.none) =}
+  reaction(w.d) {= (s, v) => (s.withGot(s.got :+ v.get(w.d)), Effects.none) =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.got != List(42, 42, 1, 42) then throw AssertionError(s"Got ${s.got}.")
+    if s.got != List(42, 42, 1, 42) then throw IllegalStateException(s"Got ${s.got}.")
     (s, Effects.none)
   =}
 }

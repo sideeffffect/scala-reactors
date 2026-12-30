@@ -67,10 +67,9 @@ Feature: Mutations
     Then port "main.l.w.out" has the values "1000 at 0 ms, 101 at 0 ms, 102 at 10 ms, 103 at 20 ms"
 
   @obligation:rule-failure.ConnectionAdded.1
-  Scenario: rule ConnectionAdded — an own output as destination must be a declared effect
-    Given the mutation program "a mutation that connects a new worker to an own output it does not declare"
-    When the program runs in fast mode with timeout 10 ms
-    Then the mutation is rejected with an error containing "not among its effects"
+  Scenario: rule ConnectionAdded — a mutation that connects an undeclared own output does not compile
+    Given a mutation that connects a new worker to an own output it does not declare
+    Then the program does not compile, with an error that contains "->{Undeclared.this.out}"
 
   @obligation:rule-failure.ConnectionAdded.2
   Scenario: rule ConnectionAdded — a connection that closes a causality loop is rejected

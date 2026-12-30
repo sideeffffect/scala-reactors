@@ -25,9 +25,9 @@ and `modules/runtime-zio/src/reactors/zio/Runtime.scala`.
 
 ```scala
 final class Pipeline extends Federation(Coordination.Decentralized):
-  val src   = Federate(Source())                          // at = Host.local
-  val relay = Federate(Relay(), at = Host("10.0.0.2"))
-  val sink  = Federate(Sink(), maxwait = Some(10.ms))     // None = wait forever
+  val src: Federate[Source] = Federate(Source())          // at = Host.local
+  val relay: Federate[Relay] = Federate(Relay(), at = Host("10.0.0.2"))
+  val sink: Federate[Sink] = Federate(Sink(), maxwait = Some(10.ms)) // None = wait forever
   override def children = Vector(src, relay, sink)
   override def connections = Vector(
     link(src.out(_.out), relay.in(_.in)),                 // needs a given Codec[Int]
@@ -35,8 +35,11 @@ final class Pipeline extends Federation(Coordination.Decentralized):
   )
 
 // receiver side
-Reaction[S](on = Vector(in), effects = Vector(out, late))((s, v) => (s, out := v.get(in)))
+Reaction[S]
+  .on(in)
+  .effects(out, late)
   .tardy((s, v) => (s, late := v.intendedTag(in).get))   // LF `tardy {= =}` handler
+  .apply((s, v) => (s, out := v.get(in)))
 ```
 
 - `Federation()` without arguments is centralized, as LF (since 2026-12-07; decentralized

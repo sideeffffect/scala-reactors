@@ -104,7 +104,10 @@ object Typelevel extends Family:
   def runFederationSync(main: Federation, cfg: RunConfig, bodyTime: BodyTime): RunResult =
     Runtime.runFederation(main, cfg, bodyTime = bodyTime).unsafeRunSync()
 
-/** The glue class Cucumber instantiates: every step, on the Typelevel family. */
+/** The glue class Cucumber instantiates: every step, on the Typelevel family. Experimental as
+  * [[AllSteps]].
+  */
+@scala.annotation.experimental
 class Glue extends AllSteps:
   def family: Family = Typelevel
 

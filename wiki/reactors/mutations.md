@@ -6,8 +6,9 @@
 ## Overview
 
 The Scala runtime supports **mutations**: reactions that create and delete child reactors and
-add or remove connections at run time. A mutation returns a pure `Mutation[A]` value. The engine
-applies it at the tag of the mutation, after the mutation's level. It then reassembles the
+add or remove connections at run time. A mutation body is pure: it returns the new state and a
+`Mutation` value, a list of `Change`s. The engine applies the changes at the tag of the mutation,
+after the mutation's level. It then reassembles the
 program and moves all run-time state to the new element ids. Levels are recomputed
 incrementally: only downstream of the change, on a DAG of reactions and ports. Created reactors
 run startup at the same tag. Deleted reactors run shutdown at that tag and vanish after it.
@@ -15,30 +16,36 @@ Both runtimes and any worker count give the same trace.
 
 ## API
 
-Code: `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`),
-`modules/core/src/reactors/Model.scala` (`Reactor.mutation`, `MutationBuilder`, `Body.Mutate`).
+Code: `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`), `Builder.scala`
+(`ReactionBuilder.mutation`, `ReactionBuilder.connects`, `ReactionBuilder.supervises`),
+`Model.scala` (`Body.Mutate`), `MutationKernel.scala` (applies and checks the changes).
 
 ```scala
 final class Spawner extends Reactor:
   type S <: Rec { val n: Int; def withN(n: Int): S }
   def initial: S = Rec.of[S](n = 0)
-  val t = Timer(Duration.Zero, 10.ms)
-  val sink = Child(Sink())
+  val t: Timer = Timer(Duration.Zero, 10.ms)
+  val sink: Sink = Sink()
   override def timers = Vector(t)
-  override def children = Vector(sink)
+  override def children = Vector(Child.named("sink", sink))
   override def reactions = Vector(
-    Reaction.mutation[S](on = Vector(t)) { (s, _) =>
+    Reaction[S].on(t).connects(sink.in).mutation { (s, _) =>
       val m = for
         w <- Mutation.create(s"w${s.n}", Worker(s.n))  // typed handle: the Worker itself
-        _ <- Mutation.connect(w.out, sink(_.in))
+        _ <- Mutation.connect(w.out, sink.in)
       yield ()
       (s.withN(s.n + 1), m)                           // the new state, then the changes
     }
   )
 ```
 
-- `Reaction.mutation[S](on, uses, effects, label, mode)` has the same parameters as `Reaction`
-  (`Model.scala`). The body is `(S, View) => (S, Mutation[Any])`: pure, like every reaction body.
+- `Reaction[S].on(...).uses(...).effects(...).inMode(...).named(...).mutation { (s, v) => ... }`
+  is the typed builder of a normal reaction with a mutation body (`Builder.scala`). The body is
+  `(F, View) ->{C} (S, Mutation[Any])`: pure, like every reaction body, and it may use only the
+  declared elements. `.connects(p…)` adds ports of static children that the body connects: they
+  join the capture set but are not triggers, sources or effects. `.supervises(sup)` does the same
+  for a supervisor passed to `Mutation.supervise`. Since 2026-12-30 the arguments form
+  `Reaction.mutation[S](on = ...)` is removed ([Functional Capability Layer](../project/functional-capability-layer.md)).
 - `Mutation[A](value, changes, effects)` is a writer monad. `create(name, r)` returns `r`, so a
   created reactor is its own typed handle (no `getReactor` lookup as in reactor-ts). Other
   constructors: `delete`, `connect` (also `after`, `connectPhysical`), `disconnect`, `effects`,
@@ -75,6 +82,9 @@ final class Spawner extends Reactor:
   already orders all their reactions after the mutation. Reason: with L7, declaring a child
   output as a source is always a causality loop (child reaction → mutation → child reaction), so
   the thesis rule would forbid wiring static children at all.
+  Static and run-time check (2026-12-30): an undeclared own output in the body does not compile
+  (capture checking). But `.connects(out)` accepts an own output too, and a reaction built from
+  data (LF elaborator, `Reaction.of`) is unchecked, so `MutationKernel.checkDeclared` stays.
 - **Rejection.** A change that breaks assembly (causality loop, two sources, bad containment,
   undeclared own output, duplicate child name, reusing a reactor) fails the run with a
   `ReactorError` that names the mutation and the tag. The check is global acyclicity of the new
@@ -164,10 +174,10 @@ Code: `modules/core/src/reactors/Dag.scala` (`Dag`, `DagDelta`),
 
 ## Dynamic bank (spawn per request)
 
-Code: `modules/core/src/reactors/DynamicBank.scala` (`DynamicBank`, `Responder`,
+Code: `modules/library/src/reactors/DynamicBank.scala` (module `library`, typed builder) (`DynamicBank`, `Responder`,
 `DynamicBank.Gather`).
 
-- `DynamicBank[I, O](capacity, make: I => Responder[O])`. Each value on `in` creates
+- `DynamicBank[I, O](capacity, make: I -> Responder[O]^{caps.fresh})` (a pure factory of fresh responders, as `Bank.apply`). Each value on `in` creates
   `make(request)` in a free slot. When all slots are busy, requests wait in FIFO order.
   Responses of one tag leave on `out: Output[Vector[O]]` in slot order. A responder is deleted
   one microstep after it responds, and its slot is reused.

@@ -15,7 +15,7 @@ A deadline bounds the physical time between the tag of an event and the start of
 
 - Deadlines are lazy. The runtime checks the deadline only when the reaction is ready to run.
 - `DeadlineTest` sends two inputs to `WithDeadline`: one at tag (0, 0), one at tag (0, 1).
-- The second input is set by a reaction `work` that takes 20 ms of physical time (a cost of the run: `DeadlineTest.work()`). The value of an output is known only when the reaction that sets it returns. So the second input is late by that time.
+- The second input is set by a reaction `work` that takes 20 ms of physical time (a cost of the run: `DeadlineTestCosts.work()`). The value of an output is known only when the reaction that sets it returns. So the second input is late by that time.
 - The handler can set outputs. Here it forwards `x` on `d`, and the parent reports it.
 - `PeriodicDeadline` has three sense-compute-actuate chains. Each sensor takes long at startup.
 - Chain 1 (naive): the timer starts at 0. The first tags wait for the slow startup, so they miss the deadline.
@@ -91,7 +91,7 @@ PeriodicDeadline test: period 200 ms, startup 600 ms, deadline 100 ms, timeout 1
 - Real time (`Run.realTime`). A deadline compares logical time with physical time, so fast mode cannot show it.
 - The tests use larger times than the sources, so the margin is 100 ms. A cold or loaded JVM can handle the first tag tens of milliseconds late.
 - `beforeAll` does one run first. When all suites started at once, tag (0, 0) of a first run was more than 100 ms late.
-- The bodies are pure. Execution time is a cost of the platform, given with the run (`BodyTime.Virtual`): `DeadlineTest.work(d)` for the reaction `work`, `PeriodicDeadline.startup(d)` for the `startup` reaction of each sensor. The driver waits the cost after the body, and `physicalNow` in the body is its start plus the cost.
+- The bodies are pure. Execution time is a cost of the platform, given with the run (`BodyTime.Virtual`): `DeadlineTestCosts.work(d)` for the reaction `work`, `PeriodicDeadlineCosts.startup(d)` for the `startup` reaction of each sensor. The driver waits the cost after the body, and `physicalNow` in the body is its start plus the cost.
 - `PeriodicDeadline` runs with 3 workers. The three slow startups then run in parallel, as on the reactor-c thread pool, and the level takes the longest cost. With 1 worker they would run one after the other.
 - `StartupSensor` schedules its action with `physicalNow - startTime`. This is LF `lf_time_physical_elapsed()`.
 

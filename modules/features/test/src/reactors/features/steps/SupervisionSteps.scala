@@ -6,158 +6,18 @@ import reactors.features.Steps
 
 /** Programs of `features/013-supervision` that `SupervisionPrograms` does not have. */
 object SupervisionSteps:
-
-  /** Outputs the faults of `sup` on `log`. */
-  private def logFaults[S](sup: Supervisor, log: Output[Vector[Fault]]): Reaction[S] =
-    Reaction[S](on = Vector(sup.faults), effects = Vector(log)) { (s, v) =>
-      (s, log := v.get(sup.faults))
-    }
-
-  private def idle[S](t: TriggerRef): Reaction[S] =
-    Reaction[S](on = Vector(t))((s, _) => (s, Effects.none))
-
-  /** A counting worker without a supervisor. */
-  final class Lone(failAt: Set[Duration]) extends Stateless:
-    val a = Child(SupervisionPrograms.Worker(failAt))
-    override def children = Vector(a)
-
-  /** Primary and backup as in `Controller`, with or without a supervisor that watches the primary's
-    * watchdog. The primary hangs at 30 ms; its watchdog expires at 45 ms. On the expiry the
-    * supervisor switches to the backup, or with `switch = false` resumes the primary.
-    */
-  final class WatchdogHost(supervised: Boolean, watched: Boolean, switch: Boolean = true)
-      extends Stateless:
-    val p = Child(Primary(30.ms, 25.ms, recordLag = false))
-    val b = Child(Backup())
-    val normal = Mode[Rec](initial = true)
-    val degraded = Mode[Rec]()
-    val log = Output[Vector[Fault]]
-    private val sup = Option.when(supervised) {
-      val directive = if switch then Directive.Switch(degraded.reset) else Directive.Resume
-      val base = Strategy.oneForOne.on(FaultKind.WatchdogExpired, directive)
-      Supervisor.named("sup", p.members, if watched then base.watching(p(_.wd)) else base)
-    }
-    val out = Output[Int]
-    override def children = Vector(p, b)
-    override def modes = Vector(normal, degraded)
-    override def supervisors = sup.toVector
-    override def outputs = Vector(log, out)
-    override def reactions = sup.toVector.map(logFaults[S](_, log)) ++ Vector(
-      Reaction[S](on = Vector(p(_.out)), effects = Vector(out), mode = Some(normal)) { (s, v) =>
-        (s, out := v.get(p(_.out)))
-      },
-      Reaction[S](on = Vector(b(_.out)), effects = Vector(out), mode = Some(degraded)) { (s, v) =>
-        (s, out := v.get(b(_.out)))
-      }
-    )
-
-  /** A receiver with a plain 10 ms deadline: on a miss its handler outputs -1. */
-  final class PlainReceiver extends Stateless:
-    val in = Input[Int]
-    val out = Output[Int]
-    override def inputs = Vector(in)
-    override def outputs = Vector(out)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in)))
-        .deadline(10.ms)((s, _) => (s, out := -1))
-    )
-
-  /** `DeadlineHost` with a plain deadline; the receiver is supervised (resume). */
-  final class PlainDeadlineHost extends Stateless:
-    val s = Child(Slow())
-    val r = Child(PlainReceiver())
-    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), r)
-    val log = Output[Vector[Fault]]
-    override def children = Vector(s, r)
-    override def connections = Vector(s(_.out) ~> r(_.in))
-    override def supervisors = Vector(sup)
-    override def outputs = Vector(log)
-    override def reactions = Vector(logFaults[S](sup, log))
-
-  /** `TardyReceiver` without a supervisor. */
-  final class BareReceiver extends Stateless:
-    val in = Input[Int]
-    val t = Timer(Duration.Zero, 50.ms)
-    val k = Child(TardySink())
-    override def inputs = Vector(in)
-    override def timers = Vector(t)
-    override def children = Vector(k)
-    override def connections = Vector(in ~> k(_.in))
-    override def reactions = Vector(idle[S](t))
-
-  /** `TardyHost` whose receiver has no supervisor. */
-  final class BareTardyHost(maxwait: Duration) extends Stateless:
-    val s = Child(Slow(), enclave = true)
-    val r = Child(BareReceiver(), enclave = true, maxwait = Some(maxwait))
-    override def children = Vector(s, r)
-    override def connections = Vector(s(_.out) ~> r(_.in))
-
-  /** Sends one message, at 50 ms, from the reaction `send` (its cost: [[Slow.cost]]). `sent` is the
-    * physical time (ns since start) at which the message leaves: the end of the body.
-    */
-  final class OnceSender extends Stateless:
-    val t = Timer(50.ms)
-    val out = Output[Int]
-    val sent = Output[Long]
-    override def timers = Vector(t)
-    override def outputs = Vector(out, sent)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out, sent)) { (s, v) =>
-        (s, (sent := v.physicalNow - v.startTime) ++ (out := 1))
-      }.named("send")
-    )
-
-  /** `TardyReceiver` that records physical times (ns since start): `began` when it begins 50 ms,
-    * `ended` in its shutdown reaction, at its last tag.
-    */
-  final class MarkedReceiver extends Stateless:
-    val in = Input[Int]
-    val t = Timer(Duration.Zero, 50.ms)
-    val k = Child(TardySink())
-    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), k)
-    val log = Output[Vector[Fault]]
-    val began = Output[Long]
-    val ended = Output[Long]
-    override def inputs = Vector(in)
-    override def timers = Vector(t)
-    override def children = Vector(k)
-    override def connections = Vector(in ~> k(_.in))
-    override def supervisors = Vector(sup)
-    override def outputs = Vector(log, began, ended)
-    override def reactions = Vector(
-      logFaults[S](sup, log),
-      Reaction[S](on = Vector(t), effects = Vector(began)) { (s, v) =>
-        (s, Effects.when(v.elapsed == 50.ms)(began := v.physicalTime - v.startTime))
-      },
-      Reaction[S](on = Vector(shutdown), effects = Vector(ended)) { (s, v) =>
-        (s, ended := v.physicalTime - v.startTime)
-      }
-    )
-
-  /** A sender enclave with one message (50 ms) and a receiver enclave with `maxwait`. The cost of
-    * `main.s.send` ([[Slow.cost]], waited on the real clock) fixes when the message leaves: after
-    * the receiver began 50 ms (late) or after its last tag (dropped), with a wide margin. Not under
-    * the virtual clock: it does not see the maxwait wake (`Engine.watchdogTimer`).
-    */
-  final class OnceHost(maxwait: Duration) extends Stateless:
-    val s = Child(OnceSender(), enclave = true)
-    val r = Child(MarkedReceiver(), enclave = true, maxwait = Some(maxwait))
-    override def children = Vector(s, r)
-    override def connections = Vector(s(_.out) ~> r(_.in))
-
-  /** Supervises `a` twice and a grandchild. */
-  final class Bad extends Stateless:
-    val a = Child(SupervisionPrograms.Worker(Set.empty))
-    val x = Child(Team(Strategy.oneForOne, Set.empty, Set.empty))
-    val s1 = Supervisor(a)
-    val s2 = Supervisor(a, x(_.a))
-    override def children = Vector(a, x)
-    override def supervisors = Vector(s1, s2)
+  export SupervisionStepReactors.*
 
   private val ScopeR = """(one-for-one|one-for-all|rest-for-one)""".r
   private val DefaultR = """default (resume|restart|stop|escalate)""".r
   private val AfterR = """restart after (\d+ \w+)""".r
   private val IntensityR = """at most (\d+) restarts? within (\d+ \w+)""".r
+  private val OnCrashR = """on crash ([\w.$]+) (resume|restart|stop|escalate)""".r
+  private val OnKindR =
+    """on (crashed|deadline missed|watchdog expired|tardy|escalated) (resume|restart|stop|escalate)""".r
+
+  private def kind(k: String): FaultKind =
+    FaultKind.valueOf(k.split(" ").map(_.capitalize).mkString)
 
   /** `"one-for-one, default resume, restart after 15 ms, at most 2 restarts within 100 ms"`. */
   def strategy(s: String): Strategy =
@@ -169,6 +29,8 @@ object SupervisionSteps:
         case DefaultR(d)           => st.otherwise(directive(d))
         case AfterR(d)             => st.restartAfter(Steps.duration(d))
         case IntensityR(n, d)      => st.intensity(n.toInt, Steps.duration(d))
+        case OnCrashR(c, d)        => st.onCrashOf(c, directive(d))
+        case OnKindR(k, d)         => st.on(kind(k), directive(d))
         case other                 => sys.error(s"unknown strategy part: $other")
     }
 
@@ -194,7 +56,7 @@ object SupervisionSteps:
     }
 
   def crash(r: String): Fault =
-    Fault.Crashed(r, s"$r.reaction_1", "java.lang.IllegalStateException: boom")
+    Fault.Crashed(r, s"$r.reaction_1", Thrown.of(IllegalStateException("boom")))
 
   def errorText(t: Throwable): String =
     Iterator.iterate(t)(_.getCause).takeWhile(_ != null).map(_.toString).mkString(" / ")
@@ -327,6 +189,16 @@ trait SupervisionSteps extends VirtualClockSteps:
       Steps.equal(faultsOf(s"$team.log"), Vector(tag(t) -> Vector(crash(s"$team.$w"))), "faults")
   }
 
+  Then(
+    """the team supervisor receives only a crash of worker {string} at {string}, with the exception types {string}"""
+  ) { (w: String, t: String, types: String) =>
+    faultsOf(s"$team.log") match
+      case Vector((at, Vector(Fault.Crashed(r, _, e)))) =>
+        Steps.equal(at -> r, tag(t) -> s"$team.$w", "tag and reactor of the crash")
+        Steps.equal(e.types, types.split(",").toVector.map(_.trim), "exception types")
+      case other => throw AssertionError(s"faults: $other")
+  }
+
   Then("""the failed reaction of worker {string} at {duration} recorded only the fault""") {
     (w: String, d: Duration) =>
       val r = s"$team.$w"
@@ -413,7 +285,7 @@ trait SupervisionSteps extends VirtualClockSteps:
 
   Then("""the supervisor receives only a crash of the watchdog handler at {string}""") {
     (t: String) =>
-      val f = Fault.Crashed("main.h", "main.h.wd", "java.lang.IllegalStateException: handler")
+      val f = Fault.Crashed("main.h", "main.h.wd", Thrown.of(IllegalStateException("handler")))
       Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "faults")
   }
 
@@ -554,7 +426,7 @@ trait SupervisionSteps extends VirtualClockSteps:
   Then("""the pool supervisor receives only a crash of the pool's second reaction at {string}""") {
     (t: String) =>
       val f =
-        Fault.Crashed("main.pool", "main.pool.reaction_2", "java.lang.IllegalStateException: pool")
+        Fault.Crashed("main.pool", "main.pool.reaction_2", Thrown.of(IllegalStateException("pool")))
       Steps.equal(faultsOf("main.log"), Vector(tag(t) -> Vector(f)), "pool faults")
   }
 

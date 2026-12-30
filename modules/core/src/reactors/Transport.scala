@@ -1,5 +1,8 @@
 package reactors
 
+import language.experimental.captureChecking
+import language.experimental.separationChecking
+
 import java.io.{ByteArrayInputStream, ByteArrayOutputStream, DataInputStream, DataOutputStream}
 import java.util.concurrent.{Executors, ScheduledExecutorService, TimeUnit}
 import scala.collection.mutable
@@ -15,7 +18,9 @@ enum Frame:
   case Start(time: Long)
 
   /** A value on a link (`TAGGED_MESSAGE`); `tag` is the receiver tag, None on a physical link. */
-  case Msg(edge: Int, tag: Option[Tag], payload: Array[Byte])
+  // A frame owns its bytes: nobody writes them after it is made, so the array is untracked and
+  // `Frame` stays an immutable value (an `IArray` would change the `Codec` API).
+  case Msg(edge: Int, tag: Option[Tag], @caps.unsafe.untrackedCaptures payload: Array[Byte])
 
   /** No more message on `edge` below tag `below` (exclusive). `PORT_ABSENT` at tag g is
     * `Known(e, g.nextMicrostep)`; a horizon (null message) gives the earliest tag the sender may
@@ -156,12 +161,13 @@ trait Endpoint:
   * [[Frame.Lost]] after its last frame.
   */
 trait Transport:
-  def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint
+  def join(me: Int, deliver: (Int, Frame) -> Unit): Endpoint
 
+@caps.assumeSafe
 object Transport:
   /** A transport between the nodes of one JVM; see [[InMemoryTransport]]. */
   def inMemory(
-      latency: (Int, Int, Frame) => Duration = (_, _, _) => Duration.Zero,
+      latency: (Int, Int, Frame) -> Duration = (_, _, _) => Duration.Zero,
       serialize: Boolean = true
   ): Transport = InMemoryTransport(latency, serialize)
 
@@ -199,10 +205,10 @@ object Transport:
   * [[Transport.inMemory]], typed as a [[Transport]].
   */
 private[reactors] final class InMemoryTransport(
-    latency: (Int, Int, Frame) => Duration = (_, _, _) => Duration.Zero,
+    latency: (Int, Int, Frame) -> Duration = (_, _, _) => Duration.Zero,
     serialize: Boolean = true
 ) extends Transport:
-  private val nodes = mutable.Map.empty[Int, (Int, Frame) => Unit]
+  private val nodes = mutable.Map.empty[Int, (Int, Frame) -> Unit]
   private val pending = mutable.Map.empty[Int, mutable.ArrayBuffer[(Int, Frame)]]
   private val due = mutable.Map.empty[(Int, Int), Long]
   private val queues = mutable.Map.empty[(Int, Int), mutable.Queue[Frame]]
@@ -213,7 +219,7 @@ private[reactors] final class InMemoryTransport(
     t
   }
 
-  def join(me: Int, deliver: (Int, Frame) => Unit): Endpoint =
+  def join(me: Int, deliver: (Int, Frame) -> Unit): Endpoint =
     // Registers on the delivery thread: frames that came before keep their order.
     timer.execute { () =>
       val early = synchronized {

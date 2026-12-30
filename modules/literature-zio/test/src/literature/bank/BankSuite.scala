@@ -29,18 +29,7 @@ class BankSuite extends munit.FunSuite:
 
   test("the outcome does not depend on physical time: real time gives the same trace") {
     // Scaled down: the same program with milliseconds instead of seconds.
-    final class Small extends Stateless:
-      val userA = Child(User(10.ms, 20.0))
-      val userB = Child(User(20.ms, -10.0))
-      val proxy = Child(ProxyDelay(20.ms))
-      val account = Child(Account())
-      override def children = Vector(userA, userB, proxy, account)
-      override def connections = Vector(
-        userA(_.out) ~> proxy(_.in),
-        proxy(_.out) ~> account(_.fromA),
-        userB(_.out) ~> account(_.fromB)
-      )
-    val fast = Run.fast(Small(), 1.sec)
-    val real = Run.realTime(Small(), 1.sec)
+    val fast = Run.fast(literature.SuiteReactors.SmallBank(), 1.sec)
+    val real = Run.realTime(literature.SuiteReactors.SmallBank(), 1.sec)
     assertEquals(real.trace, fast.trace)
   }

@@ -16,7 +16,7 @@ reactor B extends A {
 
   reaction(a, b) -> out {= (s, v) =>
     if !v(out).contains(3) then
-      throw AssertionError("the inherited reaction did not set out to 3 before B")
+      throw IllegalStateException("the inherited reaction did not set out to 3 before B")
     (s, out := v.get(a) + v.get(b))
   =}
 }
@@ -25,6 +25,6 @@ main reactor InheritedReaction {
   b = new B()
 
   reaction(startup) -> b.b, b.a {= (s, _) =>
-    (s, (b.reactor.b := 2) ++ (b.reactor.a := 3))
+    (s, (b.b := 2) ++ (b.a := 3))
   =}
 }

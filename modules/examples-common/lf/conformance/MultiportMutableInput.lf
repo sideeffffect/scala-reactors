@@ -15,12 +15,12 @@ reactor Print(scale: Int = 1) {
     for j <- 0 until 2 do
       val expected = 42 << j
       if v.get(in(j)) != expected then
-        throw AssertionError(s"Expected $expected, got ${v.get(in(j))}.")
+        throw IllegalStateException(s"Expected $expected, got ${v.get(in(j))}.")
     (s.withReceived(true), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError("No input.")
+    if !s.received then throw IllegalStateException("No input.")
     (s, Effects.none)
   =}
 }

@@ -96,7 +96,7 @@ All tags have microstep 0. The late inputs are 300 ms late: 50 ms of slack over 
 
 - Three federates, as in the paper: the source's slow values must not block the watcher's clock.
 - The source's body is pure. The 300 ms of every fourth value is a cost of the platform, given with
-  the run: `WatchdogDemo.slowSource` (`BodyTime.Virtual`, by reaction and tag: every 2 s).
+  the run: `WatchdogDemoCosts.slowSource` (`BodyTime.Virtual`, by reaction and tag: every 2 s).
 - `Run.federation`: real time. Deadlines and watchdogs depend on physical time, so fast mode would
   hide the problem.
 - `watchdog(500.ms)(())`: the handler is empty. In the paper the handler cannot produce outputs, so a

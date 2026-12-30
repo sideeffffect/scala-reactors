@@ -15,10 +15,10 @@ reactor Adder<{= T: Numeric =}> extends Base {
 main reactor {
   add = new Adder<Long>()
 
-  reaction(startup) -> add.a, add.b {= (s, _) => (s, (add.reactor.a := 40L) ++ (add.reactor.b := 2L)) =}
+  reaction(startup) -> add.a, add.b {= (s, _) => (s, (add.a := 40L) ++ (add.b := 2L)) =}
 
   reaction(add.sum) {= (s, v) =>
-    if v.get(add.reactor.sum) != 42L then throw AssertionError(s"Got ${v.get(add.reactor.sum)}.")
+    if v.get(add.sum) != 42L then throw IllegalStateException(s"Got ${v.get(add.sum)}.")
     (s, Effects.none)
   =}
 }

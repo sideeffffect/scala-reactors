@@ -40,6 +40,7 @@ trait Running:
   * run, not code in the body: the driver waits `cost(fqn, tag)` of physical time after the body,
   * and the body sees `physicalNow` = its start + the cost. This replaces LF `lf_sleep` in bodies.
   */
+@caps.assumeSafe
 object Runtime:
 
   /** Assembles and runs `main` until it stops. */
@@ -330,6 +331,7 @@ object Runtime:
       c.peek
 
 /** Entry point used by generated `main` objects of the zio runtime. */
+@caps.assumeSafe
 object LfMain:
   def run(main: Reactor, base: RunConfig, args: Array[String]): Unit =
     run(main, base, args, BodyTime.Real)

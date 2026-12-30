@@ -1,8 +1,10 @@
 # LF to Scala Generator
 
 `lfs gen-scala` turns an LF file with `target Scala` into Scala source. The source uses the
-runtime DSL of this project. Each LF reactor class becomes a Scala class; the main reactor gets a
-`<Name>Main` object with a `main` method. Federations, enclaves and supervisors have their own
+capability-typed functional DSL of this project
+([design](../../wiki/project/functional-capability-layer.md), step 5). Each LF reactor class
+becomes a Scala class; the main reactor gets a `<Name>Main` object with a `main` method, in its
+own file. The reactor classes are capture-checked and in safe mode. Federations, enclaves and supervisors have their own
 forms. LF has no Scala target upstream: this generator and its conventions are own work.
 
 | Artefact | Path |
@@ -18,8 +20,9 @@ forms. LF has no Scala target upstream: this generator and its conventions are o
 flowchart LR
   lf["Pipeline.lf<br/>target Scala"] --> gen["ScalaGenerator.generate<br/>(Options: runtime, package)"]
   gen -->|errors| diags["Diagnostics"]
-  gen -->|no errors| src["package p<br/>class Src, class Dst<br/>class Pipeline<br/>object PipelineMain"]
-  src --> main["PipelineMain.main →<br/>runtime.LfMain.run(program(), config, args)"]
+  gen -->|no errors| src["Pipeline.scala (captureChecking, safe)<br/>class Src, class Dst<br/>class Pipeline"]
+  gen -->|no errors| mf["Pipeline.main.scala (not safe)<br/>object PipelineMain"]
+  mf --> main["PipelineMain.main →<br/>runtime.LfMain.run(program(), config, args)"]
 ```
 
 ```lf
@@ -30,30 +33,81 @@ main reactor Pipeline { s = new Src()  d = new Dst()  s.out -> d.in }
 ```
 
 ```scala
+// Pipeline.scala
 package my.pkg
+import language.experimental.captureChecking
+import language.experimental.safe
+import reactors.*
 class Src() extends Reactor, Src.Body
 object Src:
   type Shape[S] = reactors.Rec
   trait Body extends Reactor:
     type S <: Src.Shape[S]
-    val out = Output.named[Int]("out", "int")
+    val out: Output[int] = Output.named[int]("out", "int")
     override def initial: S = reactors.Rec.of[S]()
-    override def outputs: Vector[reactors.PortDecl[?]] = super.outputs ++ Vector(out)
-    override def reactions: Vector[reactors.Reaction[S]] = super.reactions ++ Vector(
-      reactors.Reaction.of[S](Vector(startup), Vector(), Vector(out), None, None,
-        reactors.Body.Pure[S]({ (s, _) => (s, out := 1) }, " (s, _) => (s, out := 1) "))
+    override def outputs: Vector[reactors.PortDecl[?]] = super.outputs ++ Vector[reactors.PortDecl[?]](out)
+    override def reactions: Vector[reactors.Reaction[S]] = super.reactions ++ Vector[reactors.Reaction[S]](
+      reactors.Reaction[S]
+        .on(startup)
+        .effects(out)
+        .withCode(" (s, _) => (s, out := 1) ") {
+          (s, _) => (s, out := 1)
+        }
     )
 class Pipeline() extends Reactor, Pipeline.Body
+object Pipeline:
+  trait Body extends Reactor:
+    val s: Src = Src()
+    val s_child: reactors.Child.One[Src] = reactors.Child.named("s", s)
+    ...
+    override def connections: Vector[reactors.Connection] = super.connections ++ Vector[reactors.Connection](
+      s.out ~> d.in
+    )
+
+// Pipeline.main.scala (not in safe mode: it calls the runtime)
+package my.pkg
+import reactors.*
+import my.pkg.{Pipeline}
 object PipelineMain:
   def program(): Pipeline = Pipeline()
   def main(args: Array[String]): Unit = my.runtime.LfMain.run(program(), config, args)
 ```
 
+The reaction is the typed builder of the core DSL: `.on` (triggers), `.uses` (sources) and
+`.effects` (effects), in LF order, chained in groups of four; then `.named`, `.inMode`, `.state[F]`
+(the footprint, below), the deadline (`.deadlineWithCode`, `.deadlineHint`, `.deadlineFault`), the
+tardy handler (`.tardyWithCode`), and the body (`.withCode(lfText) { body }`, `.mutationWithCode`,
+or `.declared` for a reaction without a body). The LF text is kept for the exporter
+([024](024-lf-exporter.md)). Every element field has its type (`Output[int]`, `reactors.Timer`,
+`reactors.Action[T]`, `reactors.Mode[S]`, `reactors.Watchdog`, ...). A child is a field of its
+class (`val s: Src`) plus its `Child` value (`s_child`), so `s.out` is a path that the capture
+checker tracks.
+
 ## Rules
 
 - **NonScalaTargetIsRejected**: only `target Scala` is generated. `target C` is an error.
+- **GeneratedCodeIsCaptureChecked**: the reactor classes import
+  `language.experimental.captureChecking` and `language.experimental.safe`, and they compile. The
+  main object is in its own file (`lfs`: `<Name>.main.scala`, [026](026-lfs-cli.md)) without safe
+  mode, because it calls the runtime (`LfMain`), which is not safe code.
+- **FootprintIsInferred**: when every use of the state parameter of a body is a read `s.x`, an
+  update `s.withX(...)` of a state variable, or the unchanged state in the result (`(s, o := 1)`),
+  the builder gets `.state[[S] =>> reactors.Rec { val x: T; def withX(v: T): S }]` with exactly the
+  variables that it reads and updates, in the order of the state variables. A body that only reads
+  gets a read-only footprint. The analysis is syntactic. It may over-approximate (a match in a string or
+  comment counts) but never under-approximate: the compiler checks the body against the footprint.
+  The deadline and tardy handlers see all of `S`, as in the builder.
+- **NoFootprintWhenUnknown**: a body that passes the state on (`bump(s)`), names a member that is
+  not a state variable, or uses no state variable (`(_, _) =>`, `(s, _) => (s, o := 1)`) gets no
+  `.state`: it sees all of `S`.
+- **UndeclaredEffectDoesNotCompile**: a body that writes a port that its reaction does not declare
+  (`reaction(startup) -> out {= (s, _) => (s, other := 1) =}`) does not compile: `other` is not in
+  the capture set of the body. The generator does not check this; the Scala compiler does (rule of
+  the owner: what the compiler checks needs no run-time check). This matches the C target, where
+  such a port is not in scope of the reaction function.
 - **ScalaSourceIsEmitted**: with `target Scala` and no errors, the source has the package of the
-  request, one class per reactor class and the main object. With any error there is no source.
+  request, one class per reactor class and the main object (in its own file). With any error there
+  is no source.
 - **FederatedReactorBecomesFederation**: `federated reactor X at host { }` becomes
   `class X() extends Federation(Coordination.Y, Host(...))`. The target property `coordination`
   gives `Y`; it is not written again as a target property.
@@ -67,22 +121,22 @@ object PipelineMain:
   attribute leave the argument out (the default).
 - **EmptyBodyIsIdentity**: an empty body (`{= =}`, only white space inside) of a reaction, a
   deadline handler or a tardy handler becomes the identity
-  `reactors.Body.Pure[S]({ (s, _) => (s, reactors.Effects.none) }, " ")`: the state is unchanged
+  `.withCode(" ") { (s, _) => (s, reactors.Effects.none) }`: the state is unchanged
   and there are no effects. An empty mutation body becomes `(s, _) => (s, reactors.Mutation.unit)`.
   The source string keeps the LF text. Upstream, an empty body is a reaction that does nothing; a
   literal `{ }` would not type-check as a body.
 - **TardyHandlerIsGenerated**: `tardy {= h =}` after a reaction body becomes
-  `.withTardy(reactors.Body.Pure[S]({ h }, ...))`.
+  `.tardyWithCode(lfText) { h }`.
 - **StpHandlerIsTardy**: `STP(v) {= h =}` and `STAA(v) {= h =}` (upstream keeps them for backward
-  compatibility) also become `.withTardy(...)` with `h`. The value `v` goes to the links (below).
+  compatibility) also become `.tardyWithCode(...)` with `h`. The value `v` goes to the links (below).
 - **FederationHoldsOnlyFederates**: a federated reactor holds federates, connections, preambles
   and methods. A reaction, port, state, timer or action there is an error.
 - **BankOfFederatesIsError**: `a = new[2] A()` in a federated reactor is an error.
 - **EnclaveMaxwaitIsGenerated**: `@enclave @maxwait(20 ms) a = new A()` becomes
-  `reactors.Child.named("a", A(), enclave = true, maxwait = Some(Duration.nanos(20000000L)))`; a
+  `val a_child: reactors.Child.One[A] = reactors.Child.named("a", a, enclave = true, maxwait = Some(Duration.nanos(20000000L)))`; a
   bank becomes `reactors.Bank.named("b", 2, enclave = true, maxwait = ...)`.
 - **SuperviseIsGenerated**: `@supervise(...)` on a logical action becomes
-  `reactors.Supervisor.named("sup", a.members ++ b.members, reactors.Strategy(...))` (listed in
+  `reactors.Supervisor.named("sup", a_child.members ++ b.members, reactors.Strategy(...))` (listed in
   `supervisors`; the action `sup` is its `faults`). A bad attribute is an error.
 - **PhysicalActionImpliesKeepalive**: a physical action anywhere in the program (also in an
   imported file or a mode) and no `keepalive` target property: the config gets
@@ -158,7 +212,7 @@ a.o -> b.i
 ```
 
 ```scala
-(a.reactor.o ~> b.reactor.i).allowing(Warning.WidthMismatch)
+(a.o ~> b.i).allowing(Warning.WidthMismatch)
 ```
 
 See [Warnings](033-warnings.md) (rules **WarningFailsTool**, **GeneratorPassesAllow**).
@@ -248,5 +302,12 @@ The generated `main` calls `LfMain.runFederation`: without flags all federates r
   not change a run; there the body itself takes the time (`lf_sleep`). The functional DSL has no
   sleep (D6), so the time moves to the platform. `@wcet(p)` with a time parameter is an own
   extension (upstream takes a string literal).
+- Capability-typed output (design step 5, own work): LF methods and preambles of a class go to its
+  companion object, so a body can call them; an LF method is a function of its arguments (it does
+  not see the state or the elements). A mutation that connects ports of static children names them
+  in `.connects(...)`: they join its capture set, not its dependencies ([012](012-mutations.md)).
+  Example bodies throw `IllegalStateException`, not `AssertionError`: safe mode rejects
+  `java.lang.AssertionError` (not compiled in safe mode), but accepts `RuntimeException` and its
+  subclasses.
 - In-memory programs without a file name (`LfProgram.fromString` with its default name) give an
   unnamed main reactor the class name `<input>`, which is not valid Scala. Real files have a name.

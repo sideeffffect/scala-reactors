@@ -1,6 +1,6 @@
 # Scala 3 Features for a Reactor DSL
 
-> Sources: Scala 3 Reference (scala/scala3 main, release 3.10.1), Unknown; first-hand compile experiments with Scala 3.10.1, 2026-12-02; structural-state prototypes and JMH run, 2026-12-22
+> Sources: Scala 3 Reference (scala/scala3 main, release 3.10.1), Unknown; first-hand compile experiments with Scala 3.10.1, 2026-12-02; structural-state prototypes and JMH run, 2026-12-22; `Precise` and variance experiments, 2026-12-08
 > Raw: [Context functions](../../raw/scala/scala3-ref-context-functions.md); [Match types](../../raw/scala/scala3-ref-match-types.md); [Opaque types](../../raw/scala/scala3-ref-opaques.md); [Named tuples](../../raw/scala/scala3-ref-named-tuples.md); [Inline](../../raw/scala/scala3-ref-inline.md); [Macros](../../raw/scala/scala3-ref-macros.md); [Capture checking overview](../../raw/scala/scala3-ref-capture-checking-overview.md); [Stateful capabilities](../../raw/scala/scala3-ref-capture-checking-mutability.md); [Separation checking](../../raw/scala/scala3-ref-capture-checking-separation-checking.md); [Classifiers](../../raw/scala/scala3-ref-capture-checking-classifiers.md); [How to use cc](../../raw/scala/scala3-ref-capture-checking-how-to-use.md); [-experimental flag](../../raw/scala/scala3-ref-experimental-flag.md); [Structural types](../../raw/scala/scala3-ref-structural-types.md)
 
 ## Overview
@@ -109,6 +109,10 @@ updates) cost 31.4 ± 2.9 ns per read-and-update. `scala.reflect.Selectable.refl
 on a case class that conforms structurally cost 1277.6 ± 106.9 ns (Java reflection per call).
 A nominal trait plus a case class cost 7.0 ± 0.3 ns. Setup and use:
 [Functional DSL and Model](../project/functional-dsl-proposal.md), section P2.
+- Type inference widens a type variable instantiated from a lower bound: singletons (`out.type`
+  becomes `Port[Int]`) and unions (to their join). Fix: the context bound `[X: scala.Precise]`
+  (experimental; needs `import language.experimental.modularity`, else "Illegal context bound:
+  Precise does not take type parameters"). Was used by `Mutation.effects[K: Precise]` in the first mutation API (2026-12-08).
 
 ## Context Functions for Reaction Bodies
 
@@ -119,6 +123,11 @@ This also restricts helpers to reaction scope: code outside a reaction has no
 closes that hole.)
 
 ## Capture Checking (experimental)
+
+> Update 2026-12-07: safe mode (`import language.experimental.safe`, since 3.8.3) builds on capture
+> checking; reach capabilities `x*` and `@use` are gone (3.10.0). Current status and experiments:
+> [Safe Mode and Capture Checking](safe-mode-and-capture-checking.md); application to this library:
+> [Safe Scala for scala-reactors](../project/safe-scala-for-reactors.md).
 
 - Enable with `import language.experimental.captureChecking`. On a stable compiler the file must
   be in experimental scope: compile with `-experimental` (it adds `@experimental` to all
@@ -170,3 +179,4 @@ time. Cost: experimental flag spreads to all users of the library.
 - [Logical time](../determinism/logical-time.md)
 - [Scala project setup](project-setup.md)
 - [JVM reactor landscape](jvm-reactor-landscape.md)
+- [Safe Mode and Capture Checking](safe-mode-and-capture-checking.md)

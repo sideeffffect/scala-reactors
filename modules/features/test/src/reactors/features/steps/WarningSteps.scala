@@ -8,38 +8,7 @@ import reactors.tools.*
 import scala.jdk.CollectionConverters.*
 
 object WarningSteps:
-
-  final class Narrow extends Stateless:
-    val out = MultiPort.output[Int](2)
-    override def outputs = Vector(out)
-
-  final class Wide extends Stateless:
-    val in = MultiPort.input[Int](3)
-    override def inputs = Vector(in)
-
-  final class Sized(width: Int) extends Stateless:
-    val in = MultiPort.input[Int](width)
-    override def inputs = Vector(in)
-
-  /** Widths 2 and 3: a width mismatch. */
-  final class Mismatch extends Stateless:
-    val n = Child(Narrow())
-    val w = Child(Wide())
-    override def children = Vector(n, w)
-    override def connections = Vector(n(_.out) ~> w(_.in))
-
-  /** Widths 2 and `width`, the connection allowing `allow`. */
-  final class Pair(width: Int, allow: Set[Warning]) extends Stateless:
-    val n = Child(Narrow())
-    val w = Child(Sized(width))
-    override def children = Vector(n, w)
-    override def connections = Vector((n(_.out) ~> w(_.in)).allowing(allow.toSeq*))
-
-  /** Two instances of [[Pair]]: widths 2 and 2 (no warning), 2 and 3 (a width mismatch). */
-  final class Pairs extends Stateless:
-    val fits = Child(Pair(2, Set(Warning.WidthMismatch)))
-    val wide = Child(Pair(3, Set(Warning.WidthMismatch)))
-    override def children = Vector(fits, wide)
+  export WarningReactors.*
 
 /** Steps of `features/033-warnings`. */
 trait WarningSteps extends LfToolsWorld:

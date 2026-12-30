@@ -96,7 +96,7 @@ than the intended tag of the message.
   coordination the RTI gives the assurance, and the door always waits.
 - `Federate(Door(), maxwait = maxwait)` is LF `@maxwait(...) d = new Door()`. `None` is `forever`.
 - The body of the camera's reaction `vision` is pure. Its execution time is a cost of the platform,
-  given with the run: `AircraftDoor.vision(50.ms)` is `BodyTime.Virtual` with 50 ms for
+  given with the run: `AircraftDoorCosts.vision(50.ms)` is `BodyTime.Virtual` with 50 ms for
   `main.v.vision`. The driver waits that long after the body, as the vision algorithm takes. The DSL
   has no `sleep`. The run must be real time: `Run.federation`, not fast mode.
 - `.tardy(...)` is the LF `tardy {= ... =}` handler of a reaction.

@@ -68,6 +68,9 @@ import reactors.zio.Runtime
 val result: RunResult = Runtime.run(MyMain(), RunConfig(fast = true)).block
 ```
 
+You can write whole programs in safe mode (`import language.experimental.safe`); see
+[feature 034](docs/features/034-capability-typed-reactions.md#whole-programs-in-safe-mode).
+
 Both also have `Runtime.start(...)`: a resource that gives a `Running` handle (schedule physical
 actions from outside, feed a stream, stop, join).
 

@@ -10,61 +10,12 @@ import java.util.concurrent.{CountDownLatch, TimeUnit}
 import FederationSupport.*
 
 object InterplaySteps:
+  export InterplayStepReactors.*
 
-  /** Sends one value at 50 ms from the reaction `send`, whose body takes [[SlowOnce.cost]]. `sent`
-    * is the physical time (ns since the start) at which the value leaves: the end of the body.
-    */
-  final class SlowOnce extends Stateless:
-    val t = Timer(50.ms)
-    val out = Output[Int]
-    val sent = Output[Long]
-    override def timers = Vector(t)
-    override def outputs = Vector(out, sent)
-    override def reactions = Vector(
-      Reaction[S](on = Vector(t), effects = Vector(out, sent)) { (s, v) =>
-        (s, (sent := v.physicalNow - v.startTime) ++ (out := 5))
-      }.named("send")
-    )
-
-  object SlowOnce:
-    /** The body of `main.src.send` at 50 ms takes `d`. */
-    def cost(d: Duration): BodyTime = BodyTime.Virtual((f, t) =>
-      if f.endsWith(".src.send") && t == Tag(50.ms.toNanos, 0) then d else Duration.Zero
-    )
-
-  /** `GuardedSink` that records the physical time (ns since the start) at which it begins its 60 ms
-    * tick on `began` (maxwait 0 lets it run its ticks without the link).
-    */
-  final class MarkedGuardedSink extends Stateless:
-    val in = Input[Int]
-    val s = Child(FedPrograms.FedSink(10.ms))
-    val sup = Supervisor(Strategy.oneForOne.otherwise(Directive.Resume), s)
-    val log = Output[Vector[Fault]]
-    val tick = Timer(Duration.Zero, 10.ms)
-    val began = Output[Long]
-    override def inputs = Vector(in)
-    override def outputs = Vector(log, began)
-    override def timers = Vector(tick)
-    override def children = Vector(s)
-    override def supervisors = Vector(sup)
-    override def connections = Vector(in ~> s(_.in))
-    override def reactions = Vector(
-      Reaction[S](on = Vector(sup.faults), effects = Vector(log))((st, v) =>
-        (st, log := v.get(sup.faults))
-      ),
-      Reaction[S](on = Vector(tick), effects = Vector(began)) { (st, v) =>
-        (st, Effects.when(v.elapsed == 60.ms)(began := v.physicalTime - v.startTime))
-      }
-    )
-
-  /** The guarded pipeline with one value, for 50 ms, whose sender body takes [[SlowCost]]: the
-    * value leaves 400 ms after its tag, so it is tardy unless the sink lags its clock by 340 ms.
-    */
-  final class SlowGuardedPipeline extends Federation(Coordination.Decentralized):
-    val src = Federate(SlowOnce())
-    val sink = Federate(MarkedGuardedSink(), maxwait = Some(Duration.Zero))
-    override def children = Vector(src, sink)
-    override def connections = Vector(Federation.link(src.out(_.out), sink.in(_.in)))
+  /** The body of `main.src.send` of [[SlowOnce]] at 50 ms takes `d`. */
+  def slowOnceCost(d: Duration): BodyTime = BodyTime.Virtual((f, t) =>
+    if f.endsWith(".src.send") && t == Tag(50.ms.toNanos, 0) then d else Duration.Zero
+  )
 
   /** The body cost of the sender of [[SlowGuardedPipeline]]. */
   val SlowCost: Duration = 400.ms
@@ -198,8 +149,9 @@ trait InterplaySteps extends FederationSteps:
     """fault {int} in the log {string} is a crash of {string} in {string} with an error containing {string}"""
   ) { (k: Int, port: String, r: String, reaction: String, text: String) =>
     ir.valuesOf(port)(k - 1)._2 match
-      case Vector(Fault.Crashed(`r`, `reaction`, err)) => Steps.check(err.contains(text), err)
-      case other                                       => throw AssertionError(s"fault $k: $other")
+      case Vector(Fault.Crashed(`r`, `reaction`, err)) =>
+        Steps.check(err.text.contains(text), err.text)
+      case other => throw AssertionError(s"fault $k: $other")
   }
 
   Then("""the shutdown reactions run at {string}""") { (exp: String) =>
@@ -266,7 +218,7 @@ trait InterplaySteps extends FederationSteps:
     val make = () => SlowGuardedPipeline()
     customFederation = Some(make)
     fedConfig = Some(RunConfig(timeout = Some(d)))
-    customBodyTime = SlowOnce.cost(SlowCost)
+    customBodyTime = slowOnceCost(SlowCost)
     try
       fedResults = limited(30)(
         family.runFederation(make(), cfg, transport(), bodyTime = customBodyTime)

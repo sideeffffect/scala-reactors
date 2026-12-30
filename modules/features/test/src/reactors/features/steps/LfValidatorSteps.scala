@@ -213,7 +213,11 @@ trait LfValidatorSteps extends LfToolsWorld:
     """the supervisor {string} resumes after a crash and switches mode after an expired watchdog"""
   ) { (n: String) =>
     val st = supervisorNamed(n).strategy
-    Steps.equal(st.decide(Fault.Crashed("x", "y", "z")), Directive.Resume, "crash")
+    Steps.equal(
+      st.decide(Fault.Crashed("x", "y", Thrown("z", Vector.empty))),
+      Directive.Resume,
+      "crash"
+    )
     Steps.check(
       st.decide(Fault.WatchdogExpired("x", "y")).isInstanceOf[Directive.Switch],
       "an expired watchdog does not switch mode"

@@ -5,6 +5,12 @@
 
 ## Overview
 
+Status note (2026-12-30): the arguments form `Reaction[S](on = ..., effects = ...)`, `Reaction.mutation`,
+`Reaction.declared` and `Watchdog.onExpiry` is **replaced by the typed builder** on PR
+https://github.com/sideeffffect/scala-reactors/pull/8 and removed from `Model.scala`
+([Functional Capability Layer](functional-capability-layer.md)). The text below is the record of
+2026-12-29 and is not rewritten.
+
 Status: **every module migrated (2026-12-29).** `./mill __.checkFormat` and `./mill __.test`
 pass (both feature families 33/33 features, `crosscheck`, `literature-zio`, coverage gate). This
 guide is the recipe that the migration followed and the reference for the old-to-new mapping.
@@ -102,6 +108,25 @@ final class Counter extends Reactor:
   may extend.
 
 ## Recipes: old to new
+
+### Arguments form to typed builder (2026-12-30)
+
+The arguments form in the tables below is removed. The typed builder replaces it:
+
+| Arguments form (removed) | Typed builder |
+|---|---|
+| `Reaction[S](on = Vector(t), uses = Vector(u), effects = Vector(o))(body)` | `Reaction[S].on(t).uses(u).effects(o)(body)` |
+| `Reaction[S](..., mode = Some(m), label = Some("r"))(body)` | `Reaction[S]....inMode(m).named("r")(body)` |
+| `Reaction.mutation[S](on = Vector(t))(body)` | `Reaction[S].on(t).mutation(body)`; child ports it connects: `.connects(p)` |
+| `Reaction.declared[S](on = Vector(t))` | `Reaction[S].on(t).declared` |
+| `Reaction[S](...)(body).deadline(d)(h)` | `Reaction[S]....deadline(d)(h)(body)` (also `.deadlineHint(d)`, `.deadlineFault(d)`) |
+| `Reaction[S](...)(body).tardy(h)` | `Reaction[S]....tardy(h)(body)` |
+| `Watchdog(d, Vector(a)).onExpiry[S](h)` | `Watchdog(d).handler[S].effects(a)(h)` |
+| (no form) | `.state[F]`: the body sees only the footprint `F`, a type constructor (`.state[X.Count]`, since 2026-12-30) |
+| write `c.reactor.p` or `b(i).p` without a declaration | `.effects(c.reactor.p)`, `.effects(b)(_.p)` (also `.on`, `.uses`) |
+| `Mutation.delete(c.reactor)` of a static child | `.deletes(c)` before `.mutation` |
+| state field `Option[Worker]`, `Vector[Worker]` (reactors), `() => A` | `Option[Worker^{}]`, `Vector[Worker^{}]`, `() -> A` |
+| `Reaction.of(...)` (tools) | stays, `private[reactors]`, only for the LF elaborator |
 
 ### Reactions
 
@@ -275,9 +300,9 @@ body. Where it is given:
   bodyTime)` stays `private[reactors]`.
 - **literature-zio**: `Run.fast/realTime/federation(..., bodyTime)` and
   `Run.costs("main.v.vision" -> 50.ms, ...)`. Each example names the slow reaction (`.named`) and
-  gives the cost in its companion (`AircraftDoor.vision(d)`, `Cal.latency(l)`,
-  `DeadlineTest.work(d)`, `PeriodicDeadline.startup(d)`, `CarBrake.analysis(tm)`,
-  `WatchdogDemo.slowSource`, which uses the tag: every 2 s). `literature.spend` is gone.
+  gives the cost in a `*Costs` object of its driver file `*Main.scala` (`AircraftDoorCosts.vision(d)`, `CalCosts.latency(l)`,
+  `DeadlineTestCosts.work(d)`, `PeriodicDeadlineCosts.startup(d)`, `CarBrakeCosts.analysis(tm)`,
+  `WatchdogDemoCosts.slowSource`, which uses the tag: every 2 s). `literature.spend` is gone.
   Gotcha: `Reaction(...)(body).named("x")` loses the expected type of the body (`S` becomes
   `Any`); write `Reaction[S](...)`.
 - **LF**: reaction attribute `@wcet(5 ms)` or `@wcet(param)` (feature 023, rules

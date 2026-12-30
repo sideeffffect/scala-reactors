@@ -23,18 +23,18 @@ position in its reactor.
 final class Counter extends Reactor:
   type S <: Rec { val count: Int; def withCount(c: Int): S }
   def initial: S = Rec.of[S](count = 0)
-  val out = Output[Int]
-  val t = Timer(Duration.Zero, 1.sec)
+  val out: Output[Int] = Output[Int]
+  val t: Timer = Timer(Duration.Zero, 1.sec)
   override def outputs = Vector(out)
   override def timers = Vector(t)
   override def reactions = Vector(
-    Reaction(on = Vector(t), effects = Vector(out)) { (s, _) =>
+    Reaction[S].on(t).effects(out) { (s, _) =>
       (s.withCount(s.count + 1), out := s.count + 1)
     }
   )
 
 final class Top extends Stateless:
-  val c = Child(Counter())   // main.c, its reaction is main.c.reaction_1
+  val c: Child.One[Counter] = Child(Counter())   // main.c, its reaction is main.c.reaction_1
   override def children = Vector(c)
 ```
 
@@ -84,17 +84,19 @@ flowchart LR
   E -->|read back| R
   R -->|write| E
   R -->|read, write| ST["state of its own reactor"]
-  R -.->|any other port or state| X["ReactorError:<br/>the run fails"]
+  R -.->|any other port or state| X["compile error"]
 ```
 
 - **ReactionTriggered**: a reaction runs at a tag where one of its triggers is present. A
   present source does not start it.
 - **ReactionReadsPort**: a reaction reads its triggers, its sources and its effects (an effect
   reads the value that an earlier reaction wrote at this tag; a pure body does not see its own
-  writes, because they are its result). Reading another port fails the run: `reads main.in, which
-  it does not declare`.
-- **ReactionWritesPort**: writing an effect makes the port present with the value. Writing
-  another port fails the run: `writes main.out, which is not among its effects`.
+  writes, because they are its result). A body that reads another port does not compile: the
+  body is a function whose capture set holds only the declared elements, so the compiler reports
+  `->{BadRead.this.out, BadRead.this.in}` against the allowed set.
+- **ReactionWritesPort**: writing an effect makes the port present with the value. A body that
+  writes another port does not compile: its result `Effects^{BadWrite.this.out}` is not within the
+  declared effects.
 - **ReactionWritesState**: a reaction reads and writes only the state of its own reactor. A body
   returns the new state of its own reactor, of type `S`; the compiler rejects a body that returns
   the state of another reactor (a child's state has another type).
@@ -152,8 +154,8 @@ state and a list of effects. The imperative form (writes through a reaction cont
 (see [Functional DSL](../../wiki/project/functional-dsl-proposal.md)).
 
 ```scala
-Reaction[S](on = Vector(in), effects = Vector(out))((s, v) => (s, out := v.get(in) * 2))
-Reaction[S](on = Vector(in), effects = Vector(out)) { (s, v) =>   // counts in its state
+Reaction[S].on(in).effects(out)((s, v) => (s, out := v.get(in) * 2))
+Reaction[S].on(in).effects(out) { (s, v) =>   // counts in its state
   v(in).fold((s, Effects.none))(x => (s.withN(s.n + 1), out := x * 2))
 }
 ```
@@ -163,10 +165,13 @@ There is no invariant that compares pure and imperative reactions: since the fun
 
 ## Deviations from upstream
 
-- **Undeclared access is a run-time error.** In LF the code generator scopes the body: an
-  undeclared port is not in scope, so the program does not compile. An embedded Scala DSL cannot
-  scope a closure this way, so the engine checks every read and write and fails the run. The
-  assembly still uses the declarations for the precedence graph, as in LF.
+- **Undeclared access is a compile error, by capture checking.** In LF the code generator scopes
+  the body: an undeclared port is not in scope, so the program does not compile. An embedded Scala
+  DSL cannot scope a closure this way; instead each element is a capability, and the typed builder
+  (`Reaction[S].on(..).uses(..).effects(..)`) accepts only a body whose capture set holds the
+  declared elements and whose result has effects only on the declared effects. The scenarios
+  compile such a body with the Scala compiler and check the error. The assembly still uses the
+  declarations for the precedence graph, as in LF.
 - **A failing reaction fails the run.** C has no exceptions (a crash ends the process); this
   project turns an exception into a `ReactorError` of the run, or into a fault for a supervisor
   (this project only: LF has no supervision).

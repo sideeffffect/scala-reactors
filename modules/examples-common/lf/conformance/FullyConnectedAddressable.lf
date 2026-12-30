@@ -13,14 +13,14 @@ reactor Node(num_nodes: Int = 4, bank_index: Int = 0) {
     val received = present.lastOption.fold(s.received)(i => v.get(in(i)))
     val expected = if bank_index == 0 then num_nodes - 1 else bank_index - 1
     if present.size != 1 then
-      throw AssertionError(s"Received ${present.size} messages, but expecting only one!")
+      throw IllegalStateException(s"Received ${present.size} messages, but expecting only one!")
     if received != expected then
-      throw AssertionError(s"Received $received, but expected $expected!")
+      throw IllegalStateException(s"Received $received, but expected $expected!")
     (s.withTriggered(true).withReceived(received), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.triggered then throw AssertionError("Received no input!")
+    if !s.triggered then throw IllegalStateException("Received no input!")
     (s, Effects.none)
   =}
 }

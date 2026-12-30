@@ -5,9 +5,9 @@
 -- Sources: Lohstroh 2020 thesis, Remark 4, Algorithms 7 and 9 (raw/papers/2020-12-21-lohstroh-phd-thesis-reactors.md);
 -- reactor-ts MutationSandbox (raw/runtimes/2026-12-06-reactor-ts-mutation-sandbox-canconnect-source.md);
 -- reactor-cpp mutations branch (raw/runtimes/2026-12-06-reactor-cpp-mutations-branch-source.md).
--- Implementation: modules/core/src/reactors/Mutation.scala `Mutation`, `Change`; Model.scala
--- `Reaction.mutation`; Engine.scala `restructure`, `applyChanges`, `finishMutations`;
--- Assembly.scala `reassemble`; Dag.scala `Dag.update`; DynamicBank.scala `DynamicBank`.
+-- Implementation: modules/core/src/reactors/Mutation.scala `Mutation`, `Change`; Builder.scala
+-- `ReactionBuilder.mutation`; Engine.scala `restructure`, `applyChanges`, `finishMutations`;
+-- Assembly.scala `reassemble`; Dag.scala `Dag.update`; modules/library DynamicBank.scala `DynamicBank`.
 --
 -- Upstream: LF has mutations only in the TypeScript target (imperative sandbox) and on a
 -- reactor-cpp branch. Deviations, with their arguments (wiki/reactors/mutations.md):
@@ -132,7 +132,7 @@ rule CreatedReactorStartsAtTag {
 -- A deleted reactor runs its shutdown reactions at the deletion tag, and so does every reactor
 -- inside it (thesis Algorithm 6, recursive). At the end of the tag they are gone, with every
 -- connection that touches them and their pending events. Only a child outside a bank can be
--- deleted.
+-- deleted. A static child is declared with `.deletes(c)` (else the body does not compile, 034).
 rule DeletedReactorShutsDown {
     when: MutationDeletes(mutation, reactor, time, microstep)
     requires: reactor.parent = mutation.reactor
@@ -148,7 +148,8 @@ rule DeletedReactorShutsDown {
 }
 
 -- A new connection is local to the mutation's reactor. An own output as its destination must be a
--- declared effect of the mutation. It must not close a causality loop, and a port takes one
+-- declared effect of the mutation (with the typed builder this is a compile error: capture
+-- checking rejects an undeclared port in the body). It must not close a causality loop, and a port takes one
 -- source. It carries a value that its source already has at this tag (thesis Algorithm 7).
 rule ConnectionAdded {
     when: MutationConnects(mutation, connection, time, microstep)

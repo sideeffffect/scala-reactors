@@ -14,7 +14,8 @@ import mill.contrib.jmh.JmhModule
 import org.typelevel.scalacoptions.ScalacOptions
 
 object Versions:
-  val scala = "3.10.1"
+  // Pinned Scala nightly: bump on purpose, see wiki/scala/project-setup.md ("Scala nightly").
+  val scala = "3.11.0-RC1-bin-20261230-043d705-NIGHTLY"
   val catsEffect = "3.7.1"
   val fs2 = "3.16.0"
   val catsParse = "1.1.0"
@@ -29,6 +30,15 @@ object Versions:
 /** Version of the published libraries, from git (`Dynver` in `publish.mill`). */
 def publishVersion: T[String] = Task.Input(Dynver.version(BuildCtx.workspaceRoot))
 
+object Common:
+  /** For hand-written main code. `strictEquality`: `==` only between types with a `CanEqual`
+    * (`Duration` with `Duration`, not with `Long`). `-Yexplicit-nulls`: `null` only in `T | Null`.
+    * Generated LF code compares generic `T`, and tests compare `Any` traces: both go without.
+    */
+  val strict = Seq("-language:strictEquality", "-Yexplicit-nulls")
+
+  def lenient(options: Seq[String]): Seq[String] = options.filterNot(strict.contains)
+
 /** Modules live under `modules/<name>`. Scalac options: tpolecat's (`tpolecat.mill`). Libraries
   * also extend `ReactorsPublish` (`publish.mill`).
   */
@@ -37,12 +47,15 @@ trait Common extends TpolecatModule with ScalafmtModule:
   def scalaVersion = Versions.scala
   // Beyond tpolecat's defaults: initialization checks.
   override def tpolecatDevModeOptions = super.tpolecatDevModeOptions + ScalacOptions.warnSafeInit
+  override def scalacOptions = Task(super.scalacOptions() ++ Common.strict)
   def repositories = super.repositories() ++ Seq(
-    "https://central.sonatype.com/repository/maven-snapshots/"
+    "https://central.sonatype.com/repository/maven-snapshots/",
+    "https://repo.scala-lang.org/artifactory/maven-nightlies/"
   )
 
   /** munit and ScalaCheck; no effect system. */
   trait CommonTests extends ScalaTests with TestModule.Munit with ScalafmtModule:
+    override def scalacOptions = Task(Common.lenient(super.scalacOptions()))
     def mvnDeps = Seq(
       mvn"org.scalameta::munit:${Versions.munit}",
       mvn"org.scalameta::munit-scalacheck:${Versions.munitScalacheck}"
@@ -52,7 +65,22 @@ trait Common extends TpolecatModule with ScalafmtModule:
   * the test programs and generators that the feature steps use.
   */
 object core extends Common with ReactorsPublish:
-  object test extends CommonTests
+  object test extends CommonTests:
+    def moduleDeps = super.moduleDeps ++ Seq(library)
+    // Compile-fail tests (`Compile.scala`) run the compiler on snippets.
+    override def mvnDeps =
+      super.mvnDeps() ++ Seq(mvn"org.scala-lang::scala3-compiler:${Versions.scala}")
+    def forkEnv = Task {
+      val cp = runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator)
+      super.forkEnv() ++ Map("COMPILE_CLASSPATH" -> cp)
+    }
+
+/** Reactors built with the typed builder that belong to the library (`DynamicBank`). After `core`:
+  * the builder used from the compilation run of `Builder.scala` fails (register P3-F13); from
+  * TASTy it compiles.
+  */
+object library extends Common with ReactorsPublish:
+  def moduleDeps = Seq(core)
 
 /** Reactor runtime on cats-effect and fs2: drives the engine with one fiber per enclave. */
 object `runtime-typelevel` extends Common with ReactorsPublish:
@@ -119,7 +147,7 @@ object `lfs-zio` extends LfsModule:
 object `examples-common` extends Common:
   def lfSources = Task.Source(moduleDir / "lf")
   object test extends CommonTests:
-    def moduleDeps = super.moduleDeps ++ Seq(lf)
+    def moduleDeps = super.moduleDeps ++ Seq(lf, library)
 
 /** The programs of `examples-common`, compiled to Scala at build time by one `lfs-*` tool
   * (`gen-scala --tree`, into `Task.dest`) and run on the runtime of the same library family.
@@ -130,7 +158,8 @@ trait ExamplesModule extends Common:
   def moduleDeps = Seq(runtime())
   // An LF program's own context bound may be unused (`Base` in `GenericBounds.lf`). Generated code
   // cannot use `@nowarn` instead: under `-Wunused:all` an unneeded `@nowarn` is itself a warning.
-  def scalacOptions = super.scalacOptions() ++ Seq("-Wconf:msg=unused implicit parameter:s")
+  def scalacOptions =
+    Common.lenient(super.scalacOptions()) ++ Seq("-Wconf:msg=unused implicit parameter:s")
   def generatedSources = Task {
     val dir = `examples-common`.lfSources().path
     lfs()
@@ -205,8 +234,14 @@ trait FeaturesModule extends Common:
       "-Wconf:msg=Could not verify that the method argument is transitively initialized:s"
     )
     override def mvnDeps = super.mvnDeps() ++ familyTestDeps
+    // `COMPILE_CLASSPATH`: feature 023 compiles generated Scala, compile-fail scenarios compile
+    // snippets (`reactors.Compile`).
     def forkEnv = Task {
-      super.forkEnv() ++ Map("REPO_ROOT" -> BuildCtx.workspaceRoot.toString)
+      val cp = runClasspath().map(_.path.toString).mkString(java.io.File.pathSeparator)
+      super.forkEnv() ++ Map(
+        "REPO_ROOT" -> BuildCtx.workspaceRoot.toString,
+        "COMPILE_CLASSPATH" -> cp
+      )
     }
 
 object `features-typelevel` extends FeaturesModule:

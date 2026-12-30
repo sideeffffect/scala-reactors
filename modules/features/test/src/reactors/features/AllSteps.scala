@@ -1,11 +1,17 @@
 package reactors.features
 
+import scala.annotation.experimental
+
 import reactors.features.steps.*
 
-/** Every step trait. Each family's glue class extends this with its `Family`. */
+/** Every step trait. Each family's glue class extends this with its `Family`. Experimental because
+  * of [[TypedFaultSteps]] (`.throws`, register S8-1).
+  */
+@experimental
 trait AllSteps
     extends World
     with BankSteps
+    with CapabilitySteps
     with CentralizedSteps
     with CliSteps
     with ConformanceSteps
@@ -15,6 +21,7 @@ trait AllSteps
     with EnclaveSteps
     with ExampleSteps
     with FederationSteps
+    with FootprintSteps
     with ImportSteps
     with InheritanceSteps
     with FedPortSteps
@@ -36,6 +43,7 @@ trait AllSteps
     with PrecedenceSteps
     with ReactionSteps
     with SupervisionSteps
+    with TypedFaultSteps
     with TimerSteps
     with TransportSteps
     with UpstreamSteps

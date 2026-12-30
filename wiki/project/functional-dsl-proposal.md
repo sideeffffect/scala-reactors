@@ -5,6 +5,12 @@
 
 ## Overview
 
+Status note (2026-12-30): the arguments form `Reaction[S](on = ..., effects = ...)`, `Reaction.mutation`,
+`Reaction.declared` and `Watchdog.onExpiry` is **replaced by the typed builder** on PR
+https://github.com/sideeffffect/scala-reactors/pull/8 and removed from `Model.scala`
+([Functional Capability Layer](functional-capability-layer.md)). The text below is the record of
+2026-12-29 and is not rewritten.
+
 Status: **implemented (2026-12-29) in every module** on branch `feat/functional-dsl` (PR
 https://github.com/sideeffffect/scala-reactors/pull/10); owner decisions of 2026-12-22 (see
 "Owner decisions"). How the old API maps to the new one: [Migration Guide](functional-dsl-migration.md).

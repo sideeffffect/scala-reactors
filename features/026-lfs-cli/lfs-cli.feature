@@ -225,7 +225,7 @@ Feature: The lfs command-line tool
     And the lfs output contains "class Top() extends Reactor"
 
   @obligation:rule-success.ScalaGenerated
-  Scenario: rule ScalaGenerated — with --out, one file per LF file, the imported ones too
+  Scenario: rule ScalaGenerated — with --out, one file per LF file, the imported ones too, and the main object in its own file
     Given the lfs input file "lib/Src.lf":
       """
       target Scala
@@ -239,8 +239,9 @@ Feature: The lfs command-line tool
       """
     When lfs runs "gen-scala App.lf --package p --out gen"
     Then lfs exits with code 0
-    And lfs wrote the files "gen/App.scala, gen/Src.scala"
+    And lfs wrote the files "gen/App.scala, gen/App.main.scala, gen/Src.scala"
     And the lfs generated file "gen/App.scala" contains "package p"
+    And the lfs generated file "gen/App.main.scala" contains "object AppMain:"
     And the lfs generated file "gen/Src.scala" contains "package p"
 
   @obligation:rule-failure.ScalaGenerated.1 @obligation:rule-failure.OtherTargetRejected.1
@@ -293,7 +294,7 @@ Feature: The lfs command-line tool
       """
     When lfs runs "gen-scala --tree src --package p --out gen"
     Then lfs exits with code 0
-    And lfs wrote the files "gen/Top.scala, gen/lib/Src.scala"
+    And lfs wrote the files "gen/Top.scala, gen/Top.main.scala, gen/lib/Src.scala"
     And the lfs generated file "gen/Top.scala" contains "package p.top"
     And the lfs generated file "gen/Top.scala" contains "p.lib.src"
     And the lfs generated file "gen/lib/Src.scala" contains "package p.lib.src"
@@ -348,7 +349,7 @@ Feature: The lfs command-line tool
     Then the lfs output calls the LfMain of the family's runtime
     Given the lfs input file "src/Top.lf" is "Top.lf"
     When lfs runs "gen-scala --tree src --out gen"
-    Then the lfs generated file "gen/Top.scala" calls the LfMain of the family's runtime
+    Then the lfs generated file "gen/Top.main.scala" calls the LfMain of the family's runtime
 
   @obligation:invariant.ExitCodes @obligation:invariant.UsageOnlyOnUsageError
   Scenario: invariant ExitCodes — for any command line, the code is 0, 1 or 2, and 2 prints only the usage

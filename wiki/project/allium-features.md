@@ -62,6 +62,8 @@ implementations; a deviation needs an argument in the document and the spec.
 | 031 | parameters | defaults, arguments, derived values, `--name value [unit]` on generated mains, validation |
 | 032 | imports | relative paths, aliases, missing file/class, import cycles, name conflicts, imported preambles |
 | 033 | warnings | warning kinds with kebab ids, `warning[id]` rendering, info severity; fail by default and allow per site (added 2026-12-19, [Fail on Warning](fail-on-warning.md)) |
+| 034 | capability-typed-reactions | the builder makes the declared elements the capture set of a body: captured `var`, reactor method, undeclared port (also through a helper), `++` with an undeclared effect do not compile; safe mode for reactor code; the view stays in the body, the state is pure; the run-time check for untracked views (`Elements`) and for a view read after its body; one reactor object at one place (E7). Replaced the `reactors.cap` feature 034 (removed 2026-12-29); added 2026-12-30 |
+| 035 | footprint-parallelism | `.state[F]` footprints: checked reads and writes, separate footprints share a level (LF deviation), loop check keeps priority, a hidden field fails, parallel = serial on both families. Replaced the `reactors.cap` feature 035; added 2026-12-30 |
 
 ## Not covered (deliberately, 2026-12-06)
 
@@ -135,6 +137,27 @@ obligations (`entity_fields`, `entity_optional`, `entity_relationship`; out of s
 runs only `CoverageGateSuite`, `ObligationTagLintSuite`, the two family runners and
 `CrossFeaturesSuite` (about 90 s per family). Counted 2026-12-06 after the federation parity
 merge; `ObligationTagLint.allowList` is empty.
+
+2026-12-19: feature 034 (effect capabilities) adds 38 obligations (9 shape, out of scope) and
+28 scenarios per family.
+
+2026-12-20 (phase 4 of the [capability redesign](capability-redesign.md)): the specs follow the
+capability DSL. Obligations 1444 (1090 in scope) → 1519 (1151 in scope); scenario runs of
+`__.test` 2283 → 2399 (both families); scenario headers 988 → 1040. New rules: 002 (3), 004 (3
+and invariant `LevelsAreSeparate`), 011 (5), 012 (2), 014 (1), 034 (3), 035 (1). Each rule
+whose proof moved to compile time keeps its run-time form for dynamic code, beside a static rule
+`when: Compiled(source)`. Compile-time scenarios compile a source in the step with
+`reactors.Compile.errors` (the dotty Driver; `typeCheckErrors` stops after the typer and misses
+capture errors). Every Scala example of `docs/features` compiles (`features.test`
+`DocExamplesSuite`); generated-code examples equal the generator's output
+(`DocGeneratedExamplesSuite`, one subclass per family). Details:
+[raw](../../raw/scala/2026-12-19-phase4-features.md).
+
+2026-12-30 (step 7 of the [capability layer](functional-capability-layer.md)): features 034
+(capability-typed reactions, 11 obligations in scope) and 035 (footprint parallelism, 13 in
+scope) are new; 013 got 5 obligations for typed faults (E6). `.throws` reactors make the step
+traits experimental: `AllSteps`, `TypedFaultSteps` and the Typelevel `Glue` carry
+`@experimental` (register S8-1).
 
 Found while specifying (each with a scenario):
 

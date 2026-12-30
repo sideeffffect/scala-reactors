@@ -20,12 +20,12 @@ reactor testing_echo(bank_index: Int = 0) {
 
   reaction(resp) {= (s, v) =>
     if v.get(resp) != 42 + bank_index then
-      throw AssertionError(s"Expected ${42 + bank_index}, got ${v.get(resp)}.")
+      throw IllegalStateException(s"Expected ${42 + bank_index}, got ${v.get(resp)}.")
     (s.withReceived(true), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if !s.received then throw AssertionError("No response.")
+    if !s.received then throw IllegalStateException("No response.")
     (s, Effects.none)
   =}
 }

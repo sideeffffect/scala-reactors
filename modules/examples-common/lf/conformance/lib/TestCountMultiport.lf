@@ -10,9 +10,9 @@ reactor TestCountMultiport(start: Int = 1, stride: Int = 1, num_inputs: Int = 1,
 
   reaction(in) {= (s, v) =>
     val count = (0 until in.width).foldLeft(s.count) { (count, i) =>
-      if !v.present(in(i)) then throw AssertionError(s"No input on channel $i.")
+      if !v.present(in(i)) then throw IllegalStateException(s"No input on channel $i.")
       if v.get(in(i)) != count then
-        throw AssertionError(s"Expected $count on channel $i, got ${v.get(in(i))}.")
+        throw IllegalStateException(s"Expected $count on channel $i, got ${v.get(in(i))}.")
       count + stride
     }
     (s.withCount(count).withInputs_received(s.inputs_received + 1), Effects.none)
@@ -20,7 +20,7 @@ reactor TestCountMultiport(start: Int = 1, stride: Int = 1, num_inputs: Int = 1,
 
   reaction(shutdown) {= (s, _) =>
     if s.inputs_received != num_inputs then
-      throw AssertionError(s"Expected $num_inputs inputs, got ${s.inputs_received}.")
+      throw IllegalStateException(s"Expected $num_inputs inputs, got ${s.inputs_received}.")
     (s, Effects.none)
   =}
 }

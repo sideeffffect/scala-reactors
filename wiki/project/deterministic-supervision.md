@@ -1,7 +1,7 @@
 # Deterministic Supervision
 
-> Sources: First-hand implementation and tests, 2026-12-06; Erlang/OTP docs (living); Apache Pekko docs (living); Lee & Li, 2026-08-25; Asch et al., 2025-04-01; Schulz-Rosengarten et al., 2023-01-23
-> Raw: [OTP supervisor](../../raw/concurrency/2026-12-06-erlang-otp-supervisor-behaviour.md); [Pekko supervision](../../raw/concurrency/2026-12-06-pekko-supervision-and-monitoring.md); [Pekko typed fault tolerance](../../raw/concurrency/2026-12-06-pekko-typed-fault-tolerance.md); [Replacing quorums with time](../../raw/distributed/2026-08-25-lee-li-replacing-quorums-with-time.md); [Watchdog timers](../../raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md); [Modal reactors](../../raw/papers/2023-01-23-schulz-rosengarten-et-al-modal-reactors.md)
+> Sources: First-hand implementation and tests, 2026-12-06; typed faults (E6), 2026-12-30; Erlang/OTP docs (living); Apache Pekko docs (living); Lee & Li, 2026-08-25; Asch et al., 2025-04-01; Schulz-Rosengarten et al., 2023-01-23
+> Raw: [E6 typed-fault probes](../../raw/scala/2026-12-30-e6-typed-faults-probes.md); [OTP supervisor](../../raw/concurrency/2026-12-06-erlang-otp-supervisor-behaviour.md); [Pekko supervision](../../raw/concurrency/2026-12-06-pekko-supervision-and-monitoring.md); [Pekko typed fault tolerance](../../raw/concurrency/2026-12-06-pekko-typed-fault-tolerance.md); [Replacing quorums with time](../../raw/distributed/2026-08-25-lee-li-replacing-quorums-with-time.md); [Watchdog timers](../../raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md); [Modal reactors](../../raw/papers/2023-01-23-schulz-rosengarten-et-al-modal-reactors.md)
 
 ## Overview
 
@@ -17,11 +17,11 @@ with code. Own design (2026-12-06); LF has no supervision, the LF form is an own
 
 ```scala
 final class Controller extends Stateless:
-  val p = Child(Primary())
-  val b = Child(Backup())
-  val normal = Mode[Rec](initial = true)
-  val degraded = Mode[Rec]()
-  val sup = Supervisor(
+  val p: Child.One[Primary] = Child(Primary())
+  val b: Child.One[Backup] = Child(Backup())
+  val normal: Mode[Rec] = Mode[Rec](initial = true)
+  val degraded: Mode[Rec] = Mode[Rec]()
+  val sup: Supervisor = Supervisor(
     Strategy.oneForOne
       .intensity(3, 1.sec)                 // logical time
       .restartAfter(10.ms)
@@ -29,34 +29,40 @@ final class Controller extends Stateless:
       .on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset)),
     p
   )
-  val log = Output[String]
+  val log: Output[String] = Output[String]
   override def children = Vector(p, b)
   override def modes = Vector(normal, degraded)
   override def supervisors = Vector(sup)
   override def outputs = Vector(log)
   override def reactions = Vector(
-    Reaction[S](on = Vector(sup.faults), effects = Vector(log)) { (s, v) =>
+    Reaction[S].on(sup.faults).effects(log) { (s, v) =>
       (s, log := v.get(sup.faults).mkString("; "))
     }
   )
 ```
 
-Shape as `Controller` in `modules/core/test/src/reactors/SupervisionPrograms.scala`.
+Shape as `Controller` in `modules/core/test/src/reactors/SupervisionReactors.scala`.
 
 - `Fault` (plain data, no `Throwable`, no physical times): `Crashed(reactor, reaction, error)`
-  (`error` = `toString` of the exception), `DeadlineMissed`, `WatchdogExpired`,
+  (`error: Thrown` = the exception's `toString` and its type names, class first, then the
+  superclasses up to `java.lang.Throwable`; prints as the text; since 2026-12-30, E6), `DeadlineMissed`, `WatchdogExpired`,
   `Tardy(reactor, port, intended, actual)`, `TooManyRestarts(..., last)`, `Escalated(..., fault)`.
 - `Directive`: `Resume`, `Restart`, `Stop`, `Escalate`, `Switch(modeTransition)` (fallback mode
   of the supervisor's owner).
 - `RestartScope` (named so to avoid a clash with `zio.blocks.scope.Scope`): `OneForOne`,
   `OneForAll`, `RestForOne` (children after the failed one, in `supervise` order).
 - `Strategy`: scope, default directive, rules by `FaultKind`, `restartDelay`, `maxRestarts`,
-  `within`, `watched` watchdogs. Rules are data, not a function: the LF form can express them.
-  Defaults as OTP: 1 restart within 5 s.
+  `within`, `watched` watchdogs, `crashRules` by exception type (`onCrash[X](d)`, `onCrashOf(name,
+  d)`; E6, 2026-12-30). Rules are data, not a function: the LF form can express them (not the
+  crash rules: exception types belong to the target language; the exporter reports them).
+  Precedence: the crash rule of the nearest exception type (class, then superclasses; rule order
+  does not matter), then the kind rule, then the default. Defaults as OTP: 1 restart within 5 s.
+  A body declares its checked exceptions with `.throws[X]`; details in feature 013
+  (`docs/features/013-supervision.md`, "Typed faults").
 - `Supervisor.faults` is an ordinary logical action of type `Vector[Fault]` (all faults of one
   tag, in commit order). It can trigger reactions, be stashed by modes, and be scheduled by hand
   to inject faults in tests.
-- `Reaction[S](...)(body).deadlineFault(d)` (`Model.scala` `Reaction.deadlineFault`): a miss is `Fault.DeadlineMissed`; the body does not run.
+- `Reaction[S].on(...).deadlineFault(d)(body)` (`Builder.scala` `ReactionBuilder.deadlineFault`): a miss is `Fault.DeadlineMissed`; the body does not run.
 - `enclave(r, maxwait)`: see Tardy below.
 
 ## Semantics (`Engine.scala`: `runOne`, `commit`, `raise`, `raiseTo`, `stopTree`, `startTree`)

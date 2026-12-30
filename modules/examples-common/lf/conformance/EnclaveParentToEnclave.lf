@@ -23,19 +23,19 @@ reactor R {
 
   reaction(in1) {= (s, v) =>
     val exp = v.elapsed.toNanos - 50.ms.toNanos
-    if v.get(in1) != exp then throw AssertionError(s"Got ${v.get(in1)}, expected $exp.")
-    if s.inCnt != s.tCnt then throw AssertionError(s"inCnt ${s.inCnt} != tCnt ${s.tCnt}.")
+    if v.get(in1) != exp then throw IllegalStateException(s"Got ${v.get(in1)}, expected $exp.")
+    if s.inCnt != s.tCnt then throw IllegalStateException(s"inCnt ${s.inCnt} != tCnt ${s.tCnt}.")
     (s.withInCnt(s.inCnt + 1), Effects.none)
   =}
 
   reaction(t) {= (s, _) =>
-    if s.inCnt != s.tCnt + 1 then throw AssertionError("In1 did not fire before timer.")
+    if s.inCnt != s.tCnt + 1 then throw IllegalStateException("In1 did not fire before timer.")
     (s.withTCnt(s.tCnt + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
     if s.inCnt != 10 || s.tCnt != 10 then
-      throw AssertionError(s"inCnt ${s.inCnt}, tCnt ${s.tCnt}.")
+      throw IllegalStateException(s"inCnt ${s.inCnt}, tCnt ${s.tCnt}.")
     (s, Effects.none)
   =}
 }

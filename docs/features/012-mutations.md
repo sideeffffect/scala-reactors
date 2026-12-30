@@ -10,7 +10,7 @@ run-time state. Any number of workers gives the same trace.
 |---|---|
 | Spec | [`specs/012-mutations.allium`](../../specs/012-mutations.allium) |
 | Scenarios | [`features/012-mutations/`](../../features/012-mutations/) |
-| Code | `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`), `Model.scala` (`Reaction.mutation`, `Body.Mutate`), `Engine.scala` (`restructure`, `applyChanges`, `finishMutations`, `remap`), `Assembly.scala` (`reassemble`), `Dag.scala` (`Dag`, `DagDelta`), `DynamicBank.scala` (`DynamicBank`, `Responder`) |
+| Code | `modules/core/src/reactors/Mutation.scala` (`Mutation`, `Change`), `Builder.scala` (`ReactionBuilder.mutation`, `ReactionBuilder.connects`), `Model.scala` (`Body.Mutate`), `Engine.scala` (`restructure`, `applyChanges`, `finishMutations`, `remap`), `Assembly.scala` (`reassemble`), `Dag.scala` (`Dag`, `DagDelta`), `modules/library/src/reactors/DynamicBank.scala` (`DynamicBank`, `Responder`) |
 | Test programs | `modules/core/test/src/reactors/MutationPrograms.scala` (`Spawner`, `LazyTop`, `Rewire`, `Sieve`, `BankTop`, ...) |
 | Wiki | [Mutations in the Scala Runtime](../../wiki/reactors/mutations.md), [Dynamism, Location Transparency and Supervision](../../wiki/concurrency/dynamism-location-supervision.md), [Feature Interplay](../../wiki/project/feature-interplay.md) |
 
@@ -20,15 +20,15 @@ run-time state. Any number of workers gives the same trace.
 final class Spawner extends Reactor:
   type S <: Rec { val n: Int; def withN(n: Int): S }
   def initial: S = Rec.of[S](n = 0)
-  val t = Timer(Duration.Zero, 10.ms)
-  val sink = Child(Sink())
+  val t: Timer = Timer(Duration.Zero, 10.ms)
+  val sink: Sink = Sink()                              // the child, in a field
   override def timers = Vector(t)
-  override def children = Vector(sink)
+  override def children = Vector(Child.named("sink", sink))
   override def reactions = Vector(
-    Reaction.mutation(on = Vector(t)) { (s, _) =>
+    Reaction[S].on(t).connects(sink.in).mutation { (s, _) =>
       val m = for
         w <- Mutation.create(s"w${s.n}", Worker(s.n)) // the created reactor is its own handle
-        _ <- Mutation.connect(w.out, sink(_.in))
+        _ <- Mutation.connect(w.out, sink.in)
       yield ()
       (s.withN(s.n + 1), m)                            // the new state, then the changes
     }
@@ -43,7 +43,7 @@ reactor Spawner {
   sink = new Sink()
   mutation(t) -> sink.in {= (s, _) =>
     val m = Mutation.create(s"w${s.n}", Worker(s.n))
-      .flatMap(w => Mutation.connect(w.out, sink.reactor.in))
+      .flatMap(w => Mutation.connect(w.out, sink.in))
     (s.withN(s.n + 1), m)
   =}
 }
@@ -52,7 +52,7 @@ reactor Spawner {
 | Change | What it does |
 |---|---|
 | `create(name, r)` | `r` becomes a child of the mutation's reactor; startup runs at this tag |
-| `delete(r)` | the child `r` and every reactor inside it run shutdown at this tag and are gone after it |
+| `delete(r)` | the child `r` and every reactor inside it run shutdown at this tag and are gone after it. Declare a static child with `.deletes(c)`; a reactor from the state needs no declaration |
 | `connect(a, b)` (also `after`, `physical`) | adds a connection in the mutation's reactor |
 | `disconnect(a, b)` | removes that connection |
 | `effects(e)` | ordinary effects: ports, states, actions |
@@ -99,7 +99,11 @@ A change that breaks the program fails the run with an error that names the muta
 
 - a child name that is already taken;
 - deleting a reactor that is not a direct child, or a member of a bank;
-- an own output as a destination that the mutation does not declare as an effect;
+- an own output as a destination that the mutation does not declare as an effect (with the
+  typed builder, `Reaction[S].on(...).mutation { ... }`, such a mutation does not compile: capture
+  checking rejects the undeclared port in the body; the run-time check stays, because
+  `.connects(out)` also accepts an own output and puts it in the capture set without declaring it,
+  and a reaction built from data by the LF elaborator is not checked by the compiler);
 - a connection that closes a causality loop, or a second source for a port;
 - disconnecting a connection that does not exist.
 
@@ -176,7 +180,9 @@ defines the semantics. This runtime deviates where the argument is recorded in
 - **Declaration rule.** The thesis lets a mutation connect only ports among its sources and
   effects or of reactors it created. Here only an own output as a destination must be declared.
   By rule L7, declaring a child output as a source is always a causality loop, so the thesis rule
-  would forbid wiring static children at all.
+  would forbid wiring static children at all. With the typed builder the body may use only the
+  ports it names: a child port that it connects is named with `connects(p)`, which adds no
+  dependency (`Rewire`, `Sieve`).
 - **Global acyclicity.** The check after a change is "the new program has no causality loop", not
   "the causality interface is unchanged": the runtime reanalyses the whole program.
 - **Created reactors start at the creation tag**, as in the thesis (not one microstep later).

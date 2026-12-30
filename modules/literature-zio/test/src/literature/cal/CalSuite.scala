@@ -9,12 +9,12 @@ import reactors.*
 class CalSuite extends munit.FunSuite:
 
   private def cal(tolerance: Option[Duration]) = Cal(1.sec, tolerance, deadline = 120.ms)
-  private val latency = Cal.latency(140.ms)
+  private val latency = CalCosts.latency(140.ms)
   private def at(ms: Int) = Tag(ms.ms.toNanos, 0)
 
   // The first federation run in a JVM loads and compiles the code; it takes that cost.
   override def beforeAll(): Unit =
-    val _ = Run.federation(Cal(100.ms, Some(200.ms)), 300.ms, Cal.latency())
+    val _ = Run.federation(Cal(100.ms, Some(200.ms)), 300.ms, CalCosts.latency())
 
   test("L = 140 ms <= C + A = 800 ms + 120 ms: the deadline is always met") {
     val r = Run.federation(cal(Some(800.ms)), 2.sec, latency)

@@ -41,7 +41,8 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
 - **ZIO family only.** A module depends on one family; the user asked for the ZIO DSL. The code
   uses only the shared DSL, so a `literature-typelevel` twin would need only a new `Run`.
 - **`log` output ports, not `println`.** Tests read `RunResult.valuesOf("main.x.log")`. Federated
-  ports also start with `main.`.
+  ports also start with `main.`. Safe mode will make a `println` in a body a compile error
+  ([Functional DSL with a Capability Layer](functional-capability-layer.md), E3).
 - **Fast mode** where physical time does not matter; real time, `interactive` or `federation`
   only where the example is about physical time.
 - **Mains are `<name>Main`.** `@main def relay()` next to `class Relay` warns (names differ only
@@ -57,10 +58,13 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
   example names the slow reaction (`.named`) and gives its cost with the run, `Run.costs("main.v.vision"
   -> 50.ms, ...)` (`modules/literature-zio/src/literature/Run.scala`), which is a
   `BodyTime.Virtual` that runtime-zio takes (`Runtime.run(main, cfg, bodyTime)`,
-  `start`, `runFederation`) and waits on the real clock (for example `CarBrake.analysis(tm)` in
+  `start`, `runFederation`) and waits on the real clock (for example `CarBrakeCosts.analysis(tm)` in
   the car brake federation). `literature.spend` is gone. Console output is the driver's job:
   `ReflexGame` bodies write only to the `g.log` port, and the interactive main prints it through a
-  `Runtime.Watch` (`Runtime.start(main, cfg, bodyTime, watch)`). See
+  `Runtime.Watch` (`Runtime.start(main, cfg, bodyTime, watch)`). Since 2026-12-30 (design step 6)
+  each `X.scala` holds only reactors, on the typed builder, capture-checked and in safe mode; the
+  `@main`, costs (`*Costs`), threads and console sources (`keyboard`, `pedalPresses`) are in a
+  non-cc `XMain.scala`, and a reactor takes such a source as a parameter. See
   [Migration Guide](functional-dsl-migration.md), "`sleep` replacement".
 - **Pure random source.** `RandomSource` keeps a SplitMix64 seed in its state instead of a mutable
   `scala.util.Random`.
@@ -84,7 +88,8 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
   after the last event, as in reactor-c.
 - **What checks an example.** Scala types: port value types. `Assembly.of`, at program start:
   causality loops, one driver per channel, trigger/source/effect scopes, connection directions,
-  one initial mode, watchdog effects. A write to an undeclared effect fails only when it runs. A
+  one initial mode, watchdog effects. A write to an undeclared effect fails at run time; the
+  capability layer makes it a compile error ([Functional DSL with a Capability Layer](functional-capability-layer.md), E2). A
   width mismatch is only a warning (lfc too): channels pair from the start (`zip`, or repeated
   for iterated connections) and the rest stay unconnected; deterministic, no crash, but a silent
   logic bug. `AssemblySuite` (`modules/literature-zio/test/src/literature/AssemblySuite.scala`)
@@ -109,6 +114,37 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
   common pool, so parallel suites with blocking bodies may contend.
 - Upstream mismatch: the playground CarBrake README says the `after` delay is 10 ms; `CarBrake3.lf`
   uses 20 ms. The code follows the `.lf` file.
+
+## Port to the safe DSL
+
+The examples were written on `main` against the old DSL, while this branch made the DSL safe
+([Safe Scala for scala-reactors](safe-scala-for-reactors.md)). The merge broke 36 call sites. The
+port kept every test expectation; what each example needed:
+
+| Example | Change | Rule |
+|---------|--------|------|
+| `aircraftdoor`, `cal`, `carbrake`, `deadlines`, `watchdog` | `.withPhysicalTime` on each reaction that calls `sleep` or reads physical time | physical time needs `ClockCtx` |
+| `deadlines` | `physicalNow - startTime` became `physicalElapsed` | `PhysicalTime` is opaque; minus a raw `Long` does not compile |
+| `bank`, `bully` | helpers take `(using Ctx[log.type])`, `(using Ctx[out.Key])`, not `ReactionContext` | a helper names the effects it writes |
+| `bully`, `traindoor` | `enum Kind`, `enum Command` `derives CanEqual` | `==` under `strictEquality` inside a body |
+| `reflex` | `Random` state became `uses[Rng]` + `Rng.nextLong()`; the seed moved from the reactor to `Run.interactive(..., seed)` (`RunConfig.seed`); echo is `uses[Io]` + `Io.println`; the stdin thread is `physicalSource(key)` | `BodyCheck` rejects `Random`, `println`, `Thread` |
+| `carbrake` | the pedal thread is `physicalSource(pedal)`; it reads the start time from its handle | `BodyCheck` rejects `Thread` |
+
+**Finding: a physical source needs the start time.** First the pedal thread timed its presses
+from its own start. In a federation the startup reaction (which starts the thread) ran about 60 ms
+after the start time, so each press came about 60 ms late. Under parallel test load the press
+then fell after the frame analysis, and the "every pedal deadline is missed" test failed. Fix in
+core: `PhysicalHandle.startTime` (`modules/core/src/reactors/Context.scala`, implemented in
+`Engine.scala` `handleOf`), LF `lf_time_start()`, which reactor-c lets any thread call. With it the
+presses land at 540, 870 and 1200 ms, as designed. Feature 007 rule `OutsideReadsStartTime`
+(spec, [document](../../docs/features/007-physical-actions.md) "Start time for source threads",
+and a scenario on both families) covers it. The handle's start time is wall-clock ns since the
+epoch (`Engine.wallNanos`), not `System.nanoTime`: compare it with `System.currentTimeMillis`.
+
+**Gotcha:** after the core change, an incremental `./mill core.compile` reported 10
+capture-checking errors in unchanged code of `Engine.scala` ("capability `m.rd` cannot flow into
+capture set {}"). `./mill clean core` fixed them: stale class files, see
+[Scala Project Setup](../scala/project-setup.md).
 
 ## See Also
 

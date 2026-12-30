@@ -14,7 +14,7 @@ Lingua Franca has no supervision. This feature is an extension of this project. 
 |---|---|
 | Spec | [`specs/013-supervision.allium`](../../specs/013-supervision.allium) |
 | Scenarios | [`features/013-supervision/`](../../features/013-supervision/) |
-| Code | `modules/core/src/reactors/Supervision.scala` (`Fault`, `Directive`, `RestartScope`, `Strategy`); `Model.scala` (`Supervisor`, `Reaction.deadlineFault`, `Child(r, enclave = true, maxwait = ...)`); `Engine.scala` (`raise`, `raiseTo`, `tardy`, `affected`, `deliver`, `plan`, `stopTree`, `startTree`); LF form in `modules/lf/src/reactors/tools/SupervisionLf.scala` |
+| Code | `modules/core/src/reactors/Supervision.scala` (`Thrown`, `Fault`, `Directive`, `RestartScope`, `Strategy`: `decide`, `onCrash`); `Throwing.scala` (`.throws[X]`); `Model.scala` (`Supervisor`, `Reaction.deadlineFault`, `Child(r, enclave = true, maxwait = ...)`); `Engine.scala` (`raise`, `raiseTo`, `tardy`, `affected`, `deliver`, `plan`, `stopTree`, `startTree`); LF form in `modules/lf/src/reactors/tools/SupervisionLf.scala` |
 | Wiki | [Deterministic Supervision](../../wiki/project/deterministic-supervision.md), [Dynamism, Location Transparency and Supervision](../../wiki/concurrency/dynamism-location-supervision.md), [Actors vs Reactors](../../wiki/concurrency/actors-vs-reactors.md) |
 | Sources | [OTP supervisor](../../raw/concurrency/2026-12-06-erlang-otp-supervisor-behaviour.md), [Pekko supervision](../../raw/concurrency/2026-12-06-pekko-supervision-and-monitoring.md), [Pekko typed fault tolerance](../../raw/concurrency/2026-12-06-pekko-typed-fault-tolerance.md) |
 
@@ -22,25 +22,28 @@ Lingua Franca has no supervision. This feature is an extension of this project. 
 
 ```scala
 final class Controller extends Stateless:
-  val p = Child(Primary())
-  val b = Child(Backup())
-  val normal = Mode[S](initial = true)
-  val degraded = Mode[S]()
-  val sup = Supervisor(
+  val pR: Primary = Primary()
+  val p: Child.One[Primary] = Child(pR)
+  val bR: Backup = Backup()
+  val b: Child.One[Backup] = Child(bR)
+  val normal: Mode[Rec] = Mode[Rec](initial = true)
+  val degraded: Mode[Rec] = Mode[Rec]()
+  val sup: Supervisor = Supervisor(
     Strategy.oneForOne
       .intensity(3, 1.sec)        // at most 3 restarts within 1 s of logical time
       .restartAfter(10.ms)        // restart 10 ms after the fault
-      .watching(p(_.wd))          // expiry of p.wd is a fault
-      .on(FaultKind.WatchdogExpired, Directive.Switch(degraded.reset)),
+      .watching(pR.wd)            // expiry of pR.wd is a fault
+      .on(FaultKind.WatchdogExpired, Directive.switch(degraded.reset))
+      .onCrash[DeviceError](Directive.Resume), // a crash by a DeviceError: resume
     p
   )
-  val log = Output[Vector[Fault]]
+  val log: Output[Vector[Fault]] = Output[Vector[Fault]]
   override def children = Vector(p, b)
   override def modes = Vector(normal, degraded)
   override def supervisors = Vector(sup)
   override def outputs = Vector(log)
   override def reactions = Vector(
-    Reaction(on = Vector(sup.faults), effects = Vector(log))((s, v) => (s, log := v.get(sup.faults)))
+    Reaction[S].on(sup.faults).effects(log)((s, v) => (s, log := v.get(sup.faults)))
   )
 ```
 
@@ -58,7 +61,8 @@ reaction can read it, and modes stash it like other actions.
 |---|---|---|
 | scope | `OneForOne` | which children a restart or stop affects |
 | default directive | `Restart` | the directive for a fault kind without a rule |
-| rules | none | a directive per fault kind |
+| rules (`on(kind, d)`) | none | a directive per fault kind |
+| crash rules (`onCrash[X](d)`) | none | a directive for a crash by the type of its exception (`X` or a subclass) |
 | `restartAfter` | 0 | the restart is this long after the fault |
 | `intensity(n, within)` | 1 within 5 s | more restarts escalate `TooManyRestarts` |
 | `watching` | none | expiry of these watchdogs is a fault |
@@ -74,7 +78,7 @@ flowchart TD
   raised{"nearest supervisor?"}
   raised -- no --> fail["run fails: unsupervised fault"]
   raised -- yes --> deliver["Fault present at sup.faults<br/>one microstep later"]
-  deliver --> decide{"directive"}
+  deliver --> decide{"directive<br/>(crash rule, kind rule, default)"}
   decide -- Resume --> resume["child keeps its state"]
   decide -- Restart --> intensity{"restarts within window<br/>below max?"}
   intensity -- yes --> restart["stop at (g, m+1),<br/>start at g + restart delay"]
@@ -159,8 +163,87 @@ stateDiagram-v2
   degraded --> degraded: backup output
 ```
 
+## Typed faults
+
+Owner decision E6 ([design](../../wiki/project/functional-capability-layer.md)): a body declares
+the checked exceptions it may throw, and a strategy can decide by the exception type.
+
+```scala
+import language.experimental.saferExceptions
+
+class DeviceError(message: String) extends Exception(message)
+final class DeviceTimeout(message: String) extends DeviceError(message)
+
+final class Sensor extends Reactor:
+  // ...
+  override def reactions = Vector(
+    Reaction[S].on(t).effects(out).throws[DeviceError] { (s, v) =>
+      if broken then throw DeviceTimeout("no answer") // a DeviceError: declared
+      (s.withN(s.n + 1), out := s.n + 1)
+    }
+  )
+
+val strategy = Strategy.oneForOne
+  .otherwise(Directive.Stop)
+  .on(FaultKind.Crashed, Directive.Restart)  // other crashes: restart
+  .onCrash[DeviceError](Directive.Resume)    // a DeviceError or a subclass: resume
+```
+
+- **`.throws[X]`** gives the body a `CanThrow[X]` (Scala's `saferExceptions`). A body that throws
+  a checked exception it does not declare does not compile: "The capability to throw exception
+  Overheated is missing". `.throws` comes last in the builder chain and may repeat
+  (`.throws[A].throws[B]`).
+- **A crash is plain data.** `Fault.Crashed(reactor, reaction, error)` has `error: Thrown`:
+  `text` (the exception's `toString`) and `types` (its class name and the names of its
+  superclasses, nearest first, up to `java.lang.Throwable`). The kernel computes them where it
+  catches the exception. `Thrown` prints as its text, so traces stay short; `types` follow from
+  the class name.
+- **`onCrash[X](d)`** takes the class name from a `ClassTag[X]`; `onCrashOf(name, d)` takes the
+  JVM binary name, for strategies built from data.
+
+```mermaid
+flowchart TD
+  f["fault"] --> k{"kind = Crashed?"}
+  k -- no --> kr
+  k -- yes --> t["for each type of the exception,<br/>nearest first: class, superclass, ..."]
+  t --> m{"a crash rule<br/>for this type?"}
+  m -- yes --> d1["that rule's directive"]
+  m -- "no, next type" --> t
+  t -- "no type left" --> kr{"a rule for the kind?"}
+  kr -- yes --> d2["the kind rule's directive"]
+  kr -- no --> d3["the default directive"]
+```
+
+Precedence: the crash rule of the nearest type, then the rule for the fault kind, then the
+default. The order in which the rules were added does not matter: for a `DeviceTimeout`, a rule
+for `DeviceTimeout` beats a rule for `DeviceError`, which beats one for `Exception`. A later
+`onCrash` for the same class replaces the earlier one, as `on` does for a kind. Crash rules apply
+only to `Crashed` faults: an `Escalated` crash at the next supervisor is decided by kind.
+
+Limits, with reasons:
+
+- **`.throws` is experimental.** `CanThrow` is `@experimental`, so a file with `saferExceptions`
+  is experimental, and so is every definition that refers to it, up to the program's entry point
+  (in the feature tests: `TypedFaultSteps`, `AllSteps` and the Typelevel `Glue` are
+  `@experimental`; register S8-1).
+- **Only checked exceptions are tracked.** A `RuntimeException` or an `Error` needs no
+  declaration (Scala's rule), and the check works only in a file that imports `saferExceptions`;
+  elsewhere Scala treats every exception as unchecked. The crash is a fault in every case.
+- **Safe code cannot make `java.io` exceptions.** Safe mode allows only safe or `@assumeSafe`
+  classes; `java.io.IOException` is neither, `java.lang` exceptions are allowed. A reactor's
+  checked exceptions are its own classes (as `DeviceError`). A type argument is no reference:
+  `.throws[java.io.IOException]` compiles.
+- **No LF form.** Exception types belong to the target language (the C target has no
+  exceptions). The LF exporter reports a strategy with crash rules as "rules by exception type
+  (onCrash) have no LF form" instead of dropping them.
+
 ## Rules
 
+- **BodyThrowsCheckedException**: a body may throw a checked exception only if its reaction
+  declares it with `.throws[X]`; an undeclared one does not compile.
+- **CrashRuleDecides**: for a crash, the crash rule of the nearest type of the exception decides,
+  before the kind rule and the default. Not for other fault kinds; without a matching crash rule,
+  the kind rule or the default decides.
 - **BodyCrashes**: a reaction body, deadline handler or watchdog handler throws. Its effects are
   discarded and a `Crashed` fault is raised at the tag of the run.
 - **DeadlineMissIsFault**: a reaction with `deadlineFault(d)` (LF `@deadline_fault`) starts late.
@@ -215,13 +298,18 @@ with latches in the bodies, then ran on the real clock with a 280 ms margin; bod
   (resume/restart/stop/escalate, backoff).
 - **Why it keeps determinism.** A fault is detected at a tag. It is delivered at the next
   microstep, and every directive applies at tags computed from the fault's tag and from logical
-  durations (restart delay, intensity window) only. Faults are plain data (names and the error
-  text, no `Throwable`, no physical time), so they are equal across runs and runtimes. A failed
+  durations (restart delay, intensity window) only. Faults are plain data (names, the error
+  text and the exception's type names, no `Throwable`, no physical time), so they are equal across runs and runtimes. A failed
   reaction commits nothing, so partial effects cannot depend on scheduling. The restart window
   counts logical time, not wall-clock time as OTP does. Hence the trace of a program with given
   inputs is one, for any worker count and both runtimes (scenario
   "TraceIndependentOfWorkers"; cross-family equality in `crosscheck`). Only *whether* a physical
   fault happens depends on physical time, which is already so in LF.
+- **Directives by exception type** (`onCrash`) follow Pekko typed, which decides "when certain
+  types of exceptions are thrown" with `supervise(b).onFailure[E](strategy)`. Pekko nests one
+  `supervise` per exception type, and the innermost one that matches decides: the order of
+  nesting matters. Here the nearest type wins whatever the order of the rules, so adding a rule
+  for an unrelated type cannot change a decision.
 - Unsupervised tardiness is no error (as LF, which prints and goes on); an unsupervised crash
   stays an error.
 - Supervised children may not be or contain enclaves: a restart would change another enclave's

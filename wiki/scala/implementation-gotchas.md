@@ -1,7 +1,7 @@
 # Scala Implementation Gotchas
 
-> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03; features 031–032, 2026-12-06; literature-zio timing tests, 2026-12-19; functional DSL migration of `core`, 2026-12-29
-> Raw: none (first-hand experience)
+> Sources: First-hand implementation of the runtime and LF tools, Scala 3.10.1, cats-effect 3.7.1, 2026-12-03; features 031–032, 2026-12-06; literature-zio timing tests, 2026-12-19; port to the Scala nightly, 2026-12-19; functional DSL migration of `core`, 2026-12-29
+> Raw: [Port of core to the nightly](../../raw/scala/2026-12-19-nightly-port-of-core.md)
 
 ## Overview
 
@@ -33,8 +33,28 @@ has the symptom and the fix.
   `{`. Found by the LF round trip of the Primary/Backup example.
 - An `inline` method that captures source must stay `inline` in every forwarder, or the text is
   that of the forwarder's parameter.
+- A by-value body of a curried context type (`Ctx ?-> CanThrow[X] ?-> Unit`) is eta-expanded as
+  `body$proxy.apply(c).apply(x)`: follow `apply` chains to the proxy, but only `apply` (a proxy
+  such as `Reactor_this` also occurs inside a user body). `BodyCheck.applied`, E50.
+  Since the nightly port the body type is uncurried, `(CtxOf[K, E] & Ctx[E], CanThrow[X]) ?->
+  Unit` (eta-expansion `body$proxy.apply(c, x)`); the chain case stays for other curried bodies.
+  (Old DSL, deleted 2026-12-19; the capability DSL body is `(Context[K], Uses[U], CanThrow[X])
+  ?->{C} Unit`.)
+- `report.info` from a macro shows only the first diagnostic at one position; debug with
+  `println` and `scala-cli --server=false`.
+- `report.error` from `BodyCheck` can fire several times for one position (the body is reached on
+  more than one path); keep a set of `(pos.start, message)` (E62).
+- A hex float literal (`0x1.0p-53`) does not parse in Scala 3; with `strictEquality`, compare
+  generic values with `equals` (E65).
 
 ## Names and imports
+
+- A test class whose name is also an object of package `reactors` (`Undeclared`) cannot be built
+  with its constructor proxy: "shadows outer reference to object Undeclared in package reactors".
+  Rename it or use `new` (E65).
+
+- A nested class in an object that defines `tag(...)` sees the object's `tag`, not the DSL's
+  top-level `tag`: write `reactors.tag` (E52).
 
 - `import scala.concurrent.duration.*` clashes with the runtime's own `Duration` and
   `Deadline`. Import only `FiniteDuration` and `TimeUnit`.
@@ -148,9 +168,31 @@ has the symptom and the fix.
   not suppress any warnings"). So generated code cannot add `@nowarn` for a warning that may or
   may not happen (an LF program's context bound, used in one reactor and unused in another);
   `examples-*` keep a module-level `-Wconf` instead (`build.mill`, `ExamplesModule`).
-- `catch { case t: Throwable => }` warns "Catching Throwable" from 3.10.1; `case t =>` does
-  not, and catches the same. Inside an `inline def` the warning lands in the caller's code (see
+- `catch { case t: Throwable => }` warns "Catching Throwable" on 3.10.1 (not on the nightly);
+  `case t =>` does not, and catches the same. Inside an `inline def` the warning lands in the caller's code (see
   [ZIO Blocks](zio-blocks.md)).
+
+## Scala nightly (3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY)
+
+From the [port of the project](../../raw/scala/2026-12-19-nightly-port-of-core.md) (P7–P9):
+
+- A curried context-function literal whose inner closure uses the outer parameter
+  (`r2(body: Ctx ?-> CanThrow[X] ?-> Unit)`, `r2 { use }`) fails: "Found: ... ?->{contextual$1}
+  Unit, Required: ... ?-> Unit". 3.10.1 accepted it (P7; probably unsound there, fixed by
+  scala/scala3#27775, see [Compiler Issues](capture-checking-compiler-issues.md)). Use one context function
+  of two parameters, `(Ctx, CanThrow[X]) ?-> Unit`; user blocks do not change.
+- A closure for a context parameter whose type is a match type over a class type parameter
+  (`class B[E, K]: def a(body: CtxOf[K, E] ?-> Unit)`, `B[Nothing, L]().a { () }`) fails on
+  3.10.1 and the nightly: the closure gets the reduced parameter type with a fresh capability.
+  On 3.10.1 an `inline` method hid it. Fix: intersect with the bound, `CtxOf[K, E] & Ctx[E]` (P8).
+  (Old DSL, deleted 2026-12-19: the capability DSL uses marker type arguments, no match type.)
+- Arguments of `inline` methods are now capture- and separation-checked against the signature,
+  before inlining. The `inline def` workarounds of 3.10.1 (E79 `locked`, probe A3) are gone.
+- `erased` parameters need a pure argument: `body(using c, summon[CanThrow[X]])` fails ("implicit
+  argument to an erased parameter fails to be a pure expression"); pass the stable given
+  (`canThrowAny`).
+- Compiler API: `StoreReporter.removeBufferedMessages` takes no context any more.
+- `case e: Throwable =>` no longer warns, so `@nowarn("msg=Catching Throwable")` there is an error.
 
 ## JVM warm-up
 
@@ -175,7 +217,9 @@ has the symptom and the fix.
 - The expected type does not reach a call that a method chain follows: in
   `override def reactions = Vector(Reaction(...){ (s, v) => s.n }.named("x"))` the body's `s` is
   `Any`. Write `Reaction[S](...)` / `Reaction.mutation[S](...)` explicitly
-  ([Migration Guide](../project/functional-dsl-migration.md)).
+  ([Migration Guide](../project/functional-dsl-migration.md)). Since 2026-12-30 this arguments
+  form is removed; the typed builder `Reaction[S].on(...)...` always names `S` and puts the body
+  last ([Functional Capability Layer](../project/functional-capability-layer.md)).
 - `-Wsafe-init` rejects passing `this` (or a method of `this`) to another object in a constructor:
   a `MultiPort` whose channels point back to it needs `lazy val channels`; a constructor that
   registers `receive` with a transport needs `(receive(_, _): @unchecked)`.
@@ -199,9 +243,11 @@ has the symptom and the fix.
 
 ## See Also
 
+- [Capture-Checking Compiler Issues and Upstream Status](capture-checking-compiler-issues.md)
 - [Scala 3 Features for a Reactor DSL](scala3-features-for-reactor-dsl.md)
 - [cats-parse Gotchas](cats-parse-gotchas.md)
 - [Scala Project Setup](project-setup.md)
+- [Separation Checking in the Engine](engine-separation-checking.md): the nightly's `Mutable` rules
 - [ZIO Blocks](zio-blocks.md)
 - [Deterministic Supervision](../project/deterministic-supervision.md)
 - [Deflake Real-Time Scenarios](../skills/deflake-real-time-scenarios.md): physical races in tests, cold-JVM first runs

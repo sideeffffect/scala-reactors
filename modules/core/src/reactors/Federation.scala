@@ -1,12 +1,16 @@
 package reactors
 
+import language.experimental.captureChecking
+import language.experimental.separationChecking
+
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets.UTF_8
 
 /** Network address of a federate or of the RTI. Port 0 lets the transport choose. */
-final case class Host(address: String, port: Int = Host.DefaultPort):
+final case class Host(address: String, port: Int = Host.DefaultPort) derives CanEqual:
   override def toString: String = s"$address:$port"
 
+@caps.assumeSafe
 object Host:
   /** Default RTI port of reactor-c. */
   val DefaultPort: Int = 15045
@@ -15,7 +19,12 @@ object Host:
   val local: Host = Host("localhost", 0)
 
 /** LF target property `coordination`. */
-enum Coordination:
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object Coordination
+
+@caps.assumeSafe
+enum Coordination derives CanEqual:
   /** Federates talk directly; `maxwait` and `absent_after` bound the waits (PTIDES style). */
   case Decentralized
 
@@ -27,15 +36,16 @@ trait Codec[T]:
   def encode(v: T): Array[Byte]
   def decode(bytes: Array[Byte]): T
 
+@caps.assumeSafe
 object Codec:
   def apply[T](using c: Codec[T]): Codec[T] = c
 
-  def instance[T](enc: T => Array[Byte], dec: Array[Byte] => T): Codec[T] = new Codec[T]:
+  def instance[T](enc: T -> Array[Byte], dec: Array[Byte] -> T): Codec[T] = new Codec[T]:
     def encode(v: T): Array[Byte] = enc(v)
     def decode(bytes: Array[Byte]): T = dec(bytes)
 
   /** A codec through another type, for example a case class through a String. */
-  def via[A, T](to: T => A, from: A => T)(using c: Codec[A]): Codec[T] =
+  def via[A, T](to: T -> A, from: A -> T)(using c: Codec[A]): Codec[T] =
     instance(v => c.encode(to(v)), b => from(c.decode(b)))
 
   given Codec[Int] =
@@ -49,7 +59,12 @@ object Codec:
   given Codec[Unit] = instance(_ => Array.emptyByteArray, _ => ())
 
 /** What a fault that no supervisor handles does in a federate. */
-enum OnUnhandledFault:
+// Companion: the enum cases live here.
+@caps.assumeSafe
+object OnUnhandledFault
+
+@caps.assumeSafe
+enum OnUnhandledFault derives CanEqual:
   /** The whole federation stops at one tag (stop consensus; feature 019, this project's default).
     */
   case StopFederation
@@ -107,11 +122,14 @@ final case class LinkSpec(codec: Codec[Any], absentAfter: Duration)
   * ports or state of its own. Run it with a runtime's `runFederation` (all federates in one JVM) or
   * `runFederate` (one). Coordination is centralized by default, as LF.
   */
+// Safe code (generated LF federations) extends it.
+@caps.assumeSafe
 abstract class Federation(
     val coordination: Coordination = Coordination.Centralized,
     val rti: Host = Host("localhost", Host.DefaultPort)
 ) extends Stateless
 
+@caps.assumeSafe
 object Federation:
 
   /** LF `@absent_after(a) from -> to after d` between two federates. `after = None` keeps the tag.

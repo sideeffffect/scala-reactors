@@ -18,15 +18,15 @@ actions are deterministic.
 ```scala
 final class Tick extends Stateless:
   // min_delay 0, min_spacing 10 ms, policy defer
-  val a = LogicalAction[Int](Duration.Zero, Some(10.ms), Policy.Defer)
-  val out = Output[Int]
+  val a: Action[Int] = LogicalAction[Int](Duration.Zero, Some(10.ms), Policy.Defer)
+  val out: Output[Int] = Output[Int]
   override def actions = Vector(a)
   override def outputs = Vector(out)
   override def reactions = Vector(
     // payload 1, extra delay 100 ms
-    Reaction(on = Vector(startup), effects = Vector(a))((s, _) => (s, a.scheduled(1, 100.ms))),
+    Reaction[S].on(startup).effects(a)((s, _) => (s, a.scheduled(1, 100.ms))),
     // reads the payload
-    Reaction(on = Vector(a), effects = Vector(out))((s, v) => (s, out := v.get(a)))
+    Reaction[S].on(a).effects(out)((s, v) => (s, out := v.get(a)))
   )
 ```
 

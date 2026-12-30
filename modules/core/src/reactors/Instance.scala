@@ -1,9 +1,12 @@
 package reactors
 
+import language.experimental.captureChecking
+import language.experimental.separationChecking
+
 /** Position of an instance in the program tree: `main`, `main.x`, `main.b[2]`. Stable across
   * mutations: siblings have distinct names.
   */
-final case class Path(segments: Vector[String]):
+final case class Path(segments: Vector[String]) derives CanEqual:
   def /(name: String): Path = Path(segments :+ name)
   def parent: Option[Path] = Option.when(segments.size > 1)(Path(segments.init))
   def name: String = segments.last
@@ -15,13 +18,14 @@ final case class Path(segments: Vector[String]):
   def contains(p: Path): Boolean = p.segments.startsWith(segments)
   override def toString: String = fqn
 
+@caps.assumeSafe
 object Path:
   val main: Path = Path(Vector("main"))
 
 /** Where an instance sits: facts of its position, not of its definition. */
 final case class Placement(
     bankIndex: Option[Int] = None,
-    parentMode: Option[Mode[?]] = None,
+    parentMode: Option[Mode[?]^{}] = None,
     enclave: Boolean = false,
     maxwait: Option[Duration] = None,
     federate: Option[FederateSpec] = None
@@ -29,33 +33,35 @@ final case class Placement(
   /** An enclave root: its own event queue and logical clock (a federate is one). */
   def isEnclave: Boolean = enclave || federate.isDefined
 
-/** The members of a definition, read once. */
+/** The members of a definition, read once. The kernel keeps pure views of the elements (`X^{}`,
+  * see [[Untracked]]): it names them by identity and never uses them as capabilities.
+  */
 final case class Members(
-    inputs: Vector[PortDecl[?]],
-    outputs: Vector[PortDecl[?]],
-    timers: Vector[Timer],
-    actions: Vector[Action[?]],
-    watchdogs: Vector[Watchdog],
-    modes: Vector[Mode[?]],
-    children: Vector[Child[Reactor]],
+    inputs: Vector[PortDecl[?]^{}],
+    outputs: Vector[PortDecl[?]^{}],
+    timers: Vector[Timer^{}],
+    actions: Vector[Action[?]^{}],
+    watchdogs: Vector[Watchdog^{}],
+    modes: Vector[Mode[?]^{}],
+    children: Vector[Child[?]^{}],
     connections: Vector[Connection],
     reactions: Vector[Reaction[?]],
-    supervisors: Vector[Supervisor]
+    supervisors: Vector[Supervisor^{}]
 ):
-  def ports: Vector[PortDecl[?]] = inputs ++ outputs
+  def ports: Vector[PortDecl[?]^{}] = inputs ++ outputs
 
 object Members:
-  def of(r: Reactor): Members = Members(
-    r.inputs,
-    r.outputs,
-    r.timers,
-    r.actions,
-    r.watchdogs,
-    r.modes,
-    r.children,
+  def of(r: Reactor^): Members = Members(
+    Untracked.all(r.inputs),
+    Untracked.all(r.outputs),
+    Untracked.all(r.timers),
+    Untracked.all(r.actions),
+    Untracked.all(r.watchdogs),
+    Untracked.all(r.modes),
+    Untracked.all(r.children),
     r.connections,
     r.reactions,
-    r.supervisors
+    Untracked.all(r.supervisors)
   )
 
 /** One reactor instance of a program: an immutable tree. `connections` and `children` start as
@@ -64,12 +70,12 @@ object Members:
   */
 final case class Instance(
     path: Path,
-    definition: Reactor,
+    definition: Reactor^{},
     placement: Placement,
     members: Members,
     children: Vector[Instance],
     connections: Vector[Connection],
-    supervised: Vector[(Supervisor, Reactor)] = Vector.empty
+    supervised: Vector[(Supervisor^{}, Reactor^{})] = Vector.empty[(Supervisor^{}, Reactor^{})]
 ):
   def name: String = path.name
   def fqn: String = path.fqn
@@ -94,8 +100,8 @@ final case class Instance(
     else copy(children = children.map(c => if c.path.contains(p) then c.update(p)(f) else c))
 
   /** Children of a supervisor: the declared ones, then those a mutation added. */
-  def supervisedBy(s: Supervisor): Vector[Reactor] =
-    s.children ++ supervised.collect { case (x, r) if x eq s => r }
+  def supervisedBy(s: Supervisor^{}): Vector[Reactor^{}] =
+    s.children ++ supervised.filter(_._1 eq s).map(_._2)
 
   override def toString: String = s"Instance($fqn)"
 
@@ -106,20 +112,26 @@ final case class Instance(
 object Elaborate:
 
   /** The program rooted at `main`. */
-  def apply(main: Reactor): Either[AssemblyError, Instance] =
+  def apply(main: Reactor^): Either[AssemblyError, Instance] =
     tree(main, Path.main, Placement(), Set.empty)
 
   /** The subtree of a definition at `path` (a child created by a mutation, or a restart). `used`:
     * definitions elsewhere in the program.
     */
   def tree(
-      r: Reactor,
+      r: Reactor^,
       path: Path,
       placement: Placement,
-      used: Set[Reactor]
+      used: Set[Reactor^{}]
   ): Either[AssemblyError, Instance] =
-    val (inst, errs) = build(r, path, placement, Vector.empty)
+    val (inst, errs) = build(Untracked(r), path, placement, Vector.empty)
     val defs = inst.all.map(_.definition)
+    // One reactor at two places (`Child(w)` twice, or in a child and a bank) is a run-time check:
+    // `consume` cannot reject it statically. A `Reactor` is a `SharedCapability`, which separation
+    // checking does not track (`consume r: R^` accepts two uses); an exclusive reactor field is
+    // rejected by the classifier rule, and a field cannot be consumed in a class body
+    // (scala/scala3#26665). Related gaps: scala/scala3#26584 (a parameter stored in a field),
+    // scala/scala3#27533 (consume on a method of the consumed value). Pinned in `ChildConsumeSuite`.
     val twice = defs.diff(defs.distinct).distinct ++ defs.filter(used.contains)
     val defErrs = twice.map(d => s"reactor $d is used at more than one place")
     val elements = inst.all.flatMap(i => owned(i).map(_ -> i.path))
@@ -133,13 +145,22 @@ object Elaborate:
     if all.isEmpty then Right(inst) else Left(AssemblyError(all))
 
   /** Elements an instance lists (ports with their channels, supervisor fault actions). */
-  def owned(i: Instance): Vector[AnyRef] =
+  def owned(i: Instance): Vector[AnyRef^{}] =
     val m = i.members
-    m.ports ++ m.timers ++ m.actions ++ m.watchdogs ++ m.modes ++ m.supervisors ++
-      m.supervisors.map(_.faults) ++ m.reactions
+    val faults: Vector[AnyRef^{}] = m.supervisors.map(s => Untracked(s.faults))
+    Vector[Vector[AnyRef^{}]](
+      m.ports,
+      m.timers,
+      m.actions,
+      m.watchdogs,
+      m.modes,
+      m.supervisors,
+      faults,
+      m.reactions
+    ).flatten
 
   private def build(
-      r: Reactor,
+      r: Reactor^{},
       path: Path,
       placement: Placement,
       errs0: Vector[String]
@@ -152,7 +173,7 @@ object Elaborate:
     val names = m.children.flatMap(c => c.members.indices.map(c.memberName))
     names.diff(names.distinct).distinct.foreach(n => errs += s"$path: two children named $n")
     val kids = m.children.flatMap { c =>
-      c.members.zipWithIndex.map { (d, i) =>
+      Child.membersOf(c).zipWithIndex.map { (d, i) =>
         val pl = Placement(c.bankIndex(i), c.mode, c.enclave, c.maxwait, c.federateSpec)
         build(d, path / c.memberName(i), pl, Vector.empty)
       }

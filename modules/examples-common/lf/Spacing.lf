@@ -13,7 +13,7 @@ reactor Spacer {
     (s, a.scheduled(1, 100.ms) ++ a.scheduled(2, 99.ms) ++ a.scheduled(3, 101.ms))
   =}
 
-  reaction(a) -> out {= (s, v) => (s, out := v.get(a)) =} deadline(1 h) {= (s, _) =>
+  reaction(a) -> out, late {= (s, v) => (s, out := v.get(a)) =} deadline(1 h) {= (s, _) =>
     (s, late := "late")
   =}
 

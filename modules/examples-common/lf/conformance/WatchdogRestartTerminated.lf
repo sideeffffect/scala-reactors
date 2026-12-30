@@ -11,7 +11,7 @@ main reactor {
 
   reaction(watch) -> watch {= (s, v) =>
     if s.expected_trigger != v.tag.time then
-      throw AssertionError(s"Watchdog triggered at ${v.tag.time}, expected ${s.expected_trigger}.")
+      throw IllegalStateException(s"Watchdog triggered at ${v.tag.time}, expected ${s.expected_trigger}.")
     if s.n_timeouts < 10 then
       (s.withExpected_trigger(v.tag.time + 1.ms.toNanos), watch.started())
     else (s, Effects.none)
@@ -19,7 +19,7 @@ main reactor {
 
   reaction(t) {= (s, _) =>
     if s.n_timeouts != 10 then
-      throw AssertionError(s"Got ${s.n_timeouts} timeouts, expected 10.")
+      throw IllegalStateException(s"Got ${s.n_timeouts} timeouts, expected 10.")
     (s, Effects.none)
   =}
 }

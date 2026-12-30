@@ -6,7 +6,7 @@
 -- (raw/runtimes/2026-12-02-reactor-c-watchdog.md); starvation rule
 -- (raw/runtimes/2026-12-03-reactor-c-watchdog-starvation.md); Asch et al. 2025, software-defined
 -- watchdog timers (raw/papers/2025-04-01-asch-et-al-software-defined-watchdog-timers.md).
--- Implementation: modules/core/src/reactors/Model.scala `Watchdog`, `Watchdog.onExpiry`;
+-- Implementation: modules/core/src/reactors/Model.scala `Watchdog`; Builder.scala `WatchdogHandler` (`Watchdog.handler`);
 -- Engine.scala `watchdogStart`, `watchdogStop`, `claimExpired`, `handlerError`,
 -- `armedOnly`; Assembly.scala (handler effects).
 
@@ -88,6 +88,9 @@ rule WatchdogStops {
 }
 
 -- A reaction that starts or stops a watchdog it does not declare as an effect fails the run.
+-- With the typed builder (`Reaction[S].on(..).effects(w)`) such a reaction does not compile:
+-- capture checking rejects `w.started()` in a body that does not declare `w`. The run-time check
+-- stays for the untyped API.
 rule UndeclaredWatchdogUseFailsRun {
     when: ReactionUsesWatchdog(reaction, watchdog)
     requires: watchdog not in reaction.watchdog_effects

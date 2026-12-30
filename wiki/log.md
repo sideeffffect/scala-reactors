@@ -922,6 +922,32 @@
 - No other article still mentions the 5 ms heartbeat as current; Federation Implementation and Runtime Implementation were updated upstream (`stopLookahead`, `Frame.Pull`/`PullNet` exist in core).
 - Script: `python3 scripts/wiki-lint.py` clean (63 articles); pathcheck flags are known false positives; millcheck and `> Raw:` checks clean.
 
+## [2026-12-07] ingest | Safe Mode, Capture Checking and Related Safety Features
+- New: Safe Scala for scala-reactors (project)
+- Updated: Scala 3 Features for a Reactor DSL (pointer: safe mode, cc syntax changes)
+- Updated: Scala 3 Reactor Runtime: Design Options (Option B pointer)
+- Raw: 16 sources in raw/scala/ (safe mode reference, PRs, SafeRefs, release posts, paper, TACIT, talks, caps source, nightly) and first-hand experiments (raw/scala/2026-12-07-safe-mode-reactor-dsl-experiments.md)
+
+## [2026-12-07] lint | safe-mode ingest: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean.
+- Heuristic: Scala 3 Features for a Reactor DSL still shows the 3.10.1 cc experiment with `ExclusiveCapability`; still valid (rerun not needed), now points to the new article for current syntax. Design Options says cc must stay out of core; the new article agrees (second artifact). No orphans: both new articles are linked from older ones.
+
+## [2026-12-07] learn | Safe DSL implemented (feature 033)
+- Raw: raw/scala/2026-12-07-safe-dsl-implementation-experiments.md (E11–E17).
+- Updated: Safe Scala for scala-reactors (status, implementation table, decisions), Safe Mode and Capture Checking (gotchas), Scala Project Setup (module `safe`, `-experimental` on features), Allium Features (033).
+
+## [2026-12-07] lint | safe DSL: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean.
+- Heuristic: "Scala Design Options" says experimental flags stay out of `core`: still true (`safe` is separate; `core` gained only `LiveContext` and `CanEqual`). The research article's old "open questions" are now decisions. No orphans.
+
+## [2026-12-07] learn | Safe Scala and capture checking project-wide
+- Raw: raw/scala/2026-12-07-project-wide-safety-flags-experiments.md (E18–E24).
+- Updated: Safe Scala for scala-reactors (project-wide table, safe DSL scope, typed reads), Safe Mode and Capture Checking (gotchas: `this` of open classes, pure body types, per-file cc, eta-expanded proxies), Scala Project Setup (flags), Allium Features (033).
+
+## [2026-12-07] lint | project-wide safety: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean.
+- Heuristic: "Scala Design Options" and the old research layers said cc must stay out of `core`; superseded by the owner's decision, recorded in Safe Scala for scala-reactors ("Project-wide"). The `-Wvalue-discard` advice in Layer 0 stays as advice for users only (rejected for the build, E19). No orphans: the new raw file is linked from two articles.
+
 ## [2026-12-08] learn | Deflake real-time scenarios of 016, 017 and 019
 - Method: wiki skill Deflake Real-Time Scenarios; temporary `ReproLoop` munit suites (deleted), machine already at load average 30 to 120 (other Lean builds), plus 32 or 64 `yes` burners.
 - Baseline (`./mill features-<family>.test.testOnly reactors.features.<family>.ReproLoop`): Typelevel 1 of 20, ZIO 6 of 40 failed, all on 016 TagStartsAfterMaxwait (1 to 6 tardy messages; the cold first run had all six tardy). 019 TardyMessageIsFault and DistributedCountPhysical did not fail warm; DistributedCountPhysical (centralized) lost its value in a cold loaded JVM.
@@ -933,6 +959,109 @@
 ## [2026-12-08] lint | deflake 016/017/019
 - Script: `python3 scripts/wiki-lint.py` clean. Heuristic: no page still states the 40 ms tick bound or the 45 ms/60 ms maxwait scenario as current (Federation Implementation history notes say "since 2026-12-08"); index row of the skill page updated.
 
+
+## [2026-12-08] learn | Core DSL is the safe DSL; module safe deleted
+- Raw: raw/scala/2026-12-08-core-safe-dsl-experiments.md (E25–E33).
+- Updated: Safe Scala for scala-reactors (new section "Core Is the Safe DSL", owner decisions), Safe Mode and Capture Checking (making a library safe-callable: top-level defs, companions, Array, Vector quirk, shadowed aliases), Allium Features (033 row).
+- Features: 033 rewritten (DynamicEffectsCheckedAtRunTime, SafeSourceAccepted, GeneratedCodeIsSafe); 002 run-time rules are the backstop; 023 PhysicalAttributeGivesPhysicalTime; 024 PhysicalReactionIsExported; notes in 007, 009, 014, 030, 031 docs.
+
+## [2026-12-08] lint | core safe DSL: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean.
+- Heuristic: Safe Scala for scala-reactors still describes module `safe` in its 2026-12-07 sections; kept as history under a status note that points to the new section. Safe Mode and Capture Checking says safe mode is not a determinism check: still true (BodyCheck does that). Scala Design Options and Runtime Implementation do not mention module `safe`: nothing to fix.
+
+## [2026-12-08] learn | connections are untyped
+- Probe: a connection from `Output[Int]` to `Input[String]`, and a reversed one, compile; recorded with further candidates in Safe Scala for scala-reactors.
+
+## [2026-12-08] lint | connections note: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean. Heuristic: no contradiction; the note is in the open list.
+
+## [2026-12-08] ingest | typed connections experiments
+- Raw: `raw/scala/2026-12-08-typed-connections-experiments.md` (E34–E37). Updated: Safe Scala for scala-reactors (section Typed Connections, owner decision).
+- Code: `connect` typed by `Reactor.Source`/`Target` (value type, direction, level); `connectDynamic` untyped; 033 rules ConnectionTypeMismatchRejected, ConnectionLevelRejected; 003 notes the compile-time check.
+
+## [2026-12-08] lint | typed connections: 0 errors, 0 auto-fixed
+- Script: `python3 scripts/wiki-lint.py` clean. Heuristic: the open-question list of Safe Scala for scala-reactors no longer lists typed connections as a candidate; no contradiction with 003.
+
+## [2026-12-08] ingest | opaque physical time
+- Raw: `raw/scala/2026-12-08-physical-time-type-experiments.md` (E38). Updated: Safe Scala for scala-reactors. Code: `PhysicalTime` in `Time.scala`, `Dsl.scala` `physicalNow`/`physicalTime`/`physicalElapsed`; 033 rule PhysicalTimeIsNotLogicalTime.
+
+## [2026-12-08] lint | opaque physical time: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 009 and 033 docs name the new type; no article claims `physicalNow` is a `Long`.
+
+## [2026-12-08] ingest | codec derivation
+- Raw: `raw/scala/2026-12-08-codec-derivation-experiments.md` (E39). Updated: Safe Scala for scala-reactors. Code: `Codec.scala`; 016 doc and scenario; 033 rule LinkWithoutCodecRejected.
+
+## [2026-12-08] lint | codec derivation: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 016 doc lists the new givens; no article says a case class needs a hand-written codec.
+
+## [2026-12-08] learn | typed mutation effects: Mutation[+A, -N], Needs[-K], scala.Precise (E40-E42)
+- Raw: raw/scala/2026-12-08-typed-mutation-effects-experiments.md. Updated: project/safe-scala-for-reactors.md, scala/scala3-features-for-reactor-dsl.md, index.md.
+
+## [2026-12-08] lint | typed mutation effects: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 033 and 012 docs name the new rule; no article says mutation effects are checked only at run time.
+
+## [2026-12-08] learn | immutable messages with separation checking: take, give, Copy (E43-E46)
+- Raw: raw/scala/2026-12-08-separation-checking-messages-experiments.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, index.md.
+
+## [2026-12-08] lint | separation checking: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 023 and 033 docs name the new import; the limits (explicit field types, no element read in a pure body, unchecked `set`) are in the 033 doc and the project article.
+
+## [2026-12-08] learn | mutations as a capability (MutCtx) instead of a monad; CanThrow probes (E47-E48)
+- Raw: raw/scala/2026-12-08-mutctx-and-canthrow-experiments.md. Updated: reactors/mutations.md, project/safe-scala-for-reactors.md, scala/scala3-features-for-reactor-dsl.md, index.md.
+
+## [2026-12-08] lint | MutCtx: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: no article still shows a `for`/`yield` mutation or `Mutation.effects`; 012 and 033 docs show direct style; the Precise lesson is kept as history.
+
+## [2026-12-08] learn | checked exceptions: `.throws[X]` gives `CanThrow[X]`, supervision required (E49-E52)
+- Raw: raw/scala/2026-12-08-throws-builder-experiments.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, scala/implementation-gotchas.md, scala/project-setup.md, index.md.
+
+## [2026-12-08] lint | checked exceptions: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 013, 023 and 033 docs name the new rules; the safe-mode article now records that safe mode does not close `unsafeExceptions`; the Mill stale-macro gotcha is in project-setup.
+
+## [2026-12-19] learn | context escape closed at compile time; watchdog handlers get `ClockCtx` (E53-E59)
+- Raw: raw/scala/2026-12-19-context-escape-and-watchdog-ctx.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, project/allium-features.md, index.md.
+
+## [2026-12-19] lint | context escape and ClockCtx: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: no article still says watchdog handlers get `PhysicalCtx`; 014 and 033 docs name the new rules; the mode-effect deviation of watchdog handlers is now listed in 014 and 033; the old layer-0 note (run-time close) stays as history.
+
+## [2026-12-19] ingest | capture checking sources: reference pages (basics, classes, polymorphism members, advanced, checked exceptions, mutability delta), compiler path tests, Capturing Types (TOPLAS 2023), Degrees of Separation (OOPSLA 2024), What's in the Box (2025), System Capybara (2026)
+- Raw: raw/scala/2026-12-19-scala3-ref-cc-*.md, raw/scala/2026-12-19-scala3-tests-path-capabilities.md, raw/scala/2023-11-01-toplas-capturing-types.md, raw/scala/2024-04-29-oopsla-degrees-of-separation.md, raw/scala/2025-09-09-arxiv-whats-in-the-box-capless.md, raw/scala/2026-07-10-arxiv-system-capybara-separation.md. Compiled into scala/ports-as-capabilities.md.
+
+## [2026-12-19] learn | ports as capabilities: research prototype `capports` (E80-E95)
+- Raw: raw/scala/2026-12-19-ports-as-capabilities-experiments.md. New: scala/ports-as-capabilities.md. Updated: scala/safe-mode-and-capture-checking.md, project/safe-scala-for-reactors.md (See Also), index.md. Decision: research module, not a feature (no Allium spec).
+
+## [2026-12-19] lint | ports as capabilities: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: new article linked from two articles and the index; verdicts cite experiment numbers; no contradiction with E25 (inferred effect sets widen) — E87 repeats it for capture-set parameters.
+
+## [2026-12-19] learn | effect capabilities: `uses[Io]`, `uses[Rng]`, replay of pure reactions (E60-E66)
+- Raw: raw/scala/2026-12-19-io-and-rng-capabilities.md. Updated: project/safe-scala-for-reactors.md, scala/safe-mode-and-capture-checking.md, scala/implementation-gotchas.md, project/allium-features.md, index.md. Feature 034 (spec, doc, scenarios).
+
+## [2026-12-19] lint | effect capabilities: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: 033 still says safe mode rejects I/O (true; 034 adds the check for every source); Layer 5 now points to the replay complement; no article claims bodies may print. allium-features status counts (2026-12-06) are old; 034 added as a dated note.
+
+## [2026-12-19] lint | merge of context escape (E53-E59) into effect capabilities: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: both BodyCheck rule lists are documented (033 and 034); the 034 test that reached a capability through `val c = summon[...]` now uses a helper outside the body (recorded in project/safe-scala-for-reactors.md).
+
+## [2026-12-19] learn | separation checking in the engine: probes, Dag (E70-E73)
+- Raw: raw/scala/2026-12-19-engine-separation-checking.md. Created: scala/engine-separation-checking.md. Updated: index.md.
+
+## [2026-12-19] lint | engine separation checking: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: the new article links the safe-mode article; it does not contradict the E43 note (separation checking rejects `var` in non-Mutable classes).
+
+## [2026-12-19] learn | LevelPool under separation checking; two compiler gotchas (E74-E75)
+- Raw: raw/scala/2026-12-19-engine-separation-checking.md. Updated: scala/engine-separation-checking.md.
+
+## [2026-12-19] lint | LevelPool: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: runtime-implementation.md describes LevelPool behaviour only (wake rule, grain), which did not change; no edit needed.
+
+## [2026-12-19] learn | Engine.scala under separation checking (E76-E79)
+- Raw: raw/scala/2026-12-19-engine-separation-checking.md (E76 shared-only `Wake` callback, E77 classifier limits and effects as data, E78 lambdas over read-only elements and storing a read-only parameter, E79 result). Updated: scala/engine-separation-checking.md (patterns, gotchas, status, counts), scala/safe-mode-and-capture-checking.md (See Also), index.md.
+
+## [2026-12-19] lint | Engine separation checking: 0 errors, 0 auto-fixed
+- Script clean. Heuristic: runtime-implementation.md, deterministic-supervision.md and deflake-real-time-scenarios.md name `Buffer.after` by behaviour (deferred effects); still true (now `After` data). Replay.scala doc says `after` entries are closures: stale, fixed in the next commit.
+
+## [2026-12-19] lint | Engine cast removed, Replay doc fixed: 0 errors, 0 auto-fixed
+- Script clean. engine-separation-checking.md counts updated (`asInstanceOf` 11 → 10 in Engine.scala).
 
 ## [2026-12-10] learn | zio-blocks snapshot with #2065
 - zio/zio-blocks#2065 merged 2026-12-09, after release 0.0.58. Build moved to `0.0.58+6-82201d4f-SNAPSHOT` (`Common.repositories` adds the snapshots repository) and dropped `-Wconf:msg=Catching Throwable:s` from `runtime-zio`. Checks: `__.compile`, `__.checkFormat`, `__.test` green. #2057 still open. dotty-cps-async still 1.4.0, so the unused-parameter `-Wconf` stays.
@@ -986,6 +1115,12 @@
 ## [2026-12-19] lint | assembly warnings
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: consistent with the width notes in [LF Tools](project/lf-tools.md) (validator warns on width mismatch, as upstream).
 
+## [2026-12-19] learn | literature-zio ported to the safe DSL
+- Merge of `main` into the safe-DSL branch: the 13 literature examples needed `withPhysicalTime` for `sleep`, `physicalElapsed`, typed helper contexts (`Ctx[log.type]`, `Ctx[out.Key]`), `derives CanEqual` on enums, `uses[Rng]` (reflex seed moved to `RunConfig.seed`), `uses[Io]` + `Io.println`, and `physicalSource` instead of threads in startup reactions. Test expectations unchanged. CarBrake presses came about 60 ms late when timed from the source thread's start (federated startup lags the start time); added `PhysicalHandle.startTime` (LF `lf_time_start()`). Incremental core compile gave stale capture-checking errors; `./mill clean core` fixed them. Updated [Literature Examples](project/literature-examples.md).
+
+## [2026-12-19] lint | literature-zio port
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the article's old claim "a write to an undeclared effect fails only when it runs" is now marked as before the port; the 007 document names `h.startTime`; the index row mentions the port.
+
 ## [2026-12-19] learn | no warnings in LF examples
 - `lfs check` on all 131 files of `modules/examples-common/lf`: all `ok`, no warnings (`check` prints warnings to stderr and exits 0; a 2 → 3 width test file shows two warnings, from the validator and from assembly). Feature 027 `EveryLfFileValidates` now requires no warnings either: spec field `has_warnings`, scenario and step "without error or warning", doc. Feature scenario fixtures (e.g. `BankSteps`) build programs that warn on purpose, so a global ban would need a strict mode. `LevelPoolSuite` "back-to-back heavy levels" failed once in a full `./mill __.test` (helpers joined 70 of 200 levels, needs > 100): a CPU-load race; 5 of 5 passed alone and the full rerun passed. Updated [Literature Examples](project/literature-examples.md).
 
@@ -1016,9 +1151,147 @@
 ## [2026-12-19] lint | stage C
 - Script: `python3 scripts/wiki-lint.py`. Heuristic: [LF Tools](project/lf-tools.md) no longer says `gen-scala` hides warnings; [Fail on Warning](project/fail-on-warning.md) status matches the code.
 
+## [2026-12-19] lint | merge of main (fail-on-warning) into the safe-DSL branch
+- Script: `python3 scripts/wiki-lint.py`: 69 articles, 0 errors. Heuristic: index conflict only (adjacent rows); kept both rows.
+
+## [2026-12-19] learn | feature 007 covers PhysicalHandle.startTime
+- New rule `OutsideReadsStartTime` in `specs/007-physical-actions.allium`, document section "Start time for source threads", scenario in `features/007-physical-actions/` (step `StartTimeSource` in `PhysicalActionSteps.scala`). Updated [Literature Examples](project/literature-examples.md): the handle's start time is epoch ns, compare with `System.currentTimeMillis`, not `System.nanoTime`.
+
+## [2026-12-19] lint | feature 007 startTime
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: no other article claims that `startTime` lacks a spec.
+
+## [2026-12-19] ingest | nightly capture-checking reference, System Capybara paper (full)
+- Raw: `raw/scala/2026-12-19-arxiv-2607-09383-system-capybara.md` (full paper text; the 2026-07-10 file is an excerpt), `raw/scala/2026-12-19-nightly-cc-*.md` (pages and sections not saved before, changes since 3.10.1, nightly version `3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY`), `raw/scala/2026-12-19-nightly-relaxed-null-checks.md`, `raw/scala/2026-12-19-project-capybara-scala3-pr-22218.md`. Compiled into the redesign article in the next commit.
+
+## [2026-12-19] lint | raw ingest
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: raw only; no article changed yet.
+
+## [2026-12-19] learn | capability redesign decided
+- New [Capability Redesign](project/capability-redesign.md): owner interview answers (pinned nightly, replace the DSL, per-reaction state, split views, `par`, run-time checks only for dynamic code) and the 5-phase plan.
+
+## [2026-12-19] lint | capability redesign
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md) still describes the `Ctx[E]` DSL as current; it stays true until phase 2 lands, then it gets a superseded note.
+
+## [2026-12-19] ingest | nightly compiler probes
+- Raw: `raw/scala/2026-12-19-nightly-compiler-probes.md` (N1–N9). Scala 3.11.0-RC1-bin-20261218-8c93bd5-NIGHTLY vs 3.10.1 on branch `cc/nightly-probes`; probes in `modules/capports/probes/`. Updated [Ports as Capabilities](scala/ports-as-capabilities.md), [Separation Checking in the Engine](scala/engine-separation-checking.md), [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md).
+
+## [2026-12-19] lint | nightly compiler probes
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the old "Open: update classes or self type" question in Ports as Capabilities is now answered (no); no other article claims the 3.10.1 limits are fixed.
+
+## [2026-12-19] learn | phase 1: the project on the Scala nightly
+- Raw: `raw/scala/2026-12-19-nightly-port-of-core.md` (P1–P10): the 88 `core` errors by class and fix; curried context-function literal regression (minimal repro R2), match-type context closure (R5, also on 3.10.1), checked `inline` arguments, `StoreReporter` API change; FederateLink tried and reverted. Updated [Separation Checking in the Engine](scala/engine-separation-checking.md), [Scala Implementation Gotchas](scala/implementation-gotchas.md), [Scala Project Setup](scala/project-setup.md) (pinned nightly, how to bump), [Capability Redesign](project/capability-redesign.md), [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md) (body type).
+
+## [2026-12-19] lint | phase 1 nightly port
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [Ports as Capabilities](scala/ports-as-capabilities.md) and [Capability Redesign](project/capability-redesign.md) no longer imply that `core` fails on the nightly; [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md) names the new body type; the `literature-zio` real-time suites are flaky under machine load on both compilers (P9), as [Deflake Real-Time Scenarios](skills/deflake-real-time-scenarios.md) expects.
+
+## [2026-12-19] learn | phase 2a: the capability DSL `reactors.cap`
+- Raw: `raw/scala/2026-12-19-phase2a-cap-dsl.md`: probes Q1–Q8 (uses as classifiers / global objects / inline fail; `Ctx & Io` lets the context escape; a capability-typed type argument makes every body capture `any`; `Context[K]` with markers works), S-snippets (escape per context kind, safe mode allows Random and `Instant.now`, `give` needs separation checking), `inMode` closure sees fields `.rd`, state owner refinement, `setMode` name clash with generated LF code, Zinc enum glitch. New [The Capability DSL](scala/capability-dsl.md); updated [Capability Redesign](project/capability-redesign.md) (2a done, 2b open, new compiler limits).
+
+## [2026-12-19] lint | phase 2a cap DSL
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [Capability Redesign](project/capability-redesign.md) design item 2 says `Ctx ?->{C} Unit`; the implemented body is `(Context[K], Uses[U], CanThrow[X]) ?->{C} Unit` (noted in the 2a status and the new article). The old-DSL body type is not open to the intersection escape (probe), so [Safe Scala for scala-reactors](project/safe-scala-for-reactors.md) needs no change.
+
+## [2026-12-19] learn | merge of main (warnings stages A–C) into the capability branch
+- Merged origin/main (d213831, 156e856, 40f170c). Feature numbers clashed: main has 033-warnings. Renumbered ours: 033-safe-dsl → 034-safe-dsl, 034-effect-capabilities → 035-effect-capabilities (specs, docs, features, steps, wiki links).
+- Typed `connect`/`broadcast`/`connectPhysical` and `MutCtx` mutations now take main's `allow: Set[Warning]`. `Warning` enum and companion need `@caps.assumeSafe` (generated `AllowedMismatch` references `Warning.WidthMismatch` from safe code). Golden `parsers.tsv` regenerated.
+- Checks: `./mill clean`, `./mill __.checkFormat && ./mill __.test`: 245 suites; flaky on load: literature-zio DeadlinesSuite, CarBrakeSuite (pass alone), features 016 PhysicalLink (passes on rerun).
+
+## [2026-12-19] lint | merge
+- Script: `python3 scripts/wiki-lint.py`: 71 articles, 0 errors. Heuristic: feature numbers in [Safe Scala](project/safe-scala-for-reactors.md), [Capability Redesign](project/capability-redesign.md), [Allium Features](project/allium-features.md) updated; old log entries keep their numbers (history).
+
+## [2026-12-19] learn | phase 2b: split views, banks, par, level-parallel assembly, mutations, freeze
+- Raw: `raw/scala/2026-12-19-phase2b-cap-dsl.md`: probes b2–b12, compiler findings F1–F7 with minimal repros and upstream search (F2 → scala/scala3#26586 open, F3 related #26665 open, F6 → #22613 open item, F7 → #27533 open; F1, F4, F5 no issue found), engine results, perf smoke (3.9x on 4 workers).
+- New [Level-Parallel Assembly](scheduling/level-parallel-footprints.md). Updated [The Capability DSL](scala/capability-dsl.md) (2b API, misuse rows, tests, limits), [Capability Redesign](project/capability-redesign.md) (2b done, limits), [Separation Checking in the Engine](scala/engine-separation-checking.md) (pointer).
+- Checks: `./mill clean`, `./mill __.reformat`, `./mill __.checkFormat && ./mill __.test`: 1894/1894 tasks, 0 failed. `LevelPoolSuite` timing test failed once under load in an earlier `core.test` run, passed 3/3 alone.
+
+## [2026-12-19] lint | phase 2b
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: [The Capability DSL](scala/capability-dsl.md) overview no longer names `Reactor.toCore` (now `private[cap]`; `Program.of(main).root`); its "Limits (phase 2a)" list no longer lists 2b as open; [Capability Redesign](project/capability-redesign.md) 2b status matches the code; new article linked from index, DSL, redesign and engine articles.
+
+## [2026-12-19] ingest | upstream status of capture-checking bugs and gaps
+- Raw: `raw/scala/2026-12-19-upstream-cc-issue-search.md`: probes Q6, P7a, P7b, P7fix, P8, I10, I10b, A3 re-run on 3.10.1 and the pinned nightly (plus a nightly-date bisect), scala/scala3 issue and PR matches for 12 items.
+- New [Capture-Checking Compiler Issues and Upstream Status](scala/capture-checking-compiler-issues.md): one register for phases 1, 2a and 2b (F1–F7). Owner rule: document and link upstream; owner chose "document only" (no new upstream issues).
+- Findings: Q6 (intersection escape) is a soundness regression since 3.10.2-RC3 / nightly 2026-11-19, no upstream issue; by-name block read-only (I10) is a nightly 12-18 regression, no issue; A3 is intended (#27643); P7a probably intended (#27775).
+
+## [2026-12-19] lint | compiler issues register
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: new article linked from index, [Capability Redesign](project/capability-redesign.md) (known limits), [The Capability DSL](scala/capability-dsl.md), [Separation Checking in the Engine](scala/engine-separation-checking.md), [Scala Implementation Gotchas](scala/implementation-gotchas.md), [Safe Mode](scala/safe-mode-and-capture-checking.md); no contradictions with the limits lists (they keep the repros, the register keeps upstream state).
+
+## [2026-12-19] learn | phase 3 step 1: the LF generator emits the capability DSL
+- Raw: `raw/scala/2026-12-19-phase3-port.md`: what changed in the generator and the LF examples, golden changes and why (028 parsers.tsv; WatchdogAction trace: level-parallel assembly reorders two independent reactions), probe P1 (read-only channel views), compiler findings P3-F8 (lambda over a reactor type argument, related scala/scala3#27566), P3-F9 (Vector of fields to a capset-variable parameter, related #26586), P3-F10 (public val of `Federate[R]`, related #27566), separation notes.
+- Updated [Capture-Checking Compiler Issues](scala/capture-checking-compiler-issues.md) (rows P3-F8–P3-F10), index.
+- Checks: `./mill clean`, `./mill __.reformat`, `./mill __.checkFormat && ./mill __.test`: 1894/1894 tasks, munit 276 tests 0 failed, 2283 scenario lines (as the baseline), 0 failed.
+
+## [2026-12-19] lint | phase 3 step 1
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: new raw file linked from the compiler-issues article; capability-DSL and redesign articles get the phase 3 status at the end of the phase (step 6).
+
+## [2026-12-19] learn | phase 3 step 2: examples, bench, library module
+- `ResilientDsl` and the bench reactors are cap code. New module `library` (after `core`) holds `reactors.cap.DynamicBank`: compiler issue P3-F13 (a capture-set parameter leaks when the builder class is compiled in the same run). Static cap reactions need a capture-checked file (`BodyCheck.inspectStatic`).
+- Compiler findings P3-F11 (cats-effect `Resource.use` crashes cc), P3-F12 (fresh-reactor factory lambda), P3-F13: raw `raw/scala/2026-12-19-phase3-port.md`, rows in `wiki/scala/capture-checking-compiler-issues.md`.
+- Checks: `./mill clean`, `./mill __.reformat`, `./mill __.checkFormat`, `./mill -k __.test`: munit 277 tests, 1 failed (DeadlinesSuite, known flaky; 2 of 2 passes alone; CalSuite failed once under load, 2 of 2 passes alone), 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 2
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: new rows link the raw file; `library` module goes into `wiki/scala/project-setup.md` in step 6 with the other module changes.
+
+## [2026-12-19] learn | phase 3 step 3a: literature-zio on the capability DSL
+- All literature programs and tests are cap code. New `Program.actionOf` (driver access to a physical action); `physicalSource` takes a read-only action; bank selectors accept multiports.
+- Semantic fix: relaxed priority edges (level-parallel assembly) still count for causality loops (`Contribution.relaxed`); the handbook's causality loop is rejected again, as by lfc. `wiki/scheduling/level-parallel-footprints.md` updated.
+- Checks: `./mill clean`, `./mill __.reformat`, `./mill __.checkFormat`, `./mill -k __.test`: munit 277 tests, 1 failed (CarBrakeSuite, known flaky; 2 of 2 passes alone), 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 3a
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: level-parallel article links the phase 3 raw file; no contradiction with the capability-DSL article.
+
+## [2026-12-19] learn | phase 3 step 3b/4 part 1: fixtures, random networks, 13 features on the capability DSL
+- Programs of features 002-008, 010, 011, 029, 033-035, `Fixtures` and `RandomNetworks` are cap code. Step traits stay non-CC; programs go to CC `<X>Programs.scala` files; data-built programs use `dynamicReaction`.
+- Four scenarios now prove the static form with a compile error (`Steps.rejected`) and run the dynamic form at run time; see the [phase 3 raw file](../raw/scala/2026-12-19-phase3-port.md).
+- Finding: cap reactions without state declarations share a level (relaxed edges); new `Assembly.priorityOrder` keeps the full LF order for 004. Phase 4 specs it.
+- Checks: `./mill clean`, `./mill __.reformat`, `./mill __.checkFormat`, `./mill -k __.test`: munit 277 tests, 0 failed, 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 3b/4 part 1
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: level-parallel article now names `Assembly.priorityOrder`; no other article describes the feature-step layout.
+
+## [2026-12-19] learn | phase 3 step 3b/4 part 2
+- Ported mutation, supervision, federation and interplay programs and the steps of 012, 013, 016–019, 028 and `crosscheck` to the capability DSL; new `Mut.supervise`, `Mut.connect(..., after)`, `MutationBuilder.named`.
+- Compile-time proof for 012 (undeclared connection in a mutation). Finding P3-F14 (export of an opaque companion hides its extension methods) with repro and upstream search.
+- Checks: munit 277 tests, 1 failed (known flaky `DeadlinesSuite`; alone 2 of 2 passed); 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 3b/4 part 2
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: compiler-issues table has P3-F14; raw link label updated to P3-F8–P3-F14.
+
+## [2026-12-19] learn | phase 3 step 3b/4 part 3
+- Ported the steps of 014, 015 and 024 to the capability DSL. Compile-time proof for 014 (undeclared watchdog start/stop). Only old-DSL compile checks remain on the old DSL.
+- Checks: munit 277 tests, 1 failed (known flaky `CarBrakeSuite`; alone 3 of 3 passed); 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 3b/4 part 3
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: no article change (raw only).
+
+## [2026-12-19] learn | phase 3 step 5: old DSL deleted
+- Deleted the old `Ctx[E]` DSL and `modules/capports`; `reactors.cap` is the only DSL (package kept: engine names clash). Raw: step 5 section of `raw/scala/2026-12-19-phase3-port.md`.
+- New compiler finding P3-F16 (export of an opaque companion forwards the underlying type; cause of P3-F15 and of the opaque part of P3-F14); fixed with type aliases in `cap/Dsl.scala`. Rows in capture-checking-compiler-issues.
+- 034 `ConnectionLevelRejected` moved from compile time to the assembly. Watchdog handler run-time checks for undeclared actions and foreign state removed.
+- Updated: capability-dsl (phase 3 section), capability-redesign (phase 3 done), project-setup (module table: `library`, no `safe`, no `capports`), mutations (`Mut`), allium-features (034 row), safe-scala-for-reactors and ports-as-capabilities (marked historical), implementation-gotchas, scala3-features-for-reactor-dsl, index.
+- Checks: munit 241 tests, 0 failed; 2283 scenario lines, 0 failed.
+
+## [2026-12-19] lint | phase 3 step 5
+- Script: `python3 scripts/wiki-lint.py`: 73 articles, 0 errors. Heuristic: searched `Ctx[E]`, `CtxOf`, `MutCtx`, `capports`, `dynamicEffects`; each remaining mention is marked historical. Index dates updated for mutations and scala3-features.
 ## [2026-12-19] lint | warnings stages, literature-zio, dotty-cps-async pin
 - Script: `python3 scripts/wiki-lint.py`. Heuristic on the 11 commits after bb6e98b: ZIO Blocks Gotchas still said `runtime-zio` pins dotty-cps-async 1.4.2; fixed (pin removed 2026-12-19, snapshot `0.0.58+20-8bbf3635` brings it via #2095). Literature Examples table: all 13 packages and main symbols exist. Fail on Warning: all rule names are in `specs/`. New raw files are all cited; Fail on Warning and Literature Examples have inbound links.
 
+## [2026-12-20] learn | phase 4: features 1:1:1 for the capability DSL
+- Raw: `raw/scala/2026-12-19-phase4-features.md` (where each concept went, static and dynamic rule forms, Driver vs `typeCheckErrors`, DocExamplesSuite and DocGeneratedExamplesSuite, compiler notes N1 and N2).
+- New compiler findings: P4-F1 (named argument lifted to a `val` loses the lower bound; same as scala/scala3#27565, open) and P4-F2 (class-body `match` statement takes the first arm's capture-set type argument; none found upstream). Rows in capture-checking-compiler-issues.
+- Updated: capability-redesign (phase 4 done), allium-features (phase 4 status and counts), capability-dsl (context-kind message), capture-checking-compiler-issues, index.
+- Checks: `./mill clean`, reformat, checkFormat, `./mill -k __.test`: munit 244 tests, 2 failed (CarBrakeSuite, DeadlinesSuite; known flaky, both pass alone 2/2); 2399 scenario runs, 0 failed.
+
+## [2026-12-20] lint | phase 4
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: searched `setMode`, `watchdog(d, a)`, `State[Int]^ = state`, "pure `Mutation` value" in wiki and docs; phase-4 rules named in wiki exist in `specs/`; the new raw file is cited by three articles.
+
+## [2026-12-20] learn | phase 5: JMH before/after of the capability redesign
+- Raw: `raw/scala/2026-12-20-phase5-jmh-before-after.md` (trees, machine, load log, commands, full JMH tables of 24 runs).
+- New: scheduling/capability-redesign-benchmarks (before/after/delta table, `QuadBench`, attribution with midpoints 74e2bcf and 1447c2a, causes, typelevelVirtual verdict, caveats).
+- Code: `modules/bench/src/reactors/bench/QuadBench.scala`, `QuadReactor.scala` (level parallelism inside one reactor).
+- Updated: capability-redesign (phase 5 done, all phases done), level-parallel-footprints (JMH evidence), runtime-implementation (link), index.
+- Checks: `./mill clean`, reformat, checkFormat, `./mill __.test`: 244 munit tests, 0 failed.
+
+## [2026-12-20] lint | phase 5
+- Script: `python3 scripts/wiki-lint.py`. Heuristic: the 2026-12-19 "typelevelVirtual 0–15 % slower" note (engine-separation raw) is answered by the new article (refuted); no wiki page repeated it as a fact. "LiveContext wrapper removed" is true only against M1/M2, not against origin/main (which never had it); the article says so. New article has inbound links from three articles and the index.
 ## [2026-12-22] learn | Functional DSL and Model: Review and Proposal
 - Owner rule "functional core, no magic" added to `AGENTS.md`/`CLAUDE.md` (Scala rules).
 - Review of `Model.scala` (registration side effects, mutable builders, `inMode`, 12 `var`s in `Reactor`, undo machinery), `Engine.scala` (mutable kernel, 67 `var`s), usage counts (531 `reaction(`, 6 `.pure`).
@@ -1197,3 +1470,181 @@
 
 ## [2026-12-29] lint | CI publishing
 - `python3 scripts/wiki-lint.py`. Heuristic: "secrets not set" blocker removed; release steps match the workflow.
+
+## [2026-12-29] learn | merge of main (functional DSL) into PR #8; capability layer design
+- Merged `origin/main` (bb44d1c: functional DSL #10, tpolecat #11, publishing #12) into PR #8. Code, specs, docs and features: `main`'s; `reactors.cap`, features 034/035 and their rules dropped (history at 74d3e2c). Kept: pinned nightly (build.mill), wiki research, compiler-issues register.
+- Probes: `main`'s `core` compiles on the nightly; with capture checking on, 31 errors. Pure bodies with a capture set built by an immutable builder reject undeclared ports, captured `var`s and reactor methods; safe mode rejects `println` and casts. Gaps G1–G6.
+- Owner decisions E1–E8: new article [Functional DSL with a Capability Layer](project/functional-capability-layer.md). Status banners on the `reactors.cap` articles.
+
+## [2026-12-29] lint | merge of main
+- `scripts/wiki-lint.py`: 0 errors. Fixed links to the removed 034/035 docs (literature-examples, safe-scala-for-reactors); auto-merged text in literature-examples that claimed safe-DSL checks rewritten to the current state.
+
+## [2026-12-30] learn | capture checking on in core (step 2a)
+- `core` compiles with `-language:experimental.captureChecking`, without `-experimental` (it would spread). The 31 errors were impure function values in fields; fixed with pure arrows in signatures. Recorded in [Functional DSL with a Capability Layer](project/functional-capability-layer.md) ("Implementation status"). `./mill __.test` green (1780 tasks).
+
+## [2026-12-30] lint | capture checking in core
+- `python3 scripts/wiki-lint.py`. Heuristic: the design article's Plan step 2 is now partly done; the status section says what. No contradiction with [Safe Mode and Capture Checking](scala/safe-mode-and-capture-checking.md) except its "`-experimental` spreads" note, which holds for `@assumeSafe` only on older compilers; noted in the status section.
+
+## [2026-12-30] learn | elements as capabilities, builder (step 2b)
+- Per-file capture checking in `core` (kernel excluded); elements are `SharedCapability`; immutable builder `Reaction[S].on(..).effects(..)` with `.state[F]` footprints, `.throws[E]`, deadline/tardy handlers; old API kept. Recorded in [Functional DSL with a Capability Layer](project/functional-capability-layer.md) ("Step 2b", deviations). New register rows S2-1–S2-8 in [Capture-Checking Compiler Issues](scala/capture-checking-compiler-issues.md), linked to related open issues (#27561, #27579, #27557, #27574, #26586); none filed (owner rule). Key workaround: `R^{caps.fresh}` for factories of capability instances. `./mill __.test` green (1779 tasks).
+
+## [2026-12-30] lint | step 2b
+- `python3 scripts/wiki-lint.py`. Heuristic: the step 2a bullet said capture checking is on for all of `core`; rewritten to the per-file state. Register date in the index updated.
+
+## [2026-12-30] learn | core test reactors on the builder (step 2c)
+- Core test reactors migrated to the builder, capture-checked and in safe mode; federations, factory tables, `DynamicBank` users and some mutations stay on the old API (reasons in [Functional DSL with a Capability Layer](project/functional-capability-layer.md), "Step 2c"). New register rows S2-9 (fresh results in collections / `flatMap`), S2-10 (builder needs capture checking: `CapSet` is experimental). Builder body parameters made `inline` so `SourceText` keeps the body text. `./mill __.test` green (1779 tasks).
+
+## [2026-12-30] lint | step 2c
+- `python3 scripts/wiki-lint.py`. Heuristic: no contradictions; register rows S2-9/S2-10 linked from the design article.
+
+## [2026-12-30] learn | builder tests and compile-fail snippets (step 2d)
+- `BuilderSuite` (13 tests): positive records and 8 compile-fail cases with their exact messages; `Compile.scala` back (scala3-compiler on the core test classpath). Learned: `saferExceptions` tracks checked exceptions only; `.throws` body needs `CanThrow` inside the result (`(F, View) ->{C} (CanThrow[X] ?->{C} ...)`). Recorded in [Functional DSL with a Capability Layer](project/functional-capability-layer.md), "Step 2d". `./mill __.test` green (1781 tasks).
+
+## [2026-12-30] lint | step 2d
+- `python3 scripts/wiki-lint.py`. Heuristic: the design's `.throws[E]` text says "CanThrow faults"; the status section now states the checked-only limit.
+
+## [2026-12-30] learn | Kernel capture-checked (step 3a, agent K)
+
+Assembly, Engine, Instance, MutationKernel under capture checking: pure views `X^{}` in kernel collections (S2-2 solved), lookups take `X^`, stored closures became data (`After`, `HandlerOp`), `Engine.Wake`. DynamicBank still blocked by P3-F13. See [Functional DSL with a Capability Layer](project/functional-capability-layer.md).
+
+## [2026-12-30] lint | after step 3a
+
+`python3 scripts/wiki-lint.py`: 0 errors. Heuristic: the S2-2 register row still says "not capture-checked"; updated with the solution.
+
+## [2026-12-30] ingest | S3-1 Array signatures and file order
+
+Raw [S3-1 probes](../raw/scala/2026-12-30-separation-checking-array-order.md): minimal repros (sep enum then cc enum; generic array writer then cc enum), upstream search (#24649, #26527; none for the order effect). Compiled into the [register](scala/capture-checking-compiler-issues.md) row S3-1.
+
+## [2026-12-30] learn | Kernel separation-checked (step 3a, E5, agent K)
+
+All capture-checked files of `core` are separation-checked; `Program`, `Coordinator`, `Scheduler`, `LevelPool`, `StructureLog` are `caps.Mutable`; `update def`s chosen by the compiler (strip all, re-add where asked: 117 to 63). Rti and FederateLink checked with untracked lock-guarded fields. See [Functional DSL with a Capability Layer](project/functional-capability-layer.md) and [Separation Checking in the Engine](scala/engine-separation-checking.md).
+
+## [2026-12-30] lint | after step 3a separation checking
+
+`python3 scripts/wiki-lint.py`: 79 articles, 0 errors. Heuristic: the engine article's status said FederateLink unchecked; updated. The Zinc tooling row now points to S3-1 as the probable cause.
+
+## [2026-12-30] learn | LF tools emit the capability-typed DSL (step 5)
+- Generator: builder reactions with LF text (`withCode`), typed element fields, children as fields (`c.p`), companion helpers, main object in `X.main.scala` (not safe), footprint inference (118 reactions in 78 files). LF examples: `x.reactor.p` → `x.p`, `AssertionError` → `IllegalStateException` (safe mode), `Spacing.lf` declared `late` (real bug), `Sieve.lf` mutation restructured. Feature 023: rules `GeneratedCodeIsCaptureChecked`, `FootprintIsInferred`, `NoFootprintWhenUnknown`, `UndeclaredEffectDoesNotCompile` (compiles generated code). Recorded in [LF Tools](project/lf-tools.md), [Functional DSL with a Capability Layer](project/functional-capability-layer.md) "Step 5", register rows S5-1–S5-5 in [Capture-Checking Compiler Issues](scala/capture-checking-compiler-issues.md). `gh search issues` found no exact upstream issue for S5-1 (document only).
+
+## [2026-12-30] lint | step 5
+- `python3 scripts/wiki-lint.py`. Heuristic: `lf-tools.md` still described `Body.Pure` and `.withTardy`; fixed. Docs 027/028 said `throw AssertionError`; fixed. Doc 012 still shows `sink.reactor.in` in a hand-written example (agent H's scope, left as is).
+
+## [2026-12-30] learn | Footprint parallelism (step 3a, E4, agent K)
+
+`Access` (reads/writes from declarations and `.state[F]`), relaxed priority edges, loop check on the full LF order, level proof, `Rec.merge` in `Scheduler.runOne`. `FootprintParallelSuite`: parallel = serial (property, 60 random reactors), mutation checks of the tests. See [Level-Parallel Assembly from Declared Footprints](scheduling/level-parallel-footprints.md).
+
+
+## [2026-12-30] learn | E4: writes outside the footprint (chained `withX`)
+- `withX` of a footprint type returns the whole state, so chained updaters write outside `.state[F]`; `Rec.merge` dropped them. Fix: run-time `Rec.stray` check (`ReactorError`) and generator over-approximation (any `.withX(`). 028 golden regenerated (10 files). See [level-parallel-footprints](scheduling/level-parallel-footprints.md).
+
+## [2026-12-30] lint | wiki-lint 0 errors; heuristic: no contradictions (the "run time does not check it again" claim was corrected)
+
+## [2026-12-30] ingest | step 6 compiler notes
+- [Step 6 migration](../raw/scala/2026-12-30-step6-handwritten-migration.md) (raw): probes S6-1–S6-8 and the upstream search log.
+
+## [2026-12-30] learn | hand-written reactors on the typed builder (step 6)
+- All hand-written reactors (features steps, core tests, literature-zio, bench, examples-common test) are capture-checked and in safe mode; only `DynamicBank` stays (P3-F13). Literature drivers in `XMain.scala`. Bank parents migrate with `Bank.ports` plus the new `Bank.views` (S6-1); a written bank port is a `BankPorts` field. Compile-fail scenarios for 002, 010, 012, 014, 011 (011: only a write through a named member is static, S6-2; deviation in doc and spec 011). Footprints for `StateReset`, `RandomSource`, `HeartbeatBully.Node`. Recorded in [Functional DSL with a Capability Layer](project/functional-capability-layer.md) "Step 6", register rows S6-1–S6-7 and three tooling rows in [Capture-Checking Compiler Issues](scala/capture-checking-compiler-issues.md), [Literature Examples](project/literature-examples.md). `gh search issues` found no exact upstream issue (document only).
+
+## [2026-12-30] lint | step 6
+- `python3 scripts/wiki-lint.py`. Heuristic: the step 2c list of old-API files was outdated (now marked "until step 6"); S5-3 workaround updated for `Bank.views`; doc 012 `sink.reactor.in` fixed (9d32500).
+
+
+## [2026-12-30] ingest | E4 QuadBench JMH
+- [E4 QuadBench](../raw/scala/2026-12-30-e4-quadbench-jmh.md) (raw): footprints on 4 workers 2.9× (Typelevel) and 3.2× (zio) faster than serial; numbers in [level-parallel-footprints](scheduling/level-parallel-footprints.md).
+
+## [2026-12-30] lint | E4 QuadBench
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: no contradictions with the 2026-12-20 numbers (same 3×).
+
+## [2026-12-30] ingest | E7 consume probes
+- [E7 consume probes](../raw/scala/2026-12-30-e7-consume-children-probes.md) (raw): `consume` on a `Reactor` (SharedCapability) is a no-op; exclusive reactor fields are rejected. Register row S3-2; [design article](project/functional-capability-layer.md) step 3a E7: run-time check kept, `ChildConsumeSuite`.
+
+## [2026-12-30] lint | E7
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the step 2 "E7 skipped" note now points to the step 3a result.
+
+## [2026-12-30] learn | DynamicBank on the typed builder, module `library`
+- In `core`, the builder version compiles incrementally but fails from a clean build (P3-F13); moved to the new module `library` (cc, sep, safe), `make: I -> Responder[O]^{caps.fresh}`. `core` has no old-API reactor left. Updated: [design article](project/functional-capability-layer.md), [register](scala/capture-checking-compiler-issues.md) P3-F13, [project setup](scala/project-setup.md), [mutations](reactors/mutations.md); AGENTS.md module list.
+
+## [2026-12-30] lint | DynamicBank move
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the stale `reactors.cap.DynamicBank` row in project setup was fixed.
+
+## [2026-12-30] learn | Old reaction API removed
+- `Reaction(on = ...)(body)`, `Reaction.mutation`, `Reaction.declared` and `Watchdog.onExpiry` removed from `Model.scala`; the two last `onExpiry` users (feature steps) use `.handler[S]`. `Reaction.of` is `private[reactors]` (LF `Elaborator` only, unchecked). Clean `./mill __.test` green. Updated: [design article](project/functional-capability-layer.md).
+
+## [2026-12-30] lint | Old API removal
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the "Old API stays" line was false; replaced.
+
+## [2026-12-30] ingest | E2 static holes
+- [E2 static-hole probes](../raw/scala/2026-12-30-static-holes-runtime-checks.md) (raw): `.connects(out)` of an own output compiles and `MutationKernel.checkDeclared` rejects it; a `Reaction.of` body writing an undeclared port is rejected by `Engine` `Ctx.write`. Register rows S7-1 (`Rec.stray`), S7-2 (`.connects`), S7-3 (`Reaction.of`).
+
+## [2026-12-30] learn | E2: run-time effect checks stay; snippets on the builder
+- The `Engine` `Ctx` checks and `MutationKernel.checkDeclared` stay: the static check has holes (S5-3, S6-2, S7-1–S7-3). Comment above `Ctx`; core `RuntimeCheckSuite`. Design article: "Cleanup and E2 status". Also removed `Reaction#deadline(d)(h)` and `Reaction#tardy(h)` (unchecked; four uses in `DeadlineReactors` moved to the builder).
+- Every old-API snippet moved to the builder: feature docs 002, 005, 006, 007, 009, 010, 012, 014, 016, 024; specs 009, 012, 014 (comments); bully README; wiki [mutations](reactors/mutations.md) (API section was still direct style, `cap/` paths), [runtime implementation](project/runtime-implementation.md), [federation](project/federation-implementation.md), [supervision](project/deterministic-supervision.md), [gotchas](scala/implementation-gotchas.md). Historical [proposal](project/functional-dsl-proposal.md) and [migration guide](project/functional-dsl-migration.md): status note; the guide has an arguments-form-to-builder table. `docs/features/013-supervision.md` line 43 left for the 013 branch.
+
+## [2026-12-30] lint | Cleanup heuristic lint
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic fixes: [publishing](project/publishing.md) listed 9 published modules (now 10 with `library`, `./mill resolve __.publishArtifacts`); [design article](project/functional-capability-layer.md) said `DynamicBank` is in core/on the old API (now `library`, builder); register S2-10 workaround and [footprints](scheduling/level-parallel-footprints.md) table named the old API; the index row of [capability DSL](scala/capability-dsl.md) said "the only DSL" (historical since 2026-12-29). E7 is recorded as not done (run-time check kept) everywhere.
+
+## [2026-12-30] ingest | E6 typed-fault probes
+- [E6 typed-fault probes](../raw/scala/2026-12-30-e6-typed-faults-probes.md) (raw): `onCrash[X]` with a `ClassTag` compiles in safe mode; safe code cannot construct `java.io` exceptions; a `.throws` file makes every referrer experimental; an undeclared checked exception fails "The capability to throw exception Overheated is missing". Register rows S8-1, S8-2 (numbered S7 on the branch; renumbered at the merge with the cleanup branch, which took S7-1–S7-3).
+
+## [2026-12-30] learn | E6 typed faults
+- `Fault.Crashed.error: Thrown(text, types)`, `Strategy.onCrash[X]`/`onCrashOf`, nearest type wins before the kind rule. Feature 013: rules `BodyThrowsCheckedException`, `CrashRuleDecides`, 7 scenarios. Updated: [design article](project/functional-capability-layer.md) step 7 E6, [Deterministic Supervision](project/deterministic-supervision.md), [register](scala/capture-checking-compiler-issues.md).
+
+## [2026-12-30] learn | Features 034 and 035 (step 7)
+- New features 1:1:1: 034 capability-typed reactions (rules BodyCapturesOnlyDeclaredElements, EffectsWithinDeclaredEffects, ReactorCodeIsSafe, UndeclaredWriteFailsAtRunTime, ReactorAtOnePlace) and 035 footprint parallelism (FootprintIsChecked, SeparateFootprintsShareLevel, LoopCheckKeepsPriority, StrayWriteFails, invariant ParallelEqualsSerial); both families. Ported and deleted `FootprintParallelSuite`, the compile-fail cases of `BuilderSuite` and the run-time case of `ChildConsumeSuite`. Updated: [design article](project/functional-capability-layer.md) step 7, [Allium features](project/allium-features.md) (034/035 rows replaced the `reactors.cap` ones), [footprints](scheduling/level-parallel-footprints.md) evidence, [register](scala/capture-checking-compiler-issues.md) S7-1 test.
+
+## [2026-12-30] lint | Step 7 features
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: register ids clashed with the cleanup branch (both used S7); E6 rows renumbered S8-1, S8-2 in the merge. Stale feature-list rows 034/035 (`reactors.cap`) replaced. No orphan: 034/035 docs link the wiki; wiki links the features.
+
+## [2026-12-30] learn | CI: safe-mode race in parallel compiles (S9-1)
+- First CI run of PR #8 (billing fixed) failed: `features.test.compile` reported `extends Stateless` in `DeadlineReactors.scala` as "neither compiled in safe mode nor tagged with @assumedSafe". A fresh local checkout compiled. Cause: [scala/scala3#27737](https://github.com/scala/scala3/issues/27737) (shared flag in `SafeRefs` between parallel compiler runs), fixed by [#27883](https://github.com/scala/scala3/pull/27883) on 2026-12-29, after our pinned nightly 12-18; no published nightly has it yet. Workaround: `./mill -j 1 __.compile` in CI (both jobs). Rejected: `@caps.assumeSafe` on `Reactor`/`Stateless` (the race can hit any type). Updated: [register](scala/capture-checking-compiler-issues.md) S9-1, [project setup](scala/project-setup.md) next bump.
+
+## [2026-12-30] lint | S9-1
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the tooling row "assumeSafe is marked @experimental" may be the same race; noted there.
+
+
+## [2026-12-30] learn | JMH of the capability layer vs main (step 8)
+- New [Capability Layer Benchmarks](scheduling/capability-layer-benchmarks.md), raw [JMH vs main](../raw/scala/2026-12-30-capability-layer-jmh-vs-main.md): main bb44d1c vs PR 84e7530, plus main on the nightly for attribution. Typelevel and `BodyBench` unchanged; zio trivial reactions +5 % to +11 %, about half from the nightly compiler. Updated: [design article](project/functional-capability-layer.md) step 8, [old benchmarks](scheduling/capability-redesign-benchmarks.md) status.
+
+## [2026-12-30] lint | Step 8
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the old benchmark article now points to the new one; no orphan (index row, design article and old article link it).
+
+## [2026-12-30] ingest | Capability review probes
+- [Review of the capability layer](../raw/scala/2026-12-30-capability-review-probes.md) (raw): 15 hostile programs before and after, what `Rec.of` accepts as a state field, how a macro sees capability types, compiler messages, upstream search (#27877, #27947 found).
+
+## [2026-12-30] learn | Review of PR 8: capture checking to its limits
+- Closed in the types: the view escaped a body, chained footprint writes (S7-1), `c.reactor.p` and `b(i).p` (S5-3), undeclared `Mutation.effects`, public `Effects`/`Rec.unsafe`, capability state fields. New run-time guard: a view read after its body (S9-3, `LazyList`). Also fixed: a footprint of a field with a capital name (`withN`/`N`).
+- Updated: [design article](project/functional-capability-layer.md) section "Review", [footprints](scheduling/level-parallel-footprints.md), [register](scala/capture-checking-compiler-issues.md) (S5-3, S6-1, S6-2, S7-1, S9-1; new S9-2–S9-7), [project setup](scala/project-setup.md) (nightly 20261230), [migration](project/functional-dsl-migration.md), [LF tools](project/lf-tools.md). Features 011, 012, 023, 034, 035.
+
+## [2026-12-30] lint | Capability review
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the E2 hole list in the design article is marked out of date and points to "Review"; `.state[F]` in the footprint article takes a type constructor; the register rows of closed holes say so.
+
+## [2026-12-30] learn | JMH after the capability review
+- [Capability Layer Benchmarks](scheduling/capability-layer-benchmarks.md), raw [before and after](../raw/scala/2026-12-30-capability-review-jmh.md): `fan`, `quad`, `quadW4` within error; `chain` too noisy to decide.
+
+## [2026-12-30] lint | JMH after the capability review
+- `python3 scripts/wiki-lint.py` 0 errors.
+
+## [2026-12-30] ingest | Recheck of workarounds, unused Scala 3 features
+- [Recheck on nightly 20261230](../raw/scala/2026-12-30-nightly-recheck-and-missed-features.md) (raw): old against new nightly per register row, what safe mode accepts, flags, tool modules.
+
+## [2026-12-30] learn | Only S9-1 is fixed; gaps S9-2 to S9-4 closed by macros
+- New `SafeGaps.scala`: mutable or lazy port, action and state types, and clock or random calls in a body, do not compile. Restored `strictEquality` (lost in a merge), new `-Yexplicit-nulls`. `lfsyntax` in safe mode, `lfparser-zio` capture-checked.
+- Updated: [register](scala/capture-checking-compiler-issues.md), [design article](project/functional-capability-layer.md), [safe mode](scala/safe-mode-and-capture-checking.md), [Safe Scala](project/safe-scala-for-reactors.md), [project setup](scala/project-setup.md), [LF tools](project/lf-tools.md). Feature 034.
+
+## [2026-12-30] lint | Recheck and unused features
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the "no check exists" statement in the design article is replaced; the register rows S9-2 to S9-4 agree with feature 034.
+
+## [2026-12-30] ingest | User code in safe mode
+- [Can users write their whole program in safe mode?](../raw/scala/2026-12-30-user-code-in-safe-mode.md) (raw): probes before and after, how `assumeSafe` works for libraries.
+
+## [2026-12-30] learn | Whole programs in safe mode
+- Safe code could write reactors but not configure, assemble or run them; fixed for both runtimes. Updated: [design article](project/functional-capability-layer.md), [safe mode](scala/safe-mode-and-capture-checking.md) (procedure for libraries). Feature 034 `SafeCodeRunsPrograms`.
+
+## [2026-12-30] lint | User code in safe mode
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the E3 statement on entry points is replaced in the design article and in feature 034.
+
+## [2026-12-30] learn | Load-proof LevelPool test
+- CI failed in `LevelPoolSuite` on `eecd330`. The old and new `LevelPool` gave the same counts under load, so the test was at fault; it now waits for a helper instead of counting. Updated: [Runtime Implementation](project/runtime-implementation.md).
+
+## [2026-12-30] lint | Load-proof LevelPool test
+- `python3 scripts/wiki-lint.py` 0 errors.

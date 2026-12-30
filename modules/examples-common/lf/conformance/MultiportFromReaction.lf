@@ -9,12 +9,12 @@ reactor Destination(width: Int = 1) {
 
   reaction(in) {= (s, v) =>
     val sum = v.values(in).flatten.sum
-    if sum != s.s then throw AssertionError(s"Expected ${s.s}, got $sum.")
+    if sum != s.s then throw IllegalStateException(s"Expected ${s.s}, got $sum.")
     (s.withS(s.s + 16), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.s <= 6 then throw AssertionError("Destination received no input!")
+    if s.s <= 6 then throw IllegalStateException("Destination received no input!")
     (s, Effects.none)
   =}
 }
@@ -26,9 +26,9 @@ main reactor MultiportFromReaction(width: Int = 4) {
 
   reaction(t) -> b.in {= (s, v) =>
     // A pure body cannot read its own writes: the read-back checks of upstream do not apply.
-    for i <- 0 until b.reactor.in.width do
-      if v.present(b.reactor.in(i)) then throw AssertionError(s"b.in[$i] is present before set.")
-    val n = b.reactor.in.width
-    (s.withS(s.s + n), Effects.all((0 until n).map(i => b.reactor.in(i) := s.s + i)))
+    for i <- 0 until b.in.width do
+      if v.present(b.in(i)) then throw IllegalStateException(s"b.in[$i] is present before set.")
+    val n = b.in.width
+    (s.withS(s.s + n), Effects.all((0 until n).map(i => b.in(i) := s.s + i)))
   =}
 }

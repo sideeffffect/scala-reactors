@@ -32,6 +32,10 @@
 -- * `@absent_after` on a physical link is an error. A physical link does not hold back the
 --   receiver (the value takes the receiver's physical time), so upstream ignores the attribute
 --   there.
+-- * Capability-typed output (own work, design step 5): LF methods and preambles go to the
+--   companion object (a method is a function of its arguments); a mutation names the static child
+--   ports it rewires in `.connects(...)`; example bodies throw `IllegalStateException`, because
+--   safe mode rejects `java.lang.AssertionError`.
 -- Upstream sources for links: raw/lingua-franca/2026-12-06-lfvalidator-java-checks-part-2.md
 -- (SupportedSerializers) and FedASTUtils.findMaxSTAA (STP/STAA value as the `absent_after` of a
 -- link), reactor-c/CReactionGenerator (STP/STAA handler = tardy handler).
@@ -85,6 +89,33 @@ entity GeneratedSource {
     package: String
     -- `keepalive` in the `RunConfig` of the main object.
     keepalive: Boolean
+    -- The reactor classes import `language.experimental.captureChecking`.
+    capture_checked: Boolean
+    -- The reactor classes import `language.experimental.safe`.
+    safe_mode: Boolean
+    -- The main object (`<Main>Main`, in its own file) is in safe mode. It is not: it calls the
+    -- runtime (`LfMain`), which is not safe code.
+    main_safe_mode: Boolean
+}
+
+-- The body of a generated reaction or mutation, `{= (s, v) => ... =}`, and the state variables of
+-- its class.
+entity ReactionBody {
+    file: LfFile
+    -- The head names the state (`(s, v) =>`, not `(_, v) =>`), and every use of it is a read
+    -- `s.x` or an update `s.withX(...)` of a state variable x, at least one, or the unchanged
+    -- state in the result (`(s, effects)`).
+    only_field_access: Boolean
+    -- The builder gets `.state[[S] =>> reactors.Rec { val x: T; def withX(v: T): S ... }]` with
+    -- the state variables that the body reads and updates. False: no `.state`, the body sees all of S.
+    generates_footprint: Boolean
+}
+
+-- A port, action or other element that a reaction body writes, sends to or schedules.
+entity BodyEffect {
+    file: LfFile
+    -- The reaction declares the element as an effect (`-> x`).
+    declared: Boolean
 }
 
 -- A `federated reactor X at host { ... }`.
@@ -195,8 +226,9 @@ rule NonScalaTargetIsRejected {
     ensures: Diagnostic.created(file: request.file, severity: error, subject: "only `target Scala`")
 }
 
--- A Scala file: the package, one class per LF reactor class and a `<Main>Main` object that runs
--- the main or federated reactor.
+-- Scala files: the package, one class per LF reactor class and a `<Main>Main` object that runs
+-- the main or federated reactor. The main object is in its own file (`lfs`: `<Name>.main.scala`,
+-- 026-lfs-cli).
 rule ScalaSourceIsEmitted {
     when: request: GenerationRequest.created
     requires: request.file.target = "Scala"
@@ -278,6 +310,41 @@ rule FederateKeepsUnhandledFaultPolicy {
 rule EmptyBodyIsIdentity {
     when: body: EmptyBody.created
     ensures: body.generates_identity = true
+}
+
+-- The reactor classes are capture-checked and in safe mode (wiki/project/functional-capability-layer.md,
+-- design step 5): an element is a capability, and a body can only touch the elements that its
+-- reaction declares. The main object is outside safe mode (it calls the runtime).
+rule GeneratedCodeIsCaptureChecked {
+    when: source: GeneratedSource.created
+    ensures: source.capture_checked = true
+    ensures: source.safe_mode = true
+    ensures: source.main_safe_mode = false
+}
+
+-- Footprint inference: a body that only reads and updates state variables gets `.state[F]` with
+-- exactly those variables. The analysis is syntactic and may over-approximate (a match in a string
+-- or comment counts), never under-approximate: the compiler checks the body against F. The
+-- deadline and tardy handlers see all of S, as in the builder (Builder.scala `deadline`).
+rule FootprintIsInferred {
+    when: body: ReactionBody.created
+    requires: body.only_field_access
+    ensures: body.generates_footprint = true
+}
+
+-- A body that passes the state on, or uses no state variable, gets no `.state`.
+rule NoFootprintWhenUnknown {
+    when: body: ReactionBody.created
+    requires: not body.only_field_access
+    ensures: body.generates_footprint = false
+}
+
+-- A body that writes an element its reaction does not declare does not compile: the element is not
+-- in the capture set of the body. The generator does not check it; the Scala compiler does.
+rule UndeclaredEffectDoesNotCompile {
+    when: effect: BodyEffect.created
+    requires: not effect.declared
+    ensures: CompileErrorReported(effect.file)
 }
 
 -- A `tardy` handler is generated after the body.

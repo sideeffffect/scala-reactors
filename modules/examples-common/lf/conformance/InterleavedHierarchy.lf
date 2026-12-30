@@ -19,14 +19,14 @@ reactor B(bank_index: Int = 0) {
     val step = s.received
     for i <- 0 until 3 do
       if v.get(in(i)) != 2 * step + bank_index then
-        throw AssertionError(
+        throw IllegalStateException(
           s"b[$bank_index].in[$i]: expected ${2 * step + bank_index}, got ${v.get(in(i))}."
         )
     (s.withReceived(step + 1), Effects.none)
   =}
 
   reaction(shutdown) {= (s, _) =>
-    if s.received != 3 then throw AssertionError(s"Expected 3 inputs, got ${s.received}.")
+    if s.received != 3 then throw IllegalStateException(s"Expected 3 inputs, got ${s.received}.")
     (s, Effects.none)
   =}
 }

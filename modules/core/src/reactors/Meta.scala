@@ -1,10 +1,14 @@
 package reactors
 
+import language.experimental.captureChecking
+import language.experimental.separationChecking
+
 import scala.quoted.*
 
 /** Name of the enclosing `val`, captured at compile time. */
 final case class ValName(value: String)
 
+@caps.assumeSafe
 object ValName:
   inline given ValName = ${ valNameImpl }
 
@@ -20,23 +24,37 @@ object ValName:
     val name = loop(Symbol.spliceOwner)
     '{ ValName(${ Expr(name) }) }
 
-/** Short source form of a Scala type, for LF export. */
+/** Short source form of a Scala type, for LF export. A given of a mutable or lazy type does not
+  * compile ([[SafeGaps]]).
+  */
 final case class TypeName[T](value: String)
 
+@caps.assumeSafe
 object TypeName:
   inline given [T]: TypeName[T] = ${ typeNameImpl[T] }
 
   private def typeNameImpl[T: Type](using Quotes): Expr[TypeName[T]] =
     import quotes.reflect.*
-    val shown = TypeRepr.of[T].dealias.show(using Printer.TypeReprShortCode)
+    val t = TypeRepr.of[T]
+    SafeGaps.changing(t).foreach { part =>
+      report.errorAndAbort(
+        s"a port or an action cannot carry $part: a mutable or lazy value can change after it is " +
+          "sent. Use an immutable, strict type"
+      )
+    }
+    val shown = t.dealias.show(using Printer.TypeReprShortCode)
     '{ TypeName[T](${ Expr(shown) }) }
 
-/** Source text of a code argument, captured at compile time. */
+/** Source text of a code argument, captured at compile time. A direct call of a clock or of an
+  * unseeded random source in it does not compile ([[SafeGaps]]).
+  */
+@caps.assumeSafe
 object SourceText:
   inline def of[A](inline a: A): String = ${ sourceImpl('a) }
 
   private def sourceImpl[A](a: Expr[A])(using Quotes): Expr[String] =
     import quotes.reflect.*
+    SafeGaps.rejectImpureCalls(a.asTerm)
     // Without braces the first line keeps its column: nested lines keep their relative indent.
     def src(t: Term): Option[String] =
       t.pos.sourceCode.filter(_.trim.nonEmpty).map { c =>
@@ -54,6 +72,7 @@ object SourceText:
     Expr(if text.trim.startsWith("{") then Code.strip(text) else Code.dedent(text))
 
 /** Helpers for captured code. */
+@caps.assumeSafe
 object Code:
 
   /** Removes outer braces and a common indentation. */

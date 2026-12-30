@@ -20,7 +20,7 @@ nothing. Owner decision: 0.1.0 ships without `runtime-zio`; it comes back after 
   (POM, artifact name `reactors-<module>`). `build.mill`: top-level `publishVersion`, because a
   `Task` must be defined in `build.mill` or `package.mill`, not in another `.mill` file
   (Mill error: "Modules and Tasks can only be defined within a mill Module").
-- Published (9): `core`, `lfsyntax`, `lf`, `lfs-common`, `runtime-typelevel`,
+- Published (10, checked 2026-12-30): `core`, `library`, `lfsyntax`, `lf`, `lfs-common`, `runtime-typelevel`,
   `lfparser-typelevel`, `lfparser-zio`, `lfs-typelevel`, `lfs-zio`. `runtime-zio` is not
   published while it depends on the zio-blocks snapshot; add `ReactorsPublish` back after a release. Check with
   `./mill resolve __.publishArtifacts`. Not published: `examples-*`, `literature-zio`,

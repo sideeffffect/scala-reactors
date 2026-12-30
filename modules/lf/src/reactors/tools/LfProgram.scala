@@ -5,7 +5,7 @@ import reactors.lf as ast
 import java.nio.file.{Files, Path}
 
 /** `Info` is printed and never fails; `Warning` has a [[reactors.Warning]] kind. */
-enum Severity:
+enum Severity derives CanEqual:
   case Error, Warning, Info
 
 final case class Diagnostic(
@@ -26,7 +26,7 @@ object Diagnostic:
     Diagnostic(Severity.Warning, message, file, pos, Some(kind))
 
 /** A reactor class with the file that declares it. */
-final case class ClassRef(cls: ast.Reactor, file: String):
+final case class ClassRef(cls: ast.Reactor, file: String) derives CanEqual:
   def name: String = cls.name.getOrElse(Path.of(file).getFileName.toString.stripSuffix(".lf"))
 
 /** A parsed LF file and the files it imports, transitively. */

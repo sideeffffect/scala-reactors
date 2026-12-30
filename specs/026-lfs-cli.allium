@@ -25,6 +25,8 @@ external entity LfFile {
     -- The program elaborates and assembles (no causality loop, widths match).
     assembles: Boolean
     target_scala: Boolean
+    -- It declares a main or a federated reactor.
+    has_main: Boolean
 }
 
 ------------------------------------------------------------
@@ -49,6 +51,10 @@ entity GeneratedSource {
     package_name: String
     -- Relative path under the output directory; null when printed to standard output.
     path: String?
+    -- The main object of a file with a main or federated reactor, in its own file next to `path`
+    -- (`<Name>.main.scala`): the classes are in safe mode, an entry point is not (023). Null
+    -- without a main reactor or when printed (then it follows the classes).
+    main_path: String?
 }
 
 ------------------------------------------------------------
@@ -199,7 +205,8 @@ rule AssemblyFails {
 
 -- `gen-scala f [--package p] [--out dir]`: one Scala source for the file and one per imported
 -- file, in package `p` (default `generated`). With `--out` the sources are written as
--- `dir/<Name>.scala` and their paths printed; without, the sources are printed. The generated
+-- `dir/<Name>.scala` (and `dir/<Name>.main.scala` for the main object) and their paths printed;
+-- without, the sources are printed. The generated
 -- `main` runs the program on the runtime of the tool's family. The generator does not run the
 -- validator: use `check` first.
 rule ScalaGenerated {
@@ -213,7 +220,8 @@ rule ScalaGenerated {
                 invocation: invocation,
                 from: source,
                 package_name: package_name,
-                path: if out_dir = null: null else: scala_name(source)
+                path: if out_dir = null: null else: scala_name(source),
+                main_path: if out_dir = null or not source.has_main: null else: main_scala_name(source)
             )
 }
 
@@ -240,7 +248,8 @@ rule TreeGenerated {
                 invocation: invocation,
                 from: f,
                 package_name: tree_package(package_name, f),
-                path: tree_path(f)
+                path: tree_path(f),
+                main_path: if f.has_main: tree_main_path(f) else: null
             )
 }
 

@@ -166,8 +166,11 @@ one tag take the next two microsteps. The receiving port knows the intended tag.
 `.tardy { }` handler runs the handler instead of its body.
 
 ```scala
-Reaction(on = Vector(in), effects = Vector(seen, late))((s, v) => (s, seen := v.get(in)))
+Reaction[S]
+  .on(in)
+  .effects(seen, late)
   .tardy((s, v) => (s, late := v.intendedTag(in).get.relativeTo(v.startTime).time))
+  .apply((s, v) => (s, seen := v.get(in)))
 ```
 
 ```mermaid

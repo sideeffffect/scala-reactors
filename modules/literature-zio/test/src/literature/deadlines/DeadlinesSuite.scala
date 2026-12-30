@@ -13,12 +13,12 @@ class DeadlinesSuite extends munit.FunSuite:
   // program warms up on its own path: the first PeriodicDeadline run (3 workers, LevelPool) began
   // tag (0, 0) 74 ms late on an idle machine and 247 ms late under load, after DeadlineTest ran.
   override def beforeAll(): Unit =
-    val _ = Run.realTime(DeadlineTest(), 1.sec, bodyTime = DeadlineTest.work())
+    val _ = Run.realTime(DeadlineTest(), 1.sec, bodyTime = DeadlineTestCosts.work())
     val _ = Run.realTime(
       PeriodicDeadline(period.ms, startup.ms, 100.ms),
       1600.ms,
       workers = 3,
-      bodyTime = PeriodicDeadline.startup(startup.ms)
+      bodyTime = PeriodicDeadlineCosts.startup(startup.ms)
     )
 
   // PeriodicDeadline: period 200 ms, startup 600 ms, deadline 100 ms, timeout 1.6 s.
@@ -27,7 +27,7 @@ class DeadlinesSuite extends munit.FunSuite:
 
   // Handbook times ×10: deadline 100 ms, work 200 ms.
   private def handbook() = DeadlineTest(deadline = 100.ms)
-  private val work = DeadlineTest.work(200.ms)
+  private val work = DeadlineTestCosts.work(200.ms)
 
   test("handbook: the first input meets the deadline, the second is late by the work") {
     // First input: met if tag (0, 0) starts less than 100 ms late. Second input: its value is
@@ -49,7 +49,7 @@ class DeadlinesSuite extends munit.FunSuite:
         PeriodicDeadline(period.ms, startup.ms, 100.ms),
         1600.ms,
         workers = 3,
-        bodyTime = PeriodicDeadline.startup(startup.ms)
+        bodyTime = PeriodicDeadlineCosts.startup(startup.ms)
       )
     def met(a: String) = r.valuesOf(s"main.$a.log").map((t, ok) => t.time / 1000000 -> ok)
     // Tags 0, 200, 400 are handled at about 600 ms: lag 600, 400, 200 ms > 100 ms (slack 100 ms).

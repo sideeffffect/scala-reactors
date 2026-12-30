@@ -45,10 +45,9 @@ Feature: Reactions
     And the reaction read "startup, absent, 5"
 
   @obligation:rule-failure.ReactionReadsPort.1
-  Scenario: rule ReactionReadsPort — reading an undeclared port fails the run
+  Scenario: rule ReactionReadsPort — a body that reads an undeclared port does not compile
     Given a reaction that reads a port it does not declare
-    When the program runs in fast mode with timeout 10 ms
-    Then the reaction error of the run contains "which it does not declare"
+    Then the program does not compile, with an error that contains "->{BadRead.this.out, BadRead.this.in}"
 
   @obligation:rule-success.ReactionWritesPort
   Scenario: rule ReactionWritesPort — writing an effect makes the port present with the value
@@ -57,10 +56,9 @@ Feature: Reactions
     Then the run writes 7 to port "main.out" at the tags (0 ms, 0)
 
   @obligation:rule-failure.ReactionWritesPort.1
-  Scenario: rule ReactionWritesPort — writing a port that is not an effect fails the run
+  Scenario: rule ReactionWritesPort — a body that writes a port that is not an effect does not compile
     Given a reaction that writes a port that is not among its effects
-    When the program runs in fast mode with timeout 10 ms
-    Then the reaction error of the run contains "not among its effects"
+    Then the program does not compile, with an error that contains "Effects^{BadWrite.this.out}"
 
   @obligation:rule-success.StateStartsWithInitialValue @obligation:rule-success.ReactionWritesState
   Scenario: rule StateStartsWithInitialValue — state starts at its initial value and keeps it between tags

@@ -83,6 +83,9 @@ final class Main extends Reactor("main"):
 
 ## Option B: Compile-Time Checks (macros and capture checking)
 
+> Update 2026-12-07: a layered plan (stable lints, a safe-mode facade, a cc-compiled DSL,
+> separation checking) is in [Safe Scala for scala-reactors](safe-scala-for-reactors.md).
+
 Same API as A, plus static guarantees.
 
 ```scala
@@ -234,6 +237,7 @@ Answers given in the implementation interview. The result is in
 - [LF schedulers](../scheduling/lf-schedulers.md)
 - [Scala 3 features for a reactor DSL](../scala/scala3-features-for-reactor-dsl.md)
 - [JVM reactor landscape](../scala/jvm-reactor-landscape.md)
+- [Safe Scala for scala-reactors](safe-scala-for-reactors.md)
 - [Reactors.IO (Prokopec)](../concurrency/reactors-io-prokopec.md)
 - [Research plan](research-plan.md)
 - [Determinate vs Deterministic](../determinism/determinate-vs-deterministic.md)

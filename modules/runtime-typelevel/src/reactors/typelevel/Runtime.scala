@@ -28,7 +28,7 @@ trait Running:
 /** The reactor runtime on cats-effect: one fiber per enclave drives the shared [[Engine]]. Physical
   * time is `IO.realTime`, so `TestControl` runs programs in virtual time.
   */
-object Runtime:
+private[typelevel] trait RuntimeOps:
 
   /** Assembles and runs `main` until it stops. */
   def run(main: Reactor, cfg: RunConfig = RunConfig()): IO[RunResult] =
@@ -324,7 +324,7 @@ object Runtime:
     }
 
 /** Entry point used by generated `main` objects of the Typelevel runtime. */
-object LfMain:
+private[typelevel] trait LfMainOps:
   def run(main: Reactor, base: RunConfig, args: Array[String]): Unit =
     run(main, base, args, BodyTime.Real)
 

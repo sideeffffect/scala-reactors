@@ -1,5 +1,8 @@
 package reactors
 
+import language.experimental.captureChecking
+import language.experimental.separationChecking
+
 /** Problems found while elaborating or assembling a reactor program. */
 final case class AssemblyError(errors: Vector[String])
     extends RuntimeException(errors.mkString("assembly failed:\n  ", "\n  ", ""))
@@ -11,7 +14,7 @@ final case class ChannelEdge(
     dst: Int,
     delay: Option[Duration],
     physical: Boolean,
-    chain: List[Mode[?]],
+    chain: List[Mode[?]^{}],
     connection: Connection,
     owner: Path
 ):
@@ -33,7 +36,7 @@ final case class ReactionInfo(
     index: Int,
     fqn: String,
     level: Int,
-    chain: List[Mode[?]],
+    chain: List[Mode[?]^{}],
     triggerPorts: Vector[Int],
     readPorts: Set[Int],
     writePorts: Set[Int],
@@ -41,7 +44,7 @@ final case class ReactionInfo(
     triggerActions: Vector[Int],
     effectActions: Set[Int],
     triggerBuiltins: Vector[BuiltinKind],
-    effectModes: Set[Mode[?]],
+    effectModes: Set[Mode[?]^{}],
     inferredDeadline: Option[Duration],
     triggerWatchdogs: Vector[Int] = Vector.empty,
     effectWatchdogs: Set[Int] = Set.empty
@@ -54,64 +57,67 @@ final case class ReactionInfo(
 final class Assembly private (
     val root: Instance,
     val instances: Vector[Instance],
-    val ports: Vector[Port[?]],
-    val timers: Vector[Timer],
-    val actions: Vector[Action[?]],
-    val watchdogs: Vector[Watchdog],
-    val supervisors: Vector[Supervisor],
-    val modes: Vector[Mode[?]],
+    val ports: Vector[Port[?]^{}],
+    val timers: Vector[Timer^{}],
+    val actions: Vector[Action[?]^{}],
+    val watchdogs: Vector[Watchdog^{}],
+    val supervisors: Vector[Supervisor^{}],
+    val modes: Vector[Mode[?]^{}],
     val edges: Vector[ChannelEdge],
     val reactions: Vector[ReactionInfo],
     /** Every warning, also allowed ones (see [[AssemblyWarning.allowed]]). */
     val warnings: Vector[AssemblyWarning],
     val unusedAllows: Vector[UnusedAllow],
     owners: Map[AnyRef, Int],
-    portIds: Map[Port[?], Int],
-    timerIds: Map[Timer, Int],
-    actionIds: Map[Action[?], Int],
-    watchdogIds: Map[Watchdog, Int],
+    portIds: Map[Port[?]^{}, Int],
+    timerIds: Map[Timer^{}, Int],
+    actionIds: Map[Action[?]^{}, Int],
+    watchdogIds: Map[Watchdog^{}, Int],
     private[reactors] val reactorIds: Map[Path, Int],
-    definitionIds: Map[Reactor, Int],
+    definitionIds: Map[Reactor^{}, Int],
     enclaveIds: Vector[Int],
     private[reactors] val dag: Dag[AnyRef],
     private[reactors] val contrib: Map[Path, Assembly.Contribution],
-    private[reactors] val log: StructureLog,
+    // The structure log of the program, shared by its schedulers (they change it under its lock):
+    // not part of the frozen program's value, so it does not show in the type `Assembly`.
+    @caps.unsafe.untrackedCaptures private[reactors] val log: StructureLog^,
     /** Version of [[log]] that this assembly reflects. */
     private[reactors] val structureVersion: Long
 ):
   /** The top-level definition. */
-  def main: Reactor = root.definition
+  def main: Reactor^{} = root.definition
 
   /** Paths of the instances, by reactor id. */
   val reactors: Vector[Path] = instances.map(_.path)
 
-  def portId(p: Port[?]): Int = portIds(p)
-  def timerId(t: Timer): Int = timerIds(t)
-  def actionId(a: Action[?]): Int = actionIds(a)
-  def watchdogId(w: Watchdog): Int = watchdogIds(w)
+  // Lookups take any view of an element: they use its identity only.
+  def portId(p: Port[?]^): Int = portIds(Untracked(p))
+  def timerId(t: Timer^): Int = timerIds(Untracked(t))
+  def actionId(a: Action[?]^): Int = actionIds(Untracked(a))
+  def watchdogId(w: Watchdog^): Int = watchdogIds(Untracked(w))
   def reactorId(r: Path): Int = reactorIds(r)
-  def hasPort(p: Port[?]): Boolean = portIds.contains(p)
-  private[reactors] def findPort(p: Port[?]): Option[Int] = portIds.get(p)
-  private[reactors] def findTimer(t: Timer): Option[Int] = timerIds.get(t)
-  private[reactors] def findAction(a: Action[?]): Option[Int] = actionIds.get(a)
+  def hasPort(p: Port[?]^): Boolean = portIds.contains(Untracked(p))
+  private[reactors] def findPort(p: Port[?]^): Option[Int] = portIds.get(Untracked(p))
+  private[reactors] def findTimer(t: Timer^): Option[Int] = timerIds.get(Untracked(t))
+  private[reactors] def findAction(a: Action[?]^): Option[Int] = actionIds.get(Untracked(a))
   private[reactors] def hasReactor(r: Path): Boolean = reactorIds.contains(r)
-  private[reactors] def findWatchdog(w: Watchdog): Option[Int] = watchdogIds.get(w)
+  private[reactors] def findWatchdog(w: Watchdog^): Option[Int] = watchdogIds.get(Untracked(w))
 
   /** The instance at `p`. */
   def instance(p: Path): Instance = instances(reactorIds(p))
 
   /** Id of the instance of a definition. */
-  private[reactors] def findDefinition(r: Reactor): Option[Int] = definitionIds.get(r)
+  private[reactors] def findDefinition(r: Reactor^): Option[Int] = definitionIds.get(Untracked(r))
 
   /** Path of the instance that lists element `e` (a port channel, timer, action, watchdog, mode,
     * supervisor, reaction or builtin).
     */
-  def ownerOf(e: AnyRef): Path = reactors(owners(e))
-  def findOwner(e: AnyRef): Option[Path] = owners.get(e).map(reactors)
-  private[reactors] def ownerId(e: AnyRef): Int = owners(e)
+  def ownerOf(e: AnyRef^): Path = reactors(owners(Untracked(e)))
+  def findOwner(e: AnyRef^): Option[Path] = owners.get(Untracked(e)).map(reactors)
+  private[reactors] def ownerId(e: AnyRef^): Int = owners(Untracked(e))
 
   /** Fully qualified name of an element: owner path and element name. */
-  def fqn(e: Element): String = s"${ownerOf(e).fqn}.${e.name}"
+  def fqn(e: Element^): String = s"${ownerOf(e).fqn}.${e.name}"
 
   val portOwner: Vector[Path] = ports.map(ownerOf)
   def portFqn(p: Int): String = s"${portOwner(p).fqn}.${ports(p).name}"
@@ -119,12 +125,12 @@ final class Assembly private (
   /** Enclave of each port. */
   val portEnclave: Vector[Int] = ports.map(p => enclaveIds(owners(p)))
 
-  private lazy val edgeIds: Map[(Port[?], Port[?]), ChannelEdge] =
+  private lazy val edgeIds: Map[(Port[?]^{}, Port[?]^{}), ChannelEdge] =
     edges.map(e => (ports(e.src), ports(e.dst)) -> e).toMap
 
   /** The edge from channel `src` to channel `dst`, if any. */
-  private[reactors] def edgeBetween(src: Port[?], dst: Port[?]): Option[ChannelEdge] =
-    edgeIds.get((src, dst))
+  private[reactors] def edgeBetween(src: Port[?]^, dst: Port[?]^): Option[ChannelEdge] =
+    edgeIds.get((Untracked(src), Untracked(dst)))
 
   /** Enclave of a reactor: 0 is the main enclave, then enclave roots in instance order. */
   def enclaveOf(r: Path): Int = enclaveIds(reactorIds(r))
@@ -159,7 +165,7 @@ final class Assembly private (
   // Federation
 
   /** The federation, if `main` is one. */
-  lazy val federation: Option[Federation] = main match
+  lazy val federation: Option[Federation^{}] = main match
     case f: Federation => Some(f)
     case _             => None
 
@@ -230,17 +236,17 @@ final class Assembly private (
     }.toMap
 
   /** Modes that enclose a reactor instance, innermost first. */
-  def chainOf(r: Path): List[Mode[?]] = chains(reactorIds(r))
+  def chainOf(r: Path): List[Mode[?]^{}] = chains(reactorIds(r))
 
   // `instances` is in pre-order: a parent comes before its children.
-  private val chains: Vector[List[Mode[?]]] =
-    instances.foldLeft(Vector.empty[List[Mode[?]]]) { (b, inst) =>
+  private val chains: Vector[List[Mode[?]^{}]] =
+    instances.foldLeft(Vector.empty[List[Mode[?]^{}]]) { (b, inst) =>
       b :+ (inst.placement.parentMode.toList ++
-        inst.path.parent.flatMap(reactorIds.get).fold(List.empty[Mode[?]])(b(_)))
+        inst.path.parent.flatMap(reactorIds.get).fold(List.empty[Mode[?]^{}])(b(_)))
     }
 
   /** Modes that enclose an element: its own mode, then those of its reactor. */
-  def elementChain(mode: Option[Mode[?]], owner: Path): List[Mode[?]] =
+  def elementChain(mode: Option[Mode[?]^{}], owner: Path): List[Mode[?]^{}] =
     mode.toList ++ chainOf(owner)
 
   /** For each id below `n`, the values paired with it, in order. */
@@ -310,12 +316,12 @@ final class Assembly private (
   val timerOwner: Vector[Path] = timers.map(ownerOf)
   val actionOwner: Vector[Path] = actions.map(ownerOf)
   val watchdogOwner: Vector[Path] = watchdogs.map(ownerOf)
-  val portChains: Vector[List[Mode[?]]] = portOwner.map(chainOf)
-  val timerChains: Vector[List[Mode[?]]] =
+  val portChains: Vector[List[Mode[?]^{}]] = portOwner.map(chainOf)
+  val timerChains: Vector[List[Mode[?]^{}]] =
     timers.zip(timerOwner).map((t, o) => elementChain(t.mode, o))
-  val actionChains: Vector[List[Mode[?]]] =
+  val actionChains: Vector[List[Mode[?]^{}]] =
     actions.zip(actionOwner).map((a, o) => elementChain(a.mode, o))
-  val watchdogChains: Vector[List[Mode[?]]] =
+  val watchdogChains: Vector[List[Mode[?]^{}]] =
     watchdogs.zip(watchdogOwner).map((w, o) => elementChain(w.mode, o))
 
   /** The same program with structure version `v`. */
@@ -347,13 +353,21 @@ final class Assembly private (
       v
     )
 
+@caps.assumeSafe
 object Assembly:
 
-  /** Nodes (reactions weigh 1, ports 0) and edges that one reactor adds to the precedence DAG. */
-  final case class Contribution(nodes: Map[AnyRef, Int], edges: Set[(AnyRef, AnyRef)])
+  /** Nodes (reactions weigh 1, ports 0) and edges that one reactor adds to the precedence DAG.
+    * `relaxed`: priority edges left out because the two reactions may reorder ([[Access]]); they
+    * still count for causality loops.
+    */
+  final case class Contribution(
+      nodes: Map[AnyRef, Int],
+      edges: Set[(AnyRef, AnyRef)],
+      relaxed: Set[(AnyRef, AnyRef)] = Set.empty
+  )
 
   /** Channel pairs of a connection, as assembly pairs them (no checks). */
-  private[reactors] def pairs(c: Connection): Vector[(Port[?], Port[?])] =
+  private[reactors] def pairs(c: Connection): Vector[(Port[?]^{}, Port[?]^{})] =
     val l = c.left.flatMap(_.channels)
     val r = c.right.flatMap(_.channels)
     if c.iterated then
@@ -366,6 +380,32 @@ object Assembly:
       find(q)
         .flatMap(_.members.reactions.filter(_.isMutation).lastOption)
         .orElse(nearestMutation(q, find))
+    }
+
+  /** The engine runs a level in parallel: no two reactions of one reactor on one level may
+    * interfere ([[Access]]), except reactions of different modes (never active together). Other
+    * reactors cannot share state, and ports between them are DAG edges. A violation is a bug of
+    * the level assignment.
+    */
+  private def proveLevelsSeparate(infos: Vector[ReactionInfo]): Unit =
+    def exclusive(a: ReactionInfo, b: ReactionInfo): Boolean =
+      (a.reaction.mode, b.reaction.mode) match
+        case (Some(x), Some(y)) => x ne y
+        case _                  => false
+    infos.groupBy(ri => (ri.level, ri.owner)).valuesIterator.filter(_.size > 1).foreach { rs =>
+      for
+        i <- rs.indices
+        j <- (i + 1) until rs.size
+        if !exclusive(rs(i), rs(j))
+      do
+        val o = Access.of(rs(i).reaction).overlap(Access.of(rs(j).reaction))
+        if o.nonEmpty then
+          throw AssemblyError(
+            Vector(
+              s"internal: ${rs(i).fqn} and ${rs(j).fqn} share level ${rs(i).level} but both use " +
+                o.mkString(", ")
+            )
+          )
     }
 
   /** The part of the precedence DAG that instance `i` declares: its ports and reactions, edges from
@@ -397,16 +437,24 @@ object Assembly:
     def differentModes(a: Reaction[?], b: Reaction[?]): Boolean = (a.mode, b.mode) match
       case (Some(x), Some(y)) => x ne y
       case _                  => false
-    val priority = for
+    // Reactions of one reactor run in priority order, unless their accesses are separate (then
+    // the order is not observable and they may share a level; a deviation from LF).
+    val (priority, relaxed) = (for
       a <- g.indices
       b <- (a + 1) until g.size
       if !differentModes(g(a), g(b))
-    yield (g(a): AnyRef) -> (g(b): AnyRef)
+    yield (g(a), g(b))).partition((x, y) => !Access.mayReorder(x, y))
+    def refs(ps: IndexedSeq[(Reaction[?], Reaction[?])]) =
+      ps.map((x, y) => (x: AnyRef) -> (y: AnyRef))
     val fromAncestor =
       nearestMutation(i.path, find).toVector.flatMap(m =>
         reactions.map(x => (m: AnyRef) -> (x: AnyRef))
       )
-    Contribution(nodes, (fromReactions ++ fromConnections ++ priority ++ fromAncestor).toSet)
+    Contribution(
+      nodes,
+      (fromReactions ++ fromConnections ++ refs(priority) ++ fromAncestor).toSet,
+      refs(relaxed).toSet
+    )
 
   /** Reaction-to-reaction edges: from each reaction, the reactions reachable through ports only.
     * `keep` restricts the nodes walked.
@@ -490,12 +538,12 @@ object Assembly:
   /** Elaborates and builds the program rooted at `main`. Throws [[AssemblyError]]. A warning fails
     * it unless its connection allows the kind; an allow that suppresses nothing fails it too.
     */
-  def of(main: Reactor): Assembly = checked(lenient(main))
+  def of(main: Reactor^): Assembly = checked(lenient(main))
 
   /** As [[of]], but warnings and unused allows do not fail: they are in the result, for tools and
     * for tests of a warning itself.
     */
-  def lenient(main: Reactor): Assembly =
+  def lenient(main: Reactor^): Assembly =
     Elaborate(main) match
       case Left(e)     => throw e
       case Right(root) => ofInstance(root)
@@ -526,13 +574,13 @@ object Assembly:
   private def build(
       root: Instance,
       prev: Option[(Assembly, Set[Path])],
-      log: StructureLog,
+      log: StructureLog^,
       version: Long
   ): Assembly =
     // Each check returns its errors; they are joined in check order before the graph is built.
     val insts = root.all
     val reactorIds = insts.map(_.path).zipWithIndex.toMap
-    val definitionIds = insts.map(_.definition).zipWithIndex.toMap
+    val definitionIds: Map[Reactor^{}, Int] = insts.map(_.definition).zipWithIndex.toMap
     def find(p: Path): Option[Instance] = reactorIds.get(p).map(insts)
     def pathOf(i: Int): Path = insts(i).path
     def isEnclave(i: Int): Boolean = insts(i).isEnclave && i != 0
@@ -540,8 +588,8 @@ object Assembly:
     // Owners: every element an instance lists, its port channels and its builtins.
     val owners: Map[AnyRef, Int] = insts.zipWithIndex.flatMap { (inst, i) =>
       val d = inst.definition
-      (Elaborate.owned(inst) ++ inst.members.ports.flatMap(_.channels) ++
-        Vector(d.startup, d.shutdown, d.reset)).map(_ -> i)
+      val builtins: Vector[AnyRef^{}] = Vector(d.startup, d.shutdown, d.reset).map(Untracked(_))
+      (Elaborate.owned(inst) ++ inst.members.ports.flatMap(_.channels) ++ builtins).map(_ -> i)
     }.toMap
 
     // Enclaves: an enclave root and its descendants, up to nested enclave roots.
@@ -551,16 +599,18 @@ object Assembly:
     val enclaveIds: Vector[Int] = insts.indices.foldLeft(Vector.empty[Int]) { (b, i) =>
       b :+ (if isEnclave(i) then roots.indexOf(i) + 1 else parentId(i).fold(0)(b(_)))
     }
-    val chainArr: Vector[List[Mode[?]]] =
-      insts.indices.foldLeft(Vector.empty[List[Mode[?]]]) { (b, i) =>
-        b :+ (insts(i).placement.parentMode.toList ++ parentId(i).fold(List.empty[Mode[?]])(b(_)))
+    val chainArr: Vector[List[Mode[?]^{}]] =
+      insts.indices.foldLeft(Vector.empty[List[Mode[?]^{}]]) { (b, i) =>
+        b :+ (insts(i).placement.parentMode.toList ++ parentId(i).fold(List.empty[Mode[?]^{}])(b(_)))
       }
     val enclaveModeErrors =
       roots.filter(chainArr(_).nonEmpty).map(i => s"enclave ${pathOf(i)} cannot be inside a mode")
 
-    val ports: Vector[Port[?]] = insts.flatMap(_.members.ports.flatMap(_.channels))
+    val ports: Vector[Port[?]^{}] = insts.flatMap(_.members.ports.flatMap(_.channels))
     val timers = insts.flatMap(_.members.timers)
-    val actions = insts.flatMap(i => i.members.actions ++ i.members.supervisors.map(_.faults))
+    val actions: Vector[Action[?]^{}] = insts.flatMap(i =>
+      i.members.actions ++ i.members.supervisors.map(s => Untracked(s.faults))
+    )
     val watchdogs = insts.flatMap(_.members.watchdogs)
     val supervisors = insts.flatMap(_.members.supervisors)
     val modes = insts.flatMap(_.members.modes)
@@ -572,7 +622,7 @@ object Assembly:
     val timerIds = timers.zipWithIndex.toMap
     val actionIds = actions.zipWithIndex.toMap
     val watchdogIds = watchdogs.zipWithIndex.toMap
-    def ownerOfPort(p: Port[?]): Option[Int] = owners.get(p)
+    def ownerOfPort(p: Port[?]^{}): Option[Int] = owners.get(p)
 
     // Modes: exactly one initial mode per modal reactor.
     val initialModeErrors = insts.flatMap { inst =>
@@ -582,7 +632,7 @@ object Assembly:
       )
     }
 
-    def unknown(p: Port[?]): Option[String] =
+    def unknown(p: Port[?]^{}): Option[String] =
       Option.unless(portIds.contains(p))(s"port $p is not listed by a reactor of this program")
 
     // Connections, paired channel by channel.
@@ -653,27 +703,28 @@ object Assembly:
 
     def rname(r: Reaction[?], o: Int, k: Int): String =
       s"${pathOf(o)}.${r.label.getOrElse(s"reaction_${k + 1}")}"
-    def pfqn(p: Port[?]): String = ownerOfPort(p).fold(p.name)(o => s"${pathOf(o)}.${p.name}")
+    def pfqn(p: Port[?]^{}): String = ownerOfPort(p).fold(p.name)(o => s"${pathOf(o)}.${p.name}")
 
     // Reaction references.
-    def readable(o: Int, p: Port[?]): Boolean =
+    def readable(o: Int, p: Port[?]^{}): Boolean =
       ownerOfPort(p).exists(po =>
         (po == o && p.isInput) || (pathOf(po).parent.contains(pathOf(o)) && !p.isInput)
       )
-    def writable(o: Int, p: Port[?]): Boolean =
+    def writable(o: Int, p: Port[?]^{}): Boolean =
       ownerOfPort(p).exists(po =>
         (po == o && !p.isInput) || (pathOf(po).parent.contains(pathOf(o)) && p.isInput)
       )
 
-    /** The elements of `es` that belong to reactor `o`, and an error for each other one. */
-    def owned[E <: AnyRef](name: String, o: Int, es: Vector[E], what: String) =
-      val checked = es.map { e =>
-        e -> (owners.get(e) match
+    /** The elements of `es` that belong to reactor `o`, and an error for each other one. Not
+      * generic: `E^{}` of a type parameter bounded by a capability keeps its root (S2-4).
+      */
+    def ownErrors(name: String, o: Int, es: Vector[AnyRef^{}], what: String): Vector[String] =
+      es.flatMap { e =>
+        owners.get(e) match
           case Some(x) if x == o => None
           case Some(x) => Some(s"$name: $what ${pathOf(x)}.$e does not belong to ${pathOf(o)}")
-          case None    => Some(s"$name: $what $e is not listed by ${pathOf(o)}"))
+          case None    => Some(s"$name: $what $e is not listed by ${pathOf(o)}")
       }
-      (checked.collect { case (e, None) => e }, checked.flatMap(_._2))
 
     // A watchdog handler may only schedule actions of its own reactor.
     val watchdogErrors = watchdogs.flatMap { w =>
@@ -720,7 +771,7 @@ object Assembly:
           )
         val directives = s.strategy.default +: s.strategy.rules.map(_._2)
         val switchErrors = directives.collect {
-          case Directive.Switch(t) if !owners.get(t.mode).contains(o) =>
+          case Directive.Switch(t) if !owners.get(Untracked(t.mode)).contains(o) =>
             s"supervisor $sname switches to ${t.mode}, which is not a mode of ${pathOf(o)}"
         }
         val negative =
@@ -733,7 +784,7 @@ object Assembly:
         owner: Int,
         index: Int,
         order: Int,
-        chain: List[Mode[?]],
+        chain: List[Mode[?]^{}],
         trigPorts: Vector[Int],
         readPorts: Set[Int],
         writePorts: Set[Int],
@@ -741,7 +792,7 @@ object Assembly:
         trigActions: Vector[Int],
         effActions: Set[Int],
         builtins: Vector[BuiltinKind],
-        effModes: Set[Mode[?]],
+        effModes: Set[Mode[?]^{}],
         trigWatchdogs: Vector[Int],
         effWatchdogs: Set[Int]
     ):
@@ -749,27 +800,35 @@ object Assembly:
     val presChecked = reactionList.zipWithIndex.map { case ((r, o, k), order) =>
       val name = rname(r, o, k)
       // The ports a reaction may use, and an error for each other one.
-      def usable(ps: Vector[Port[?]], ok: Port[?] => Boolean, what: String) =
+      def usable(ps: Vector[Port[?]^{}], ok: Port[?]^{} => Boolean, what: String) =
         (
           ps.filter(ok),
           ps.filterNot(ok).map(p => unknown(p).getOrElse(s"$name: port ${pfqn(p)} cannot $what"))
         )
-      def channels(refs: Vector[AnyRef]): Vector[Port[?]] =
-        refs.collect { case ps: PortSet[?] => ps.channels }.flatten
+      def channels(refs: Vector[AnyRef^{}]): Vector[Port[?]^{}] =
+        refs.collect { case ps: PortSet[?] => Untracked.all(ps.channels) }.flatten
       val (trigPorts, e1) =
         usable(channels(r.triggers), readable(o, _), "trigger this reaction")
       val (usePorts, e2) =
         usable(channels(r.sources), readable(o, _), "be a source of this reaction")
       val (effPorts, e3) =
         usable(channels(r.effects), writable(o, _), "be an effect of this reaction")
-      val (tt, e4) = owned(name, o, r.triggers.collect { case t: Timer => t }, "timer")
-      val (ta, e5) = owned(name, o, r.triggers.collect { case a: Action[?] => a }, "action")
-      val (tw, e6) = owned(name, o, r.triggers.collect { case w: Watchdog => w }, "watchdog")
-      val (bi, e7) = owned(name, o, r.triggers.collect { case b: Builtin => b }, "builtin")
-      val (ea, e8) = owned(name, o, r.effects.collect { case a: Action[?] => a }, "action")
-      val (ew, e9) = owned(name, o, r.effects.collect { case w: Watchdog => w }, "watchdog")
-      val (em, e10) =
-        owned(name, o, r.effects.collect { case ModeTransition(m, _) => m }, "mode")
+      def mine(e: AnyRef^{}): Boolean = owners.get(e).contains(o)
+      val t0: Vector[Timer^{}] = Untracked.all(r.triggers.collect { case t: Timer => t })
+      val a0: Vector[Action[?]^{}] = Untracked.all(r.triggers.collect { case a: Action[?] => a })
+      val w0: Vector[Watchdog^{}] = Untracked.all(r.triggers.collect { case w: Watchdog => w })
+      val b0: Vector[Builtin^{}] = Untracked.all(r.triggers.collect { case b: Builtin => b })
+      val ea0: Vector[Action[?]^{}] = Untracked.all(r.effects.collect { case a: Action[?] => a })
+      val ew0: Vector[Watchdog^{}] = Untracked.all(r.effects.collect { case w: Watchdog => w })
+      val em0: Vector[Mode[?]^{}] =
+        Untracked.all(r.effects.collect { case ModeTransition(m, _) => m })
+      val (tt, e4) = (t0.filter(mine), ownErrors(name, o, t0, "timer"))
+      val (ta, e5) = (a0.filter(mine), ownErrors(name, o, a0, "action"))
+      val (tw, e6) = (w0.filter(mine), ownErrors(name, o, w0, "watchdog"))
+      val (bi, e7) = (b0.filter(mine), ownErrors(name, o, b0, "builtin"))
+      val (ea, e8) = (ea0.filter(mine), ownErrors(name, o, ea0, "action"))
+      val (ew, e9) = (ew0.filter(mine), ownErrors(name, o, ew0, "watchdog"))
+      val (em, e10) = (em0.filter(mine), ownErrors(name, o, em0, "mode"))
       val errs = e1 ++ e2 ++ e3 ++ e4 ++ e5 ++ e6 ++ e7 ++ e8 ++ e9 ++ e10
       val tp = trigPorts.map(portIds)
       val wp = effPorts.map(portIds).toSet
@@ -796,11 +855,11 @@ object Assembly:
 
     // One source per destination channel: a connection or the reactions of one reactor. Sources in
     // different modes of one reactor exclude each other (LFValidator: one per mode).
-    def exclusive(a: List[Mode[?]], b: List[Mode[?]]): Boolean =
+    def exclusive(a: List[Mode[?]^{}], b: List[Mode[?]^{}]): Boolean =
       a.exists(m => b.exists(n => owners.get(m) == owners.get(n) && (m ne n)))
-    val fromEdges: Map[Int, Vector[Vector[List[Mode[?]]]]] =
+    val fromEdges: Map[Int, Vector[Vector[List[Mode[?]^{}]]]] =
       edges.groupMap(_.dst)(e => Vector(e.chain))
-    val fromReactions: Map[Int, Vector[Vector[List[Mode[?]]]]] =
+    val fromReactions: Map[Int, Vector[Vector[List[Mode[?]^{}]]]] =
       pres
         .flatMap(p => p.writePorts.map(w => (w, p.owner, p.chain)))
         .groupBy((w, o, _) => (w, o))
@@ -879,7 +938,7 @@ object Assembly:
             s"federation ${root.path} may contain only federates and links, not $k"
         }
     val nestedFederationErrors = insts.zipWithIndex.collect {
-      case (inst, i) if i != 0 && inst.definition.isInstanceOf[Federation] =>
+      case (inst, i) if i != 0 && inst.definition.isInstanceOf[Federation^{}] =>
         s"federation ${inst.path} must be the top-level reactor"
     }
     val linkErrors = edges.flatMap { e =>
@@ -929,7 +988,7 @@ object Assembly:
     val reactionOwner: Map[Reaction[?], Int] = pres.map(p => p.reaction -> p.owner).toMap
     lazy val baseEdges = contrib.valuesIterator.flatMap(_.edges).toVector
     def exclusiveEdges(
-        m: Vector[Mode[?]],
+        m: Vector[Mode[?]^{}],
         es: => Vector[(AnyRef, AnyRef)],
         ow: Reaction[?] => Int
     ) =
@@ -967,19 +1026,26 @@ object Assembly:
           }.toSet
         )
         old.dag.update(delta)
+    def loop(left: Set[AnyRef], es: Vector[(AnyRef, AnyRef)]): Nothing =
+      val leftR = pres.filter(p => left.contains(p.reaction))
+      val order = leftR.map(p => (p.reaction: AnyRef) -> p.order).toMap
+      val succR = contract(left.contains, es)
+      val cyc = findCycle(
+        leftR.map(_.order).toSet,
+        i => succR.getOrElse(pres(i).reaction, Set.empty).flatMap(order.get)
+      )
+      throw AssemblyError(Vector(s"causality loop: ${cyc.map(pres(_).fqn).mkString(" -> ")}"))
     val dag = dagResult match
       case Right(d)   => d
-      case Left(left) =>
-        val leftR = pres.filter(p => left.contains(p.reaction))
-        val order = leftR.map(p => (p.reaction: AnyRef) -> p.order).toMap
-        val succR = contract(left.contains, allEdges)
-        val cyc = findCycle(
-          leftR.map(_.order).toSet,
-          i => succR.getOrElse(pres(i).reaction, Set.empty).flatMap(order.get)
-        )
-        throw AssemblyError(
-          Vector(s"causality loop: ${cyc.map(pres(_).fqn).mkString(" -> ")}")
-        )
+      case Left(left) => loop(left.toSet, allEdges)
+    // The full priority order of LF (lfc rejects a loop through it), with the relaxed edges.
+    val relaxedEdges = contrib.valuesIterator.flatMap(_.relaxed).toVector
+    if relaxedEdges.nonEmpty then
+      val full = allEdges ++ relaxedEdges
+      Dag
+        .build(contrib.valuesIterator.flatMap(_.nodes).toMap, full)
+        .left
+        .foreach(l => loop(l.toSet, full))
 
     // Deadline inference: minimum over downstream reactions.
     val inferredBy = inferDeadlines(dag)
@@ -1010,6 +1076,8 @@ object Assembly:
         p.effWatchdogs
       )
     }
+
+    if relaxedEdges.nonEmpty then proveLevelsSeparate(infos)
 
     // An allow is used when a connection of its statement gives the warning: the statement is the
     // owner's class and the connection's place among the owner's connections, so the instances

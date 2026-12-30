@@ -8,10 +8,10 @@ class ReflexGameSuite extends munit.FunSuite:
   // Prompts come 100 to 200 ms after startup or after a response; a bot presses every 400 ms. The
   // margins are wide: under load, a key from the test thread can arrive 100 ms late.
   private val gap = 400
-  private def game() = ReflexGame(100.ms, 200.ms, seed = 7, stdin = false)
+  private def game() = ReflexGame(100.ms, 200.ms, seed = 7)
 
   test("a key before the first prompt is cheating: the game stops") {
-    val g = ReflexGame(2.sec, 3.sec, seed = 7, stdin = false)
+    val g = ReflexGame(2.sec, 3.sec, seed = 7)
     val r = Run.interactive(g, 5.sec)(run => run.schedule(g.u(_.key), '\n'))
     assertEquals(r.valuesOf("main.g.log").map(_._2), Vector("YOU CHEATED!", "No attempts."))
   }

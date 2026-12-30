@@ -55,16 +55,14 @@ Feature: Watchdogs
     Then the watchdog fires at "3 ms"
 
   @obligation:rule-success.UndeclaredWatchdogUseFailsRun @obligation:rule-failure.WatchdogStarts.1
-  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStarts — a reaction cannot start a watchdog it does not declare
+  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStarts — a reaction that starts a watchdog it does not declare does not compile
     Given a reaction that starts a watchdog it does not declare as an effect
-    When the watchdog program runs in fast mode until it stops
-    Then the run fails with an error that the watchdog "is not among its effects"
+    Then the program does not compile, with an error that contains "Effects^{UndeclaredStart.this.w}"
 
   @obligation:rule-success.UndeclaredWatchdogUseFailsRun @obligation:rule-failure.WatchdogStops.1
-  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStops — a reaction cannot stop a watchdog it does not declare
+  Scenario: rule UndeclaredWatchdogUseFailsRun, WatchdogStops — a reaction that stops a watchdog it does not declare does not compile
     Given a reaction that stops a watchdog it does not declare as an effect
-    When the watchdog program runs in fast mode until it stops
-    Then the run fails with an error that the watchdog "is not among its effects"
+    Then the program does not compile, with an error that contains "Effects^{UndeclaredStop.this.w}"
 
   @obligation:invariant.HandlerEffectsAreOwnActions
   Scenario: invariant HandlerEffectsAreOwnActions — handler effects must be actions of the same reactor

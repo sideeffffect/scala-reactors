@@ -48,9 +48,14 @@ final class Top extends Stateless:
 - `make` may compute a parameter from the bank index: LF `new[4] Source(value = {= table[bank_index] =})`
   is `Bank(4)(i => Source(table(i)))` (`BankIndexInitializer.lf`).
 - A reaction may write the inputs of the members of a child bank one by one when it declares the
-  bank port as an effect: `Reaction(on = Vector(t), effects = Vector(test.ports(_.in)))((s, _) => (s, Effects.all(test.members.map(_.in := v))))`
-  (LF `-> test.in`, `lf_set(test[i].in, v)`; `DualBanks.lf`, `ReactionToContainedBank.lf`). A bank
-  two levels down is not writable; an undeclared write fails the run.
+  bank port as an effect: `Reaction[S].on(t).effects(test)(_.in)((s, _) => (s, test(0).in := v))`
+  (LF `-> test.in`, `lf_set(test[i].in, v)`; `DualBanks.lf`, `ReactionToContainedBank.lf`).
+  `.on(test)(_.out)` and `.uses(test)(_.out)` do the same for reads. To write all members, keep the
+  bank port in a field: `val testIn: BankPorts[Int] = test.ports(_.in)`, then
+  `.effects(testIn)((s, _) => (s, Effects.all(testIn.channels.map(_ := v))))`. A bank two levels
+  down is not writable. A write to a bank that the reaction does not declare does not compile:
+  `test(i).in := v` has the effect set `{test}`. A write to another port of a declared bank
+  compiles and fails the run, as does code that is not capture-checked.
 
 ## How a connection pairs channels
 
@@ -133,7 +138,8 @@ flowchart TD
   the last repetition is partial. It fails assembly unless the connection allows
   `Warning.WidthNotMultiple`.
 - **ReactionWritesBankInputs**: a reaction writes the inputs of a child bank's members when it
-  declares the bank port.
+  declares the bank port. A write to a bank that is not declared is a compile error (capture
+  checking); a write to another port of a declared bank fails the run.
 - **MultiportTriggersReaction**: a reaction on a multiport runs when any channel is present.
 
 Invariants:
@@ -161,10 +167,20 @@ reactors became values on a `got` port.
 
 The rules follow the LF handbook (multiports and banks, `interleaved`, broadcast, width
 warnings) and lfc, except one: a width warning fails assembly unless allowed at its connection
-(upstream only prints it; owner decision 2026-12-19, [Warnings](033-warnings.md)). `interleaved` is not supported in the TypeScript and Rust targets of LF; this
+(upstream only prints it; owner decision 2026-12-19, [Warnings](033-warnings.md)). lfc rejects
+every undeclared write to a bank input at compile time. Here a write to an undeclared bank is a
+compile error, and a write to an undeclared port of a declared bank is a run-time error: the
+capture set names the bank, not its ports. `interleaved` is not supported in the TypeScript and Rust targets of LF; this
 runtime supports it.
 
 ## Changes
+
+- 2026-12-30: a bank is a capability. `test(i).in := v` without a declaration does not compile (it
+  failed the run). New: `.on(b)(_.p)`, `.uses(b)(_.p)`, `.effects(b)(_.p)`.
+
+- 2026-12-30: an undeclared write to a child bank's input through a named member is a compile
+  error with the typed builder (it failed the run). `Bank.views` gives the members to
+  capture-checked code.
 
 - 2026-12-19: width warnings fail `Assembly.of` unless the connection allows them (`allow`).
 

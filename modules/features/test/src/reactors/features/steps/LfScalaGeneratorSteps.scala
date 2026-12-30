@@ -6,10 +6,16 @@ import reactors.tools.*
 /** Steps of `features/023-lf-scala-generator`. */
 trait LfScalaGeneratorSteps extends LfToolsWorld:
 
-  private var generatedWith: Option[Either[Vector[Diagnostic], (String, Vector[Diagnostic])]] =
+  private var generatedWith
+      : Option[Either[Vector[Diagnostic], (ScalaGenerator.Generated, Vector[Diagnostic])]] =
     None
   private def generated: Option[Either[Vector[Diagnostic], String]] =
-    generatedWith.map(_.map(_._1))
+    generatedWith.map(_.map(_._1.text))
+
+  private def files: ScalaGenerator.Generated =
+    generatedWith
+      .getOrElse(sys.error("not generated"))
+      .fold(ds => throw AssertionError(s"generation failed:\n${ds.mkString("\n")}"), _._1)
 
   private def source: String =
     generated
@@ -23,7 +29,7 @@ trait LfScalaGeneratorSteps extends LfToolsWorld:
 
   private def generate(pkg: String): Unit =
     generatedWith = Some(
-      ScalaGenerator.generateWithWarnings(
+      ScalaGenerator.generateFilesWithWarnings(
         lfProgram(toolsLfSource),
         ScalaGenerator.Options("my.runtime", pkg)
       )
@@ -33,6 +39,38 @@ trait LfScalaGeneratorSteps extends LfToolsWorld:
 
   When("""the Scala generator generates the program in package {string}""") { (p: String) =>
     generate(p)
+  }
+
+  Then("""the generated reactor classes are capture-checked and in safe mode""") { () =>
+    val src = files.source
+    Seq("import language.experimental.captureChecking", "import language.experimental.safe")
+      .foreach(i => Steps.check(src.linesIterator.contains(i), s"missing '$i' in:\n$src"))
+  }
+
+  Then("""the generated main object {string} is in its own file, outside safe mode""") {
+    (obj: String) =>
+      files.main match
+        case None            => throw AssertionError("no main file")
+        case Some((_, text)) =>
+          Steps.check(text.contains(s"object $obj:"), s"no 'object $obj:' in:\n$text")
+          Steps.check(!text.contains("experimental.safe"), s"main file in safe mode:\n$text")
+          Steps.check(!files.source.contains(s"object $obj:"), "main object in the classes file")
+  }
+
+  // The classes file alone: the main object needs a runtime (`LfMain`).
+  private def compileErrors: Vector[String] = reactors.Compile.errors(files.source)
+
+  Then("""the generated reactor classes compile""") { () =>
+    Steps.equal(compileErrors, Vector.empty, s"compile errors of:\n${files.source}")
+  }
+
+  Then("""the generated reactor classes do not compile, with an error that mentions {string}""") {
+    (frag: String) =>
+      val es = compileErrors
+      Steps.check(
+        es.exists(_.contains(frag)),
+        s"no compile error with '$frag' in:\n${es.mkString("\n---\n")}\nsource:\n${files.source}"
+      )
   }
 
   Then("""the generated Scala contains {string}""") { (s: String) =>
