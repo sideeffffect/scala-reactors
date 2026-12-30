@@ -82,8 +82,8 @@ The test reads `main.g.log` with `RunResult.valuesOf`.
 ## Why it is implemented this way
 
 - The random generator is SplitMix64, a pure function; its seed is a field of the reactor state. The prompt tags are logical, so the same seed gives the same prompts. The test checks this.
-- With `stdin = true`, the source of `key` is `keyboard`, a value. The engine starts it with the reactor: a daemon thread reads the keyboard and calls `schedule` on its `PhysicalHandle`, which is safe to use from other threads.
-- With `stdin = false`, the test schedules `g.u.key` from outside with `Running.schedule`.
+- `ReflexGame(..., keys = Some(keyboard))`: the source of `key` is `keyboard`, a value that `ReflexGameMain.scala` gives. The reactor file is capture-checked and in safe mode, so it cannot touch threads or the console; the driver file can. The engine starts it with the reactor: a daemon thread reads the keyboard and calls `schedule` on its `PhysicalHandle`, which is safe to use from other threads.
+- With `keys = None` (the default), the test schedules `g.u.key` from outside with `Running.schedule`.
 - `Run.interactive` runs in real time with `keepalive`. An empty event queue does not end the program, because a key can still come.
 - `GetUserInput` writes each message to a `log` output port; its bodies are pure. The test reads the trace. For a human player, `reflexMain` prints each `main.g.log` value when its tag commits, through the `watch` of `Run.interactive` (`reactors.zio.Runtime.Watch`): console output is the driver's job.
 - The test timing margins are wide (a key every 400 ms, prompts at most 200 ms later). Under parallel test load, a key from the test thread arrived up to 100 ms late, and tighter margins were flaky.

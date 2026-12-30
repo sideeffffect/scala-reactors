@@ -58,10 +58,13 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
   example names the slow reaction (`.named`) and gives its cost with the run, `Run.costs("main.v.vision"
   -> 50.ms, ...)` (`modules/literature-zio/src/literature/Run.scala`), which is a
   `BodyTime.Virtual` that runtime-zio takes (`Runtime.run(main, cfg, bodyTime)`,
-  `start`, `runFederation`) and waits on the real clock (for example `CarBrake.analysis(tm)` in
+  `start`, `runFederation`) and waits on the real clock (for example `CarBrakeCosts.analysis(tm)` in
   the car brake federation). `literature.spend` is gone. Console output is the driver's job:
   `ReflexGame` bodies write only to the `g.log` port, and the interactive main prints it through a
-  `Runtime.Watch` (`Runtime.start(main, cfg, bodyTime, watch)`). See
+  `Runtime.Watch` (`Runtime.start(main, cfg, bodyTime, watch)`). Since 2026-12-30 (design step 6)
+  each `X.scala` holds only reactors, on the typed builder, capture-checked and in safe mode; the
+  `@main`, costs (`*Costs`), threads and console sources (`keyboard`, `pedalPresses`) are in a
+  non-cc `XMain.scala`, and a reactor takes such a source as a parameter. See
   [Migration Guide](functional-dsl-migration.md), "`sleep` replacement".
 - **Pure random source.** `RandomSource` keeps a SplitMix64 seed in its state instead of a mutable
   `scala.util.Random`.

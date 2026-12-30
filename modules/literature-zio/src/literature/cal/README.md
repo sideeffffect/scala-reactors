@@ -89,7 +89,7 @@ L = 140 ms <= C + A = 800 ms + 120 ms, so the first run never misses. Without to
 - The test multiplies all times by 4. On a cold JVM, the first real-time tag was measured about 31 ms late (3 ms warm). That is more than the original 30 ms deadline. With 120 ms, there is margin for jitter.
 - `beforeAll` runs one short federation first. It takes the cost of class loading and JIT.
 - `Actuate` writes to a `log` output port, also from the deadline handler. The test reads the trace with `RunResult.valuesOf("main.a.log")`.
-- The body of `c1`'s reaction `process` is pure. Its latency is a cost of the platform, given with the run: `Cal.latency(140.ms)` (`BodyTime.Virtual`). The driver waits that long after the body.
+- The body of `c1`'s reaction `process` is pure. Its latency is a cost of the platform, given with the run: `CalCosts.latency(140.ms)` (`BodyTime.Virtual`). The driver waits that long after the body.
 - `deadline` and `tolerance` are parameters, and the latency is a cost of the run. The test changes them. `calMain` uses the source values.
 
 ## Deviations from the source

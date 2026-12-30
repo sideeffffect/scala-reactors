@@ -93,11 +93,11 @@ Frame 0 (counter 0) is the only frame in the run that asks to brake.
 - Two federates, as in the LF source: the wirings only differ when vision and braking do not share
   one event queue. `Run.federation` runs them in one JVM in real time.
 - `Wiring` picks `link`, `link(after = ...)` or `linkPhysical`. One class covers the three LF files.
-- The pedal is a `PhysicalAction` whose source is data: `pedalPresses(presses)`. The engine starts
+- The pedal is a `PhysicalAction` whose source is a parameter: `CarBrake(wiring, pedalPresses(presses), tm)`. `pedalPresses` is in the driver file `CarBrakeMain.scala`, because the reactor file is in safe mode and cannot start threads. The engine starts
   the source with the reactor; its daemon thread schedules the action at fixed physical offsets
   from the start time (`PhysicalHandle.startTime`). This replaces the source's keyboard thread, so the test is repeatable.
 - The body of the assistant's reaction `analyse` is pure. The analysis time is a cost of the
-  platform, given with the run: `CarBrake.analysis(tm)` (`BodyTime.Virtual`). The driver waits
+  platform, given with the run: `CarBrakeCosts.analysis(tm)` (`BodyTime.Virtual`). The driver waits
   `tm.analysis` of physical time after the body, as the vision algorithm takes.
 - `Timing.scaled(10)`: the source pedal deadline is 3 ms. That is too small for JVM jitter. Each
   time ×10 keeps the behaviour and gives each deadline at least 30 ms of slack.

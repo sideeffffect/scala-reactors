@@ -275,9 +275,9 @@ body. Where it is given:
   bodyTime)` stays `private[reactors]`.
 - **literature-zio**: `Run.fast/realTime/federation(..., bodyTime)` and
   `Run.costs("main.v.vision" -> 50.ms, ...)`. Each example names the slow reaction (`.named`) and
-  gives the cost in its companion (`AircraftDoor.vision(d)`, `Cal.latency(l)`,
-  `DeadlineTest.work(d)`, `PeriodicDeadline.startup(d)`, `CarBrake.analysis(tm)`,
-  `WatchdogDemo.slowSource`, which uses the tag: every 2 s). `literature.spend` is gone.
+  gives the cost in a `*Costs` object of its driver file `*Main.scala` (`AircraftDoorCosts.vision(d)`, `CalCosts.latency(l)`,
+  `DeadlineTestCosts.work(d)`, `PeriodicDeadlineCosts.startup(d)`, `CarBrakeCosts.analysis(tm)`,
+  `WatchdogDemoCosts.slowSource`, which uses the tag: every 2 s). `literature.spend` is gone.
   Gotcha: `Reaction(...)(body).named("x")` loses the expected type of the body (`S` becomes
   `Any`); write `Reaction[S](...)`.
 - **LF**: reaction attribute `@wcet(5 ms)` or `@wcet(param)` (feature 023, rules

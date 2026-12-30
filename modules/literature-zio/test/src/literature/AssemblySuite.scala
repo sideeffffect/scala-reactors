@@ -20,7 +20,7 @@ class AssemblySuite extends munit.FunSuite:
     "causality.reordered" -> (() => causality.reordered),
     "modal.ModalActions" -> (() => modal.ModalActions()),
     "bully.HeartbeatBully" -> (() => bully.HeartbeatBully()),
-    "reflex.ReflexGame" -> (() => reflex.ReflexGame(1.sec, 2.sec, 7, false)),
+    "reflex.ReflexGame" -> (() => reflex.ReflexGame(1.sec, 2.sec, 7)),
     "deadlines.DeadlineTest" -> (() => deadlines.DeadlineTest()),
     "deadlines.PeriodicDeadline" -> (() => deadlines.PeriodicDeadline(500.ms, 2.sec)),
     "traindoor.TrainDoorSimplest" -> (() => traindoor.TrainDoorSimplest()),
@@ -29,7 +29,7 @@ class AssemblySuite extends munit.FunSuite:
     "cal.Cal" -> (() => cal.Cal(1.sec, Some(50.ms))),
     "aircraftdoor.AircraftDoor" -> (() => aircraftdoor.AircraftDoor(None))
   ) ++ carbrake.Wiring.values.map(w =>
-    s"carbrake.CarBrake($w)" -> (() => carbrake.CarBrake(w, Vector(100.ms)))
+    s"carbrake.CarBrake($w)" -> (() => carbrake.CarBrake(w, carbrake.pedalPresses(Vector(100.ms))))
   )
 
   programs.foreach { (name, make) =>
