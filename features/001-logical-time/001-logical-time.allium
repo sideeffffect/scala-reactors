@@ -1,0 +1,307 @@
+-- allium: 3
+-- Logical time: superdense tags (time, microstep), their order, time values (durations) with LF
+-- time units, and the delay of a tag.
+-- Sources: Lohstroh 2020 thesis §2.5 and Lohstroh et al. CyPhy 2019 §3.1 (tags G = T × N,
+-- lexicographic order); LF handbook "Time and Timers" and "Superdense Time"
+-- (raw/lingua-franca/lf-handbook-time-and-timers.md, lf-handbook-superdense-time.md);
+-- reactor-c `lf_delay_tag`, `lf_time_add`, `NEVER`, `FOREVER`
+-- (raw/lingua-franca/reactor-c-schedule-trigger.md, raw/runtimes/2026-12-06-reactor-c-tag-arithmetic.md);
+-- LF grammar `TimeUnit` (raw/lingua-franca/lf-grammar-xtext.md).
+-- Implementation: modules/core/src/reactors/Time.scala `Tag`, `Duration`, time literals.
+--
+-- Deviations from upstream (001-logical-time.md):
+-- - A negative delay acts like delay 0 (next microstep); reactor-c returns the tag unchanged.
+--   LF requires `after` and action delays to be non-negative, so an LF program cannot write one.
+-- - Microsteps are 64-bit; a delay 0 of the largest microstep gives `forever` (as `lf_tag_add`),
+--   where reactor-c's 32-bit unsigned microstep wraps in `lf_delay_tag`.
+
+config {
+    -- reactor-c `FOREVER` and `NEVER`: the largest and the smallest 64-bit time in nanoseconds.
+    forever_nanos: Integer = 9223372036854775807
+    never_nanos: Integer = -9223372036854775808
+}
+
+------------------------------------------------------------
+-- Entities and Variants
+------------------------------------------------------------
+
+-- A superdense tag. `time` is in nanoseconds; `microstep` orders events at one time.
+-- `forever` (reactor-c `FOREVER_TAG`) is later and `never` (`NEVER_TAG`) is earlier than every
+-- other tag.
+entity Tag {
+    time: Integer
+    microstep: Integer
+
+    is_forever: time = config.forever_nanos
+    is_never: time = config.never_nanos
+    is_finite: not is_forever and not is_never
+
+    -- Lexicographic order on (time, microstep).
+    precedes(other): time < other.time or (time = other.time and microstep < other.microstep)
+    same_as(other): time = other.time and microstep = other.microstep
+
+    invariant MicrostepNotNegative {
+        microstep >= 0
+    }
+}
+
+-- An LF time value (a Scala `Duration`): a number of nanoseconds, `forever` or `never`.
+entity TimeValue {
+    nanos: Integer
+    is_forever: Boolean
+    is_never: Boolean
+
+    is_zero: nanos = 0 and not is_forever and not is_never
+}
+
+-- An LF time unit. Aliases (`msec`, `seconds`, `weeks`, ...) name a canonical unit.
+entity TimeUnit {
+    name: String
+    nanos_per_unit: Integer
+    canonical: String
+}
+
+-- The tag that `tag.delay(delay)` gives: the tag of an event scheduled with that delay.
+entity DelayedTag {
+    origin: Tag
+    delay: TimeValue
+    time: Integer
+    microstep: Integer
+    is_forever: Boolean
+    is_never: Boolean
+}
+
+-- A time literal written as a number and a unit name, for example `30 ms`.
+entity TimeLiteral {
+    value: Integer
+    unit_name: String
+    nanos: Integer
+}
+
+-- The LF source form of a time value: `0`, `forever`, or `n unit` with the largest unit that
+-- divides the value.
+entity ShownTimeValue {
+    source: TimeValue
+    number: Integer
+    unit_name: String
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Delay 0 is the next microstep: (t, m) becomes (t, m + 1). This is how `after 0` and a zero-delay
+-- logical action make an event that is causally after, but at the same time value.
+rule ZeroDelayIsNextMicrostep {
+    when: TagDelayed(origin, delay)
+    requires: delay.is_zero
+    requires: origin.is_finite
+    ensures: DelayedTag.created(
+        origin: origin,
+        delay: delay,
+        time: origin.time,
+        microstep: origin.microstep + 1,
+        is_forever: false,
+        is_never: false
+    )
+}
+
+-- A positive finite delay d gives (t + d, 0): the microstep resets.
+rule PositiveDelayResetsMicrostep {
+    when: TagDelayed(origin, delay)
+    requires: delay.nanos > 0 and not delay.is_forever
+    requires: origin.is_finite
+    requires: origin.time + delay.nanos < config.forever_nanos
+    ensures: DelayedTag.created(
+        origin: origin,
+        delay: delay,
+        time: origin.time + delay.nanos,
+        microstep: 0,
+        is_forever: false,
+        is_never: false
+    )
+}
+
+-- A delay of `forever`, or a positive delay past the largest time, gives the tag `forever`, which no
+-- finite tag reaches (reactor-c `lf_delay_tag`: `tag.time >= FOREVER - interval`). Time does not
+-- wrap around to the past.
+rule ForeverDelayNeverArrives {
+    when: TagDelayed(origin, delay)
+    requires: delay.is_forever
+        or (delay.nanos > 0 and origin.time + delay.nanos >= config.forever_nanos)
+    requires: origin.is_finite
+    ensures: DelayedTag.created(
+        origin: origin,
+        delay: delay,
+        time: config.forever_nanos,
+        microstep: origin.microstep,
+        is_forever: true,
+        is_never: false
+    )
+}
+
+-- Any delay of the tag `forever` is `forever`: no microstep after it.
+rule DelayOfForeverStaysForever {
+    when: TagDelayed(origin, delay)
+    requires: origin.is_forever
+    ensures: DelayedTag.created(
+        origin: origin,
+        delay: delay,
+        time: config.forever_nanos,
+        microstep: origin.microstep,
+        is_forever: true,
+        is_never: false
+    )
+}
+
+-- Any delay of the tag `never` is `never` (reactor-c `lf_delay_tag`: `tag.time == NEVER`).
+rule DelayOfNeverStaysNever {
+    when: TagDelayed(origin, delay)
+    requires: origin.is_never
+    ensures: DelayedTag.created(
+        origin: origin,
+        delay: delay,
+        time: origin.time,
+        microstep: origin.microstep,
+        is_forever: false,
+        is_never: true
+    )
+}
+
+-- A time literal is its number times the nanoseconds of its unit. An unknown unit is no time value;
+-- so is a non-zero number without a unit (LF validator: "Missing time unit.").
+rule TimeLiteralRead {
+    when: LiteralRead(value, unit_name)
+    let unit = TimeUnits where name = unit_name
+    requires: unit.count = 1
+    ensures: TimeLiteral.created(
+        value: value,
+        unit_name: unit_name,
+        nanos: value * unit.first.nanos_per_unit
+    )
+}
+
+-- A bare `0` is the time value zero; it needs no unit (LF validator `checkExpressionIsTime`).
+rule BareZeroIsZero {
+    when: LiteralRead(value, unit_name)
+    requires: value = 0 and unit_name = ""
+    ensures: TimeLiteral.created(
+        value: value,
+        unit_name: unit_name,
+        nanos: 0
+    )
+}
+
+-- `show` prints a finite, non-zero time value with the largest unit that divides it.
+rule TimeValueShown {
+    when: TimeValueShowRequested(source)
+    requires: not source.is_zero
+    requires: not source.is_forever
+    requires: not source.is_never
+    let unit = largest_dividing_unit(source.nanos)
+    ensures: ShownTimeValue.created(
+        source: source,
+        number: source.nanos / unit.nanos_per_unit,
+        unit_name: unit.name
+    )
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- The order is total: of two different tags, exactly one precedes the other.
+invariant TagOrderIsTotal {
+    for a in Tags:
+        for b in Tags:
+            a.same_as(b) or (a.precedes(b) and not b.precedes(a))
+                or (b.precedes(a) and not a.precedes(b))
+}
+
+invariant TagOrderIsTransitive {
+    for a in Tags:
+        for b in Tags:
+            for c in Tags:
+                a.precedes(b) and b.precedes(c) implies a.precedes(c)
+}
+
+-- Every delay makes a strictly later tag (causality: an effect is never at its cause's tag).
+-- `forever` and `never` are the limits: a delay keeps them.
+invariant DelayIncreasesTag {
+    for d in DelayedTags:
+        d.is_forever or d.is_never or d.time > d.origin.time
+            or (d.time = d.origin.time and d.microstep > d.origin.microstep)
+}
+
+-- Delay keeps the order of events.
+invariant DelayIsMonotone {
+    for a in DelayedTags:
+        for b in DelayedTags:
+            a.delay = b.delay and a.origin.precedes(b.origin) and not a.is_forever
+                implies not (b.time < a.time or (b.time = a.time and b.microstep < a.microstep))
+}
+
+-- A longer delay never gives an earlier tag.
+invariant DelayGrowsWithDuration {
+    for a in DelayedTags:
+        for b in DelayedTags:
+            a.origin.same_as(b.origin) and a.delay.nanos <= b.delay.nanos
+                and not a.delay.is_forever and not b.is_forever
+                implies not (b.time < a.time or (b.time = a.time and b.microstep < a.microstep))
+}
+
+-- Addition saturates (reactor-c `lf_time_add`): `never` absorbs every value, `forever` too;
+-- `never` wins over `forever`.
+invariant NeverAbsorbsAddition {
+    for d in TimeValues:
+        for n in TimeValues:
+            n.is_never implies add(d, n).is_never and add(n, d).is_never
+}
+
+invariant ForeverAbsorbsAddition {
+    for d in TimeValues:
+        for f in TimeValues:
+            f.is_forever and not d.is_never implies add(d, f).is_forever and add(f, d).is_forever
+}
+
+-- A sum of two finite values past the 64-bit range is `forever` (above) or `never` (below); it
+-- does not wrap around. Subtraction saturates the same way (reactor-c `lf_time_subtract`).
+invariant AdditionSaturates {
+    for a in TimeValues:
+        for b in TimeValues:
+            not a.is_forever and not a.is_never and not b.is_forever and not b.is_never
+                implies (a.nanos + b.nanos >= config.forever_nanos implies add(a, b).is_forever)
+                    and (a.nanos + b.nanos <= config.never_nanos implies add(a, b).is_never)
+}
+
+-- Addition is commutative. Saturation is not associative when signs mix (TECS 2024), so
+-- associativity holds for values that are not negative, and for `never`.
+invariant AdditionIsCommutativeAndAssociative {
+    for a in TimeValues:
+        for b in TimeValues:
+            for c in TimeValues:
+                add(a, b) = add(b, a)
+                    and ((a.nanos >= 0 or a.is_never) and (b.nanos >= 0 or b.is_never)
+                        and (c.nanos >= 0 or c.is_never)
+                        implies add(add(a, b), c) = add(a, add(b, c)))
+}
+
+-- Every alias has the nanoseconds of its canonical unit.
+invariant AliasesEqualCanonicalUnit {
+    for u in TimeUnits:
+        for c in TimeUnits:
+            c.name = u.canonical implies u.nanos_per_unit = c.nanos_per_unit
+}
+
+-- Reading what `show` printed gives the same time value.
+invariant ShowThenReadIsIdentity {
+    for s in ShownTimeValues:
+        for l in TimeLiterals:
+            l.value = s.number and l.unit_name = s.unit_name implies l.nanos = s.source.nanos
+}
+
+-- The Scala literals (`10.ms`, `2.sec`, ...) equal the LF literals with the same unit.
+invariant ScalaLiteralsEqualLfLiterals {
+    for l in TimeLiterals:
+        scala_literal(l.value, l.unit_name) = l.nanos
+}

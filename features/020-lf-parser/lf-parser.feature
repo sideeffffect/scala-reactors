@@ -2,7 +2,7 @@ Feature: LF parser
   A parser reads Lingua Franca source text. It gives an AST or the first parse error with its
   line and column. Each family has its own parser; both accept the same language and give the
   same AST, positions included.
-  Spec: specs/020-lf-parser.allium. Document: docs/features/020-lf-parser.md.
+  Spec: 020-lf-parser.allium. Document: 020-lf-parser.md.
 
   # ------------------------------------------------------------ accept
 

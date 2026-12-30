@@ -132,7 +132,7 @@ exception any more). `LastTimeUpdate.lf` and case G are unchanged. Rejected: ful
 `defer` (then `update` never removes L and equals `defer`); a cascade that removes every queued
 event too close to the new one (removes more than reactor-c, no source asks for it). The engine
 keeps a second tag per action (`priorTag` in `Engine.scala` `Scheduler.scheduleAction`).
-Tests: feature `features/006-logical-actions` (spec `specs/006-logical-actions.allium`): the
+Tests: feature `features/006-logical-actions` (spec `features/006-logical-actions/006-logical-actions.allium`): the
 "for any" scenario (model of Algorithm 2 plus `update`, `min_spacing` none, 0 or 1-10 ms, both
 families) and the scenario outline "same-tag collisions follow the thesis algorithm" (cases B-H;
 A and I as rule scenarios). A mutation that removes pile-up for actions with min_spacing (the

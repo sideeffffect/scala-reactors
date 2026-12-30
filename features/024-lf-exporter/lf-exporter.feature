@@ -1,7 +1,7 @@
 Feature: Scala to LF exporter
   `lfs gen-lf` writes an assembled Scala reactor program as an LF file with `target Scala`. The
   parser, the validator and the Scala generator accept the result again.
-  Spec: specs/024-lf-exporter.allium. Document: docs/features/024-lf-exporter.md.
+  Spec: 024-lf-exporter.allium. Document: 024-lf-exporter.md.
 
   @obligation:rule-success.FederationExportsAsFederatedReactor @obligation:rule-entity-creation.FederationExportsAsFederatedReactor.1 @obligation:rule-failure.ReactorExportsAsMainReactor.1
   Scenario: rule FederationExportsAsFederatedReactor, ReactorExportsAsMainReactor — a Federation exports as a federated reactor and generates back

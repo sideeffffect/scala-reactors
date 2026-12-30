@@ -3,7 +3,7 @@ Feature: The example and conformance programs
   conformance programs in lf/conformance/ are LF tests of the C target, ported to target Scala;
   each checks its own results. Each library family generates all of them at build time and runs
   them on its own runtime.
-  Spec: specs/027-examples.allium. Document: docs/features/027-examples.md.
+  Spec: 027-examples.allium. Document: 027-examples.md.
 
   @obligation:rule-success.ExampleRuns
   Scenario: rule ExampleRuns — HelloWorld greets once per second up to the timeout

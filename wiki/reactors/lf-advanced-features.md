@@ -140,7 +140,7 @@ reactor TwoModes {
 - Our runtime (fixed 2026-12-06): reset reactions on the first reset entry and shutdown of
   inactive modes were missing; both now follow reactor-c. A resumed event with positive remaining
   delay keeps its old microstep (reactor-c: 0); same tags for timers and positive-delay actions.
-  Feature: [Modes](../../docs/features/010-modes.md). Ported LF tests (scenarios):
+  Feature: [Modes](../../features/010-modes/010-modes.md). Ported LF tests (scenarios):
   `MultipleOutputFeeder_*`, `ModalStartupShutdown` (`Four -> Four` reset self-transition),
   `ModalAfter`, `ModalCycleBreaker`, `ModalMultiport(Bank)`, `BanksModalStateReset`,
   `concurrent/ModesWithWatchdog` (`modules/features/test/src/reactors/features/steps/ModeUpstream.scala`).
@@ -162,7 +162,7 @@ reactor TwoModes {
 - Broadcast: `(a.out)+ -> d.in`. The handbook says the left count must divide the right count,
   but `LFValidator.checkConnection` only warns and lfc (`ReactorInstance.connectPortInstances`)
   repeats the left side with a partial last repetition. Our `Assembly` errored until 2026-12-06;
-  now it warns and repeats, as lfc ([Banks and Multiports](../../docs/features/011-banks-and-multiports.md)).
+  now it warns and repeats, as lfc ([Banks and Multiports](../../features/011-banks-and-multiports/011-banks-and-multiports.md)).
 - One side of a connection may list several port references (`a1.out, a2.out -> b.in`): their
   channels are concatenated. `after` applies to every channel pair. Channel iteration
   (`lf_multiport_iterator`) is in increasing channel order whatever the write order (`Sparse.lf`).

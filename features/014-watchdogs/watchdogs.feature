@@ -1,7 +1,7 @@
 Feature: Watchdogs
   A reaction starts a watchdog; if no reaction restarts or stops it in time, it expires at its
   logical expiration: its handler runs and it triggers reactions there.
-  Spec: specs/014-watchdogs.allium. Document: docs/features/014-watchdogs.md.
+  Spec: 014-watchdogs.allium. Document: 014-watchdogs.md.
 
   @obligation:rule-success.WatchdogStarts @obligation:rule-success.WatchdogExpires
   @obligation:rule-entity-creation.WatchdogExpires.1

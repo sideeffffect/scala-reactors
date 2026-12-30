@@ -73,7 +73,7 @@ files in the LF test corpus (all targets), with round trip and idempotence.
   kept (`Comment(text, trailing)`) so the formatter does not lose them.
 - `Formatter.format(model)`: canonical layout; `format(parse(format(x))) == format(x)`.
 - Tests (since 2026-12-06): Gherkin features `features/020-lf-parser` (spec
-  `specs/020-lf-parser.allium`, document `docs/features/020-lf-parser.md`) and
+  `features/020-lf-parser/020-lf-parser.allium`, document `features/020-lf-parser/020-lf-parser.md`) and
   `features/021-lf-formatter`, steps `LfParserSteps` / `LfFormatterSteps` in
   `modules/features/test/src/reactors/features/steps/`; they run on both families
   (`family.parser`). They replace the munit suites `ParserSuite` (42), `FormatterSuite` (17),

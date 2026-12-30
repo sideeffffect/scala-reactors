@@ -104,7 +104,7 @@ then add the row with the state and the date.
 | What | Upstream | Workaround |
 |------|----------|------------|
 | Zinc misses inline-macro call sites; false enum `Array[...]^{any}` errors after an edit (probably S3-1: an incremental run has another file order) | [sbt/zinc#1478](https://github.com/sbt/zinc/issues/1478) (open), [sbt/zinc#1574](https://github.com/sbt/zinc/issues/1574) (closed); enum errors: see S3-1 | `./mill clean` before a full check (small two-module builds do not reproduce the stale call sites, on both nightlies: [raw](../../raw/scala/2026-12-30-nightly-recheck-and-missed-features.md)) |
-| After an edit, "class assumeSafe is marked @experimental" with no position (incremental only) | none found (2026-12-30); maybe the same race as S9-1 | `./mill clean <module>` |
+| After an edit or a dependency change, "class assumeSafe is marked @experimental" with no position (incremental only) | none found (2026-12-30); maybe the same race as S9-1 | `./mill clean <module>` |
 | `-Wunused:imports` reports a renamed import of an `export` forwarder (`import FedPrograms.{Pipeline as FedPipeline}`) as unused although it is used | none exact found (2026-12-30) | Import from the object that defines the member |
 | scalafmt sometimes writes `X^{}` as `X ^ {}` | not searched (both forms parse) | None needed |
 

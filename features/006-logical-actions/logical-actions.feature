@@ -1,7 +1,7 @@
 Feature: Logical actions
   A reaction schedules a logical action of its reactor; the action is present at a later tag with
   the payload of the call. min_delay, min_spacing and the spacing policy give the tag.
-  Spec: specs/006-logical-actions.allium. Document: docs/features/006-logical-actions.md.
+  Spec: 006-logical-actions.allium. Document: 006-logical-actions.md.
 
   @obligation:rule-success.ScheduleProposesTag
   Scenario: rule ScheduleProposesTag — the tag is the current time + min delay + extra delay

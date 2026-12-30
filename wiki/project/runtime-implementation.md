@@ -69,7 +69,7 @@ are ported and deleted.
   scenarios on both families: random networks vs the reference simulator and workers (004),
   error propagation (002), real time = fast mode (008), physical actions from outside (007), the
   enclave stress test (100 runs, 8 in parallel, with timeouts) and the busy-wait test (015).
-- **Cross-check** (feature 028, `docs/features/028-cross-family-conformance.md`; was
+- **Cross-check** (feature 028, `features/028-cross-family-conformance/028-cross-family-conformance.md`; was
   `crosscheck/CrossRuntimeSuite`, deleted 2026-12-06): each family runs the 86 conformance
   programs, the 8 examples, and the deterministic supervision and interplay programs in fast mode
   and compares the trace and final tag with a stored reference
@@ -318,7 +318,7 @@ one pool per enclave driver. Model: reactor-c's NP scheduler and reactor-cpp
   the conformance suite.
 - Tests: scenarios of `features/015-enclaves`, on both families since 2026-12-06 (same tags as
   without enclaves, delays, cycle with delay, rejected zero-delay cycle, port access, real-time
-  stop, 100 parallel repeats, no busy-wait); spec `specs/015-enclaves.allium`.
+  stop, 100 parallel repeats, no busy-wait); spec `features/015-enclaves/015-enclaves.allium`.
 
 ## Supervision and maxwait (2026-12-06)
 

@@ -7,7 +7,6 @@ import scala.jdk.CollectionConverters.*
 object Repo:
   val root: Path = Path.of(sys.env.getOrElse("REPO_ROOT", ".")).toAbsolutePath.normalize
   val features: Path = root.resolve("features")
-  val specs: Path = root.resolve("specs")
 
   /** The LF test corpus: `LF_CORPUS`, else `~/Projects/lingua-franca/test`. */
   val lfCorpusRoot: Path = sys.env
@@ -17,7 +16,7 @@ object Repo:
 
   def lfCorpusPresent: Boolean = Files.isDirectory(lfCorpusRoot)
 
-  /** The feature directories, one per spec: `features/NNN-name`. */
+  /** The feature directories, `features/NNN-name`: spec, document and scenarios. */
   def featureDirs: Vector[Path] =
     Files.list(features).iterator.asScala.filter(Files.isDirectory(_)).toVector.sortBy(_.toString)
 

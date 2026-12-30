@@ -1,7 +1,7 @@
 Feature: LF to Scala generator
   `lfs gen-scala` turns an LF file with `target Scala` into Scala source on the runtime DSL: one
   class per reactor class, a main object, federations, enclaves and supervisors.
-  Spec: specs/023-lf-scala-generator.allium. Document: docs/features/023-lf-scala-generator.md.
+  Spec: 023-lf-scala-generator.allium. Document: 023-lf-scala-generator.md.
 
   @obligation:rule-success.NonScalaTargetIsRejected @obligation:rule-entity-creation.NonScalaTargetIsRejected.1 @obligation:rule-failure.ScalaSourceIsEmitted.1
   Scenario: rule NonScalaTargetIsRejected, ScalaSourceIsEmitted — a program with target C is not generated

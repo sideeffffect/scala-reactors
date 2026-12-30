@@ -158,7 +158,7 @@ From [Generalizing LET](../../raw/papers/lee-lohstroh-generalizing-logical-execu
   over `forever`, overflow gives `forever`, underflow `never`)
   ([raw](../../raw/runtimes/2026-12-06-reactor-c-tag-arithmetic.md)). LF units with all aliases,
   and `show` with the largest unit that divides the value. Specified and tested as feature 001
-  ([docs/features/001-logical-time.md](../../docs/features/001-logical-time.md)).
+  ([features/001-logical-time/001-logical-time.md](../../features/001-logical-time/001-logical-time.md)).
 - Until 2026-12-06 `+` and `Tag.delay` wrapped on overflow (a tag near `Long.MaxValue` plus a
   delay became a tag in the past). The property generators stayed far from the limits, so no test
   could see it. Lesson: a property generator must reach the boundaries of the domain (limits,

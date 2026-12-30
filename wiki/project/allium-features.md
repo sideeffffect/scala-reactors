@@ -6,7 +6,7 @@
 ## Overview
 
 Decision (project owner, 2026-12-06): every feature of the project is **specified in Allium**
-(`specs/NNN-name.allium`), **described for humans** (`docs/features/NNN-name.md`, with Mermaid
+(`features/NNN-name/NNN-name.allium`), **described for humans** (`features/NNN-name/NNN-name.md`, with Mermaid
 diagrams) and **tested via Gherkin** (`features/NNN-name/*.feature`), 1:1:1. The Gherkin
 scenarios run with cucumber-scala on both library families. The coverage gate of scala-allium
 fails the build when an obligation of `allium plan` has no scenario. Old munit suites whose cases
@@ -18,11 +18,11 @@ implementations; a deviation needs an argument in the document and the spec.
 | Question | Answer |
 |---|---|
 | Granularity | ~28 fine features, one per concept (list below) |
-| Layout | `specs/` + `features/` + `docs/features/` (scala-allium defaults) |
+| Layout | One directory per feature, `features/NNN-name/` (owner, 2026-12-30; before: `specs/` + `features/` + `docs/features/`, the scala-allium defaults) |
 | Runtimes | Both families: each scenario runs on Typelevel and on ZIO |
 | Git | Push to `main` often (AGENTS.md) |
 | Property, fuzz, differential suites | Become "for any" scenarios: a step runs the ScalaCheck property with `PropertyCheck.run` |
-| Shape obligations (`entity_fields`, `entity_optional`, `entity_relationship`, …) | Out of scope by category in `specs/plan/out-of-scope.json` |
+| Shape obligations (`entity_fields`, `entity_optional`, `entity_relationship`, …) | Out of scope by category in `features/out-of-scope.json` |
 | Gate in CI | Hard gate in `./mill __.test`, no pending baseline |
 
 ## Feature list
@@ -68,7 +68,7 @@ implementations; a deviation needs an argument in the document and the spec.
 ## Not covered (deliberately, 2026-12-06)
 
 These LF concepts have no feature. The argument for each is also in
-`docs/features/029-determinism.md` ("Not covered").
+`features/029-determinism/029-determinism.md` ("Not covered").
 
 | Concept | Why not |
 |---|---|
@@ -84,10 +84,10 @@ These LF concepts have no feature. The argument for each is also in
 
 ```mermaid
 flowchart LR
-  spec["specs/NNN-x.allium"] -->|allium plan| obl["obligations"]
+  spec["features/NNN-x/NNN-x.allium"] -->|allium plan| obl["obligations"]
   feat["features/NNN-x/*.feature<br/>@obligation:id"] --> gate["CoverageGateSuite<br/>(features.test)"]
   obl --> gate
-  doc["docs/features/NNN-x.md"] --> gate
+  doc["features/NNN-x/NNN-x.md"] --> gate
   feat --> tl["features-typelevel.test<br/>Glue extends AllSteps"]
   feat --> zio["features-zio.test<br/>Glue extends AllSteps"]
   steps["steps/*Steps.scala<br/>(traits over Family)"] --> tl
@@ -99,7 +99,7 @@ flowchart LR
   family), `World` (scenario state, shared `When` steps, `{duration}` parameter type),
   `steps/*Steps.scala` (one trait per feature), `AllSteps` (mixes them),
   `FeatureRunner` (one munit test per feature directory, runs Cucumber's `Main`),
-  `CoverageGateSuite` (1:1:1 names, coverage gate, `allium check` lint),
+  `CoverageGateSuite` (1:1:1 files per directory, coverage gate, `allium check` lint),
   `ObligationTagLint` + `ObligationTagLintSuite` (the tag lint below, with tests on fixture
   texts).
 
@@ -123,13 +123,12 @@ scenario that proves the failure of another rule: name both in the head,
 `rule StopChildren, RestartChildren — stop ends a child for good`.
 - `features-typelevel` / `features-zio`: the `Family` object and `class Glue extends AllSteps`.
   Cucumber makes one glue instance per scenario, so trait `var`s are per scenario.
-- Specs next to their features (`features/NNN-name/NNN-name.allium`) need
-  `Layout(specsDir = features, specFiles = SpecFiles.PerDirectory)`, proposed in
-  <https://github.com/Chili-Piper/scala-allium/pull/31> (open on 2026-12-30; this project does not
-  use it). Pass the same `Layout` to `ObligationGate.findRoot` and `ObligationGate`. At `096fb69`, if
-  every spec is misplaced or misnamed, the gate says only "no .allium spec" (probe test).
-- The gate downloads the pinned `allium` CLI (3.7.2, `Release.latest` of scala-allium 0.1.0) to
-  `out/allium-cli`. The local `allium` may be older; use `out/allium-cli/3.7.2/allium` for the
+- The specs are next to their features (`features/NNN-name/NNN-name.allium`): the gate has
+  `Layout(specsDir = features, specFiles = SpecFiles.PerDirectory)`, new in scala-allium 0.2.0
+  (<https://github.com/Chili-Piper/scala-allium/pull/31>). A `.allium` file elsewhere under
+  `features/` is a `Problem.NestedSpec`. `ObligationGate.findRoot` needs the same `Layout`.
+- The gate downloads the pinned `allium` CLI (3.10.0, `Release.latest` of scala-allium 0.2.0) to
+  `out/allium-cli`. The local `allium` may be older; use `out/allium-cli/3.10.0/allium` for the
   same diagnostics as CI.
 
 ## Status (2026-12-06)
@@ -153,7 +152,7 @@ and invariant `LevelsAreSeparate`), 011 (5), 012 (2), 014 (1), 034 (3), 035 (1).
 whose proof moved to compile time keeps its run-time form for dynamic code, beside a static rule
 `when: Compiled(source)`. Compile-time scenarios compile a source in the step with
 `reactors.Compile.errors` (the dotty Driver; `typeCheckErrors` stops after the typer and misses
-capture errors). Every Scala example of `docs/features` compiles (`features.test`
+capture errors). Every Scala example of the feature documents compiles (`features.test`
 `DocExamplesSuite`); generated-code examples equal the generator's output
 (`DocGeneratedExamplesSuite`, one subclass per family). Details:
 [raw](../../raw/scala/2026-12-19-phase4-features.md).
@@ -202,7 +201,7 @@ rule PhysicalActionImpliesKeepalive). See [Actions and Timers](../reactors/actio
 
 ### Skill: split a stacked scenario (2026-12-06)
 
-1. Read the spec rule of each tag (`specs/NNN-*.allium`): `rule-failure.R.n` is the `n`-th
+1. Read the spec rule of each tag (`features/NNN-*/NNN-*.allium`): `rule-failure.R.n` is the `n`-th
    `requires` of `R` being false. Find the step that shows `R` did not fire (an exit code, an
    absent value, a value at another tag, no warning).
 2. If the scenario's steps prove it, keep the tag and name `R` in the title head. If not, write a

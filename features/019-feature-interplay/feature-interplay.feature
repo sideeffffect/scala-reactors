@@ -4,9 +4,9 @@ Feature: Feature interplay
   supervised; a restart restores the declared structure; a fault no supervisor handles stops the
   whole federation, or with FailFederate fails only its federate. Connections between enclaves and
   between federates stay static.
-  Spec: specs/019-feature-interplay.allium. Document: docs/features/019-feature-interplay.md.
+  Spec: 019-feature-interplay.allium. Document: 019-feature-interplay.md.
 
-  The programs are described in docs/features/019-feature-interplay.md. Logged faults read
+  The programs are described in 019-feature-interplay.md. Logged faults read
   "Crashed(reactor, reaction, error)". Fast-mode runs use 1 and 4 workers and must give one trace.
 
   # Mutations and watchdogs

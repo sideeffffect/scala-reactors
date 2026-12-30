@@ -77,7 +77,7 @@ Helpers: `Run.scala`, object `Run` (`fast`, `realTime`, `interactive`, `federati
 
 - **Watchdog: follow the paper, not the playground.** The playground version schedules a logical
   action from the watchdog handler. Our watchdog expires at `(expiration, 0)`
-  ([Watchdogs](../../docs/features/014-watchdogs.md), as reactor-c's generated code), so the
+  ([Watchdogs](../../features/014-watchdogs/014-watchdogs.md), as reactor-c's generated code), so the
   checker saw value 5 before the backup 4. Asch et al. Fig. 3 sends the backup in the watchdog
   reaction itself, at the expiration tag; then the order is right.
 - **Bully is not federated.** The playground `HeartbeatBully` is a federation of a bank; our
@@ -137,7 +137,7 @@ then fell after the frame analysis, and the "every pedal deadline is missed" tes
 core: `PhysicalHandle.startTime` (`modules/core/src/reactors/Context.scala`, implemented in
 `Engine.scala` `handleOf`), LF `lf_time_start()`, which reactor-c lets any thread call. With it the
 presses land at 540, 870 and 1200 ms, as designed. Feature 007 rule `OutsideReadsStartTime`
-(spec, [document](../../docs/features/007-physical-actions.md) "Start time for source threads",
+(spec, [document](../../features/007-physical-actions/007-physical-actions.md) "Start time for source threads",
 and a scenario on both families) covers it. The handle's start time is wall-clock ns since the
 epoch (`Engine.wallNanos`), not `System.nanoTime`: compare it with `System.currentTimeMillis`.
 

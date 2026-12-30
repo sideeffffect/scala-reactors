@@ -2,7 +2,7 @@ Feature: Transports
   A transport moves the frames of the federation protocol between the nodes: the RTI and the
   federates. The in-memory transport injects latency per frame; the TCP transports of both families
   share one wire format. Delivery is reliable and in order for each pair of nodes, as on TCP.
-  Spec: specs/018-transports.allium. Document: docs/features/018-transports.md.
+  Spec: 018-transports.allium. Document: 018-transports.md.
 
   TCP scenarios run on loopback ports that the operating system chooses, so runs of the two families
   at the same time do not collide.

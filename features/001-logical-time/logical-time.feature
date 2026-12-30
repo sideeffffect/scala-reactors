@@ -2,7 +2,7 @@ Feature: Logical time
   A tag (time, microstep) orders events. Delay 0 gives the next microstep; a positive delay gives
   (time + delay, 0). Time arithmetic saturates at forever and never, as reactor-c does. Time values
   have LF units and an LF source form.
-  Spec: specs/001-logical-time.allium. Document: docs/features/001-logical-time.md.
+  Spec: 001-logical-time.allium. Document: 001-logical-time.md.
 
   @obligation:rule-success.ZeroDelayIsNextMicrostep @obligation:rule-entity-creation.ZeroDelayIsNextMicrostep.1
   Scenario: rule ZeroDelayIsNextMicrostep — delay 0 gives the next microstep at the same time

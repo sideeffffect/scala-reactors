@@ -1656,8 +1656,20 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 - Fixed [Capability Redesign](project/capability-redesign.md): "draft PR #8 waits for review" (merged 2026-12-30) and the compiler pin row (now `20261230-043d705`, per `build.mill` and [Project Setup](scala/project-setup.md)).
 - Open: [Tpolecat Scalac Options](scala/tpolecat-scalac-options.md) lists the flags for Scala 3.10.1; the build now uses the 3.11 nightly, so the list may differ (not checked).
 
+## [2026-12-30] learn | One directory per feature
+- Owner decision: spec, document and scenarios of a feature are together in `features/NNN-name/` (before: `specs/`, `docs/features/`, `features/`); the out-of-scope file is `features/out-of-scope.json`. Older entries of this log keep the old paths. Updated: [Allium Features](project/allium-features.md) (layout, gate over many spec directories), paths in the other articles.
+
+## [2026-12-30] lint | One directory per feature
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: no other article states the old layout as current; [Feature Review 2026-12](project/feature-review-2026-12.md) keeps it as history.
+
 ## [2026-12-30] learn | scala-allium PR #31 (a directory per spec)
 - Review with probe tests at `096fb69`. Updated: [Allium Features](project/allium-features.md).
 
 ## [2026-12-30] lint | scala-allium PR #31
 - `python3 scripts/wiki-lint.py` 0 errors.
+
+## [2026-12-30] learn | Coverage gate of scala-allium 0.2.0
+- scala-allium 0.2.0 has `SpecFiles.PerDirectory` ([PR 31](https://github.com/Chili-Piper/scala-allium/pull/31)); `CoverageGateSuite` uses `ObligationGate.run` and `lint` again. The CLI is 3.10.0. Updated: [Allium Features](project/allium-features.md), [Project Setup](scala/project-setup.md), [Capture Checking: Compiler Issues](scala/capture-checking-compiler-issues.md) (`assumeSafe` error also after a dependency change).
+
+## [2026-12-30] lint | Coverage gate of scala-allium 0.2.0
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: replaced the notes that said 0.1.0 and PR 31 "open, not used".

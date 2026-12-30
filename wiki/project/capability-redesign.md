@@ -126,7 +126,7 @@ Upstream status of every limit (issue and PR links, bugs vs intended changes): [
    views), 012 (static mutations, consume on delete), 014 (static watchdog use), 028 (traces
    under relaxed edges), 034 (federate connections, `Program.of` freeze, context kinds), 035
    (cast in safe mode). A rule that moved to compile time keeps its run-time form for dynamic
-   code. Every Scala example of `docs/features` compiles (`DocExamplesSuite`); generated-code
+   code. Every Scala example of the feature documents compiles (`DocExamplesSuite`); generated-code
    examples equal the generator's output (`DocGeneratedExamplesSuite`). Status of the counts:
    [Allium Features](allium-features.md).
 5. Bench report and wiki. **Done 2026-12-20**

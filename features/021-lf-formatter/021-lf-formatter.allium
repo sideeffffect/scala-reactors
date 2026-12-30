@@ -1,0 +1,135 @@
+-- allium: 3
+-- LF formatter: an AST back to Lingua Franca text, in one canonical layout.
+-- Sources: the LF grammar LinguaFranca.xtext (raw/lingua-franca/lf-grammar-xtext.md); upstream
+-- has its own formatter `lff` (org.lflang.ast.ToLf, FormattingUtil), whose layout this formatter
+-- does not copy (see "Deviations").
+-- Implementation: modules/lfsyntax/src/reactors/lf/Formatter.scala (`Formatter.format`); the
+-- parsers of 020-lf-parser read the text back.
+--
+-- Deviations from upstream (see 021-lf-formatter.md):
+-- * The layout is this project's own (2-space indent, `{= x =}` inline for short code, lists
+--   packed up to 100 columns), not the layout of `lff`. The laws are the same as for `lff`:
+--   the text parses back to the same AST, and formatting is idempotent.
+-- * Comments come from the AST (020-lf-parser keeps them), not from the Xtext node model.
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+-- An AST: parsed by 020-lf-parser or built by a program (a generator, the exporter).
+external entity LfModel {
+    comments: List<String>
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+-- The text the formatter writes for an AST.
+entity FormattedText {
+    model: LfModel
+    text: String
+}
+
+-- Target code in the AST, `{= ... =}`, as the formatter writes it.
+entity CodeBlock {
+    text: FormattedText
+    -- The code was written on one line.
+    single_line: Boolean
+    -- The length of the code without its indentation.
+    length: Integer
+    -- The code holds a comment marker (`//`, `#`, `/*`, `'''`) that could hide `=}`.
+    has_comment_marker: Boolean
+    layout: inline | block
+}
+
+-- Two consecutive members of a reactor or mode body.
+entity MemberPair {
+    text: FormattedText
+    -- Without a `;` the parser would read the second member as a continuation of the first:
+    -- a body-less reaction, timer, action or state before an instantiation or `(`, or an int
+    -- before an identifier that would read as a time unit.
+    ambiguous: Boolean
+    semicolon: Boolean
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    indent: Integer = 2
+    max_inline_code: Integer = 80
+    max_line_width: Integer = 100
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+-- Formatting writes the canonical layout: one member per line, `config.indent` spaces per
+-- level, a blank line around multi-line members and between top-level sections and reactors,
+-- target code re-indented to its level with its relative indentation kept.
+rule FormatWritesCanonicalLayout {
+    when: FormatRequested(model)
+    ensures: FormattedText.created(model: model, text: canonical_layout(model, config.indent))
+}
+
+-- Short single-line code stays inline as `{= code =}`.
+rule CodeStaysInline {
+    when: code: CodeBlock.created
+    requires: code.single_line
+    requires: code.length <= config.max_inline_code
+    requires: not code.has_comment_marker
+    ensures: code.layout = inline
+}
+
+-- Other code goes on its own lines between `{=` and `=}`.
+rule CodeGoesOnItsOwnLines {
+    when: code: CodeBlock.created
+    requires: not code.single_line or code.length > config.max_inline_code or code.has_comment_marker
+    ensures: code.layout = block
+}
+
+-- Attributes go on their own lines before what they annotate: a reactor, a member, the `target`
+-- declaration or an `import` (020 TopLevelAttributesAreParsed).
+rule AttributesOnOwnLines {
+    when: text: FormattedText.created
+    ensures: attributes_on_own_lines(text.text)
+}
+
+-- `;` only where the next member would otherwise continue the current one.
+rule SemicolonOnlyWhereNeeded {
+    when: pair: MemberPair.created
+    ensures: pair.semicolon = pair.ambiguous
+}
+
+-- A long parameter list, argument list or list value wraps: one parameter or argument per line,
+-- list items packed into lines of at most `config.max_line_width` columns.
+rule LongListsWrap {
+    when: text: FormattedText.created
+    ensures: wrapped_at(text.text, config.max_line_width)
+}
+
+-- Comments of the AST are written back: leading comments on their own lines, a trailing comment
+-- after its member on the same line, comments before a closing brace and at the end of the file.
+rule CommentsAreWrittenBack {
+    when: text: FormattedText.created
+    ensures: comments_of_text(text.text) = text.model.comments
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+-- The text parses back to the same AST: parse(format(m)) = m.
+invariant RoundTrip {
+    for t in FormattedTexts:
+        parse(t.text) = t.model
+}
+
+-- Formatting is idempotent: format(parse(format(m))) = format(m).
+invariant Idempotent {
+    for t in FormattedTexts:
+        format(parse(t.text)) = t.text
+}

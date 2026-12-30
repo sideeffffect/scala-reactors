@@ -2,7 +2,7 @@ Feature: Connections
   A connection carries the value of an output to an input. A direct connection delivers at the same
   tag; `after d` delivers at the delayed tag; `~>` delivers at a tag from physical time. A port has
   at most one source.
-  Spec: specs/003-connections.allium. Document: docs/features/003-connections.md.
+  Spec: 003-connections.allium. Document: 003-connections.md.
 
   @obligation:rule-success.ConnectionAccepted @obligation:rule-entity-creation.ConnectionAccepted.1
   Scenario: rule ConnectionAccepted — a pipeline of siblings assembles with one edge per connection

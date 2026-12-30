@@ -3,9 +3,10 @@ package reactors.tools
 import reactors.Warning
 import reactors.lf as ast
 
-/** `@allow("id", ...)` on an LF statement (own extension, see `docs/features/033-warnings.md`): the
-  * warnings of these kinds at this statement do not fail the tool. Every other warning fails it. An
-  * allow that suppresses nothing, or an unknown id, is an error.
+/** `@allow("id", ...)` on an LF statement (own extension, see
+  * `features/033-warnings/033-warnings.md`): the warnings of these kinds at this statement do not
+  * fail the tool. Every other warning fails it. An allow that suppresses nothing, or an unknown id,
+  * is an error.
   */
 object Allows:
 
