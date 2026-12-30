@@ -52,9 +52,11 @@ final class Top extends Stateless:
   written channels are one value: `val testIn: BankPorts[Int] = test.ports(_.in)`, then
   `Reaction[S].on(t).effects(testIn)((s, _) => (s, Effects.all(testIn.channels.map(_ := v))))`
   (LF `-> test.in`, `lf_set(test[i].in, v)`; `DualBanks.lf`, `ReactionToContainedBank.lf`). A bank
-  two levels down is not writable. An undeclared write does not compile: in
-  `test.views.map(m => m.in := v)` the body has the effect `m.in`, which is not among the declared
-  effects (`views`: the members as pure views). Code that is not capture-checked fails the run.
+  two levels down is not writable. An undeclared write through a named member does not compile:
+  in `test.views.map(m => m.in := v)` the body has the effect `m.in`, which is not among the
+  declared effects (`views`: the members as pure views). A write through `test(i).in` is not
+  tracked (a pure view is not a path), so it compiles and fails the run, as does code that is not
+  capture-checked.
 
 ## How a connection pairs channels
 
@@ -137,7 +139,8 @@ flowchart TD
   the last repetition is partial. It fails assembly unless the connection allows
   `Warning.WidthNotMultiple`.
 - **ReactionWritesBankInputs**: a reaction writes the inputs of a child bank's members when it
-  declares the bank port. An undeclared write is a compile error (capture checking).
+  declares the bank port. An undeclared write through a named member is a compile error
+  (capture checking); other undeclared writes fail the run.
 - **MultiportTriggersReaction**: a reaction on a multiport runs when any channel is present.
 
 Invariants:
@@ -165,13 +168,17 @@ reactors became values on a `got` port.
 
 The rules follow the LF handbook (multiports and banks, `interleaved`, broadcast, width
 warnings) and lfc, except one: a width warning fails assembly unless allowed at its connection
-(upstream only prints it; owner decision 2026-12-19, [Warnings](033-warnings.md)). `interleaved` is not supported in the TypeScript and Rust targets of LF; this
+(upstream only prints it; owner decision 2026-12-19, [Warnings](033-warnings.md)). lfc rejects
+every undeclared write to a bank input at compile time; here only a write through a named member
+(`m.in`) is a compile error, and a write through `test(i).in` is a run-time error, because bank
+members are pure views that capture checking does not track. `interleaved` is not supported in the TypeScript and Rust targets of LF; this
 runtime supports it.
 
 ## Changes
 
-- 2026-12-30: an undeclared write to a child bank's input is a compile error with the typed
-  builder (it failed the run). `Bank.views` gives the members to capture-checked code.
+- 2026-12-30: an undeclared write to a child bank's input through a named member is a compile
+  error with the typed builder (it failed the run). `Bank.views` gives the members to
+  capture-checked code.
 
 - 2026-12-19: width warnings fail `Assembly.of` unless the connection allows them (`allow`).
 
