@@ -44,6 +44,13 @@ The change rule is the conflict. A feature document must follow the code (1:1:1 
   had recorded. The reason for two library families was missing; the owner gave it on 2026-12-30
   ([ADR 0002](../../docs/adr/0002-one-engine-two-library-families.md)).
 
+## Gotchas
+
+- A file can be missing from git without a warning. `0001-build-with-mill.md` matched `*-build-*` in
+  the owner's global gitignore, so `git add -A` skipped it: the local lint passed and CI failed with
+  "broken link" (2026-12-30). Hence the name `0001-use-mill.md`. Check new files with
+  `git status --short --ignored`.
+
 ## See Also
 
 - [Allium Features](allium-features.md)

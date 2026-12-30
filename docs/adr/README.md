@@ -5,7 +5,7 @@ An ADR records **one** decision and why we made it. The feature documents
 
 | ADR | Decided | Status |
 |---|---|---|
-| [0001 Build with Mill](0001-build-with-mill.md) | 2026-12-02 | accepted |
+| [0001 Use Mill as the build tool](0001-use-mill.md) | 2026-12-02 | accepted |
 | [0002 One engine, two library families](0002-one-engine-two-library-families.md) | 2026-12-02 | accepted |
 | [0003 Supervise faults as logical events](0003-supervise-faults-as-logical-events.md) | 2026-12-06 | accepted |
 | [0004 Define reactors as immutable values](0004-define-reactors-as-immutable-values.md) | 2026-12-22 | accepted |

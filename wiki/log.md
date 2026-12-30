@@ -1698,3 +1698,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | Why two library families
 - `python3 scripts/wiki-lint.py` 0 errors.
+
+## [2026-12-30] learn | A global gitignore hid an ADR
+- CI failed on a broken link: `*-build-*` in the global gitignore hid ADR 0001. Renamed to `0001-use-mill.md`. Updated: [Architecture Decision Records](project/architecture-decision-records.md) (gotcha), [Build Tool Decision](project/build-tool-decision.md) (link).
+
+## [2026-12-30] lint | A global gitignore hid an ADR
+- `python3 scripts/wiki-lint.py` 0 errors, also in a clean clone.
