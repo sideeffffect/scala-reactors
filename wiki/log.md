@@ -1710,3 +1710,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2026-12-30] lint | Load-proof LevelPool failure test
 - `python3 scripts/wiki-lint.py` 0 errors.
+
+## [2027-01-01] learn | `Async` overuse in the zio-blocks driver
+- Review of `runtime-zio`: no recorded reason for `Async` in the whole driver, 3 of 8 `Driver` methods are primitive waits, all callers `.block`. Open question added to [Runtime Implementation](project/runtime-implementation.md).
+
+## [2027-01-01] lint | `Async` overuse note
+- `python3 scripts/wiki-lint.py`; checked that the note agrees with ZIO Blocks and with the driver bullets.

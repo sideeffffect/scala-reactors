@@ -70,6 +70,16 @@ are ported and deleted.
   a seed that permutes ready tasks, enclaves and the reactions of a batch (`workers > 1`). It
   needs only the public `Engine.Program`/`Scheduler` API; federates and real-time watchdogs are
   not supported (2026-12-06).
+- **Open question: `Async` is overused in the zio-blocks driver** (review 2027-01-01, not decided).
+  No reason for it is recorded; the driver mirrors the `IO` one. `Async` is a value for a result
+  that comes later, not an effect type ([ZIO Blocks](../scala/zio-blocks.md)). Found by reading
+  the code: of the 8 `Async` methods in `Driver`, only `sleep`, `waitUntil` and `awaitSignal`
+  wait by themselves; `loop`, `processTag`, `ready`, `runBatch` and `withCosts` return `Async`
+  only because they call those or wrap synchronous work. All callers in the repository end in
+  `.block`. Bodies (and `LevelPool.run`, which blocks) run on `ForkJoinPool.commonPool()`, so a
+  blocking body holds a shared worker; the Typelevel driver uses own threads for this reason.
+  Candidate: one plain blocking loop per enclave on its own thread, direct results from `run`,
+  and `Async` at most on `Running.join`. To check: cancellation, 1000 enclaves, JMH.
 - **Shared tests**: until 2026-12-06 the abstract `RuntimeContract` (deleted); its cases are
   scenarios on both families: random networks vs the reference simulator and workers (004),
   error propagation (002), real time = fast mode (008), physical actions from outside (007), the
