@@ -1,13 +1,14 @@
 package reactors.features.zio
 
+import _root_.zio.blocks.async.*
 import _root_.zio.blocks.streams.Stream
 import reactors.*
 import reactors.zio.{Runtime, given}
 
-import java.util.concurrent.{CancellationException, CountDownLatch, CyclicBarrier, TimeUnit}
+import java.util.concurrent.{CountDownLatch, CyclicBarrier, TimeUnit}
 import java.util.concurrent.atomic.AtomicReference
 
-/** The thread behaviour of the ZIO driver: cancel, failure, interrupt, blocking bodies, feed. */
+/** The thread behaviour of the ZIO driver: failure, interrupt, blocking bodies, feed. */
 class DriverSuite extends munit.FunSuite:
 
   private val live = RunConfig(keepalive = true)
@@ -34,29 +35,12 @@ class DriverSuite extends munit.FunSuite:
 
   private def opens(l: CountDownLatch): Boolean = l.await(5, TimeUnit.SECONDS)
 
-  test("cancel ends a waiting program: join fails and its sources stop") {
-    val stopped = CountDownLatch(1)
-    Runtime.start(Sourced(stopped, identity), live).use { run =>
-      run.cancel()
-      val _ = intercept[CancellationException](run.join())
-    }
-    assert(opens(stopped), "the source still runs")
-  }
-
-  test("cancel after the end keeps the result") {
-    Runtime.start(Sourced(CountDownLatch(1), identity), RunConfig(fast = true)).use { run =>
-      val r = run.join()
-      run.cancel()
-      assertEquals(run.join(), r)
-    }
-  }
-
   test("a body that throws fails join with its exception and stops the sources") {
     val stopped = CountDownLatch(1)
     val main = Sourced(stopped, _ => sys.error("boom"))
     Runtime.start(main, live).use { run =>
       run.schedule(main.in, 1)
-      val e = intercept[Throwable](run.join())
+      val e = intercept[Throwable](run.join.block)
       assert(e.toString.contains("boom"), e.toString)
     }
     assert(opens(stopped), "the source still runs")
@@ -89,7 +73,7 @@ class DriverSuite extends munit.FunSuite:
       assertEquals(run.feed(main.in, Stream(1, 2, 3)), Right(()))
       Thread.sleep(200)
       run.stop()
-      run.join()
+      run.join.block
     }
     assertEquals(r.valuesOf("main.out").map(_._2), Vector[Any](1, 2, 3))
   }

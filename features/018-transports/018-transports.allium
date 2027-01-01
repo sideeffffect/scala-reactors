@@ -8,7 +8,7 @@
 -- (raw/distributed/2026-12-06-reactor-c-lost-connection.md).
 -- Implementation: modules/core/src/reactors/Transport.scala `Frame`, `Transport`,
 -- `InMemoryTransport`, `Transport.addresses`, `checkPorts`, `framed`, `Frame.Lost`;
--- Rti.scala `Rti` (`lost`); Engine.scala `Coordinator.receive`;
+-- Rti.scala `Rti` (`lost`); Federation.scala `RtiEnd`; Engine.scala `Coordinator.receive`;
 -- modules/runtime-typelevel/src/reactors/typelevel/TcpTransport.scala (fs2 sockets);
 -- modules/runtime-zio/src/reactors/zio/TcpTransport.scala (java.net sockets).
 
@@ -33,9 +33,20 @@ external entity Tag {
 -- Entities
 ------------------------------------------------------------
 
+-- The RTI of a running federation and how it has ended (`RtiEnd`; null while it runs).
+entity RtiRun {
+    federation: Federation
+    nodes: Node with rti_run = this
+    end: (finished | closed)?
+    -- With `finished`: the number of federates that were lost and that reported failure.
+    lost_count: Integer
+    failed_count: Integer
+}
+
 -- A node: the RTI or one federate. It listens at a host and port.
 entity Node {
     federation: Federation
+    rti_run: RtiRun
     host: String
     port: Integer
     -- The node has joined the transport (it can receive).
@@ -143,6 +154,31 @@ rule FederateStopsWhenRtiFails {
     requires: not node.done
     ensures: node.stop_tag = node.begun.next_microstep
     ensures: node.granted = forever
+}
+
+-- When every federate has resigned (finished, lost or failed), the RTI ends and reports which were
+-- lost and which failed, once. The caller decides what a failure means.
+rule RtiReportsEnd {
+    when: AllFederatesResigned(run)
+    requires: run.end = null
+    ensures: run.end = finished
+    ensures: run.lost_count = run.nodes.count(n => n.lost)
+    ensures: run.failed_count = run.nodes.count(n => n.failed)
+}
+
+-- The RTI closes before that: it reports `closed`, so nobody waits for its end forever.
+rule RtiClosedEarly {
+    when: RtiReleased(run)
+    requires: run.end = null
+    ensures: run.end = closed
+}
+
+-- The process of an RTI (`--rti`) ends with an error if a federate reported failure (reactor-c
+-- `_lf_federate_reports_error`). A lost federate alone is no error.
+rule RtiProcessReportsFailure {
+    when: RtiProcessEnds(run)
+    requires: run.failed_count > 0
+    ensures: ProcessFails(run)
 }
 
 -- A frame sent to a node that has not joined yet waits; it is delivered when the node joins.

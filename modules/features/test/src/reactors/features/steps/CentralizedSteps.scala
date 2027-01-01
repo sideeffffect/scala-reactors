@@ -25,6 +25,7 @@ trait CentralizedSteps extends FederationSteps:
   private var rtiAsm: Option[Assembly] = None
   private var capture = CaptureTransport()
   private var rti: Option[Rti] = None
+  private val rtiEnds = mutable.ArrayBuffer.empty[RtiEnd]
 
   private def asm: Assembly = rtiAsm.getOrElse(sys.error("no RTI"))
   private def at(d: Duration): Tag = Tag(d.toNanos, 0)
@@ -47,7 +48,7 @@ trait CentralizedSteps extends FederationSteps:
       val a = Assembly.of(federation())
       rtiAsm = Some(a)
       capture = CaptureTransport()
-      rti = Some(Rti(a, capture, Duration.Zero, () => ()))
+      rti = Some(Rti(a, capture, Duration.Zero, e => rtiEnds += e))
   }
 
   When("""federate {int} says hello with clock {duration}""") { (i: Int, d: Duration) =>
@@ -85,6 +86,20 @@ trait CentralizedSteps extends FederationSteps:
 
   When("""the connection to federate {int} closes""") { (i: Int) =>
     capture.deliver(i, Frame.Lost(i))
+  }
+
+  When("""every federate resigns""") { () =>
+    asm.federates.indices.foreach(i => capture.deliver(i, Frame.Done(i)))
+  }
+
+  When("""the RTI closes""") { () => rti.get.close() }
+
+  Then("""the RTI has reported one end: closed early""") { () =>
+    Steps.equal(rtiEnds.toVector, Vector(RtiEnd.Closed), "ends of the RTI")
+  }
+
+  Then("""the RTI has reported one end: finished, without lost or failed federates""") { () =>
+    Steps.equal(rtiEnds.toVector, Vector(RtiEnd.Finished(Set.empty, Set.empty)), "ends of the RTI")
   }
 
   Then("""the RTI counts federate {int} as lost""") { (i: Int) =>

@@ -57,18 +57,24 @@ are ported and deleted.
   run with `LevelPool` on that thread (see Parallel levels). `Platform.submit` runs inline (it only
   enqueues and wakes). Clock: `Instant.now()`. API: `Runtime.run: RunResult`,
   `Runtime.start: zio.blocks.scope.Resource[Running]`, `Running.schedule: Unit`,
-  `Running.feed(zio.blocks.streams.Stream): Either[E, Unit]`, `Running.join(): RunResult`,
-  `Running.cancel()`. `run`, `join` and `feed` block the caller.
+  `Running.feed(zio.blocks.streams.Stream): Either[E, Unit]`, `Running.join: Async[RunResult]`.
+  `run` and `feed` block the caller. Who may cancel and why `join` is an `Async`: ADR
+  [0007](../../docs/adr/0007-let-the-resource-own-running-work.md) (owner decision, 2027-01-02).
   - End of a run: the last driver to end calls `Program.release`, also after a failure or a
-    cancel, so physical sources stop. A failed enclave cancels the others. `cancel` sets a flag and
-    unparks: it does not interrupt, so a running body finishes. `join` then fails with
-    `CancellationException`. An interrupt of the thread in `run` cancels the program. Tests:
+    cancel, so physical sources stop, then it completes the `Completer` behind `join`. A failed
+    enclave cancels the others.
+  - Cancel (both families): only the release of the `Resource`. It sets a flag and unparks: no
+    interrupt, so a running body finishes; then it joins the threads. `join` fails with
+    `RunCancelled`. An interrupt of the thread in `run` cancels the program. Tests: rule
+    `ReleaseCancelsProgram` (feature 007, class `LifetimeSteps`) and
     `modules/features-zio/test/src/reactors/features/zio/DriverSuite.scala`.
+  - Gotcha: a mutation check (old bugs put back) showed that each lifetime scenario fails on the
+    right family. Every wait in them has a limit, because the bugs are hangs.
   - Platform threads, not virtual ones: a body may block or compute long, and on JDK 21
     `synchronized` in the engine pins a virtual thread to its carrier. Federates of one process
     wait on virtual threads (`inParallel`).
   - Replaced: one `Async.async` loop per enclave on `ForkJoinPool.commonPool()`. Why: `Async` is a
-    value for a result that comes later, not an effect type ([ZIO Blocks](../scala/zio-blocks.md)).
+    value for a result that comes later, not an effect type: right for `join`, wrong for the loop ([ZIO Blocks](../scala/zio-blocks.md)).
     Only 3 of the 8 `Async` methods in `Driver` were real waits, every caller ended in `.block`,
     and a blocking body held a shared pool worker. The old driver also did not release the program
     after a failure or a cancel. Measurements: see Benchmarks, "Direct-style zio driver".

@@ -20,6 +20,9 @@ external entity Program {
     current_microstep: Integer
     final_time: Duration?
     final_microstep: Integer?
+    -- How the program has ended, null while it runs.
+    end: (completed | cancelled)?
+    running_bodies: Integer
 }
 
 ------------------------------------------------------------
@@ -130,6 +133,17 @@ rule OutsideRequestsStop {
     when: StopFromOutside(program)
     ensures: program.final_time = program.current_time
     ensures: program.final_microstep = program.current_microstep + 1
+}
+
+-- The owner of a running program releases it (leaves the `Resource` of `Runtime.start`) before its
+-- end. The release returns when nothing of the program runs any more: a body that runs finishes, no
+-- other starts, sources stop. Whoever waits for the end learns that the run was cancelled. This is
+-- the only way to cancel a program; a program that has ended keeps its result.
+rule ReleaseCancelsProgram {
+    when: ProgramReleased(program)
+    requires: program.end = null
+    ensures: program.end = cancelled
+    ensures: program.running_bodies = 0
 }
 
 ------------------------------------------------------------

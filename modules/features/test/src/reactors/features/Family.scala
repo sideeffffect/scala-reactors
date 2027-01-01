@@ -84,12 +84,44 @@ trait Family:
       abort: Boolean
   ): Vector[RunResult]
 
+  /** Starts `main`, calls `inside`, then releases it without a wait for its end. The result waits
+    * for the end; call it after the release.
+    */
+  def startRelease(main: Reactor, cfg: RunConfig)(inside: Driven => Unit): () => RunResult
+
+  /** Starts federate `i` of `asm`, calls `inside`, then releases it without a wait. The result
+    * waits for its start, then for its end; call it after the release.
+    */
+  def federateRelease(asm: Assembly, i: Int, cfg: RunConfig, transport: Transport)(
+      inside: () => Unit
+  ): () => RunResult
+
+  /** Starts the RTI and every federate of `main`, calls `drive` with the running federates, then
+    * waits for their ends.
+    */
+  def driveFederation(main: Federation, cfg: RunConfig, transport: Transport)(
+      drive: Vector[Driven] => Unit
+  ): Vector[RunResult]
+
+  /** Starts the RTI of `asm`, calls `inside` with the wait for its end, then releases it. The
+    * result is the same wait; call it after the release.
+    */
+  def rtiRelease(asm: Assembly, transport: Transport)(
+      inside: (() => RtiEnd) => Unit
+  ): () => RtiEnd
+
+  /** The generated `main` of a federation with command line `args`, on this thread. */
+  def federationMain(main: Federation, cfg: RunConfig, args: Array[String]): Unit
+
   /** Runs `main` in memory and merges the federates' results, as a generated `main` does. */
   def runFederationSync(
       main: Federation,
       cfg: RunConfig,
       bodyTime: BodyTime = BodyTime.Real
   ): RunResult
+
+/** A running program as the outside drives it. */
+final class Driven(val schedule: (Action[Any], Any) => Unit, val stop: () => Unit)
 
 object Family:
   /** Bodies take no virtual time. */

@@ -1,5 +1,6 @@
 package literature
 
+import _root_.zio.blocks.async.*
 import reactors.*
 import reactors.zio.{Running, Runtime, given}
 
@@ -38,7 +39,7 @@ object Run:
     val cfg = RunConfig(timeout = Some(timeout), keepalive = true)
     Runtime.start(main, cfg, BodyTime.Real, watch).use { run =>
       drive(run)
-      run.join()
+      run.join.block
     }
 
   /** Real time, every federate of `main` and its RTI in this JVM, connected in memory. The start

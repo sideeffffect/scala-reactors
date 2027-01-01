@@ -2,16 +2,16 @@ package reactors.zio
 
 import reactors.*
 import reactors.Engine.{Buffer, Next, Scheduler}
+import _root_.zio.blocks.async.*
 import _root_.zio.blocks.scope.{Resource, Unscoped}
 import _root_.zio.blocks.streams.Stream
 
-import java.util.concurrent.{CancellationException, CountDownLatch}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicLong, AtomicReference}
 import java.util.concurrent.locks.LockSupport
-import scala.util.Try
 
 /** A run result is plain data: it may leave a `Scope` (`import reactors.zio.given`). */
 given Unscoped[RunResult] = new Unscoped[RunResult] {}
+given Unscoped[RtiEnd] = new Unscoped[RtiEnd] {}
 
 /** A program that is running. */
 trait Running:
@@ -26,23 +26,16 @@ trait Running:
   /** Asks the program to stop at the next microstep. */
   def stop(): Unit
 
-  /** Blocks until every enclave has finished, then gives the result. Fails as the program failed,
-    * or with a `CancellationException` after [[cancel]].
+  /** The end of the program, which already runs: completes when every enclave has finished. Fails
+    * as the program failed, or with [[RunCancelled]] if the resource was released before the end.
     */
-  def join(): RunResult
-
-  /** Stops driving the program. Reactions already running finish. No effect after the end. */
-  def cancel(): Unit
-
-/** An RTI that is running. */
-trait RunningRti:
-
-  /** Blocks until all federates have finished. */
-  def join(): Unit
+  def join: Async[RunResult]
 
 /** The reactor runtime on zio-blocks: one blocking loop per enclave, on its own thread, drives the
-  * shared [[Engine]]. All methods are direct style: they block and return plain results. Physical
-  * time is the system clock.
+  * shared [[Engine]]. Methods that run something to its end are direct style: they block and return
+  * plain results. Only the end (or the start) of something that already runs in the background is
+  * an `Async`; the `Resource` owns it and is the only way to cancel it. Physical time is the system
+  * clock.
   *
   * Body time: with `BodyTime.Real` (default) the run time of a body counts. With
   * `BodyTime.Virtual(cost)` the execution time of a body is a cost of the platform, given with the
@@ -66,15 +59,17 @@ object Runtime:
     finish(launch(asm, cfg, bodyTime))
 
   /** Waits for `r`; cancels it if the waiting thread is interrupted. */
-  private def finish(r: Running): RunResult =
-    try r.join()
-    finally r.cancel()
+  private def finish(r: Launched): RunResult =
+    try r.join.block
+    finally r.close()
 
-  /** Starts a program in the background. The resource cancels it on release. */
+  /** Starts a program in the background. The resource cancels it on release and waits until its
+    * threads have ended: a reaction that runs then finishes first.
+    */
   def start(main: Reactor, cfg: RunConfig): Resource[Running] = start(main, cfg, BodyTime.Real)
 
   def start(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): Resource[Running] =
-    Resource.acquireRelease(launch(Assembly.of(main), cfg, bodyTime))(_.cancel())
+    Resource.acquireRelease(launch(Assembly.of(main), cfg, bodyTime))(_.close())
 
   /** As `start`; `watch` sees each port write when its level commits (console output of an
     * interactive program, outside the pure bodies). Not for programs with mutations: their port ids
@@ -84,8 +79,8 @@ object Runtime:
     Resource.acquireRelease {
       val asm = Assembly.of(main)
       if asm.hasMutations then throw ReactorError("a watch cannot follow a program with mutations")
-      launch(Engine.program(asm, cfg, now(), platform(bodyTime)), Some(watch))
-    }(_.cancel())
+      Launched(Engine.program(asm, cfg, now(), platform(bodyTime)), Some(watch))
+    }(_.close())
 
   /** Sees a port write of a running program: the tag relative to the start time, the port's fully
     * qualified name and the value. Runs on a driver thread: keep it short, do not block.
@@ -95,7 +90,7 @@ object Runtime:
   def start(asm: Assembly, cfg: RunConfig): Resource[Running] = start(asm, cfg, BodyTime.Real)
 
   def start(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): Resource[Running] =
-    Resource.acquireRelease(launch(asm, cfg, bodyTime))(_.cancel())
+    Resource.acquireRelease(launch(asm, cfg, bodyTime))(_.close())
 
   /** Physical time: ns since the epoch. */
   private def now(): Long =
@@ -111,44 +106,55 @@ object Runtime:
     def submitBlocking(f: Long => Unit): Unit =
       val _ = daemon("reactor-blocking", () => f(now()))
 
-  private def launch(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): Running =
-    launch(Engine.program(asm, cfg, now(), platform(bodyTime)))
+  private def launch(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): Launched =
+    Launched(Engine.program(asm, cfg, now(), platform(bodyTime)), None)
 
-  private def launch(prog: Engine.Program, watch: Option[Watch] = None): Running =
-    val seen = watch.map(w =>
+  /** A started program: one thread per enclave. */
+  private final class Launched(prog: Engine.Program, watch: Option[Watch]) extends Running:
+    private val seen = watch.map(w =>
       (t: Tag, p: Int, v: Any) => w(t.relativeTo(prog.startTime), prog.asm.portFqn(p), v)
     )
-    val drivers = prog.schedulers.map(Driver(_, seen))
-    val failure = AtomicReference[Option[Throwable]](None)
-    val results = drivers.map(_ => Cell[RunResult]())
-    val running = AtomicInteger(drivers.size)
-    val ended = Cell[Unit]()
+    private val drivers = prog.schedulers.map(Driver(_, seen))
+    private val failure = AtomicReference[Option[Throwable]](None)
+    private val results = drivers.map(_ => AtomicReference[Option[RunResult]](None))
+    private val running = AtomicInteger(drivers.size)
+    private val end = new Completer[RunResult]
+    private val threads =
+      drivers.zip(results).map((d, r) => daemon("reactor-enclave", () => drive(d, r)))
 
-    def cancelAll(e: Throwable): Unit =
+    private def cancelAll(e: Throwable): Unit =
       val _ = failure.compareAndSet(None, Some(e))
       drivers.foreach(_.cancel())
 
     // Every `Throwable`, also a fatal one: `join` must not wait for a thread that is gone. The
     // last driver releases the program, however it ends: its sources must stop.
-    def drive(d: Driver, result: Cell[RunResult]): Unit =
-      try
-        val r = d.loop()
-        result.complete(Try(r))
+    private def drive(d: Driver, result: AtomicReference[Option[RunResult]]): Unit =
+      try result.set(Some(d.loop()))
       catch case e: Throwable => cancelAll(e)
-      finally if running.decrementAndGet() == 0 then ended.complete(Try(prog.release()))
+      finally if running.decrementAndGet() == 0 then finished()
 
-    drivers.zip(results).foreach((d, r) => daemon("reactor-enclave", () => drive(d, r)))
-    new Running:
-      def schedule[T](a: Action[T], v: T, extra: Duration): Unit =
-        prog.schedule(a, v, extra, now())
-      def stop(): Unit = prog.stop()
-      def join(): RunResult =
-        ended.await()
-        failure.get.foreach(throw _)
-        prog.merge(results.map(_.await()))
-      // A run that has ended keeps its result.
-      def cancel(): Unit =
-        if running.get > 0 then cancelAll(CancellationException("run cancelled"))
+    private def finished(): Unit =
+      try
+        prog.release()
+        failure.get match
+          case Some(e) => end.fail(e)
+          case None    => end.succeed(prog.merge(results.flatMap(_.get)))
+      catch case e: Throwable => end.fail(e)
+
+    def schedule[T](a: Action[T], v: T, extra: Duration): Unit =
+      prog.schedule(a, v, extra, now())
+    def stop(): Unit = prog.stop()
+    def join: Async[RunResult] = end.peek
+
+    /** The program has ended with a result. */
+    def succeeded: Boolean = running.get == 0 && failure.get.isEmpty
+
+    /** Cancels the program unless it has ended, then waits for its threads (not for the caller's
+      * own). A run that has ended keeps its result.
+      */
+    def close(): Unit =
+      if running.get > 0 then cancelAll(RunCancelled())
+      threads.filter(_ ne Thread.currentThread()).foreach(_.join())
 
   /** A platform thread, as on the Typelevel side: a body may block or compute long, and on JDK 21 a
     * virtual thread would then hold a carrier thread (`synchronized` in the engine pins it).
@@ -161,16 +167,6 @@ object Runtime:
 
   // Counter for unique thread names only.
   private val threadIds = AtomicLong()
-
-  /** A result that one thread gives once and others block for. Kernel: a latch and one reference.
-    */
-  private final class Cell[A]:
-    private val done = CountDownLatch(1)
-    private val value = AtomicReference[Option[Try[A]]](None)
-    def complete(a: Try[A]): Unit = if value.compareAndSet(None, Some(a)) then done.countDown()
-    def await(): A =
-      done.await()
-      value.get.fold(throw IllegalStateException("latch open without a value"))(_.get)
 
   // Federation
 
@@ -200,32 +196,34 @@ object Runtime:
       bodyTime: BodyTime = BodyTime.Real
   ): Vector[RunResult] =
     val asm = Assembly.of(main)
-    val (rti, done) = startRti(asm, transport, startDelay)
+    val (rti, end) = startRti(asm, transport, startDelay)
     try
       val rs = inParallel(
         asm.federates.indices.toVector
           .map(i => () => runFederate(asm, i, cfg, transport, bodyTime))
       )
-      done.await()
+      val _ = end.block
       FederationFailed.collect(rs).fold(throw _, identity)
     finally rti.close()
 
   /** Runs each task on its own thread (they mostly wait) and blocks until all have ended. If the
-    * caller is interrupted, it interrupts them.
+    * caller is interrupted, it interrupts them and waits for their cleanup.
     */
   private[reactors] def inParallel[A](tasks: Vector[() => A]): Vector[Either[Throwable, A]] =
     val runs = tasks.map { task =>
-      val out = Cell[Either[Throwable, A]]()
+      val out = new Completer[Either[Throwable, A]]
       val t = Thread.ofVirtual().start { () =>
-        val r =
+        out.succeed(
           try Right(task())
           catch case e: Throwable => Left(e)
-        out.complete(Try(r))
+        )
       }
       (t, out)
     }
-    try runs.map(_._2.await())
-    finally runs.foreach(_._1.interrupt())
+    try runs.map(_._2.peek.block)
+    finally
+      runs.foreach(_._1.interrupt())
+      runs.foreach(_._1.join())
 
   /** Runs federate `index` of `asm` in this process. It joins `transport`, builds its program, says
     * hello to the RTI, waits for the start time, then runs until the federation stops.
@@ -237,40 +235,83 @@ object Runtime:
       transport: Transport,
       bodyTime: BodyTime = BodyTime.Real
   ): RunResult =
-    val link = FederateLink(asm, index, transport)
-    val started = Cell[Long]()
-    link.onStart(r => started.complete(r.toTry))
-    try
-      val prog = Engine.federate(asm, cfg, platform(bodyTime), link)
-      link.hello(now())
-      prog.start(started.await())
-      val r = finish(launch(prog))
-      link.close()
-      r
-    catch
-      // Also fatal errors and an interrupt: the other federates must not wait for this one.
-      case e: Throwable =>
-        link.fail()
-        throw e
+    val f = StartedFederate(asm, index, cfg, transport, bodyTime)
+    try f.running.block.join.block
+    finally f.close()
 
-  /** Runs the RTI of `asm` on `transport` while the resource is in use. */
-  def rti(asm: Assembly, transport: Transport, startDelay: Duration): Resource[RunningRti] =
-    Resource
-      .acquireRelease(startRti(asm, transport, startDelay))(_._1.close())
-      .map((_, done) =>
-        new RunningRti:
-          def join(): Unit = done.await()
-      )
-
-  /** Starts the RTI of `asm` on `transport`; the cell is complete when all federates have finished.
+  /** As [[runFederate]], in the background: the program can be driven from outside. The `Async`
+    * completes when the RTI has sent the start time; it fails if the RTI fails before. The RTI
+    * needs every federate for that: in one process, start them all before you wait. The resource
+    * cancels the federate on release; if it has not ended by then, the RTI counts it as failed.
     */
+  def startFederate(
+      asm: Assembly,
+      index: Int,
+      cfg: RunConfig,
+      transport: Transport,
+      bodyTime: BodyTime = BodyTime.Real
+  ): Resource[Async[Running]] =
+    Resource
+      .acquireRelease(StartedFederate(asm, index, cfg, transport, bodyTime))(_.close())
+      .map(_.running)
+
+  /** A federate that has said hello; its own thread waits for the start time, then launches it. */
+  private final class StartedFederate(
+      asm: Assembly,
+      index: Int,
+      cfg: RunConfig,
+      transport: Transport,
+      bodyTime: BodyTime
+  ):
+    private val link = FederateLink(asm, index, transport)
+    private val startTime = new Completer[Long]
+    private val started = new Completer[Running]
+    private val launched = AtomicReference[Option[Launched]](None)
+    link.onStart(_.fold(startTime.fail, startTime.succeed))
+    private val prog =
+      try
+        val p = Engine.federate(asm, cfg, platform(bodyTime), link)
+        link.hello(now())
+        p
+      catch
+        // Also fatal errors: the other federates must not wait for this one.
+        case e: Throwable =>
+          link.fail()
+          throw e
+    private val starter = Thread.ofVirtual().start { () =>
+      try
+        prog.start(startTime.peek.block)
+        val l = Launched(prog, None)
+        launched.set(Some(l))
+        started.succeed(l)
+      catch case e: Throwable => started.fail(e)
+    }
+
+    def running: Async[Running] = started.peek
+
+    /** Cancels the federate unless it has ended, waits for its threads, then leaves the federation:
+      * as failed if it has no result.
+      */
+    def close(): Unit =
+      startTime.fail(RunCancelled())
+      try
+        starter.join()
+        launched.get.fold(prog.release())(_.close())
+      finally if launched.get.exists(_.succeeded) then link.close() else link.fail()
+
+  /** Runs the RTI of `asm` on `transport` while the resource is in use. The `Async` completes at
+    * its end: every federate has finished, or the resource was released before.
+    */
+  def rti(asm: Assembly, transport: Transport, startDelay: Duration): Resource[Async[RtiEnd]] =
+    Resource.acquireRelease(startRti(asm, transport, startDelay))(_._1.close()).map(_._2)
+
   private def startRti(
       asm: Assembly,
       transport: Transport,
       startDelay: Duration
-  ): (Rti, Cell[Unit]) =
-    val finished = Cell[Unit]()
-    (Rti(asm, transport, startDelay, () => finished.complete(Try(()))), finished)
+  ): (Rti, Async[RtiEnd]) =
+    val end = new Completer[RtiEnd]
+    (Rti(asm, transport, startDelay, end.succeed(_)), end.peek)
 
   /** The loop of one enclave, as described in [[Engine]]. One thread runs it; only [[cancel]] and
     * wakes come from others. Its `var`s are loop variables; nothing escapes.
@@ -286,7 +327,7 @@ object Runtime:
       thread.get.foreach(LockSupport.unpark)
 
     private def checkCancelled(): Unit =
-      if cancelled.get then throw CancellationException("run cancelled")
+      if cancelled.get then throw RunCancelled()
 
     def loop(): RunResult =
       thread.set(Some(Thread.currentThread()))
@@ -438,7 +479,7 @@ object LfMain:
         case FederationRole.Rti =>
           val asm = Assembly.of(main)
           TcpTransport.resource(Transport.addresses(asm), Set(Transport.Rti)).use { t =>
-            Runtime.rti(asm, t, startDelay).use(_.join())
+            Runtime.rti(asm, t, startDelay).use(end => RtiEnd.check(end.block))
           }
           None
         case FederationRole.Federate(w) =>

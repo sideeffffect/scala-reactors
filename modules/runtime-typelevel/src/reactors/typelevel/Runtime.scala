@@ -1,6 +1,6 @@
 package reactors.typelevel
 
-import cats.effect.{IO, Resource}
+import cats.effect.{IO, Outcome, Resource}
 import cats.effect.std.Dispatcher
 import cats.syntax.all.*
 import reactors.*
@@ -23,6 +23,10 @@ trait Running:
 
   /** Asks the program to stop at the next microstep. */
   def stop: IO[Unit]
+
+  /** Waits until the program has ended. Fails as the program failed, or with [[RunCancelled]] if
+    * the resource was released before the end.
+    */
   def join: IO[RunResult]
 
 /** The reactor runtime on cats-effect: one fiber per enclave drives the shared [[Engine]]. Physical
@@ -93,25 +97,27 @@ private[typelevel] trait RuntimeOps:
     yield running
 
   private def launch(prog: Engine.Program, watch: Option[Watch]): Resource[IO, Running] =
+    releasing(prog) >> drive(prog, watch).background.map(running(prog, _))
+
+  /** Stops the program's sources at the end, after its fibers. */
+  private def releasing(prog: Engine.Program): Resource[IO, Unit] =
+    Resource.make(IO.unit)(_ => IO(prog.release()))
+
+  private def drive(prog: Engine.Program, watch: Option[Watch]): IO[RunResult] =
     val seen = watch.map(w =>
       (t: Tag, p: Int, v: Any) => w(t.relativeTo(prog.startTime), prog.asm.portFqn(p), v)
     )
-    Resource
-      .make(IO.unit)(_ => IO(prog.release()))
-      .flatMap(_ =>
-        prog.schedulers
-          .parTraverse(s => onOwnThreads(s)(Driver(s, seen).loop))
-          .map(prog.merge)
-          .background
-      )
-      .map { fiber =>
-        new Running:
-          def schedule[T](a: Action[T], v: T, extra: Duration): IO[Unit] =
-            now.flatMap(t => IO(prog.schedule(a, v, extra, t)))
-          def stop: IO[Unit] = IO(prog.stop())
-          def join: IO[RunResult] =
-            fiber.flatMap(_.embed(IO.raiseError(ReactorError("run cancelled"))))
-      }
+    prog.schedulers.parTraverse(s => onOwnThreads(s)(Driver(s, seen).loop)).map(prog.merge)
+
+  private def running(
+      prog: Engine.Program,
+      end: IO[Outcome[IO, Throwable, RunResult]]
+  ): Running =
+    new Running:
+      def schedule[T](a: Action[T], v: T, extra: Duration): IO[Unit] =
+        now.flatMap(t => IO(prog.schedule(a, v, extra, t)))
+      def stop: IO[Unit] = IO(prog.stop())
+      def join: IO[RunResult] = end.flatMap(_.embed(IO.raiseError(RunCancelled())))
 
   // Federation
 
@@ -160,41 +166,62 @@ private[typelevel] trait RuntimeOps:
       transport: Transport,
       bodyTime: BodyTime = BodyTime.Real
   ): IO[RunResult] =
-    Dispatcher.parallel[IO](await = false).use { dispatcher =>
-      Resource
-        .makeCase(IO(FederateLink(asm, index, transport))) {
-          case (l, Resource.ExitCase.Succeeded) => IO(l.close())
-          case (l, _)                           => IO(l.fail())
-        }
-        .use { link =>
-          for
-            prog <- IO(Engine.federate(asm, cfg, platform(dispatcher, bodyTime), link))
-            _ <- now.flatMap(t => IO(link.hello(t)))
-            startTime <- IO.async_[Long](cb => link.onStart(cb))
-            _ <- IO(prog.start(startTime))
-            r <- launch(prog, None).use(_.join)
-          yield r
-        }
-    }
+    startFederate(asm, index, cfg, transport, bodyTime).use(_.flatMap(_.join))
 
-  /** Starts the RTI of `asm` on `transport`. The inner `IO` completes when all federates have
-    * finished.
+  /** As [[runFederate]], in the background: the program can be driven from outside. The inner `IO`
+    * waits until the RTI has sent the start time; it fails if the RTI fails before. The RTI needs
+    * every federate for that: in one process, start them all before you wait. The resource cancels
+    * the federate on release; if it has not ended by then, the RTI counts it as failed.
     */
-  def rti(asm: Assembly, transport: Transport, startDelay: Duration): Resource[IO, IO[Unit]] =
+  def startFederate(
+      asm: Assembly,
+      index: Int,
+      cfg: RunConfig,
+      transport: Transport,
+      bodyTime: BodyTime = BodyTime.Real
+  ): Resource[IO, IO[Running]] =
     for
-      finished <- Resource.eval(cats.effect.Deferred[IO, Unit])
       dispatcher <- Dispatcher.parallel[IO](await = false)
+      ended <- Resource.eval(IO.ref(false))
+      link <- Resource.make(IO(FederateLink(asm, index, transport)))(l =>
+        ended.get.flatMap(ok => IO(if ok then l.close() else l.fail()))
+      )
+      prog <- Resource.eval(IO(Engine.federate(asm, cfg, platform(dispatcher, bodyTime), link)))
+      _ <- releasing(prog)
+      _ <- Resource.eval(now.flatMap(t => IO(link.hello(t))))
+      started <- Resource.eval(IO.deferred[Either[Throwable, Unit]])
+      // `async` with a finalizer: the wait for the RTI can be cancelled.
+      start = IO
+        .async[Long](cb => IO(link.onStart(cb)).as(Some(IO.unit)))
+        .flatMap(t => IO(prog.start(t)))
+        .guaranteeCase {
+          case Outcome.Succeeded(_) => started.complete(Right(())).void
+          case Outcome.Errored(e)   => started.complete(Left(e)).void
+          case Outcome.Canceled()   => started.complete(Left(RunCancelled())).void
+        }
+      end <- (start *> drive(prog, None) <* ended.set(true)).background
+      // Released first: also a fiber cancelled before its first step ends the wait.
+      _ <- Resource.onFinalize(started.complete(Left(RunCancelled())).void)
+    yield started.get.rethrow.as(running(prog, end))
+
+  /** Starts the RTI of `asm` on `transport`. The inner `IO` waits for its end: every federate has
+    * finished, or the resource was released before.
+    */
+  def rti(asm: Assembly, transport: Transport, startDelay: Duration): Resource[IO, IO[RtiEnd]] =
+    for
+      ended <- Resource.eval(IO.deferred[RtiEnd])
+      dispatcher <- Dispatcher.parallel[IO](await = true)
       _ <- Resource.make(
         IO(
           Rti(
             asm,
             transport,
             startDelay,
-            () => dispatcher.unsafeRunAndForget(finished.complete(()))
+            e => dispatcher.unsafeRunAndForget(ended.complete(e))
           )
         )
       )(r => IO(r.close()))
-    yield finished.get
+    yield ended.get
 
   private val now: IO[Long] = IO.realTime.map(_.toNanos)
 
@@ -382,7 +409,7 @@ private[typelevel] trait LfMainOps:
           val asm = Assembly.of(main)
           TcpTransport
             .resource(Transport.addresses(asm), Set(Transport.Rti))
-            .use(t => Runtime.rti(asm, t, LfMain.startDelay).use(identity))
+            .use(t => Runtime.rti(asm, t, LfMain.startDelay).use(_.map(RtiEnd.check)))
             .unsafeRunSync()
           None
         case FederationRole.Federate(w) =>

@@ -7,7 +7,7 @@
 
 [zio-blocks](https://github.com/zio/zio-blocks) (snapshot `0.0.58+20-8bbf3635-SNAPSHOT`, see Build) is a family of small Scala 3 libraries
 without an effect system: `async` (`Async[A]`), `scope` (`Scope`, `Resource`, `Wire`),
-`streams`, `ringbuffer`, `chunk`, `schema` and more. This project uses `scope` and `streams` (`async` until 2027-01-01) in `runtime-zio` (`modules/runtime-zio/src/reactors/zio/Runtime.scala`).
+`streams`, `ringbuffer`, `chunk`, `schema` and more. This project uses `async` (handles only), `scope` and `streams` in `runtime-zio` (`modules/runtime-zio/src/reactors/zio/Runtime.scala`).
 It has **no parser library**, so the "zio-blocks side" LF parser (`lfparser-zio`) is
 hand-written and has no dependencies ([LF Tools](../project/lf-tools.md)). Plain ZIO was not
 needed.
@@ -47,10 +47,20 @@ needed.
 
 ## Async
 
-> Not used by this project since 2027-01-01. It is not an analogue of `IO`: do not give a method an
-> `Async` result only because it calls something that waits. Use it at a boundary, for one result
-> that comes later. On the JVM a blocking loop on its own thread is simpler. See
+> It is not an analogue of `IO`. Rule of this project (ADR
+> [0007](../../docs/adr/0007-let-the-resource-own-running-work.md), 2027-01-02): return an `Async`
+> only for the start or the end of work that **already runs** and completes once (`Running.join`,
+> `Runtime.rti`, `Runtime.startFederate`). Never for internal control flow, and not because a method
+> calls something that waits: on the JVM a blocking loop on its own thread is simpler. See
 > [Runtime Implementation](../project/runtime-implementation.md), zio-blocks driver.
+
+- **Which type for a handle?** `Completer.peek: Async[A]` is the result only; `Async.Running[A]` can
+  also cancel its driver (not the work behind a `Completer`). If a `Resource` owns the work, give out
+  the plain `Async[A]`, as cats-effect `background` gives only the join. `Async.Running` has members
+  private to zio-blocks: your own handle cannot extend it, so it contains an `Async`.
+- `new Completer[A]`, not `Completer[A]()`: its companion is private, so the short form does not
+  compile.
+- `.block` throws `InterruptedException` on an interrupt of the waiting thread.
 
 - `Async[A]` is **eager**: building it runs the synchronous part, up to the first genuine wait (a
   `Pollable` that says "not yet"). Not referentially transparent; closer to `Future` than to `IO`.

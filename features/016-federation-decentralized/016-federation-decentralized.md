@@ -310,6 +310,30 @@ scaled down by 10, except the timeout of `DistributedCountPhysical.lf`: it stays
 that a loaded machine delays by up to 970 ms still gets its value tagged before the timeout (with
 100 ms a loaded run lost it, 2026-12-07).
 
+## Driving a federate from outside
+
+`Runtime.startFederate(asm, i, cfg, transport)` starts one federate in the background. Its handle
+comes later: the RTI sends the start time only when every federate has said hello. So in one process,
+start them all before you wait for one.
+
+```scala
+// Typelevel: Resource[IO, IO[Running]]
+Runtime.startFederate(asm, i, cfg, t).use(_.flatMap(run => run.schedule(sensor.a, 42) *> run.join))
+// ZIO: Resource[Async[Running]]
+Runtime.startFederate(asm, i, cfg, t).use { started =>
+  val run = started.block
+  run.schedule(sensor.a, 42)
+  run.join.block
+}
+```
+
+`Running` is the same as for a plain program ([007](../007-physical-actions/007-physical-actions.md)),
+with two differences: `schedule` takes only actions of this federate, and `stop` asks the whole
+federation to stop ([017](../017-federation-centralized/017-federation-centralized.md)).
+
+If you release a federate before its end, also while it waits for the start time, it sends `Failed`
+to the RTI ([018](../018-transports/018-transports.md)). So the others do not wait for it.
+
 ## Process roles
 
 A generated `main` of a federation runs all federates and the RTI in one process by default.
@@ -345,6 +369,9 @@ needs a value; an unknown name lists the federates.
   not on a link with no physical path upstream (requires 2).
 - **FederateKeepsAlive**: every federate keeps alive (as lfc): with an empty queue it waits for
   input and ends only at the timeout, a stop consensus or a lost RTI.
+- **FederateDrivenFromOutside**: the outside schedules physical actions of a federate; an action of
+  another federate fails.
+- **ReleasedFederateFails**: a federate released before its end is cancelled and sends `Failed`.
 - **ProcessRoleFromFlags**, **FederateSelected**: the role flags of a generated `main`.
 
 Invariants:

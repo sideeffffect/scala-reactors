@@ -37,7 +37,7 @@ All modules are under `modules/`. Build: [Mill](https://mill-build.org/) (`build
 | `lfparser-typelevel` | Typelevel | LF parser on cats-parse                                        |
 | `lfs-typelevel`      | Typelevel | tool `lfs-typelevel`                                           |
 | `examples-typelevel` | Typelevel | the examples, generated at build time, on `runtime-typelevel`  |
-| `runtime-zio`        | ZIO       | blocking driver, zio-blocks `Scope` / `Resource`, `Stream`     |
+| `runtime-zio`        | ZIO       | blocking driver, zio-blocks `Resource`, `Stream`, `Async`      |
 | `lfparser-zio`       | ZIO       | hand-written recursive-descent LF parser (zio-blocks has none) |
 | `lfs-zio`            | ZIO       | tool `lfs-zio`                                                 |
 | `examples-zio`       | ZIO       | the examples, generated at build time, on `runtime-zio`        |
