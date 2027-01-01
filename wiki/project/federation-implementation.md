@@ -439,7 +439,7 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
 - **InMemoryTransport ordering.** Scheduling one task per frame at its due time is not FIFO when
   latencies differ; deliver the head of a per-pair queue instead. Register a joining node on the
   delivery thread, so frames that came before keep their order.
-- **zio-blocks: start each federate.** `Async.collectAll(feds)` over un-started `Async` values hung:
+- **zio-blocks: start each federate** (history: the driver has no `Async` since 2027-01-01). `Async.collectAll(feds)` over un-started `Async` values hung:
   an un-started `Async` resumes only while it is awaited, and `collectAll` awaited federate 0,
   which needs the others. `.start` each `runFederate` (see [zio-blocks](../scala/zio-blocks.md)).
 - **Stop in decentralized real time is not exactly the twin's.** The stop tag is the largest tag

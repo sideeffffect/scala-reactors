@@ -91,14 +91,14 @@ object `runtime-typelevel` extends Common with ReactorsPublish:
     mvn"co.fs2::fs2-io:${Versions.fs2}"
   )
 
-/** Reactor runtime on zio-blocks (`async`, `scope`, `streams`): no effect system, no cats. On
+/** Reactor runtime on zio-blocks (`scope`, `streams`): no effect system, no cats. On
   * Scala 3.10 zio-blocks publishes `zio-blocks-next-*`, compiled with `-experimental`. Not
   * published while it depends on a zio-blocks snapshot: Maven Central rejects snapshot dependencies.
   */
 object `runtime-zio` extends Common:
   def moduleDeps = Seq(core)
   def scalacOptions = super.scalacOptions() ++ Seq("-experimental")
-  def mvnDeps = Seq("async", "scope", "streams").map(m =>
+  def mvnDeps = Seq("scope", "streams").map(m =>
     mvn"dev.zio::zio-blocks-next-$m:${Versions.zioBlocks}"
   )
 

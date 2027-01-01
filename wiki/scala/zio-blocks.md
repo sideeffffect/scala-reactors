@@ -7,8 +7,7 @@
 
 [zio-blocks](https://github.com/zio/zio-blocks) (snapshot `0.0.58+20-8bbf3635-SNAPSHOT`, see Build) is a family of small Scala 3 libraries
 without an effect system: `async` (`Async[A]`), `scope` (`Scope`, `Resource`, `Wire`),
-`streams`, `ringbuffer`, `chunk`, `schema` and more. This project uses `async`, `scope` and
-`streams` in `runtime-zio` (`modules/runtime-zio/src/reactors/zio/Runtime.scala`).
+`streams`, `ringbuffer`, `chunk`, `schema` and more. This project uses `scope` and `streams` (`async` until 2027-01-01) in `runtime-zio` (`modules/runtime-zio/src/reactors/zio/Runtime.scala`).
 It has **no parser library**, so the "zio-blocks side" LF parser (`lfparser-zio`) is
 hand-written and has no dependencies ([LF Tools](../project/lf-tools.md)). Plain ZIO was not
 needed.
@@ -47,6 +46,11 @@ needed.
   coursier cache instead (`~/.cache/coursier/.../zio-blocks-next-async_3-<version>-sources.jar`).
 
 ## Async
+
+> Not used by this project since 2027-01-01. It is not an analogue of `IO`: do not give a method an
+> `Async` result only because it calls something that waits. Use it at a boundary, for one result
+> that comes later. On the JVM a blocking loop on its own thread is simpler. See
+> [Runtime Implementation](../project/runtime-implementation.md), zio-blocks driver.
 
 - `Async[A]` is **eager**: building it runs the synchronous part, up to the first genuine wait (a
   `Pollable` that says "not yet"). Not referentially transparent; closer to `Future` than to `IO`.
