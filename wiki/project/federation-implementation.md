@@ -445,6 +445,13 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
   `--rti` process did not fail on a failed federate; on Typelevel, a federate that waited for the
   start time could not be cancelled, because `IO.async_` is uncancelable (use `IO.async` with
   `Some(IO.unit)` as finalizer).
+- **Do not report an end through a `Dispatcher` that closes with the same resource** (2027-01-02).
+  The RTI's end went to a `Deferred` with `dispatcher.unsafeRunAndForget` from the release, just
+  before the dispatcher closed (`await = true`): under load the task was dropped and the waiter hung
+  (144 of 566 releases, one thread per processor; cats-effect 3.7.1). A `scala.concurrent.Promise`
+  that `IO.async` waits for: 0 of 35 249. The single scenario passed alone and failed once in a
+  full run, so a stress loop is the right check for a release path. Other release paths
+  (`startFederate`, `start`, both families): no hang in about 59 000 releases.
 - **zio-blocks: start each federate** (history: `runFederate` blocks since 2027-01-01). `Async.collectAll(feds)` over un-started `Async` values hung:
   an un-started `Async` resumes only while it is awaited, and `collectAll` awaited federate 0,
   which needs the others. `.start` each `runFederate` (see [zio-blocks](../scala/zio-blocks.md)).

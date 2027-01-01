@@ -1727,5 +1727,8 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 ## [2027-01-02] learn | Lifetime of running work
 - Owner decision: the `Resource` owns running work, handles expose only its end (ADR 0007). `Async` is back in `runtime-zio`, for handles only. New: `startFederate`, `RtiEnd`, `RunCancelled`. Found and fixed: a wait for an RTI that closed early hung; `--rti` did not fail on a failed federate; `IO.async_` made the wait for the start time uncancelable; the ZIO release did not wait for its threads. Updated: [Runtime Implementation](project/runtime-implementation.md), [ZIO Blocks](scala/zio-blocks.md), [Federation Implementation](project/federation-implementation.md).
 
+## [2027-01-02] learn | A closing `Dispatcher` drops tasks
+- The full test run found a hang in the new RTI handle on Typelevel. Cause, fix and stress numbers: [Federation Implementation](project/federation-implementation.md).
+
 ## [2027-01-02] lint | Lifetime of running work
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the claims "no `Async` in `runtime-zio`" and `Running.cancel()` replaced; the history entries stay.

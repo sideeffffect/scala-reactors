@@ -8,7 +8,7 @@ import reactors.Engine.{Buffer, Next, Scheduler}
 
 import java.util.concurrent.{LinkedBlockingQueue, ThreadFactory, ThreadPoolExecutor, TimeUnit}
 import java.util.concurrent.atomic.AtomicLong
-import scala.concurrent.ExecutionContext
+import scala.concurrent.{ExecutionContext, Promise}
 import scala.concurrent.duration.FiniteDuration
 
 /** A program that is running. */
@@ -208,20 +208,19 @@ private[typelevel] trait RuntimeOps:
     * finished, or the resource was released before.
     */
   def rti(asm: Assembly, transport: Transport, startDelay: Duration): Resource[IO, IO[RtiEnd]] =
-    for
-      ended <- Resource.eval(IO.deferred[RtiEnd])
-      dispatcher <- Dispatcher.parallel[IO](await = true)
-      _ <- Resource.make(
-        IO(
-          Rti(
-            asm,
-            transport,
-            startDelay,
-            e => dispatcher.unsafeRunAndForget(ended.complete(e))
-          )
+    // A `Promise`, not a `Deferred` through a `Dispatcher`: the release reports the end too, and a
+    // dispatcher that closes at that moment can drop it. The wait can be cancelled.
+    Resource
+      .make(IO {
+        val ended = Promise[RtiEnd]()
+        (Rti(asm, transport, startDelay, e => ended.success(e): Unit), ended.future)
+      })((r, _) => IO(r.close()))
+      .map((_, ended) =>
+        IO.async(cb =>
+          IO(ended.onComplete(r => cb(r.toEither))(using ExecutionContext.parasitic))
+            .as(Some(IO.unit))
         )
-      )(r => IO(r.close()))
-    yield ended.get
+      )
 
   private val now: IO[Long] = IO.realTime.map(_.toNanos)
 
