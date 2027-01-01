@@ -1,6 +1,5 @@
 package reactors.features.zio
 
-import _root_.zio.blocks.async.*
 import reactors.*
 import reactors.cli.Lfs
 import reactors.features.{AllSteps, Family, FeatureRunner, Outside, VirtualClock, VirtualRun}
@@ -15,14 +14,14 @@ object Zio extends Family:
   def runtimePackage = "reactors.zio"
 
   def runSync(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): RunResult =
-    Runtime.run(main, cfg, bodyTime).block
+    Runtime.run(main, cfg, bodyTime)
 
   def startSync(main: Reactor, cfg: RunConfig, watch: (Tag, String, Any) => Unit)(
       drive: ((Action[Any], Any) => Unit, () => Unit) => Unit
   ): RunResult =
     Runtime.start(main, cfg, BodyTime.Real, watch).use { run =>
       drive((a, v) => run.schedule(a, v), () => run.stop())
-      run.join.block
+      run.join()
     }
 
   /** zio-blocks has no virtual time: the shared engine under [[VirtualClock]]. */
@@ -42,7 +41,7 @@ object Zio extends Family:
       startDelay: Duration,
       bodyTime: BodyTime
   ): Vector[RunResult] =
-    Runtime.federationResults(main, cfg, transport, startDelay, bodyTime).block
+    Runtime.federationResults(main, cfg, transport, startDelay, bodyTime)
 
   def runFederationTcp(
       main: Federation,
@@ -51,7 +50,7 @@ object Zio extends Family:
       wrap: Transport => Transport
   ): Vector[RunResult] =
     TcpTransport.resource(addresses, addresses.keySet).use { t =>
-      Runtime.federationResults(main, cfg, wrap(t)).block
+      Runtime.federationResults(main, cfg, wrap(t))
     }
 
   def runFederationRtiEnds(
@@ -73,14 +72,16 @@ object Zio extends Family:
         catch case _: InterruptedException => ()
       }
       try
-        val feds =
-          asm.federates.indices.toVector.map(i => Runtime.runFederate(asm, i, cfg, t).start)
-        Async.collectAll(feds).block.toVector
+        Runtime
+          .inParallel(
+            asm.federates.indices.toVector.map(i => () => Runtime.runFederate(asm, i, cfg, t))
+          )
+          .map(_.fold(throw _, identity))
       finally ender.interrupt()
     addresses.fold(go(transport))(a => TcpTransport.resource(a, a.keySet).use(go))
 
   def runFederationSync(main: Federation, cfg: RunConfig, bodyTime: BodyTime): RunResult =
-    Runtime.runFederation(main, cfg, bodyTime = bodyTime).block
+    Runtime.runFederation(main, cfg, bodyTime = bodyTime)
 
 /** The glue class Cucumber instantiates: every step, on the ZIO family. */
 class Glue extends AllSteps:

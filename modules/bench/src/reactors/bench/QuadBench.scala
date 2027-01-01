@@ -3,7 +3,6 @@ package reactors.bench
 import cats.effect.unsafe.implicits.global
 import org.openjdk.jmh.annotations.*
 import reactors.{BodyTime, Duration, Reactor, RunConfig, RunResult}
-import _root_.zio.blocks.async.block
 
 import java.util.concurrent.TimeUnit
 
@@ -36,4 +35,4 @@ class QuadBench:
     _root_.reactors.typelevel.Runtime.start(main, cfg, BodyTime.Real).use(_.join).unsafeRunSync()
 
   @Benchmark
-  def zio(): RunResult = _root_.reactors.zio.Runtime.run(main, cfg).block
+  def zio(): RunResult = _root_.reactors.zio.Runtime.run(main, cfg)

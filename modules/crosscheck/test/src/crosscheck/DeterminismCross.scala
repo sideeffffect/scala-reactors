@@ -10,7 +10,6 @@ import reactors.*
 import reactors.RandomNetworks.{*, given}
 import reactors.features.Observer
 import reactors.features.steps.DeterminismSteps
-import _root_.zio.blocks.async.*
 
 /** The `@cross` scenario of feature 029: both families run the same random networks in one JVM. */
 class DeterminismCrossGlue extends ScalaDsl with EN:
@@ -22,7 +21,7 @@ class DeterminismCrossGlue extends ScalaDsl with EN:
       Prop.forAllNoShrink(Gen.choose(1, 8)) { w =>
         val cfg = DeterminismSteps.fast.copy(workers = w)
         val tl = reactors.typelevel.Runtime.run(RNet(spec), cfg).unsafeRunSync()
-        val zi = reactors.zio.Runtime.run(RNet(spec), cfg).block
+        val zi = reactors.zio.Runtime.run(RNet(spec), cfg)
         val (a, b) = (Observer.canonical(tl), Observer.canonical(zi))
         (a == b) :| s"$w workers: ${Observer.diff(a, b)}\n$spec"
       }

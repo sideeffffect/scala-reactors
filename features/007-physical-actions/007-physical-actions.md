@@ -30,7 +30,7 @@ val sensor = Sensor()
 Runtime.start(sensor, RunConfig(keepalive = true)).use { run =>
   run.schedule(sensor.a, 42) *> IO.sleep(1.second) *> run.stop *> run.join
 }
-// ZIO family: run.schedule(sensor.a, 42); run.stop(); run.join.block
+// ZIO family: run.schedule(sensor.a, 42); run.stop(); run.join()
 ```
 
 ```lf
@@ -119,8 +119,8 @@ outside world is a script of steps (`Outside.Sleep`, `Outside.Schedule`, `Outsid
 
 - Typelevel: the real runtime under cats-effect `TestControl`; the scenario seed permutes the
   tasks that are ready at one instant.
-- ZIO: zio-blocks has no virtual time (its `Async` runs on the common pool with the system
-  clock). `VirtualClock` (features tests) drives the shared engine on one thread with the same
+- ZIO: the driver blocks real threads and reads the system clock, so it has no virtual
+  time. `VirtualClock` (features tests) drives the shared engine on one thread with the same
   rules; the seed permutes ready tasks, enclaves and the reactions of a batch.
 
 Reaction bodies run under `BodyTime.Virtual(cost)` there: body code takes no virtual time

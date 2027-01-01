@@ -6,7 +6,6 @@ import reactors.*
 import reactors.FedPrograms.norm
 import reactors.FedReactors.{Pipeline as FedPipeline, PipelineTwin}
 import reactors.features.{AllSteps, Family, FeatureRunner, Repo, Steps}
-import _root_.zio.blocks.async.*
 import reactors.zio.given
 
 /** Steps of the `@cross` scenarios of feature 028: one federation, two runtime families. The RTI
@@ -58,12 +57,11 @@ trait CrossSteps extends AllSteps:
           )
       val first = typelevelSide.unsafeToFuture()
       val rest = reactors.zio.TcpTransport.resource(addrs, Set(1, 2)).use { t =>
-        Async
-          .collectAll(
-            Vector(1, 2).map(i => reactors.zio.Runtime.runFederate(zi, i, crossCfg, t).start)
-          )
-          .block
-          .toVector
+        import scala.concurrent.{Await, ExecutionContext, Future, blocking}
+        given ExecutionContext = ExecutionContext.global
+        val runs = Vector(1, 2)
+          .map(i => Future(blocking(reactors.zio.Runtime.runFederate(zi, i, crossCfg, t))))
+        Await.result(Future.sequence(runs), scala.concurrent.duration.Duration(30, "s"))
       }
       val r0 = scala.concurrent.Await.result(first, scala.concurrent.duration.Duration(30, "s"))
       val all = r0 +: rest
@@ -94,7 +92,7 @@ trait CrossSteps extends AllSteps:
       val tl = reactors.typelevel.Runtime
         .runFederation(mk().asInstanceOf[Federation], c)
         .unsafeRunSync()
-      val zi = reactors.zio.Runtime.runFederation(mk().asInstanceOf[Federation], c).block
+      val zi = reactors.zio.Runtime.runFederation(mk().asInstanceOf[Federation], c)
       Steps.equal(norm(zi), norm(tl), s"$n: ZIO trace vs Typelevel trace")
       Steps.equal(zi.finalTag, tl.finalTag, s"$n: final tag")
     }

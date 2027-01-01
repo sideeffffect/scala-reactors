@@ -2,12 +2,13 @@ package reactors.zio
 
 import reactors.*
 import reactors.Engine.{Buffer, Next, Scheduler}
-import _root_.zio.blocks.async.*
 import _root_.zio.blocks.scope.{Resource, Unscoped}
 import _root_.zio.blocks.streams.Stream
 
-import java.util.concurrent.{Executors, ScheduledExecutorService, TimeUnit}
-import scala.util.control.NonFatal
+import java.util.concurrent.{CancellationException, CountDownLatch}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicLong, AtomicReference}
+import java.util.concurrent.locks.LockSupport
+import scala.util.Try
 
 /** A run result is plain data: it may leave a `Scope` (`import reactors.zio.given`). */
 given Unscoped[RunResult] = new Unscoped[RunResult] {}
@@ -18,22 +19,30 @@ trait Running:
   /** Schedules a physical action from outside the program. Thread-safe; does not block. */
   def schedule[T](a: Action[T], v: T, extra: Duration = Duration.Zero): Unit
 
-  /** Feeds a stream of values into a physical action. */
-  def feed[E, T](a: Action[T], values: Stream[E, T]): Async[Either[E, Unit]] =
-    values.foreachAsync(v => Async.attempt(schedule(a, v)))
+  /** Feeds a stream of values into a physical action. Blocks until the stream ends. */
+  def feed[E, T](a: Action[T], values: Stream[E, T]): Either[E, Unit] =
+    values.foreach(schedule(a, _))
 
   /** Asks the program to stop at the next microstep. */
   def stop(): Unit
 
-  /** The result, after every enclave has finished. */
-  def join: Async[RunResult]
+  /** Blocks until every enclave has finished, then gives the result. Fails as the program failed,
+    * or with a `CancellationException` after [[cancel]].
+    */
+  def join(): RunResult
 
-  /** Stops driving the program. Reactions already running finish; `join` never completes. */
+  /** Stops driving the program. Reactions already running finish. No effect after the end. */
   def cancel(): Unit
 
-/** The reactor runtime on zio-blocks: one `Async` direct-style loop per enclave drives the shared
-  * [[Engine]]. Waits are `Completer`s completed by a timer thread or a wake; nothing blocks a
-  * thread while a program waits. Physical time is the system clock.
+/** An RTI that is running. */
+trait RunningRti:
+
+  /** Blocks until all federates have finished. */
+  def join(): Unit
+
+/** The reactor runtime on zio-blocks: one blocking loop per enclave, on its own thread, drives the
+  * shared [[Engine]]. All methods are direct style: they block and return plain results. Physical
+  * time is the system clock.
   *
   * Body time: with `BodyTime.Real` (default) the run time of a body counts. With
   * `BodyTime.Virtual(cost)` the execution time of a body is a cost of the platform, given with the
@@ -44,19 +53,22 @@ trait Running:
 object Runtime:
 
   /** Assembles and runs `main` until it stops. */
-  def run(main: Reactor, cfg: RunConfig = RunConfig()): Async[RunResult] =
+  def run(main: Reactor, cfg: RunConfig = RunConfig()): RunResult =
     run(main, cfg, BodyTime.Real)
 
   /** As `run`, with the execution time of the bodies given by `bodyTime`. */
-  def run(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): Async[RunResult] =
-    Async.attempt(Assembly.of(main)).flatMap(run(_, cfg, bodyTime))
+  def run(main: Reactor, cfg: RunConfig, bodyTime: BodyTime): RunResult =
+    run(Assembly.of(main), cfg, bodyTime)
 
-  def run(asm: Assembly, cfg: RunConfig): Async[RunResult] = run(asm, cfg, BodyTime.Real)
+  def run(asm: Assembly, cfg: RunConfig): RunResult = run(asm, cfg, BodyTime.Real)
 
-  // No `ensuring(cancel)`: `Async` is eager, so the finalizer would cancel the run at once, before
-  // it ends. A finished run needs no cancel.
-  def run(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): Async[RunResult] =
-    launch(asm, cfg, bodyTime).join
+  def run(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): RunResult =
+    finish(launch(asm, cfg, bodyTime))
+
+  /** Waits for `r`; cancels it if the waiting thread is interrupted. */
+  private def finish(r: Running): RunResult =
+    try r.join()
+    finally r.cancel()
 
   /** Starts a program in the background. The resource cancels it on release. */
   def start(main: Reactor, cfg: RunConfig): Resource[Running] = start(main, cfg, BodyTime.Real)
@@ -90,47 +102,75 @@ object Runtime:
     val i = java.time.Instant.now()
     i.getEpochSecond * 1_000_000_000L + i.getNano
 
-  /** Timer for physical waits; tasks only complete a `Completer`. */
-  private lazy val timer: ScheduledExecutorService =
-    Executors.newSingleThreadScheduledExecutor { r =>
-      val t = Thread(r, "reactors-zio-timer")
-      t.setDaemon(true)
-      t
-    }
-
   /** `submit` runs at once on the caller (it only enqueues and wakes); blocking work gets its own
-    * worker through `Async.start`.
+    * thread.
     */
   private def platform(body: BodyTime): Platform = new Platform:
     override def bodyTime: BodyTime = body
     def submit(f: Long => Unit): Unit = f(now())
     def submitBlocking(f: Long => Unit): Unit =
-      val _ = Async.start(f(now()))
+      val _ = daemon("reactor-blocking", () => f(now()))
 
   private def launch(asm: Assembly, cfg: RunConfig, bodyTime: BodyTime): Running =
     launch(Engine.program(asm, cfg, now(), platform(bodyTime)))
 
   private def launch(prog: Engine.Program, watch: Option[Watch] = None): Running =
-    // Start behind a pending value, so the loops run on the async pool, not on this thread.
     val seen = watch.map(w =>
       (t: Tag, p: Int, v: Any) => w(t.relativeTo(prog.startTime), prog.asm.portFqn(p), v)
     )
-    val runs = prog.schedulers.map(s => Async.start(()).flatMap(_ => Driver(s, seen).loop).start)
-    val all = Async
-      .collectAll(runs)
-      .map { rs =>
-        prog.release()
-        prog.merge(rs.toVector)
-      }
-      .start
+    val drivers = prog.schedulers.map(Driver(_, seen))
+    val failure = AtomicReference[Option[Throwable]](None)
+    val results = drivers.map(_ => Cell[RunResult]())
+    val running = AtomicInteger(drivers.size)
+    val ended = Cell[Unit]()
+
+    def cancelAll(e: Throwable): Unit =
+      val _ = failure.compareAndSet(None, Some(e))
+      drivers.foreach(_.cancel())
+
+    // Every `Throwable`, also a fatal one: `join` must not wait for a thread that is gone. The
+    // last driver releases the program, however it ends: its sources must stop.
+    def drive(d: Driver, result: Cell[RunResult]): Unit =
+      try
+        val r = d.loop()
+        result.complete(Try(r))
+      catch case e: Throwable => cancelAll(e)
+      finally if running.decrementAndGet() == 0 then ended.complete(Try(prog.release()))
+
+    drivers.zip(results).foreach((d, r) => daemon("reactor-enclave", () => drive(d, r)))
     new Running:
       def schedule[T](a: Action[T], v: T, extra: Duration): Unit =
         prog.schedule(a, v, extra, now())
       def stop(): Unit = prog.stop()
-      def join: Async[RunResult] = all
+      def join(): RunResult =
+        ended.await()
+        failure.get.foreach(throw _)
+        prog.merge(results.map(_.await()))
+      // A run that has ended keeps its result.
       def cancel(): Unit =
-        all.cancel()
-        runs.foreach(_.cancel())
+        if running.get > 0 then cancelAll(CancellationException("run cancelled"))
+
+  /** A platform thread, as on the Typelevel side: a body may block or compute long, and on JDK 21 a
+    * virtual thread would then hold a carrier thread (`synchronized` in the engine pins it).
+    */
+  private def daemon(name: String, body: Runnable): Thread =
+    val t = Thread(body, s"$name-${threadIds.incrementAndGet()}")
+    t.setDaemon(true)
+    t.start()
+    t
+
+  // Counter for unique thread names only.
+  private val threadIds = AtomicLong()
+
+  /** A result that one thread gives once and others block for. Kernel: a latch and one reference.
+    */
+  private final class Cell[A]:
+    private val done = CountDownLatch(1)
+    private val value = AtomicReference[Option[Try[A]]](None)
+    def complete(a: Try[A]): Unit = if value.compareAndSet(None, Some(a)) then done.countDown()
+    def await(): A =
+      done.await()
+      value.get.fold(throw IllegalStateException("latch open without a value"))(_.get)
 
   // Federation
 
@@ -143,10 +183,9 @@ object Runtime:
       transport: Transport = Transport.inMemory(),
       startDelay: Duration = Duration.Zero,
       bodyTime: BodyTime = BodyTime.Real
-  ): Async[RunResult] =
-    federationResults(main, cfg, transport, startDelay, bodyTime).map(rs =>
-      Engine.checkUnhandled(Engine.merge(rs.map(_.startTime).min, rs))
-    )
+  ): RunResult =
+    val rs = federationResults(main, cfg, transport, startDelay, bodyTime)
+    Engine.checkUnhandled(Engine.merge(rs.map(_.startTime).min, rs))
 
   /** As [[runFederation]], one result per federate. A fault without a supervisor in a federate
     * stops the federation and is in [[RunResult.unhandled]] (`runFederation` fails then). A
@@ -159,23 +198,34 @@ object Runtime:
       transport: Transport = Transport.inMemory(),
       startDelay: Duration = Duration.Zero,
       bodyTime: BodyTime = BodyTime.Real
-  ): Async[Vector[RunResult]] =
-    Async.attempt(Assembly.of(main)).flatMap { asm =>
-      val (rti, done) = startRti(asm, transport, startDelay)
-      // Started: an `Async` that is not started resumes only while awaited, and `collectAll`
-      // would wait on one federate that needs the others.
-      val feds =
-        asm.federates.indices.toVector.map(i => runFederate(asm, i, cfg, transport, bodyTime).start)
-      Async.async {
-        val rs = feds.map(f =>
-          try Right(f.await)
-          catch case NonFatal(e) => Left(e)
-        )
-        done.await
-        rti.close()
-        FederationFailed.collect(rs).fold(throw _, identity)
+  ): Vector[RunResult] =
+    val asm = Assembly.of(main)
+    val (rti, done) = startRti(asm, transport, startDelay)
+    try
+      val rs = inParallel(
+        asm.federates.indices.toVector
+          .map(i => () => runFederate(asm, i, cfg, transport, bodyTime))
+      )
+      done.await()
+      FederationFailed.collect(rs).fold(throw _, identity)
+    finally rti.close()
+
+  /** Runs each task on its own thread (they mostly wait) and blocks until all have ended. If the
+    * caller is interrupted, it interrupts them.
+    */
+  private[reactors] def inParallel[A](tasks: Vector[() => A]): Vector[Either[Throwable, A]] =
+    val runs = tasks.map { task =>
+      val out = Cell[Either[Throwable, A]]()
+      val t = Thread.ofVirtual().start { () =>
+        val r =
+          try Right(task())
+          catch case e: Throwable => Left(e)
+        out.complete(Try(r))
       }
+      (t, out)
     }
+    try runs.map(_._2.await())
+    finally runs.foreach(_._1.interrupt())
 
   /** Runs federate `index` of `asm` in this process. It joins `transport`, builds its program, says
     * hello to the RTI, waits for the start time, then runs until the federation stops.
@@ -186,149 +236,155 @@ object Runtime:
       cfg: RunConfig,
       transport: Transport,
       bodyTime: BodyTime = BodyTime.Real
-  ): Async[RunResult] =
+  ): RunResult =
     val link = FederateLink(asm, index, transport)
-    val started = new Completer[Long]
-    link.onStart(_.fold(started.fail, started.succeed))
-    Async.async {
-      try
-        val prog = Engine.federate(asm, cfg, platform(bodyTime), link)
-        link.hello(now())
-        prog.start(started.peek.await)
-        val r = launch(prog).join.await
-        link.close()
-        r
-      catch
-        case NonFatal(e) =>
-          link.fail()
-          throw e
-    }
+    val started = Cell[Long]()
+    link.onStart(r => started.complete(r.toTry))
+    try
+      val prog = Engine.federate(asm, cfg, platform(bodyTime), link)
+      link.hello(now())
+      prog.start(started.await())
+      val r = finish(launch(prog))
+      link.close()
+      r
+    catch
+      // Also fatal errors and an interrupt: the other federates must not wait for this one.
+      case e: Throwable =>
+        link.fail()
+        throw e
 
-  /** Runs the RTI of `asm` on `transport` while the resource is in use. The `Async` completes when
-    * all federates have finished.
-    */
-  def rti(asm: Assembly, transport: Transport, startDelay: Duration): Resource[Async[Unit]] =
-    Resource.acquireRelease(startRti(asm, transport, startDelay))(_._1.close()).map(_._2)
+  /** Runs the RTI of `asm` on `transport` while the resource is in use. */
+  def rti(asm: Assembly, transport: Transport, startDelay: Duration): Resource[RunningRti] =
+    Resource
+      .acquireRelease(startRti(asm, transport, startDelay))(_._1.close())
+      .map((_, done) =>
+        new RunningRti:
+          def join(): Unit = done.await()
+      )
 
-  /** Starts the RTI of `asm` on `transport`; the `Async` completes when all federates have
-    * finished.
+  /** Starts the RTI of `asm` on `transport`; the cell is complete when all federates have finished.
     */
-  private[reactors] def startRti(
+  private def startRti(
       asm: Assembly,
       transport: Transport,
       startDelay: Duration
-  ): (Rti, Async[Unit]) =
-    val finished = new Completer[Unit]
-    val rti = Rti(asm, transport, startDelay, () => finished.succeed(()))
-    (rti, finished.peek)
+  ): (Rti, Cell[Unit]) =
+    val finished = Cell[Unit]()
+    (Rti(asm, transport, startDelay, () => finished.complete(Try(()))), finished)
 
-  /** The loop of one enclave, as described in [[Engine]]. Its `var`s are loop variables of one
-    * fiber-free driver thread (zio-blocks `Async` has no `IO` loop combinators); nothing escapes.
+  /** The loop of one enclave, as described in [[Engine]]. One thread runs it; only [[cancel]] and
+    * wakes come from others. Its `var`s are loop variables; nothing escapes.
     */
-  private final class Driver(s: Scheduler, seen: Option[(Tag, Int, Any) => Unit] = None):
+  private final class Driver(s: Scheduler, seen: Option[(Tag, Int, Any) => Unit]):
 
-    def loop: Async[RunResult] = Async.async {
+    private val cancelled = AtomicBoolean(false)
+    private val thread = AtomicReference[Option[Thread]](None)
+
+    /** Ends the loop at its next wait or turn. No interrupt: a running body finishes. */
+    def cancel(): Unit =
+      cancelled.set(true)
+      thread.get.foreach(LockSupport.unpark)
+
+    private def checkCancelled(): Unit =
+      if cancelled.get then throw CancellationException("run cancelled")
+
+    def loop(): RunResult =
+      thread.set(Some(Thread.currentThread()))
       var result: Option[RunResult] = None
       while result.isEmpty do
+        checkCancelled()
         s.resetSignal()
         val t0 = now()
         s.next(t0) match
-          case Next.Await     => awaitSignal().await
+          case Next.Await     => awaitSignal()
           case Next.Finish(t) =>
-            processTag(t, last = true).await
+            processTag(t, last = true)
             result = Some(s.finishRun(t))
           case Next.Step(t, last) =>
-            if !s.canProcess(t, t0) then awaitSignal().await
-            else
-              val early = waitUntil(t.time).await
-              if !early && s.begin(t, now()) then
-                processTag(t, last).await
-                if last then result = Some(s.finishRun(t))
+            if !s.canProcess(t, t0) then awaitSignal()
+            else if !waitUntil(t.time) && s.begin(t, now()) then
+              processTag(t, last)
+              if last then result = Some(s.finishRun(t))
       result.get
-    }
 
-    private def processTag(g: Tag, last: Boolean): Async[Unit] = Async.async {
+    private def processTag(g: Tag, last: Boolean): Unit =
       s.beginTag(g, now(), last)
-      ready().await
+      ready()
       var batch = s.nextBatch()
       while batch.nonEmpty do
-        val bufs = runBatch(batch).await
+        val bufs = runBatch(batch)
         s.commit(bufs, now())
         seen.foreach(f =>
           bufs.foreach((_, b) => if b.fault.isEmpty then b.ports.foreach(f(g, _, _)))
         )
-        ready().await
+        ready()
         batch = s.nextBatch()
       s.endOfTag(g, now())
-    }
 
     /** Waits until the links read by the next level are known (federates only). */
-    private def ready(): Async[Unit] = Async.async {
+    private def ready(): Unit =
       s.resetSignal()
       while !s.ready(now()) do
-        awaitSignal().await
+        awaitSignal()
         s.resetSignal()
-    }
 
     /** `workers > 1`: the level's helper threads ([[LevelPool]]). */
     private val pool = Option.when(s.workers > 1)(LevelPool(s.workers))
 
-    /** On this thread, with helpers of [[pool]] when the level has enough work. Not `Async.start`
-      * per group: it starts a new thread each time (3 per level of 10 with 4 workers).
-      */
-    private def runBatch(batch: Vector[Int]): Async[Vector[(Int, Buffer)]] =
-      if s.realBodies then
-        Async.attempt(pool match
-          case Some(p) => p.run(batch, rid => s.runOne(rid, now()))
-          case None    => batch.map(rid => s.runOne(rid, now())))
-      else withCosts(batch)
-
-    /** `BodyTime.Virtual`: each body takes its cost of physical time after it returns. One worker:
+    /** On this thread, with helpers of [[pool]] when the level has enough work. With
+      * `BodyTime.Virtual` each body takes its cost of physical time after it returns. One worker:
       * one body after the other, each after the cost of the one before. More: the level runs in
       * parallel and takes its longest cost.
       */
-    private def withCosts(batch: Vector[Int]): Async[Vector[(Int, Buffer)]] = pool match
-      case Some(p) =>
-        Async
-          .attempt(p.run(batch, rid => s.runOne(rid, now())))
-          .flatMap(bs => sleep(bs.map(_._2.cost).maxOption.getOrElse(0L)).map(_ => bs))
-      case None =>
-        Async.async {
+    private def runBatch(batch: Vector[Int]): Vector[(Int, Buffer)] =
+      pool match
+        case Some(p) =>
+          val bs = p.run(batch, rid => s.runOne(rid, now()))
+          if !s.realBodies then sleep(bs.map(_._2.cost).maxOption.getOrElse(0L))
+          bs
+        case None if s.realBodies => batch.map(rid => s.runOne(rid, now()))
+        case None                 =>
           batch.map { rid =>
             val b = s.runOne(rid, now())
-            sleep(b._2.cost).await
+            sleep(b._2.cost)
             b
           }
-        }
 
-    /** Completes after `ns` of physical time. */
-    private def sleep(ns: Long): Async[Unit] =
-      if ns <= 0 then Async.succeed(())
-      else
-        val c = new Completer[Unit]
-        val _ = timer.schedule((() => c.succeed(())): Runnable, ns, TimeUnit.NANOSECONDS)
-        c.peek
+    /** Parks until `done` or until `left` (ns) is used up; fails when cancelled. */
+    private def park(done: => Boolean, left: () => Long): Unit =
+      var l = left()
+      while !done && l > 0 do
+        checkCancelled()
+        LockSupport.parkNanos(this, l)
+        // A body may have interrupted this thread: `parkNanos` would then return at once.
+        val _ = Thread.interrupted()
+        l = left()
+
+    /** Takes `ns` of physical time. */
+    private def sleep(ns: Long): Unit =
+      val end = System.nanoTime() + ns
+      park(false, () => end - System.nanoTime())
 
     /** Waits until physical time reaches `t`. True if woken early by an external event. */
-    private def waitUntil(t: Long): Async[Boolean] =
-      val d = t - now()
-      if s.fast || d <= 0 then Async.succeed(false)
-      else
-        val c = new Completer[Boolean]
-        val wake = () => c.succeed(true)
-        s.onWake(wake)
-        val f = timer.schedule((() => c.succeed(false)): Runnable, d, TimeUnit.NANOSECONDS)
-        c.peek.map { early =>
-          s.cancelWake(wake)
-          val _ = f.cancel(false)
-          early
-        }
+    private def waitUntil(t: Long): Boolean =
+      !s.fast && t > now() && awaitWake(() => t - now())
 
-    /** Completes after a wake since the last `resetSignal`. */
-    private def awaitSignal(): Async[Unit] =
-      val c = new Completer[Unit]
-      s.onWake(() => c.succeed(()))
-      c.peek
+    /** Returns after a wake since the last `resetSignal`. */
+    private def awaitSignal(): Unit =
+      val _ = awaitWake(() => Long.MaxValue)
+
+    /** Waits for a wake, at most `left` ns. True if there was one. */
+    private def awaitWake(left: () => Long): Boolean =
+      // One flag per wait: a late wake of an earlier wait must not end this one.
+      val woken = AtomicBoolean(false)
+      val me = Thread.currentThread()
+      val wake = () =>
+        woken.set(true)
+        LockSupport.unpark(me)
+      s.onWake(wake)
+      park(woken.get, left)
+      s.cancelWake(wake)
+      woken.get
 
 /** Entry point used by generated `main` objects of the zio runtime. */
 @caps.assumeSafe
@@ -338,7 +394,7 @@ object LfMain:
 
   /** As `run`; `bodyTime` gives the execution time of the bodies (LF `@wcet`). */
   def run(main: Reactor, base: RunConfig, args: Array[String], bodyTime: BodyTime): Unit =
-    LfOptions.main(base, args)(cfg => Runtime.run(main, cfg, bodyTime).block)
+    LfOptions.main(base, args)(cfg => Runtime.run(main, cfg, bodyTime))
 
   /** Generated `main` of a main reactor with parameters that the command line can set. */
   def run(
@@ -378,13 +434,11 @@ object LfMain:
     import LfOptions.FederationRole
     LfOptions.mainFederation(base, args) { (role, cfg) =>
       role match
-        case FederationRole.All => Some(Runtime.runFederation(main, cfg, bodyTime = bodyTime).block)
+        case FederationRole.All => Some(Runtime.runFederation(main, cfg, bodyTime = bodyTime))
         case FederationRole.Rti =>
           val asm = Assembly.of(main)
           TcpTransport.resource(Transport.addresses(asm), Set(Transport.Rti)).use { t =>
-            val (rti, done) = Runtime.startRti(asm, t, startDelay)
-            done.block
-            rti.close()
+            Runtime.rti(asm, t, startDelay).use(_.join())
           }
           None
         case FederationRole.Federate(w) =>
@@ -393,7 +447,7 @@ object LfMain:
           Some(
             TcpTransport
               .resource(Transport.addresses(asm), Set(i))
-              .use(t => Engine.checkUnhandled(Runtime.runFederate(asm, i, cfg, t, bodyTime).block))
+              .use(t => Engine.checkUnhandled(Runtime.runFederate(asm, i, cfg, t, bodyTime)))
           )
     }
 
