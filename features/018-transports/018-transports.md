@@ -105,8 +105,15 @@ over TCP: the victim's sockets close and the peers' reader loops make `Lost`.
 
 A federate whose run fails (an exception, a fault the program does not handle) sends `Failed(f)`
 to the RTI instead of `Done`, then closes (reactor-c `send_failed_signal`). The RTI treats it as a
-lost connection (`NOT_CONNECTED`, next event FOREVER, grants again) and lists it in `Rti.failed`;
-reactor-c's RTI then exits with an error code (`_lf_federate_reports_error`).
+lost connection (`NOT_CONNECTED`, next event FOREVER, grants again).
+
+`Runtime.rti` gives the end of the RTI as a value, `RtiEnd`:
+
+- `Finished(lost, failed)`: every federate has finished, was lost or has failed;
+- `Closed`: the RTI was released before that. Without this value, whoever waits would wait forever.
+
+The caller decides what a failed federate means. The RTI process of a generated `main` (`--rti`)
+fails then, as reactor-c (`_lf_federate_reports_error`). A lost federate alone is no error.
 
 The RTI can also end first: it crashes (its connections close: `Lost(RTI)`), or it stops on a
 signal and sends `Failed` to every federate (`Rti.abort`, reactor-c `termination`). A federate that
@@ -164,6 +171,9 @@ scenario runs a full federation with one failing federate.
 - **LostConnectionResigns**: a federate whose connection closes without `Done` counts as
   resigned at the RTI; decentralized receivers assume its inputs absent.
 - **FailedFederateResigns**: a federate that sends `Failed` counts as resigned and failed.
+- **RtiReportsEnd**: when every federate has resigned, the RTI reports the lost and failed ones, once.
+- **RtiClosedEarly**: an RTI that is released before that reports `Closed`.
+- **RtiProcessReportsFailure**: the `--rti` process fails if a federate reported failure.
 - **FederateStopsWhenRtiFails**: a federate that loses the RTI (or gets `Failed` from it) before
   its `Done` stops one microstep after the tag it has begun, with TAG(forever).
 
@@ -188,7 +198,7 @@ Invariants:
 - **Peer-to-peer connections in both coordinations.** In centralized coordination every message
   still goes through the RTI, as in reactor-c; the transport offers connections between any pair.
 - **No security.** As LF's default: no authentication, no encryption.
-- **The RTI does not exit on a failed federate.** reactor-c's RTI exits with an error code when
-  a federate reports failure. Here the RTI is a library object: it counts the federate as
-  resigned and lists it in `Rti.failed`; the caller decides. The runtimes in this repository stop
+- **A library RTI does not exit on a failed federate.** reactor-c's RTI exits with an error code
+  when a federate reports failure. The `--rti` process does the same. But `Runtime.rti` is a library
+  call: it reports the failure in `RtiEnd.Finished`, and the caller decides. The runtimes in this repository stop
   the whole federation on an unhandled fault anyway (feature 019).

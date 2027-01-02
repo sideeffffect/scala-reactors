@@ -37,7 +37,7 @@ All modules are under `modules/`. Build: [Mill](https://mill-build.org/) (`build
 | `lfparser-typelevel` | Typelevel | LF parser on cats-parse                                        |
 | `lfs-typelevel`      | Typelevel | tool `lfs-typelevel`                                           |
 | `examples-typelevel` | Typelevel | the examples, generated at build time, on `runtime-typelevel`  |
-| `runtime-zio`        | ZIO       | driver on zio-blocks `Async`, `Scope` / `Resource`, `Stream`   |
+| `runtime-zio`        | ZIO       | blocking driver, zio-blocks `Resource`, `Stream`, `Async`      |
 | `lfparser-zio`       | ZIO       | hand-written recursive-descent LF parser (zio-blocks has none) |
 | `lfs-zio`            | ZIO       | tool `lfs-zio`                                                 |
 | `examples-zio`       | ZIO       | the examples, generated at build time, on `runtime-zio`        |
@@ -60,13 +60,13 @@ import reactors.typelevel.Runtime
 val result: IO[RunResult] = Runtime.run(MyMain(), RunConfig(fast = true))
 ```
 
-zio-blocks (`Async`):
+zio-blocks (direct style, `run` blocks):
 
 ```scala
 import reactors.*
 import reactors.zio.Runtime
 
-val result: RunResult = Runtime.run(MyMain(), RunConfig(fast = true)).block
+val result: RunResult = Runtime.run(MyMain(), RunConfig(fast = true))
 ```
 
 You can write whole programs in safe mode (`import language.experimental.safe`); see

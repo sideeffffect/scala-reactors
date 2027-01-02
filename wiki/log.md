@@ -1716,3 +1716,19 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2027-01-01] lint | `Async` overuse note
 - `python3 scripts/wiki-lint.py`; checked that the note agrees with ZIO Blocks and with the driver bullets.
+
+## [2027-01-01] learn | Direct-style zio driver
+- Owner decision: no `Async` in `runtime-zio`; one blocking loop per enclave on its own thread. JMH 1.13–1.19 x faster on trivial reactions, equal on heavy ones. Found and fixed: the old driver did not stop physical sources after a failure or a cancel. Updated: [Runtime Implementation](project/runtime-implementation.md), [ZIO Blocks](scala/zio-blocks.md), [Federation Implementation](project/federation-implementation.md), [Scala Project Setup](scala/project-setup.md), [Functional Capability Layer](project/functional-capability-layer.md).
+- `CarBrakeSuite` under load: old and new driver fail alike (paired runs: 4 of 5 each with up to 16 busy loops, 0 of 9 each with 8).
+
+## [2027-01-01] lint | Direct-style zio driver
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: outdated `Async` driver claims replaced; zio-blocks history kept as history.
+
+## [2027-01-02] learn | Lifetime of running work
+- Owner decision: the `Resource` owns running work, handles expose only its end (ADR 0007). `Async` is back in `runtime-zio`, for handles only. New: `startFederate`, `RtiEnd`, `RunCancelled`. Found and fixed: a wait for an RTI that closed early hung; `--rti` did not fail on a failed federate; `IO.async_` made the wait for the start time uncancelable; the ZIO release did not wait for its threads. Updated: [Runtime Implementation](project/runtime-implementation.md), [ZIO Blocks](scala/zio-blocks.md), [Federation Implementation](project/federation-implementation.md).
+
+## [2027-01-02] learn | A closing `Dispatcher` drops tasks
+- The full test run found a hang in the new RTI handle on Typelevel. Cause, fix and stress numbers: [Federation Implementation](project/federation-implementation.md).
+
+## [2027-01-02] lint | Lifetime of running work
+- `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the claims "no `Async` in `runtime-zio`" and `Running.cancel()` replaced; the history entries stay.

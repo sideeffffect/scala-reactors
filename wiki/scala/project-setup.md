@@ -22,7 +22,7 @@ generators, loaders) for the step definitions; the other modules have no test mo
 | `core` | none (test: library, scala3-compiler, `COMPILE_CLASSPATH`; helpers `RandomNetworks`, `Fixtures`, `*Programs`) | the functional DSL and typed builder, assembly, effect-free engine ([Runtime Implementation](../project/runtime-implementation.md)) |
 | `library` | core | reactors of the library on the typed builder (`reactors.DynamicBank`; capture-checked, separation-checked, safe); a separate module because of compiler issue P3-F13 (again since 2026-12-30; examples-common test also depends on it) |
 | `runtime-typelevel` | core, cats-effect, fs2 | engine driver on `IO`, `Running`, `LfMain` |
-| `runtime-zio` | core, zio-blocks-next async/scope/streams; `-experimental` | engine driver on `Async` ([ZIO Blocks](zio-blocks.md)) |
+| `runtime-zio` | core, zio-blocks-next scope/streams; `-experimental` | blocking engine driver, one thread per enclave ([ZIO Blocks](zio-blocks.md)) |
 | `lfsyntax` | none (test helpers: `AstGen`, `ParserUnderTest`, vendored corpus) | LF AST, formatter, `LfParser` trait, keywords |
 | `lfparser-typelevel` | lfsyntax, cats-parse | cats-parse `LfParser` (`reactors.lf.typelevel.Parser`) |
 | `lfparser-zio` | lfsyntax | hand-written `LfParser` (`reactors.lf.zio.Parser`) |

@@ -110,6 +110,30 @@ object FederationFailed:
         )
       )
 
+/** How an RTI ended. */
+enum RtiEnd:
+
+  /** Every federate has finished. The RTI counts as finished also federates whose connection closed
+    * without `Done` (`lost`) and federates that reported failure (`failed`). By federate index.
+    */
+  case Finished(lost: Set[Int], failed: Set[Int])
+
+  /** The RTI closed before every federate had finished. */
+  case Closed
+
+object RtiEnd:
+
+  /** Fails if a federate reported failure or the RTI closed early. A lost federate is no error
+    * (reactor-c `_lf_federate_reports_error`).
+    */
+  def check(e: RtiEnd): Unit = e match
+    case Finished(_, failed) if failed.isEmpty => ()
+    case Finished(_, failed)                   =>
+      throw ReactorError(
+        s"the federation failed in federate ${failed.toVector.sorted.mkString(", ")}"
+      )
+    case Closed => throw ReactorError("the RTI closed before every federate had finished")
+
 /** Contract of a connection between federates: how values travel and how long a receiver waits for
   * one at a tag it has already started.
   */

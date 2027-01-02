@@ -116,3 +116,15 @@ Feature: Physical actions
   @obligation:invariant.TagNotBeforeCall @obligation:invariant.SameInstantKeepsCallOrder
   Scenario: invariants TagNotBeforeCall, SameInstantKeepsCallOrder — for any feed of calls
     Then for any min delay and gaps between calls, under a virtual clock and any scheduler seed, each event is at the call time + min delay, and calls at one instant pile up in call order
+
+  @obligation:rule-success.ReleaseCancelsProgram
+  Scenario: rule ReleaseCancelsProgram — the release waits for the running body, then nothing of the program runs
+    When a program is released while its reaction body of 300 ms runs
+    Then the body had finished when the release returned
+    And the source of its physical action has stopped
+    And its end is reported as cancelled
+
+  @obligation:rule-failure.ReleaseCancelsProgram.1
+  Scenario: rule ReleaseCancelsProgram — a program that has ended keeps its result
+    When a program is released after it has ended
+    Then its end is reported with its result

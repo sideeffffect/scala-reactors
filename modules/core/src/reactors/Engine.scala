@@ -51,6 +51,9 @@ final case class RunResult(
   def valuesOf(portFqn: String): Vector[(Tag, Any)] =
     trace.flatMap(e => e.writes.collect { case (`portFqn`, v) => e.tag -> v })
 
+/** The run was cancelled: the resource that owns it was released before the program ended. */
+final case class RunCancelled() extends RuntimeException("run cancelled")
+
 /** What the engine needs from an effect system. Both methods may be called from any thread. */
 trait Platform:
 

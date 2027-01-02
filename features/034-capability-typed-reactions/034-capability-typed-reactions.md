@@ -105,7 +105,7 @@ runtimes. A reaction body may not use a runtime: that does not compile.
 Three limits:
 
 - **Other libraries.** Safe mode rejects the functions of a library that does not support it. So
-  `IOApp` (cats-effect) and `.block` (zio-blocks) need a small file without safe mode, or use `LfMain`.
+  `IOApp` (cats-effect) needs a small file without safe mode, or use `LfMain`.
 - **Printing and threads.** `println` and threads need a file without safe mode.
 - **The compiler.** Safe mode needs the Scala nightly that built the library. The zio runtime also
   needs the flag `-experimental`, because zio-blocks does.

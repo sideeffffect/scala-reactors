@@ -456,7 +456,7 @@ declaration. Helpers, type parameters and private fields are not seen
 **Users write whole programs in safe mode** (owner requirement, 2026-12-30; it replaces the E3 rule that
 entry points stay outside). `RunConfig`, `BodyTime`, `Assembly`, `Path`, `Transport`, `Runtime` and
 `LfMain` are `@assumeSafe`. The macros reject a runtime in a reaction body (`SafeGaps.scala`, feature
-034 `SafeCodeRunsPrograms`). `IOApp` and zio-blocks `.block` are not ours, so safe code cannot call
+034 `SafeCodeRunsPrograms`). `IOApp` (and zio-blocks `.block`, needed until 2027-01-01) are not ours, so safe code cannot call
 them. In `runtime-typelevel` the tagged objects are in the capture-checked `Safe.scala` and inherit
 from traits in `Runtime.scala`
 ([raw](../../raw/scala/2026-12-30-user-code-in-safe-mode.md)).

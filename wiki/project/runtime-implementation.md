@@ -51,18 +51,35 @@ are ported and deleted.
   (see Parallel levels). `BodyTime.Virtual` (`TestControl`) keeps `IO.parTraverseN(workers)`
   per level, so bodies with a virtual cost overlap in virtual time. API: `Runtime.run: IO[RunResult]`, `Runtime.start: Resource[IO, Running]`,
   `Running.schedule: IO[Unit]`, `Running.feed(fs2.Stream)`.
-- **zio-blocks driver** (`modules/runtime-zio/src/reactors/zio/Runtime.scala`): one
-  `Async.async` direct-style `while` loop per enclave, started with
-  `Async.start(()).flatMap(_ => loop).start` (runs on `ForkJoinPool.commonPool()` tasks, no thread
-  held while waiting). Waits are `Completer`s, completed directly by a timer thread or a wake.
-  Since zio-blocks 0.0.57 a wake inside a driver is scheduled, not run nested (0.0.56 needed a
-  pool hop; see [ZIO Blocks](../scala/zio-blocks.md)).
-  Levels run with `LevelPool` on the driver's thread (see Parallel levels). Not `Async.start`
-  per group: it starts a new thread per call (old code: 3 threads per level, 16.8 µs/reaction).
-  `Platform.submit` runs inline (it only enqueues and wakes). Clock: `Instant.now()`. API:
-  `Runtime.run: Async[RunResult]`, `Runtime.start: zio.blocks.scope.Resource[Running]`,
-  `Running.schedule: Unit`, `Running.feed(zio.blocks.streams.Stream)`, `Running.cancel()`.
-  No virtual time in zio-blocks (`Async` runs on the common pool, clock `Instant.now()`). The
+- **zio-blocks driver** (`modules/runtime-zio/src/reactors/zio/Runtime.scala`): direct style since
+  2027-01-01 (owner decision). One plain blocking `while` loop per enclave (`Driver.loop`) on its
+  own daemon platform thread. A wait parks the thread (`LockSupport`); a wake unparks it. Levels
+  run with `LevelPool` on that thread (see Parallel levels). `Platform.submit` runs inline (it only
+  enqueues and wakes). Clock: `Instant.now()`. API: `Runtime.run: RunResult`,
+  `Runtime.start: zio.blocks.scope.Resource[Running]`, `Running.schedule: Unit`,
+  `Running.feed(zio.blocks.streams.Stream): Either[E, Unit]`, `Running.join: Async[RunResult]`.
+  `run` and `feed` block the caller. Who may cancel and why `join` is an `Async`: ADR
+  [0007](../../docs/adr/0007-let-the-resource-own-running-work.md) (owner decision, 2027-01-02).
+  - End of a run: the last driver to end calls `Program.release`, also after a failure or a
+    cancel, so physical sources stop, then it completes the `Completer` behind `join`. A failed
+    enclave cancels the others.
+  - Cancel (both families): only the release of the `Resource`. It sets a flag and unparks: no
+    interrupt, so a running body finishes; then it joins the threads. `join` fails with
+    `RunCancelled`. An interrupt of the thread in `run` cancels the program. Tests: rule
+    `ReleaseCancelsProgram` (feature 007, class `LifetimeSteps`) and
+    `modules/features-zio/test/src/reactors/features/zio/DriverSuite.scala`.
+  - Gotcha: a mutation check (old bugs put back) showed that each lifetime scenario fails on the
+    right family. Every wait in them has a limit, because the bugs are hangs.
+  - Platform threads, not virtual ones: a body may block or compute long, and on JDK 21
+    `synchronized` in the engine pins a virtual thread to its carrier. Federates of one process
+    wait on virtual threads (`inParallel`).
+  - Replaced: one `Async.async` loop per enclave on `ForkJoinPool.commonPool()`. Why: `Async` is a
+    value for a result that comes later, not an effect type: right for `join`, wrong for the loop ([ZIO Blocks](../scala/zio-blocks.md)).
+    Only 3 of the 8 `Async` methods in `Driver` were real waits, every caller ended in `.block`,
+    and a blocking body held a shared pool worker. The old driver also did not release the program
+    after a failure or a cancel. Measurements: see Benchmarks, "Direct-style zio driver".
+
+  No virtual time in the zio driver (real threads, clock `Instant.now()`). The
   feature scenarios (`Family.runVirtual`) run the Typelevel runtime under `TestControl` and, for
   the ZIO family, drive the shared engine with `VirtualClock`
   (`modules/features/test/src/reactors/features/VirtualTime.scala`): one thread, virtual
@@ -70,16 +87,6 @@ are ported and deleted.
   a seed that permutes ready tasks, enclaves and the reactions of a batch (`workers > 1`). It
   needs only the public `Engine.Program`/`Scheduler` API; federates and real-time watchdogs are
   not supported (2026-12-06).
-- **Open question: `Async` is overused in the zio-blocks driver** (review 2027-01-01, not decided).
-  No reason for it is recorded; the driver mirrors the `IO` one. `Async` is a value for a result
-  that comes later, not an effect type ([ZIO Blocks](../scala/zio-blocks.md)). Found by reading
-  the code: of the 8 `Async` methods in `Driver`, only `sleep`, `waitUntil` and `awaitSignal`
-  wait by themselves; `loop`, `processTag`, `ready`, `runBatch` and `withCosts` return `Async`
-  only because they call those or wrap synchronous work. All callers in the repository end in
-  `.block`. Bodies (and `LevelPool.run`, which blocks) run on `ForkJoinPool.commonPool()`, so a
-  blocking body holds a shared worker; the Typelevel driver uses own threads for this reason.
-  Candidate: one plain blocking loop per enclave on its own thread, direct results from `run`,
-  and `Async` at most on `Running.join`. To check: cancellation, 1000 enclaves, JMH.
 - **Shared tests**: until 2026-12-06 the abstract `RuntimeContract` (deleted); its cases are
   scenarios on both families: random networks vs the reference simulator and workers (004),
   error propagation (002), real time = fast mode (008), physical actions from outside (007), the
@@ -396,6 +403,24 @@ there), which is why `fanW4` paid most.
 **ZIO family for reference** (first full run, `-f 2`, load 5–10): chain 66 ms (0.60 µs/reaction),
 fan 39 ms (0.36 µs), fanW4 1843 ms (16.8 µs). zio-blocks is 2–3 × faster with one worker and
 4 × slower with 4 workers (`Async.start` per group on the common pool for each level).
+
+**Direct-style zio driver vs `Async` driver** (2027-01-01, zio-blocks `0.0.58+20-8bbf3635`). Three
+alternating pairs (old, new, ...; load 4–7), each
+`./mill bench.runJmh -f 1 -wi 2 -w 1 -i 4 -r 1 'ReactionBench.zio'`; mean ms/op:
+
+| shape | `Async` | direct | old/new | wins |
+| --- | --- | --- | --- | --- |
+| chain | 80.2 | 69.2 | 1.16 | 3/3 |
+| chainW4 | 81.1 | 67.9 | 1.19 | 3/3 |
+| fan | 60.0 | 52.4 | 1.14 | 3/3 |
+| fanW4 | 68.5 | 60.5 | 1.13 | 3/3 |
+| heavy | 35.3 | 34.7 | 1.02 | 3/3 |
+| heavyW4 | 13.0 | 12.8 | 1.01 | 2/3 |
+
+Enclaves (temporary program, not kept): 1000 unconnected enclaves, each a 1 ms timer for 20 ms in
+fast mode: direct 25 s and 18 s per run; `Async` did not finish one run in 50 s. A chain of 100
+connected enclaves: both about 5.5 s warm; 300: neither finished in 60 s. So one thread per enclave
+is not the limit; the EOT fixed point is (see "Enclaves do not scale").
 
 **`LevelPool` vs old dispatch** (`7de9058` vs `83d9e5f`, both with the `91dff83` bench). Shapes
 added: `chainW4`; `heavy`/`heavyW4`: 1 + 1 level of 10 bodies of 20 000 xorshift steps (~31 µs),

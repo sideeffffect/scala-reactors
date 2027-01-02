@@ -176,3 +176,39 @@ Feature: Transports
     Given the federated loop with centralized coordination
     When the federation runs over TCP in fast mode with timeout 100 ms
     Then the federation trace equals the trace of the program without federates
+
+  @obligation:rule-success.RtiReportsEnd
+  Scenario: rule RtiReportsEnd — the end of the RTI names the lost and the failed federates
+    When federate 0 resigns, the connection of federate 1 closes and federate 2 fails
+    Then the end of the RTI is finished, with federate 1 lost and federate 2 failed
+
+  @obligation:rule-failure.RtiReportsEnd.1
+  Scenario: rule RtiReportsEnd — an RTI that has closed reports no second end
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When the RTI closes
+    And every federate resigns
+    Then the RTI has reported one end: closed early
+
+  @obligation:rule-success.RtiClosedEarly
+  Scenario: rule RtiClosedEarly — whoever waits for an RTI that is released early gets an answer
+    When the RTI is released while its federates run
+    Then the end of the RTI is closed early
+
+  @obligation:rule-failure.RtiClosedEarly.1
+  Scenario: rule RtiClosedEarly — a close after the end changes nothing
+    Given the RTI of the federated pipeline with centralized coordination, fed by hand
+    When every federate resigns
+    And the RTI closes
+    Then the RTI has reported one end: finished, without lost or failed federates
+
+  @obligation:rule-success.RtiProcessReportsFailure
+  Scenario: rule RtiProcessReportsFailure — a failed federate makes the RTI process fail
+    Given a federation with two federates and its RTI at free local ports
+    When the RTI process runs, federate 0 resigns and federate 1 fails
+    Then the RTI process fails with a message containing "federate 1"
+
+  @obligation:rule-failure.RtiProcessReportsFailure.1
+  Scenario: rule RtiProcessReportsFailure — without a failed federate the RTI process ends normally
+    Given a federation with two federates and its RTI at free local ports
+    When the RTI process runs, federate 0 resigns and federate 1 resigns
+    Then the RTI process ends without an error

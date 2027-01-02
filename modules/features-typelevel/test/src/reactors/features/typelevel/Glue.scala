@@ -6,9 +6,9 @@ import cats.syntax.all.*
 import cats.effect.unsafe.implicits.global
 import reactors.*
 import reactors.cli.Lfs
-import reactors.features.{AllSteps, Family, FeatureRunner, Outside, VirtualRun}
+import reactors.features.{AllSteps, Driven, Family, FeatureRunner, Outside, VirtualRun}
 import reactors.lf.LfParser
-import reactors.typelevel.{Runtime, TcpTransport}
+import reactors.typelevel.{LfMain, Runtime, Running, TcpTransport}
 
 import java.util.Base64
 import scala.concurrent.duration.{FiniteDuration, MILLISECONDS, NANOSECONDS}
@@ -86,7 +86,7 @@ object Typelevel extends Family:
   ): Vector[RunResult] =
     def go(t: Transport): IO[Vector[RunResult]] =
       IO(Assembly.of(main)).flatMap { asm =>
-        IO(Rti(asm, t, Duration.Zero, () => ())).flatMap { rti =>
+        IO(Rti(asm, t, Duration.Zero, _ => ())).flatMap { rti =>
           def started: IO[Unit] = IO(rti.startTime).flatMap(
             _.fold(IO.sleep(FiniteDuration(1, MILLISECONDS)) >> started)(_ => IO.unit)
           )
@@ -100,6 +100,56 @@ object Typelevel extends Family:
     addresses
       .fold(go(transport))(a => TcpTransport.resource(a, a.keySet).use(go))
       .unsafeRunSync()
+
+  private def driven(run: Running): Driven =
+    Driven((a, v) => run.schedule(a, v).unsafeRunSync(), () => run.stop.unsafeRunSync())
+
+  def startRelease(main: Reactor, cfg: RunConfig)(inside: Driven => Unit): () => RunResult =
+    val end = Runtime
+      .start(main, cfg)
+      .use(run => IO.blocking(inside(driven(run))).as(run.join))
+      .unsafeRunSync()
+    () => end.unsafeRunSync()
+
+  def federateRelease(asm: Assembly, i: Int, cfg: RunConfig, transport: Transport)(
+      inside: () => Unit
+  ): () => RunResult =
+    val started = Runtime
+      .startFederate(asm, i, cfg, transport)
+      .use(s => IO.blocking(inside()).as(s))
+      .unsafeRunSync()
+    () => started.flatMap(_.join).unsafeRunSync()
+
+  def driveFederation(main: Federation, cfg: RunConfig, transport: Transport)(
+      drive: Vector[Driven] => Unit
+  ): Vector[RunResult] =
+    val asm = Assembly.of(main)
+    Runtime
+      .rti(asm, transport, Duration.Zero)
+      .use { end =>
+        asm.federates.indices.toVector
+          .traverse(i => Runtime.startFederate(asm, i, cfg, transport))
+          .use { starts =>
+            for
+              runs <- starts.sequence
+              _ <- IO.blocking(drive(runs.map(driven)))
+              rs <- runs.traverse(_.join)
+            yield rs
+          } <* end.map(RtiEnd.check)
+      }
+      .unsafeRunSync()
+
+  def rtiRelease(asm: Assembly, transport: Transport)(
+      inside: (() => RtiEnd) => Unit
+  ): () => RtiEnd =
+    val end = Runtime
+      .rti(asm, transport, Duration.Zero)
+      .use(e => IO.blocking(inside(() => e.unsafeRunSync())).as(e))
+      .unsafeRunSync()
+    () => end.unsafeRunSync()
+
+  def federationMain(main: Federation, cfg: RunConfig, args: Array[String]): Unit =
+    LfMain.runFederation(main, cfg, args)
 
   def runFederationSync(main: Federation, cfg: RunConfig, bodyTime: BodyTime): RunResult =
     Runtime.runFederation(main, cfg, bodyTime = bodyTime).unsafeRunSync()

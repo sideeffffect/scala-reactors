@@ -19,7 +19,6 @@ object Run:
   ): RunResult =
     Runtime
       .run(main, RunConfig(fast = true, timeout = Some(timeout), workers = workers), bodyTime)
-      .block
 
   /** Real time: logical time waits for physical time, as on a device. */
   def realTime(
@@ -28,7 +27,7 @@ object Run:
       workers: Int = 1,
       bodyTime: BodyTime = BodyTime.Real
   ): RunResult =
-    Runtime.run(main, RunConfig(timeout = Some(timeout), workers = workers), bodyTime).block
+    Runtime.run(main, RunConfig(timeout = Some(timeout), workers = workers), bodyTime)
 
   /** Real time, with `drive` feeding physical actions from outside while the program runs.
     * `keepalive`: an empty event queue does not end the program, a physical action may still come.
@@ -59,7 +58,6 @@ object Run:
         startDelay = 1.sec,
         bodyTime = bodyTime
       )
-      .block
 
   /** Each listed reaction (fully qualified name) takes its duration of physical time after its
     * body, at every tag; the others take none.

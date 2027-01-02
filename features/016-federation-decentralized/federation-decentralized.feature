@@ -439,3 +439,36 @@ Feature: Federation and decentralized coordination
     And every frame sent is recorded with the sender's clock
     When the federation runs in memory in real time with timeout 100 ms
     Then no federate gets a pull
+
+  @obligation:rule-success.FederateDrivenFromOutside
+  Scenario Template: rule FederateDrivenFromOutside — the outside feeds one federate, its peer gets the values, then the outside stops the federation (<coordination>)
+    When the outside schedules payloads 1 and 2 in the sensor federate with <coordination> coordination, then stops the receiver
+    Then the receiver gets 1, then 2
+
+    Examples:
+      | coordination  |
+      | decentralized |
+      | centralized   |
+
+  @obligation:rule-failure.FederateDrivenFromOutside.1
+  Scenario: rule FederateDrivenFromOutside — an action of another federate is rejected
+    When the outside schedules an action of the receiver in the sensor federate
+    Then the run fails with a message containing "another federate"
+
+  @obligation:rule-success.ReleasedFederateFails
+  Scenario: rule ReleasedFederateFails — a federate that waits for the start time can be released
+    When a federate is released while it waits for the start time
+    Then the RTI gets Failed from it
+    And its end is reported as cancelled
+
+  @obligation:rule-success.ReleasedFederateFails
+  Scenario: rule ReleasedFederateFails — a federate that runs reports failure on release
+    When a federate is released while it runs
+    Then the RTI gets Failed from it
+    And its end is reported as cancelled
+
+  @obligation:rule-failure.ReleasedFederateFails.1
+  Scenario: rule ReleasedFederateFails — a federate that has ended keeps its result
+    When a federate is released after it has ended
+    Then the RTI gets Done from it, not Failed
+    And its end is reported with its result

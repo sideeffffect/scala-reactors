@@ -58,6 +58,14 @@ entity Federate {
     maxwait: Duration?
     -- The stop tag that stop consensus fixed (null: none).
     stop_tag: Tag?
+    -- Its run has ended, by itself or by a release.
+    ended: Boolean
+    actions: FederateAction with federate = this
+}
+
+-- A physical action (see 007-physical-actions) of a reactor in one federate.
+entity FederateAction {
+    federate: Federate
 }
 
 -- LF `from -> to after d` (or `from ~> to after d`, physical) between two federates, with a codec
@@ -253,6 +261,24 @@ rule PhysicalLinkNeverBlocks {
 rule FederateKeepsAlive {
     when: EventQueueEmpty(federate)
     ensures: FederateWaitsForInput(federate)
+}
+
+-- The outside drives one federate of a federation (`Runtime.startFederate`): it schedules physical
+-- actions of that federate, as in 007, and asks for a stop (stop consensus, 017). The handle is
+-- there once the RTI has sent the start time. An action of another federate fails.
+rule FederateDrivenFromOutside {
+    when: FederateScheduled(federate, action)
+    requires: action.federate = federate
+    ensures: PhysicalEventProposed(federate, action)
+}
+
+-- The owner of a federate releases it before its end, also while it waits for the start time: it is
+-- cancelled and reports failure (`Failed`, 018), so the RTI and its peers do not wait for it.
+rule ReleasedFederateFails {
+    when: FederateReleased(federate)
+    requires: not federate.ended
+    ensures: federate.ended = true
+    ensures: FailureSent(federate)
 }
 
 -- `--rti` or `--federate <i|name>` selects what one process runs; without them it runs all

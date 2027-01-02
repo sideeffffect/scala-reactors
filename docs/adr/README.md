@@ -11,6 +11,7 @@ An ADR records **one** decision and why we made it. The feature documents
 | [0004 Define reactors as immutable values](0004-define-reactors-as-immutable-values.md) | 2026-12-22 | accepted |
 | [0005 Check reactions with capture checking on a pinned nightly](0005-check-reactions-with-capture-checking.md) | 2026-12-29 | accepted |
 | [0006 Run reactions with separate footprints in parallel](0006-run-separate-footprints-in-parallel.md) | 2026-12-29 | accepted |
+| [0007 Let the resource own running work, and expose only its end](0007-let-the-resource-own-running-work.md) | 2027-01-02 | accepted |
 
 ## When to write one
 

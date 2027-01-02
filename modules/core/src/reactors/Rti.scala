@@ -16,7 +16,8 @@ import scala.collection.mutable
   * @param startDelay
   *   start time = latest clock reading of all federates + this delay (LF: about 1 s).
   * @param finished
-  *   called once, on a transport thread, when every federate has finished.
+  *   called once: on a transport thread when every federate has finished, or by [[close]] or
+  *   [[abort]] before that.
   *
   * Private to `reactors`: users start an RTI with `Runtime.rti` of their family.
   */
@@ -24,7 +25,7 @@ private[reactors] final class Rti(
     asm: Assembly,
     transport: Transport,
     startDelay: Duration,
-    finished: () -> Unit
+    finished: RtiEnd -> Unit
 ):
   private val fed = asm.federation.getOrElse(throw ReactorError(s"${asm.main} is no federation"))
   private val n = asm.federates.size
@@ -89,17 +90,22 @@ private[reactors] final class Rti(
     */
   def failed: Set[Int] = synchronized(failedSet.toSet)
 
-  def close(): Unit = endpoint.close()
+  def close(): Unit = endEarly(())
 
   /** Stops before the federation has finished (reactor-c `termination` on a signal): `Failed` to
     * every federate still running, then the connections close.
     */
-  def abort(): Unit =
-    synchronized {
+  def abort(): Unit = endEarly(all(Frame.Failed(Transport.Rti)))
+
+  private def endEarly(last: => Unit): Unit =
+    val early = synchronized {
+      val e = !over
       over = true
-      all(Frame.Failed(Transport.Rti))
+      last
+      e
     }
     endpoint.close()
+    if early then finished(RtiEnd.Closed)
 
   private def all(f: Frame): Unit = (0 until n).foreach(i => if !done(i) then endpoint.send(i, f))
   private def plus(t: Tag, d: Option[Duration]): Tag = d.fold(t)(t.delay)
@@ -159,9 +165,9 @@ private[reactors] final class Rti(
         case other => throw ReactorError(s"RTI: unexpected $other from $from")
       val end = !over && done.forall(identity)
       if end then over = true
-      end
+      Option.when(end)(RtiEnd.Finished(lostSet.toSet, failedSet.toSet))
     }
-    if end then finished()
+    end.foreach(finished)
 
   private def resign(i: Int): Unit =
     done(i) = true

@@ -34,6 +34,7 @@ trait AllSteps
     with LfScalaGeneratorSteps
     with LfValidatorSteps
     with LifecycleSteps
+    with LifetimeSteps
     with LogicalActionSteps
     with LogicalTimeSteps
     with ModeSteps

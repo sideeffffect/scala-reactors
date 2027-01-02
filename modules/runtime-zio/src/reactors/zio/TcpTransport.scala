@@ -14,12 +14,11 @@ import java.net.{InetSocketAddress, ServerSocket, Socket}
 import java.util.concurrent.{ConcurrentLinkedQueue, LinkedBlockingQueue}
 
 /** The federation [[Transport]] on TCP sockets for the zio-blocks family. The zio-blocks modules
-  * used here (`async`, `scope`, `streams`) have no TCP socket API, so this uses blocking `java.net`
-  * sockets on virtual threads; the [[TcpTransport.resource]] closes them. Same protocol as the
-  * Typelevel `TcpTransport`: each local node listens at its address; a node opens one connection
-  * per peer on its first send (retrying until `connectFor` has passed); a connection carries the
-  * sender's id, then [[Transport.framed]] frames. One thread per local node delivers frames in
-  * order.
+  * used here (`scope`, `streams`) have no TCP socket API, so this uses blocking `java.net` sockets
+  * on virtual threads; the [[TcpTransport.resource]] closes them. Same protocol as the Typelevel
+  * `TcpTransport`: each local node listens at its address; a node opens one connection per peer on
+  * its first send (retrying until `connectFor` has passed); a connection carries the sender's id,
+  * then [[Transport.framed]] frames. One thread per local node delivers frames in order.
   */
 private[zio] final class TcpTransport private (
     addresses: Map[Int, Host],

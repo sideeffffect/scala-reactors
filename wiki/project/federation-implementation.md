@@ -18,7 +18,7 @@ Scala code does it, and why.
 Code: `modules/core/src/reactors/Federation.scala` (API), `Transport.scala` (`Frame`, `Transport`,
 `InMemoryTransport`), `FederateLink.scala`, `Rti.scala`, `Engine.scala` (`Coordinator`,
 `Scheduler`); drivers `runFederation`/`runFederate`/`rti` (Typelevel) and
-`runFederation`/`runFederate`/`rti` (ZIO; `startRti` is `private[reactors]`) in `modules/runtime-typelevel/src/reactors/typelevel/Runtime.scala`
+`runFederation`/`runFederate`/`rti` (ZIO) in `modules/runtime-typelevel/src/reactors/typelevel/Runtime.scala`
 and `modules/runtime-zio/src/reactors/zio/Runtime.scala`.
 
 ## API
@@ -324,8 +324,7 @@ Spec 018 rules `FailedFederateResigns` and `FederateStopsWhenRtiFails` (2026-12-
 RTI `termination`).
 
 - `Frame.Failed(node)` (kind 13). A federate whose run fails sends `Failed(me)` instead of `Done`:
-  `FederateLink.fail()` (ZIO `runFederate`: `NonFatal` catch; Typelevel: `Resource.makeCase`,
-  any exit but `Succeeded`). The RTI: `failedSet`, then `resign(i)` as for `Lost`. `Rti.failed` lists them.
+  `FederateLink.fail()` (both families: the release of `startFederate` when the run has no result). The RTI: `failedSet`, then `resign(i)` as for `Lost`. `RtiEnd.Finished` lists them.
 - `Rti.abort()`: `Failed(RTI)` to every federate not done, then close (reactor-c `termination` on
   a signal).
 - Federate side, `Coordinator.receive` on `Lost(RTI)` or `Failed(RTI)` before `sentDone`: stop tag
@@ -439,7 +438,21 @@ passes t + maxwait; fast mode ignores it), and `Fault.Tardy(reactor, port, inten
 - **InMemoryTransport ordering.** Scheduling one task per frame at its due time is not FIFO when
   latencies differ; deliver the head of a per-pair queue instead. Register a joining node on the
   delivery thread, so frames that came before keep their order.
-- **zio-blocks: start each federate.** `Async.collectAll(feds)` over un-started `Async` values hung:
+- **Lifetime of federates and the RTI** (2027-01-02, ADR
+  [0007](../../docs/adr/0007-let-the-resource-own-running-work.md)). `startFederate` gives the
+  running federate to the outside (`schedule`, `stop`); `runFederate` is built on it. `Runtime.rti`
+  gives an `RtiEnd`. Three bugs found and fixed: a wait for an RTI that closed early never ended; the
+  `--rti` process did not fail on a failed federate; on Typelevel, a federate that waited for the
+  start time could not be cancelled, because `IO.async_` is uncancelable (use `IO.async` with
+  `Some(IO.unit)` as finalizer).
+- **Do not report an end through a `Dispatcher` that closes with the same resource** (2027-01-02).
+  The RTI's end went to a `Deferred` with `dispatcher.unsafeRunAndForget` from the release, just
+  before the dispatcher closed (`await = true`): under load the task was dropped and the waiter hung
+  (144 of 566 releases, one thread per processor; cats-effect 3.7.1). A `scala.concurrent.Promise`
+  that `IO.async` waits for: 0 of 35 249. The single scenario passed alone and failed once in a
+  full run, so a stress loop is the right check for a release path. Other release paths
+  (`startFederate`, `start`, both families): no hang in about 59 000 releases.
+- **zio-blocks: start each federate** (history: `runFederate` blocks since 2027-01-01). `Async.collectAll(feds)` over un-started `Async` values hung:
   an un-started `Async` resumes only while it is awaited, and `collectAll` awaited federate 0,
   which needs the others. `.start` each `runFederate` (see [zio-blocks](../scala/zio-blocks.md)).
 - **Stop in decentralized real time is not exactly the twin's.** The stop tag is the largest tag
