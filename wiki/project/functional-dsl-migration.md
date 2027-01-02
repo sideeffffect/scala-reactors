@@ -32,7 +32,7 @@ core, no magic":
   `private[reactors]` (the zio `TcpTransport` `private[zio]`): the drivers in `reactors.typelevel`
   and `reactors.zio` and the test drivers in `reactors.features` use them. Users get
   `Transport.inMemory(...)`, `TcpTransport.resource(...)` and the zio `Runtime.rti(...)`, all
-  typed by public interfaces (`Transport`, `Resource[Async[Unit]]`). Outside `core`, the
+  typed by public interfaces (`Transport`, `Resource[Async[RtiEnd]]`; `Resource[Async[Unit]]` until 2027-01-02, ADR [0007](../../docs/adr/0007-let-the-resource-own-running-work.md)). Outside `core`, the
   remaining `var`s and builders are local to one tool run or driver loop and say why in a
   comment (LF parser `Cursor`, `Elaborator` (`private[tools]`; others call the pure
   `Elaborator.linearize`, `Elaborator.instantiate` and `Elaborator.assemble`, which return the

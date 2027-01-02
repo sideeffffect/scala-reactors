@@ -1732,3 +1732,9 @@ All capture-checked files of `core` are separation-checked; `Program`, `Coordina
 
 ## [2027-01-02] lint | Lifetime of running work
 - `python3 scripts/wiki-lint.py` 0 errors. Heuristic: the claims "no `Async` in `runtime-zio`" and `Running.cancel()` replaced; the history entries stay.
+
+## [2027-01-02] lint | monitor review of PR #15, blocking ZIO driver (4a2d284..efaba10)
+- `python3 scripts/wiki-lint.py` 0 errors; path and `./mill` checks clean; every article has `> Raw:`.
+- Checked the new driver text against `modules/runtime-zio/src/reactors/zio/Runtime.scala` (`rti: Resource[Async[RtiEnd]]`, Typelevel `Resource[IO, IO[RtiEnd]]`).
+- Fixed: [Functional DSL Migration](project/functional-dsl-migration.md) still named `Resource[Async[Unit]]` for the zio `rti`.
+- Fixed: [Architecture Decision Records](project/architecture-decision-records.md) did not link ADR 0007; added, with the index summary.

@@ -43,6 +43,9 @@ The change rule is the conflict. A feature document must follow the code (1:1:1 
 - The first six ADRs (2026-12-30) are retrospective: they were written from decisions that the wiki
   had recorded. The reason for two library families was missing; the owner gave it on 2026-12-30
   ([ADR 0002](../../docs/adr/0002-one-engine-two-library-families.md)).
+- [ADR 0007](../../docs/adr/0007-let-the-resource-own-running-work.md) (2027-01-02, PR #15) is the
+  first one written when the decision was made: the `Resource` owns running work, the handle only
+  waits for its end.
 
 ## Gotchas
 
